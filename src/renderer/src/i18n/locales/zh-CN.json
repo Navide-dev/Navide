@@ -9234,6 +9234,7 @@
       "open-backups-failed": "无法打开备份文件夹。",
       "cancel": "取消",
       "still-usable": "当前版本没有变动，可以照常使用。",
+      "skip-project": "不备份这个项目，直接切换版本",
       "last-failure": "切换到 {version} 没有完成，原来的版本和数据都没有变动。",
       "last-failure-aside": "切换到 {version} 没有完成，部分原来的数据还放在另一个位置；可以点“接回原来的数据”接回。",
       "last-failure-reattach": "接回原来的数据没有完成，数据还放在另一个位置，请再试一次。",

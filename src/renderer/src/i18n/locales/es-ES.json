@@ -9234,6 +9234,7 @@
       "open-backups-failed": "No se pudo abrir la carpeta de copias.",
       "cancel": "Cancelar",
       "still-usable": "No se cambió nada. Puedes seguir usando esta versión.",
+      "skip-project": "Cambiar sin hacer copia de seguridad de este proyecto",
       "last-failure": "El cambio a {version} no terminó. Tu versión y tus datos originales no cambiaron.",
       "last-failure-aside": "El cambio a {version} no terminó. Parte de tus datos originales sigue aparte; usa Recuperar datos originales para traerla de vuelta.",
       "last-failure-reattach": "La recuperación de tus datos originales no terminó. Siguen aparte; inténtalo de nuevo.",

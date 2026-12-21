@@ -240,6 +240,39 @@ describe('install', () => {
     expect(h.deps.fetchStream).not.toHaveBeenCalled()
   })
 
+  it('switches without the blocked project once the user skips it, and the backup says so', async () => {
+    const h = harness()
+    const workspace = join(root, 'projects', 'alpha')
+    const db = new DatabaseSync(join(workspace, '.agent-team', 'navide.db'))
+    db.exec('CREATE TABLE t (x)')
+    db.close()
+    put(join(workspace, '.agent-team', 'navide.db-journal'), Buffer.alloc(4096, 1))
+    const service = createVersionSwitchService(h.deps)
+    await expect(service.install({ version: '0.2.50' })).resolves.toMatchObject({ failure: 'project-database-busy' })
+    await expect(service.install({ version: '0.2.50', skipProjects: [workspace] })).resolves.toEqual({ ok: true })
+
+    const [backup] = readdirSync(backupRootFor(h.deps.dataDir))
+    const dir = join(backupRootFor(h.deps.dataDir), backup)
+    const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8'))
+    expect(manifest.projects).toEqual([])
+    expect(manifest.skippedProjects).toEqual([workspace])
+    expect(existsSync(join(dir, 'data', 'navide.db'))).toBe(true)
+    expect(h.calls).toEqual(['hold', 'launch', 'quit'])
+  })
+
+  it('skips only projects in the recent list', async () => {
+    const h = harness()
+    const workspace = join(root, 'projects', 'alpha')
+    const db = new DatabaseSync(join(workspace, '.agent-team', 'navide.db'))
+    db.exec('CREATE TABLE t (x)')
+    db.close()
+    put(join(workspace, '.agent-team', 'navide.db-journal'), Buffer.alloc(4096, 1))
+    const service = createVersionSwitchService(h.deps)
+    const result = await service.install({ version: '0.2.50', skipProjects: [join(root, 'projects', 'other')] })
+    expect(result).toMatchObject({ failure: 'project-database-busy', blockedWorkspace: workspace })
+    expect(h.jobs).toEqual([])
+  })
+
   it.each([
     ['an unknown version', '9.9.9', 'unknown-version'],
     ['the running version', '0.2.55', 'unknown-version'],

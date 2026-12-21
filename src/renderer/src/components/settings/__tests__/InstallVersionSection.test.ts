@@ -357,6 +357,21 @@ describe('Install another version', () => {
     expect(w.get('[data-testid="iv-status"]').text()).toContain('You can keep using this version')
   })
 
+  it('lets the user switch without the project that blocks the backup', async () => {
+    const install = vi.fn(async (): Promise<VersionInstallResult> => ({ ok: false, failure: 'project-database-busy', blockedWorkspace: '/Users/u/Drive/ssh-tool' }))
+    const { bridge } = makeBridge({ install })
+    const w = await mountSection(bridge)
+    expect(w.find('[data-testid="iv-skip-project"]').exists()).toBe(false)
+    await w.get('[data-testid="iv-install-0.2.54"]').trigger('click')
+    await w.get('[data-testid="iv-dialog-ok"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="iv-failure"]').text()).toContain('the project ssh-tool')
+    install.mockResolvedValueOnce({ ok: true })
+    await w.get('[data-testid="iv-skip-project"]').trigger('click')
+    await flushPromises()
+    expect(install).toHaveBeenLastCalledWith({ version: '0.2.54', skipProjects: ['/Users/u/Drive/ssh-tool'] })
+  })
+
   it('warns when backups sit in a cloud-synced folder', async () => {
     const { bridge } = makeBridge()
     const base = await bridge.list()

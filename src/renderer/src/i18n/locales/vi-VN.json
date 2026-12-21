@@ -9234,6 +9234,7 @@
       "open-backups-failed": "Không mở được thư mục sao lưu.",
       "cancel": "Hủy",
       "still-usable": "Không có gì thay đổi. Bạn vẫn dùng được phiên bản này.",
+      "skip-project": "Chuyển phiên bản mà không sao lưu dự án này",
       "last-failure": "Việc đổi sang {version} chưa hoàn tất. Phiên bản và dữ liệu gốc không thay đổi.",
       "last-failure-aside": "Việc đổi sang {version} chưa hoàn tất. Một phần dữ liệu gốc vẫn đang để riêng; hãy dùng Nối lại dữ liệu gốc để lấy lại.",
       "last-failure-reattach": "Việc nối lại dữ liệu gốc chưa hoàn tất. Dữ liệu vẫn đang để riêng; hãy thử lại.",

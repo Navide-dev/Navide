@@ -9234,6 +9234,7 @@
       "open-backups-failed": "Couldn't open the backup folder.",
       "cancel": "Cancel",
       "still-usable": "Nothing was changed. You can keep using this version.",
+      "skip-project": "Switch without backing up this project",
       "last-failure": "The switch to {version} didn't finish. Your original version and data were not changed.",
       "last-failure-aside": "The switch to {version} didn't finish. Part of your original data is still set aside; use Reattach Original Data to bring it back.",
       "last-failure-reattach": "Reattaching your original data didn't finish. It is still set aside; try again.",

@@ -146,7 +146,12 @@ export function registerVersionSwitchIpc(options: {
   ipcMain.handle(RELEASE_CATALOG_IPC.list, (_event, opts?: { refresh?: boolean }) => service.list(opts ?? {}))
   ipcMain.handle(RELEASE_CATALOG_IPC.install, (_event, request: VersionInstallRequest) => {
     if (!request || !isCatalogVersion(request.version)) return { ok: false, failure: 'unknown-version' }
-    return service.install({ version: request.version, acknowledgedRisk: request.acknowledgedRisk === true })
+    const skipProjects = Array.isArray(request.skipProjects) ? request.skipProjects.filter((p): p is string => typeof p === 'string') : []
+    return service.install({
+      version: request.version,
+      acknowledgedRisk: request.acknowledgedRisk === true,
+      ...(skipProjects.length > 0 ? { skipProjects } : {}),
+    })
   })
   ipcMain.handle(RELEASE_CATALOG_IPC.cancelInstall, () => service.cancelInstall())
   ipcMain.handle(RELEASE_CATALOG_IPC.openBackupFolder, () => service.openBackupFolder())

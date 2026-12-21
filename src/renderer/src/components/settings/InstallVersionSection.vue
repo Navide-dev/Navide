@@ -48,6 +48,8 @@ const progress = ref<VersionInstallProgress | null>(null)
 const failure = ref<VersionInstallFailure | null>(null)
 /** With 'project-database-busy': the project that blocked the backup. */
 const blockedWorkspace = ref<string | undefined>(undefined)
+/** The last install started here, with the projects the user chose to switch without. */
+const attempt = ref<{ release: CatalogRelease; skipProjects: string[] } | null>(null)
 const revealed = ref<{ release: CatalogRelease; asset: CatalogAsset; path: string } | null>(null)
 const reattach = ref<DataReattachState | null>(null)
 const lastFailure = ref<SwitchFailureRecord | null>(null)
@@ -158,6 +160,20 @@ async function confirmInstall(): Promise<void> {
   if (!release || !api) return
   if (release.grade === 'red' && !acknowledged.value) return
   pending.value = null
+  await runInstall(release, [])
+}
+
+/** Tries the last install again without the project that blocked its backup. */
+async function skipBlockedProject(): Promise<void> {
+  const last = attempt.value
+  const project = blockedWorkspace.value
+  if (!last || !project) return
+  await runInstall(last.release, [...last.skipProjects, project])
+}
+
+async function runInstall(release: CatalogRelease, skipProjects: string[]): Promise<void> {
+  if (!api) return
+  attempt.value = { release, skipProjects }
   failure.value = null
   blockedWorkspace.value = undefined
   revealed.value = null
@@ -167,6 +183,7 @@ async function confirmInstall(): Promise<void> {
     const result = await api.install({
       version: release.version,
       ...(release.grade === 'red' ? { acknowledgedRisk: true } : {}),
+      ...(skipProjects.length > 0 ? { skipProjects } : {}),
     })
     if (!result.ok && !result.failure) {
       // Cancelled: main stopped and says so with no failure.
@@ -275,6 +292,13 @@ onUnmounted(() => {
           <template v-if="progress.phase === 'failed'">
             <p class="iv-err" role="alert" data-testid="iv-failure">{{ failureText(failure ?? 'install-failed', blockedWorkspace) }}</p>
             <p class="iv-hint">{{ t('updater.versions.still-usable') }}</p>
+            <button
+              v-if="failure === 'project-database-busy' && blockedWorkspace && attempt?.release.version === progress.version"
+              type="button"
+              class="nv-btn nv-btn--sm"
+              data-testid="iv-skip-project"
+              @click="skipBlockedProject"
+            >{{ t('updater.versions.skip-project') }}</button>
           </template>
           <template v-else-if="progress.phase === 'cancelled'">
             <p class="iv-hint">{{ t('updater.versions.phase.cancelled') }}</p>

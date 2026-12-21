@@ -9234,6 +9234,7 @@
       "open-backups-failed": "Impossible d’ouvrir le dossier de sauvegarde.",
       "cancel": "Annuler",
       "still-usable": "Rien n’a changé. Vous pouvez continuer à utiliser cette version.",
+      "skip-project": "Changer sans sauvegarder ce projet",
       "last-failure": "Le passage à {version} n’a pas abouti. Votre version et vos données d’origine n’ont pas changé.",
       "last-failure-aside": "Le passage à {version} n’a pas abouti. Une partie de vos données d’origine est encore à part ; utilisez Rattacher les données d’origine pour la récupérer.",
       "last-failure-reattach": "Le rattachement de vos données d’origine n’a pas abouti. Elles sont encore à part ; réessayez.",

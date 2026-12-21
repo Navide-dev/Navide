@@ -340,6 +340,11 @@ export interface VersionInstallRequest {
    * red version without it, so the gate does not live only in the UI.
    */
   acknowledgedRisk?: boolean
+  /**
+   * Projects whose database could not be backed up and that the user chose to
+   * switch without. Main honours only projects in the recent list.
+   */
+  skipProjects?: string[]
 }
 
 export type VersionInstallPhase =

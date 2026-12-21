@@ -174,11 +174,12 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
       {
         progress({ phase: 'backing-up' })
         const workspaces = await deps.listWorkspaces()
+        const skipped = workspaces.filter((w) => request.skipProjects?.includes(w))
         const backup = await createVersionSwitchBackup({
           sources: {
             dataDir: deps.dataDir,
             userDataDir: deps.userDataDir,
-            workspaceDirs: workspaces,
+            workspaceDirs: workspaces.filter((w) => !skipped.includes(w)),
             loginRoots: [deps.cliProfilesDir, ...deps.extraLoginFiles],
           },
           backupRoot,
@@ -186,6 +187,7 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
           toVersion: version,
           now: deps.now(),
           extraBytes: asset.size,
+          skippedProjects: skipped,
           freeBytes: deps.freeBytes,
         })
         if (!backup.ok) {
