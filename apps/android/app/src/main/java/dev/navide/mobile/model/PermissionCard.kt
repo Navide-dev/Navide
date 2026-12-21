@@ -71,22 +71,43 @@ fun commandToggle(expanded: Boolean): CommandToggle = if (expanded) CommandToggl
 
 /**
  * What the card shows of the command, always from the body's own lines in
- * their order, never from the card's text: [CommandPreview.first] is every
- * body line that is part of the subject (the CLI's whole command block),
- * framing stripped, always shown; [CommandPreview.rest] is every other body
- * line (box-drawing and blank lines left out), which is all the expand row
- * folds.
+ * their order, never from the card's text. Each body line is normalized and
+ * the non-empty ones joined with one space; every body line that overlaps a
+ * place where the normalized subject occurs in that text is command
+ * ([CommandPreview.first], framing stripped, always shown whole, including a
+ * line the subject starts or ends in the middle of). Every other body line
+ * (box-drawing and blank lines left out) is [CommandPreview.rest], all the
+ * expand row folds. Null when the subject does not occur in the body: the
+ * phone then shows the plain card.
  */
-fun commandPreview(body: String, subject: String): CommandPreview {
-    val inSubject = normalizeForSubject(subject)
-    val subjectLines = subject.lines().map(::normalizeForSubject).filter { it.isNotEmpty() }
+fun commandPreview(body: String, subject: String): CommandPreview? {
+    val needle = normalizeForSubject(subject)
+    if (needle.isEmpty()) return null
+    val lines = body.lines()
+    // Where each non-empty normalized line sits in the joined text: [start, end).
+    val spans = arrayOfNulls<IntRange>(lines.size)
+    val joined = StringBuilder()
+    lines.forEachIndexed { i, line ->
+        val n = normalizeForSubject(line)
+        if (n.isEmpty()) return@forEachIndexed
+        if (joined.isNotEmpty()) joined.append(' ')
+        spans[i] = joined.length until joined.length + n.length
+        joined.append(n)
+    }
+    val text = joined.toString()
+    val command = BooleanArray(lines.size)
+    var from = text.indexOf(needle)
+    if (from < 0) return null
+    while (from >= 0) {
+        val hit = from until from + needle.length
+        spans.forEachIndexed { i, span -> if (span != null && span.first <= hit.last && hit.first <= span.last) command[i] = true }
+        from = text.indexOf(needle, from + 1)
+    }
     val first = mutableListOf<String>()
     val rest = mutableListOf<String>()
-    for (line in body.lines()) {
-        val n = normalizeForSubject(line)
-        if (n.isEmpty()) continue
-        // A line that is part of the subject, or that holds any subject line, is command: shown whole, never folded.
-        if (n in inSubject || subjectLines.any { it in n }) first += line.trim { it.isWhitespace() || it.isBoxDrawing() } else rest += line
+    lines.forEachIndexed { i, line ->
+        if (spans[i] == null) return@forEachIndexed
+        if (command[i]) first += line.trim { it.isWhitespace() || it.isBoxDrawing() } else rest += line
     }
     return CommandPreview(first.joinToString("\n"), rest.joinToString("\n"))
 }
@@ -136,10 +157,7 @@ fun normalizeForSubject(text: String): String {
 }
 
 /** The card belongs to this body: its subject, normalized, is part of the normalized body. A missing or blank subject never matches. */
-fun subjectMatches(subject: String?, body: String): Boolean {
-    val s = normalizeForSubject(subject ?: return false)
-    return s.isNotEmpty() && s in normalizeForSubject(body)
-}
+fun subjectMatches(subject: String?, body: String): Boolean = commandPreview(body, subject ?: return false) != null
 
 /** The `moreOptions` of a prompt frame (the permanent-allow choices, by the prompt's own option ids), or null when absent. */
 fun parseMoreOptions(frame: JsonObject): List<PromptOption>? =

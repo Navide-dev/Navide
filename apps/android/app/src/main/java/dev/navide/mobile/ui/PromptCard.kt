@@ -232,8 +232,8 @@ private fun PermissionBody(
         }
     }
     // What will run is never hidden: the whole command block always shows; only the body's other lines expand in place.
-    if (prompt.body.isNotEmpty()) {
-        val preview = commandPreview(prompt.body, card.subject.orEmpty())
+    val preview = commandPreview(prompt.body, card.subject.orEmpty())
+    if (preview != null) {
         Box(Modifier.fillMaxWidth().clip(BoxShape).background(c.bg).padding(10.dp)) {
             Text(preview.first, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
         }
