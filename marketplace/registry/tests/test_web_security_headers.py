@@ -117,6 +117,10 @@ def test_templates_contain_no_script() -> None:
             # Only the hashed Copy script, injected from registry.copy_button.
             assert text.count("<script>{{ copy_script }}</script>") == 1
             text = text.replace("<script>{{ copy_script }}</script>", "")
+        if template.name == "account_delete.html":
+            # Only the hashed deletion script, injected from registry.account_delete_web.
+            assert text.count("<script>{{ delete_script }}</script>") == 1
+            text = text.replace("<script>{{ delete_script }}</script>", "")
         assert "<script" not in text.lower(), template.name
         assert "javascript:" not in text.lower(), template.name
         assert not inline_handler.search(text), template.name

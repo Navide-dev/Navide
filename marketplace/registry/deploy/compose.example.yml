@@ -37,11 +37,14 @@ services:
       # (auth_proxy.py): navide-auth's address as this container reaches it.
       # Needs the extra_hosts entry below. Unset = sign in on REGISTRY_AUTH_URL.
       # REGISTRY_AUTH_UPSTREAM: http://host.docker.internal:18790
-      # Serve /account/reset and /account/delete on the console and relay their
-      # forms to navide-server's /api/account/* (account_web.py): navide-server's
+      # Serve /account/reset on the console and relay its forms to
+      # navide-server's /api/account/* (account_web.py): navide-server's
       # address as this container reaches it. Needs the extra_hosts entry below.
-      # Unset = those pages are not served.
+      # Unset = that page is not served.
       # REGISTRY_ACCOUNT_UPSTREAM: http://host.docker.internal:8080
+      # The navide-server origin /account/delete calls from the browser
+      # (account_delete_web.py). Unset = https://server.navide.dev.
+      # REGISTRY_ACCOUNT_API_ORIGIN: https://server-staging.navide.dev
       # Comma-separated Navide member ids allowed into /admin/review.
       REGISTRY_ADMIN_MEMBER_IDS: ""
       # Public mirror of the package blobs (README "Policy config"): set both

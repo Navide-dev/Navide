@@ -1,11 +1,12 @@
-"""The Navide Cloud password-reset and account-deletion pages.
+"""The Navide Cloud password-reset page.
 
-navide-server mails a 6-digit code with a link to /account/reset or
-/account/delete on the developer console. These pages are plain forms, with
+navide-server mails a 6-digit code with a link to /account/reset on the
+developer console. This page is plain forms, with
 no script, so the HTML policy stays default-src 'none'. Each form posts back
 here and this module relays it, server to server, to navide-server's
 /api/account/* at REGISTRY_ACCOUNT_UPSTREAM: the browser never calls
-navide-server, so navide-server opens no CORS for this site.
+navide-server from this page. (The account-deletion page does, straight from
+the browser: account_delete_web.py.)
 
 What crosses the relay: the form fields as JSON, and X-Forwarded-For set to
 the one address the load balancer appended, so navide-server's per-address
@@ -14,7 +15,7 @@ in NAVIDE_TRUST_PROXY). No cookie and no Origin header: a call without an
 Origin is navide-server's server-to-server path.
 
 The forms carry no CSRF token: there is no session to ride on, and every
-field the action needs (email, password, mailed code) is typed by the visitor.
+field the action needs (email, mailed code, new password) is typed by the visitor.
 """
 
 from __future__ import annotations
@@ -50,13 +51,6 @@ _PAGES = {
         {
             "request": ("/password-reset/request", ("email",)),
             "confirm": ("/password-reset/confirm", ("email", "code", "next")),
-        },
-    ),
-    "delete": (
-        "account_delete.html",
-        {
-            "request": ("/delete/request", ("email", "password")),
-            "confirm": ("/delete/confirm", ("email", "code")),
         },
     ),
 }

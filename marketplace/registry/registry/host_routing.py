@@ -145,8 +145,16 @@ def robots_txt(settings: Settings, role: str | None) -> str:
 
 
 def _with_query(location: str, scope: Scope) -> str:
+    """The location with the request's query, minus any email: an address
+    left in the moved-to URL would stay in the address bar and the history.
+    The account pages read the mailed address from the fragment instead."""
     query = scope.get("query_string", b"").decode("latin-1")
-    return f"{location}?{query}" if query else location
+    kept = [
+        part
+        for part in query.split("&")
+        if part and urllib.parse.unquote_plus(part.split("=", 1)[0]).lower() != "email"
+    ]
+    return f"{location}?{'&'.join(kept)}" if kept else location
 
 
 class HostRoutingMiddleware:
