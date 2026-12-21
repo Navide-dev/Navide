@@ -14,8 +14,28 @@ final class AppModelE2ETests: XCTestCase {
     private lazy var desktopKey = try! PhoneE2EKey(raw: sha256(utf8("app-e2e-tests desktop enc " + String(1))), createdAt: 1_766_200_000_000)
     private let pane = PaneSummary(name: "api", agentKey: "claude", status: "idle", awaitingKind: nil, workspace: "navide")
 
+    /// The system Keychain, with reads of chosen items failing as on a locked phone.
+    private final class ToggleKeychain: KeychainBackend {
+        var failing = Set<String>()
+        var added: [String] = []
+        private let system = SystemKeychain()
+        private func account(_ q: [String: Any]) -> String { q[kSecAttrAccount as String] as? String ?? "" }
+        func copyMatching(_ query: [String: Any], _ result: inout AnyObject?) -> OSStatus {
+            failing.contains(account(query)) ? errSecInteractionNotAllowed : system.copyMatching(query, &result)
+        }
+        func add(_ attributes: [String: Any]) -> OSStatus {
+            added.append(account(attributes))
+            return failing.contains(account(attributes)) ? errSecInteractionNotAllowed : system.add(attributes)
+        }
+        func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus {
+            failing.contains(account(query)) ? errSecInteractionNotAllowed : system.update(query, attributes)
+        }
+        func delete(_ query: [String: Any]) -> OSStatus { system.delete(query) }
+    }
+    private let keychain = ToggleKeychain()
+
     override func setUp() async throws {
-        store = SecureStore(service: "dev.navide.mobile.tests.\(UUID().uuidString)")
+        store = SecureStore(service: "dev.navide.mobile.tests.\(UUID().uuidString)", keychain: keychain)
         transport = RecordingTransport()
         model = AppModel(transport: transport, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore,
                          makeTransport: { RecordingTransport() }, replySeen: replySeen)
@@ -268,6 +288,57 @@ final class AppModelE2ETests: XCTestCase {
         model.handle(.answer(promptId: "p1", state: .rejected, reason: e2eStaleKeyReason))
         model.handle(roster(e2e: published(rotatedKey, at: 1_766_300_000_000)))
         XCTAssertEqual(transport.answers.count, 1)
+    }
+
+    func testAnUnreadableE2EKeyStopsSendingAndReceivingAndIsReadAgainLater() throws {
+        model.handle(roster(e2e: published()))
+        let ownKey = try store.loadOrCreateE2EKey()
+        model.handle(.sealed(.prompt, try sealedPrompt(to: ownKey)))
+        let prompt = try XCTUnwrap(model.prompts.first)
+        let reply = try sealedReply("r-\(UUID().uuidString)", text: "hidden")
+
+        keychain.failing = ["navide.phone.e2eKey"]
+        keychain.added = []
+        model.send(deviceId: "desk-1", pane: pane, text: "run", mode: .queue)
+        XCTAssertTrue(transport.dispatches.isEmpty, "nothing sent, sealed or in the clear")
+        XCTAssertEqual(model.sent.first?.reason, keyUnavailableReason)
+        model.answer(prompt, .option("1"))
+        XCTAssertTrue(transport.answers.isEmpty)
+        XCTAssertEqual(model.answers[prompt.promptId]?.reason, keyUnavailableReason)
+        model.handle(.sealed(.prompt, try sealedPrompt(to: ownKey, promptId: "p2")))
+        XCTAssertEqual(model.prompts.map(\.promptId), ["p1"], "nothing received, not even a notice")
+        model.handle(.sealed(.reply, reply))
+        XCTAssertTrue(model.replies.isEmpty)
+        XCTAssertFalse(keychain.added.contains("navide.phone.e2eKey"), "the key is not made again")
+        XCTAssertEqual(storedDesktop()?.isE2EPinned, true, "the pin is untouched")
+        XCTAssertEqual(storedDesktop()?.desktopEncKey, desktopKey.encKey)
+
+        // Readable again: the same key, read anew, and everything works.
+        keychain.failing = []
+        XCTAssertEqual(try store.loadOrCreateE2EKey().encKey, ownKey.encKey)
+        model.send(deviceId: "desk-1", pane: pane, text: "run", mode: .queue)
+        XCTAssertEqual(transport.dispatches.last?.encKey, desktopKey.encKey)
+        model.handle(.sealed(.prompt, try sealedPrompt(to: ownKey, promptId: "p2")))
+        XCTAssertEqual(model.prompts.map(\.promptId), ["p1", "p2"])
+    }
+
+    func testUnreadablePairingsSendNothingAndAreLeftAsTheyAre() throws {
+        model.handle(roster(e2e: published()))
+        let before = store.loadPairings()
+        keychain.failing = ["navide.phone.credential"]
+        let locked = AppModel(transport: transport, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore,
+                              makeTransport: { RecordingTransport() }, replySeen: replySeen)
+        XCTAssertEqual(locked.phase, .loading)
+        locked.send(deviceId: "desk-1", pane: pane, text: "run", mode: .queue)
+        XCTAssertTrue(transport.dispatches.isEmpty)
+        XCTAssertEqual(locked.sent.first?.reason, keyUnavailableReason)
+        keychain.failing = []
+        XCTAssertEqual(store.loadPairings(), before, "the pin is not overwritten")
+        // Read again when the app comes back.
+        locked.resume()
+        XCTAssertEqual(locked.phase, .paired)
+        locked.send(deviceId: "desk-1", pane: pane, text: "again", mode: .queue)
+        XCTAssertEqual(transport.dispatches.last?.encKey, desktopKey.encKey)
     }
 
     func testAnOlderComputerIsReachedInTheClearAndSaysSo() throws {

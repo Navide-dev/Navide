@@ -885,7 +885,9 @@ final class AppModel {
     private func openSealed(_ kind: E2EKind, _ f: JSONObject, from phoneId: String) {
         guard let deviceId = str(f["deviceId"]), let c = pairing(of: deviceId), c.phoneId == phoneId,
               let desktop = c.desktops.first(where: { $0.deviceId == deviceId }) else { return }
-        let keys = (try? store.loadOrCreateE2EKey()).map { [$0] } ?? []
+        // This phone's E2E key unreadable now (not missing): nothing is opened or shown; read again next time.
+        guard let ownKey = try? store.loadOrCreateE2EKey() else { return }
+        let keys = [ownKey]
         switch kind {
         case .prompt:
             switch openPromptFrame(f, phoneId: c.phoneId, desktop: desktop, keys: keys) {
@@ -987,7 +989,8 @@ final class AppModel {
             handle(.dispatch(msgKey: msgKey, state: .failed, reason: e2eUnavailableReason))
             return
         }
-        guard let keys = try? phoneKeys() else {
+        // The pairings or this phone's keys cannot be read now (not missing): nothing is sent, sealed or not.
+        guard phase != .loading, let keys = try? phoneKeys(), (try? store.loadOrCreateE2EKey()) != nil else {
             handle(.dispatch(msgKey: msgKey, state: .failed, reason: keyUnavailableReason))
             return
         }
@@ -1009,7 +1012,7 @@ final class AppModel {
             answers[prompt.promptId] = AnswerStatus(state: .failed, reason: e2eUnavailableReason)
             return
         }
-        guard let keys = try? phoneKeys() else {
+        guard phase != .loading, let keys = try? phoneKeys(), (try? store.loadOrCreateE2EKey()) != nil else {
             answers[prompt.promptId] = AnswerStatus(state: .failed, reason: keyUnavailableReason)
             return
         }
