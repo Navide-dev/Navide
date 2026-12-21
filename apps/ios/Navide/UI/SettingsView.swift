@@ -101,6 +101,9 @@ struct SettingsView: View {
                                 if model.e2eOld.contains(d.deviceId) {
                                     Text(L("e2e_desktopOld")).font(.footnote).foregroundStyle(.secondary)
                                 }
+                                if model.e2eKeyChanged.contains(d.deviceId) {
+                                    Text(L("e2e_keyChanged")).font(.footnote).foregroundStyle(.secondary)
+                                }
                             }
                             if model.pairings.count > 1 {
                                 Spacer()

@@ -26,8 +26,8 @@ import Foundation
 /// `-NavideDemoApprove YES` approves the cards as they open (any computer), `-NavideDemoReject YES` rejects them,
 /// `-NavideLinkConnect YES` chooses Connect on that link's confirm screen (demo computer only),
 /// `-NavidePairLink <url>` opens that navide://pair link at launch, as the Camera app would.
-/// `-NavideDemoE2E plain|unreadable|stripped` plays the demo computer without E2E, with prompts that cannot be
-/// opened here, or pinned at launch with its key missing from the roster.
+/// `-NavideDemoE2E plain|unreadable|stripped|keyChanged` plays the demo computer without E2E, with prompts that
+/// cannot be opened here, or pinned at launch with its key missing from the roster or no longer matching the pin.
 /// `-NavideSettingsPairedDelay <seconds>` waits that long (default 1) before `-NavideSettingsPaired` scrolls.
 /// For end-to-end runs against a real relay (any transport):
 /// `-NavidePairOffer <url>` pairs with that navide://pair link as a scan would (digits shown, nothing typed),

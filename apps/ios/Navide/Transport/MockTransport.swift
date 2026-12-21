@@ -124,7 +124,8 @@ final class MockTransport: Transport {
     private func showsDemo(_ name: String) -> Bool { permissionCards.map { $0.isEmpty || $0.contains(name) } ?? false }
     /// Debug builds, for screenshots: "plain" plays a computer without E2E (prompts and replies in the
     /// clear), "unreadable" one whose prompts cannot be opened here, "stripped" one pinned at launch
-    /// whose roster no longer carries its key.
+    /// whose roster no longer carries its key, "keyChanged" one pinned at launch whose roster offers a key
+    /// the pin does not accept.
     var e2eDemo: String?
     #endif
 
@@ -215,6 +216,13 @@ final class MockTransport: Transport {
         var e2e: DesktopEncKey? = demoEncKey(deviceId)
         #if DEBUG
         if e2eDemo == "plain" || e2eDemo == "stripped" { e2e = nil }
+        if e2eDemo == "keyChanged", let key = e2e {
+            // A newer key signed by a computer set up again (not the key pinned at pairing).
+            let other = sha256(utf8("navide demo computer, set up again"))
+            let at = key.encKeyAt + 1
+            e2e = DesktopEncKey(encKey: key.encKey, encKeyAt: at,
+                                sig: toBase64Url(Ed25519.sign(seed: other, message: desktopEncKeyMessage(deviceId: deviceId, encKey: key.encKey, encKeyAt: at))))
+        }
         #endif
         emitter.emit(.roster([DesktopRoster(deviceId: deviceId, deviceName: demoComputer, panes: panes, mobileProtocol: desktopProtocol,
                                                e2e: e2e)]))

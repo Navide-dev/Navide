@@ -354,6 +354,24 @@ final class AppModelE2ETests: XCTestCase {
         XCTAssertEqual(transport.dispatches.last?.encKey, desktopKey.encKey)
     }
 
+    func testAKeyThatNoLongerMatchesThePinSaysSoUntilPairedAgain() throws {
+        model.handle(roster(e2e: published()))
+        XCTAssertTrue(model.e2eKeyChanged.isEmpty)
+        // A newer key not signed with the key pinned at pairing (the computer was set up again).
+        let other = sha256(utf8("app-e2e-tests desktop reinstalled"))
+        let at: Int64 = 1_766_400_000_000
+        let foreign = DesktopEncKey(encKey: rotatedKey.encKey, encKeyAt: at,
+                                    sig: toBase64Url(Ed25519.sign(seed: other, message: desktopEncKeyMessage(deviceId: "desk-1", encKey: rotatedKey.encKey, encKeyAt: at))))
+        model.handle(roster(e2e: foreign))
+        XCTAssertEqual(model.e2eKeyChanged, ["desk-1"])
+        XCTAssertEqual(storedDesktop()?.desktopEncKey, desktopKey.encKey, "the pin is kept")
+        XCTAssertTrue(model.e2eOld.isEmpty)
+        // Paired again: the notice goes.
+        let desk = PairedDesktop(deviceId: "desk-1", deviceName: "Desk", signingKey: toBase64Url(Ed25519.publicKey(seed: other)))
+        model.paired(Credential(phoneId: "phone-2", token: "fake-" + "token", desktops: [desk]))
+        XCTAssertTrue(model.e2eKeyChanged.isEmpty)
+    }
+
     func testAnOlderComputerIsReachedInTheClearAndSaysSo() throws {
         model.handle(roster(e2e: nil))
         XCTAssertEqual(model.e2eOld, ["desk-1"])

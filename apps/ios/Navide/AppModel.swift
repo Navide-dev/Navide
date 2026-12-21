@@ -41,6 +41,9 @@ final class AppModel {
     @ObservationIgnored private let replySeen: ReplySeenStore
 
     private(set) var phase: Phase = .loading
+    /// Pinned computers whose roster offered an E2E key that does not match the pin: their content is
+    /// refused until they are paired again (or offer the pinned key again).
+    private(set) var e2eKeyChanged = Set<String>()
     /// Every pairing, in the order made.
     private(set) var pairings: [Credential] = []
     /// The first pairing.
@@ -495,6 +498,7 @@ final class AppModel {
             pairings.append(c)
         }
         store.savePairings(pairings)
+        e2eKeyChanged.subtract(computers)
         for old in replaced {
             forgetLink(old.phoneId)
             tellUnpaired(old)
@@ -798,6 +802,7 @@ final class AppModel {
         store.clearWidgetExchangeKey()
         widgetPhoneId = nil
         revokedComputers = []
+        e2eKeyChanged = []
         linkStates = [:]
         rosters = [:]
         previous = [:]
@@ -866,7 +871,15 @@ final class AppModel {
         guard let i = pairings.firstIndex(where: { $0.phoneId == phoneId }) else { return }
         let c = pairings[i]
         for d in c.desktops {
-            if let entry = desktops.first(where: { $0.deviceId == d.deviceId }) { rosterHasE2E[d.deviceId] = entry.e2e != nil }
+            guard let entry = desktops.first(where: { $0.deviceId == d.deviceId }) else { continue }
+            rosterHasE2E[d.deviceId] = entry.e2e != nil
+            if d.isE2EPinned, let offered = entry.e2e {
+                if checkDesktopEncKey(offered, deviceId: d.deviceId, signingKey: d.signingKey, held: d.heldEncKey) == .reject {
+                    e2eKeyChanged.insert(d.deviceId)
+                } else {
+                    e2eKeyChanged.remove(d.deviceId)
+                }
+            }
         }
         var changed = false
         let updated = c.desktops.map { d -> PairedDesktop in
