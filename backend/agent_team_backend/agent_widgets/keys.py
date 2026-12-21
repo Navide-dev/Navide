@@ -57,6 +57,8 @@ _KEYRING_TRIES = 5
 _recovery_checked = False
 #: (relay, recoveryPending) as that relay last said it; read again for another relay.
 _pending_mark: tuple[WidgetRelay, Any] | None = None
+#: A "set" the relay did not take: sent again on the next link up while the code still waits here.
+_mark_owed = False
 
 
 class NeedsRecoveryCode(Exception):
@@ -617,7 +619,7 @@ async def _mark_recovery_pending(relay: WidgetRelay, state: str) -> None:
     and waits to be written down here, "clear" once the user confirmed it.
     Best effort: a relay that cannot answer is read again on the next
     ``keys.get``."""
-    global _pending_mark
+    global _pending_mark, _mark_owed
     mark = getattr(relay, "recovery_pending", None)
     if mark is None:
         return
@@ -625,9 +627,18 @@ async def _mark_recovery_pending(relay: WidgetRelay, state: str) -> None:
         answer = await mark(state)
     except Exception as exc:  # noqa: BLE001 - the code itself is settled either way
         log.warning("agent widgets: recovery pending not marked %s (%s)", state, type(exc).__name__)
+        _mark_owed = state == "set"
         return
+    _mark_owed = False
     if isinstance(answer, dict) and "recoveryPending" in answer:
         _pending_mark = (relay, answer["recoveryPending"])
+
+
+async def resend_owed_mark(relay: WidgetRelay) -> None:
+    """The link is up again: a "set" that did not get through goes again, as
+    long as this computer still holds the code the user has not confirmed."""
+    if _mark_owed and recovery.pending_recovery_code() is not None:
+        await _mark_recovery_pending(relay, "set")
 
 
 async def recovery_confirmed() -> None:
@@ -678,9 +689,10 @@ async def on_recovery_pending_changed(recovery_pending: Any) -> None:
 
 
 def _reset_for_test() -> None:
-    global _recovery_checked, _pending_mark
+    global _recovery_checked, _pending_mark, _mark_owed
     _recovery_checked = False
     _pending_mark = None
+    _mark_owed = False
     keys_path().unlink(missing_ok=True)
     pending_path().unlink(missing_ok=True)
     exchange_path().unlink(missing_ok=True)

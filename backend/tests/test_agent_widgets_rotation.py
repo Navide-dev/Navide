@@ -214,6 +214,117 @@ async def test_writes_that_waited_go_out_under_the_new_key(account: _Account) ->
     assert json.loads(crypto.open_envelope(keys.load().k, data)["body"])["data"]["pct"] == 1.0
 
 
+def _phone_view(relay: MemoryRelay, k: bytes) -> dict[str, dict]:
+    """What a phone shows from the store under ``k``: per wid the newest of each
+    kind, and the widget gone only when its removal is at least as new as its
+    def and data (the phone's rule)."""
+    by_wid: dict[str, dict[str, dict]] = {}
+    for (wid, kind), env in relay.envelopes.items():
+        by_wid.setdefault(wid, {})[kind] = env
+    shown: dict[str, dict] = {}
+    for kinds in by_wid.values():
+        revs = {kind: env["rev"] for kind, env in kinds.items()}
+        if rotation._is_removed(revs):
+            continue
+        inners = {kind: crypto.open_envelope(k, env) for kind, env in kinds.items() if kind != "removed"}
+        if inners:
+            shown[next(iter(inners.values()))["id"]] = inners
+    return shown
+
+
+async def test_an_update_and_a_removal_made_during_the_rotation_both_land(account: _Account) -> None:
+    await _published(account)
+    await service.update_data("build-status", {"name": "Navide", "pct": 0.7}, "pane · claude")  # a data row
+    await service.publish(_small("deploy"), "pane · claude")
+    account.relay.mark_leaving("phone-gone")
+    real_begin = account.relay.rotate_begin
+
+    async def begin_then_write(ke: int):
+        out = await real_begin(ke)
+        updated = await service.update_data("build-status", {"name": "Navide", "pct": 1.0}, "pane · claude")
+        removed = await service.remove("deploy", "pane · claude")
+        assert updated["waiting_reason"] == removed["waiting_reason"] == "rotating"
+        return out
+
+    account.relay.rotate_begin = begin_then_write
+    sent: list[dict] = []
+    real_put = account.relay.put
+
+    async def counted_put(envelope: dict):
+        out = await real_put(envelope)  # a write refused while rotating is not counted
+        sent.append(envelope)
+        return out
+
+    account.relay.put = counted_put
+    assert (await rotation.rotate())["status"] == "committed"
+    new = keys.load()
+    # The store and the phone both hold the update and not the removed widget.
+    shown = _phone_view(account.relay, new.k)
+    assert set(shown) == {"build-status"}
+    assert json.loads(shown["build-status"]["data"]["body"])["data"]["pct"] == 1.0
+    assert all(env["ke"] == 2 for env in account.relay.envelopes.values())
+    # Sealed into the new epoch, so nothing waits and nothing is sent again.
+    assert sent == []
+    doc = service._load()
+    assert not doc["widgets"]["build-status"].get("pending") and not doc["widgets"]["deploy"].get("pending")
+    # The next update is newer than the re-sealed one.
+    await service.update_data("build-status", {"name": "Navide", "pct": 0.2}, "pane · claude")
+    data = account.relay.envelopes[(crypto.widget_hid(new.k, "build-status"), "data")]
+    assert json.loads(crypto.open_envelope(new.k, data)["body"])["data"]["pct"] == 0.2
+
+
+async def test_a_widget_removed_then_published_again_survives_the_rotation(account: _Account) -> None:
+    held = await _published(account)
+    wid = crypto.widget_hid(held.k, "build-status")
+    await service.remove("build-status", "pane · claude")
+    removal = dict(account.relay.envelopes[(wid, "removed")])
+    await service.publish(_small(), "pane · claude")
+    # A store that still lists the older removal beside the newer def: the
+    # phone's rule ignores it, and so does the rotation.
+    account.relay.envelopes[(wid, "removed")] = removal
+    account.relay.mark_leaving("phone-gone")
+    assert (await rotation.rotate())["status"] == "committed"
+    assert set(_phone_view(account.relay, keys.load().k)) == {"build-status"}
+
+
+async def test_a_reseal_is_one_rev_above_and_does_not_follow_the_clock(account: _Account,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    held = await _published(account)
+    old = account.relay.envelopes[(crypto.widget_hid(held.k, "build-status"), "def")]["rev"]
+    monkeypatch.setattr(service, "_now_ms", lambda: old + 10**9)  # a clock far ahead
+    account.relay.mark_leaving("phone-gone")
+    assert (await rotation.rotate())["status"] == "committed"
+    new = keys.load()
+    assert account.relay.envelopes[(crypto.widget_hid(new.k, "build-status"), "def")]["rev"] == old + 1
+    assert service._load()["widgets"]["build-status"]["rev"] == old + 1
+
+
+async def test_a_recovery_mark_that_did_not_get_through_goes_again_on_the_next_link(account: _Account) -> None:
+    await _create(account)
+    account.relay.recovery_mark = None
+    real = account.relay.recovery_pending
+
+    async def down(state: str):
+        raise RelayError("UNAVAILABLE")
+
+    account.relay.recovery_pending = down
+    await keys._mark_recovery_pending(account.relay, "set")
+    assert account.relay.recovery_mark is None
+    account.relay.recovery_pending = real
+    await rotation.on_link_up()
+    assert account.relay.recovery_mark is not None and account.relay.recovery_mark["deviceId"] == "computer-a"
+    # Once through, or once the user confirmed the code, nothing goes again.
+    account.relay.recovery_mark = None
+    await rotation.on_link_up()
+    assert account.relay.recovery_mark is None
+    account.relay.recovery_pending = down
+    await keys._mark_recovery_pending(account.relay, "set")
+    account.relay.recovery_pending = real
+    recovery.drop_pending_code()
+    await rotation.on_link_up()
+    assert account.relay.recovery_mark is None
+
+
 # ---- interruptions ------------------------------------------------------------------
 
 

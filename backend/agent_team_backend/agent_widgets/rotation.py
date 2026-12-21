@@ -201,26 +201,38 @@ async def _settle(relay: WidgetRelay, pending: _Pending, held: keys.AccountKeys,
 
 async def _bump_local_revs(relay: WidgetRelay) -> None:
     """Every re-sealed widget's ``rev`` went up: this computer's records follow,
-    so its next update is never answered as older than the store."""
+    so its next update is never answered as older than the store. The waiting
+    writes the new epoch already holds come off ``pending``; one made after
+    the store was rebuilt stays and goes out above the re-sealed rev."""
     from . import service
 
-    try:
-        doc = await asyncio.to_thread(service._load)
-    except RuntimeError:
-        return
-    floor = _last_revs.pop(id(relay), {})
-    changed = False
-    for widget_id, record in doc["widgets"].items():
-        rev = floor.get(widget_id)
-        if rev is not None and int(record.get("rev", 0)) < rev:
-            record["rev"] = rev
-            changed = True
-    if changed:
-        await asyncio.to_thread(service._save, doc)
+    built = _last_revs.pop(id(relay), {})
+    floor, consumed = built.get("revs", {}), built.get("consumed", {})
+    async with service._write_lock:
+        try:
+            doc = await asyncio.to_thread(service._load)
+        except RuntimeError:
+            return
+        changed = False
+        for widget_id, record in doc["widgets"].items():
+            took = consumed.get(widget_id)
+            if took is not None and int(record.get("rev", 0)) == took[0]:
+                record["pending"] = [kind for kind in record.get("pending") or [] if kind not in took[1]]
+                changed = True
+            rev = floor.get(widget_id)
+            if rev is not None and record.get("pending") and int(record.get("rev", 0)) <= rev:
+                record["rev"] = rev + 1
+                changed = True
+            elif rev is not None and int(record.get("rev", 0)) < rev:
+                record["rev"] = rev
+                changed = True
+        if changed:
+            await asyncio.to_thread(service._save, doc)
 
 
-#: relay → {widget id: the rev it was re-sealed with}, between build and settle.
-_last_revs: dict[int, dict[str, int]] = {}
+#: relay → {revs: {widget id: the rev it was re-sealed with}, consumed: {widget id:
+#: (local rev, kinds)} of the waiting writes sealed in}, between build and settle.
+_last_revs: dict[int, dict[str, Any]] = {}
 
 
 # ---- building the new epoch --------------------------------------------------------
@@ -246,12 +258,29 @@ def _verify_key(text: Any) -> Ed25519PublicKey | None:
         return None
 
 
+def _is_removed(revs: dict[str, int]) -> bool:
+    """The phone's rule: a removal counts when its rev is at least the def's and the data's."""
+    return "removed" in revs and revs["removed"] >= max(revs.get("def", 0), revs.get("data", 0))
+
+
 def _rebuild(*, relay: WidgetRelay, held: keys.AccountKeys, contents: dict[str, Any], pending: _Pending,
              envelopes: list[dict[str, Any]], values: list[dict[str, Any]], leaving_computers: set[str],
              own: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The store re-sealed under ``K'``: every widget whose latest envelope is
-    not a removal, signed by a computer on the list (not one that leaves), and
-    every value whose key a definition names, sealed to the new data key."""
+    """The store re-sealed under ``K'``: every widget not removed (a removal
+    counts only when its rev is at least that of the widget's def and data,
+    as on the phone), signed by a computer on the list (not one that leaves),
+    and every value whose key a definition names, sealed to the new data key.
+
+    This computer's writes still waiting (``pending``) are newer than the
+    store: they are sealed in place of the rows the store holds (a waiting
+    removal leaves the widget out), and settle takes them off ``pending``.
+    A kind the store does not hold yet stays waiting and goes out after the
+    commit: staging may not hold more rows than the store.
+    Each widget is sealed at one more than the highest rev it had, never at
+    this computer's clock: a clock ahead would make another computer's next
+    update look older than the store."""
+    from . import service
+
     computers = {c["deviceId"]: _verify_key(c.get("signingKey")) for c in contents.get("computers") or []
                  if isinstance(c, dict) and isinstance(c.get("deviceId"), str)
                  and c["deviceId"] not in leaving_computers}
@@ -277,32 +306,49 @@ def _rebuild(*, relay: WidgetRelay, held: keys.AccountKeys, contents: dict[str, 
         if signer is None or not crypto.check_signature(signer, env, inner):
             dropped["bad_signature"] += 1
             continue
-        entry = latest.setdefault(env["wid"], {"id": inner["id"], "rev": 0, "removed": False, "kinds": {}})
-        entry["rev"] = max(entry["rev"], int(env["rev"]))
-        if env["kind"] == "removed":
-            entry["removed"] = True
-        else:
+        entry = latest.setdefault(env["wid"], {"id": inner["id"], "revs": {}, "kinds": {}})
+        if int(env["rev"]) >= entry["revs"].get(env["kind"], -1):
+            entry["revs"][env["kind"]] = int(env["rev"])
             entry["kinds"][env["kind"]] = inner
     # What this computer published and the relay should still hold.
     for widget_id, record in own.items():
         if record.get("pending") or record.get("removed"):
             continue
         entry = latest.get(crypto.widget_hid(held.k, widget_id))
-        if entry is None or entry["rev"] < int(record.get("rev", 0)):
+        if entry is None or max(entry["revs"].values()) < int(record.get("rev", 0)):
             raise RotationAborted(widget_id)
+    consumed: dict[str, tuple[int, list[str]]] = {}  # widget id → (its local rev, the kinds sealed)
+    for widget_id, record in own.items():
+        waiting = list(record.get("pending") or [])
+        entry = latest.get(crypto.widget_hid(held.k, widget_id))
+        if not waiting or entry is None:
+            continue
+        rev = int(record.get("rev", 0))
+        if record.get("removed"):
+            consumed[widget_id] = (rev, waiting)
+            entry.update({"revs": {"removed": max(rev, *entry["revs"].values())}, "kinds": {}})
+            continue
+        held_kinds = [kind for kind in waiting if kind in entry["kinds"] and kind != "removed"]
+        if held_kinds:
+            consumed[widget_id] = (rev, held_kinds)
+        for kind in held_kinds:
+            entry["revs"][kind] = rev
+            entry["kinds"][kind] = {"body": service._body(kind, record), "agent": record.get("agent", "")}
     me = relay.device_id()
     signer = device_signing.private_key()
-    now_ms = int(time.time() * 1000)
     new_envelopes: list[dict[str, Any]] = []
     revs: dict[str, int] = {}
     data_refs: dict[str, str] = {}  # old kid → key
     for entry in latest.values():
-        if entry["removed"]:
+        if _is_removed(entry["revs"]):
             dropped["removed_widget"] += 1
             continue
-        rev = max(entry["rev"] + 1, now_ms)
+        kinds = {kind: inner for kind, inner in entry["kinds"].items() if kind != "removed"}
+        if not kinds:
+            continue
+        rev = max(entry["revs"].values()) + 1
         revs[entry["id"]] = rev
-        for kind, inner in sorted(entry["kinds"].items()):
+        for kind, inner in sorted(kinds.items()):
             new_envelopes.append(crypto.seal_envelope(
                 k=pending.k, ke=pending.ke, kind=kind, rev=rev, widget_id=entry["id"], body=str(inner["body"]),
                 by=me, agent=str(inner.get("agent") or ""), signer=signer))
@@ -313,7 +359,7 @@ def _rebuild(*, relay: WidgetRelay, held: keys.AccountKeys, contents: dict[str, 
                     ref = None
                 if isinstance(ref, str) and ref.startswith("kv:"):
                     data_refs[crypto.hid(held.k, ref)] = ref
-    _last_revs[id(relay)] = revs
+    _last_revs[id(relay)] = {"revs": revs, "consumed": consumed}
     pub = crypto.data_key_public(pending.data_private)
     new_values: list[dict[str, Any]] = []
     for val in values:
@@ -693,6 +739,7 @@ async def on_link_up(relay: WidgetRelay | None = None) -> dict[str, Any]:
     held = keys.load()
     if relay is None or held is None:
         return {"status": "no_keys"}
+    await keys.resend_owed_mark(relay)
     _retry["attempt"] = 0
     return await _try(relay)
 
