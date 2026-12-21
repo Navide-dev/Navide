@@ -107,3 +107,31 @@ async def test_a_dead_session_is_not_added_back() -> None:
     session.dead = True
     await app_module.handle_message(session, {"id": "1", "type": "no.such.type"})
     assert session not in app_module._SESSIONS
+
+
+async def test_unicast_any_error_keeps_a_live_window() -> None:
+    sock = FlakySocket()
+    session = app_module.Session(sock)  # type: ignore[arg-type]
+    session.ui_bus_ready = True
+    app_module._SESSIONS.add(session)
+    try:
+        assert await app_module.unicast_any({"type": "first"}) is False
+        assert session in app_module._SESSIONS
+        assert await app_module.unicast_any({"type": "second"}) is True
+        assert sock.sent == [{"type": "second"}]
+    finally:
+        app_module._SESSIONS.discard(session)
+
+
+async def test_unicast_host_error_keeps_the_host() -> None:
+    sock = FlakySocket()
+    session = app_module.Session(sock)  # type: ignore[arg-type]
+    session.host_authenticated = True
+    app_module._SESSIONS.add(session)
+    try:
+        assert await app_module.unicast_host({"type": "first"}) is False
+        assert session in app_module._SESSIONS
+        assert await app_module.unicast_host({"type": "second"}) is True
+        assert sock.sent == [{"type": "second"}]
+    finally:
+        app_module._SESSIONS.discard(session)

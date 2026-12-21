@@ -645,8 +645,11 @@ async def unicast_any(event: dict[str, Any]) -> bool:
         except Exception as err:  # noqa: BLE001
             # Same defensive net as broadcast(): try the next session rather
             # than failing the request outright.
+            # About this event, not the window (see _send_within_timeout):
+            # a live session stays reachable.
             log.warning("unicast send failed: %s", err)
-            _SESSIONS.discard(session)
+            if session.dead:
+                _SESSIONS.discard(session)
             continue
         if session.dead:
             # send_json marks a vanished peer dead instead of raising.
@@ -741,8 +744,11 @@ async def unicast_host(event: dict[str, Any]) -> bool:
         try:
             await session.send_json(event)
         except Exception as err:  # noqa: BLE001
+            # About this event, not the window (see _send_within_timeout):
+            # a live session stays reachable.
             log.warning("host unicast send failed: %s", err)
-            _SESSIONS.discard(session)
+            if session.dead:
+                _SESSIONS.discard(session)
             continue
         return not session.dead
     return False
