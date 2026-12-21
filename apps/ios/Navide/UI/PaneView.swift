@@ -9,6 +9,7 @@ private let dispatchReasons: [String: String] = [
     "rate_limited": "pane_reason_rate_limited",
     "busy": "pane_reason_busy",
     keyUnavailableReason: "pane_reason_key_unavailable",
+    e2eUnavailableReason: "pane_reason_e2e_unavailable",
 ]
 
 func sentStateText(_ m: SentMessage) -> String {

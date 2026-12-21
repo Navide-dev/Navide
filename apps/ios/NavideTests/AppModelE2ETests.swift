@@ -85,11 +85,37 @@ final class AppModelE2ETests: XCTestCase {
         XCTAssertEqual(answer.workspace, "navide")
         XCTAssertEqual(answer.paneName, "api")
 
-        // A roster without the key (stripped by the relay) keeps the pin.
+    }
+
+    func testAPinnedComputerWhoseRosterLosesItsKeyIsNotSentToAtAll() throws {
+        model.handle(roster(e2e: published()))
+        model.handle(.sealed(.prompt, try sealedPrompt(to: try store.loadOrCreateE2EKey())))
+        let prompt = try XCTUnwrap(model.prompts.first)
+        model.send(deviceId: "desk-1", pane: pane, text: "first", mode: .queue)
+        XCTAssertEqual(transport.dispatches.count, 1)
+
+        // The roster no longer carries the key (an older relay, or one that strips it).
         model.handle(roster(e2e: nil))
-        XCTAssertEqual(storedDesktop()?.isE2EPinned, true)
-        XCTAssertTrue(model.e2eOld.isEmpty)
-        model.send(deviceId: "desk-1", pane: pane, text: "again", mode: .queue)
+        XCTAssertEqual(storedDesktop()?.isE2EPinned, true, "the pin stays")
+        XCTAssertEqual(storedDesktop()?.desktopEncKey, desktopKey.encKey)
+        XCTAssertTrue(model.e2eOld.isEmpty, "never shown as an older computer")
+        XCTAssertTrue(model.e2eBlocked("desk-1"))
+        model.send(deviceId: "desk-1", pane: pane, text: "second", mode: .queue)
+        XCTAssertEqual(transport.dispatches.count, 1, "nothing sent, sealed or in the clear")
+        XCTAssertEqual(model.sent.first?.state, .failed)
+        XCTAssertEqual(model.sent.first?.reason, e2eUnavailableReason)
+        model.answer(prompt, .option("1"))
+        XCTAssertTrue(transport.answers.isEmpty)
+        XCTAssertEqual(model.answers[prompt.promptId]?.reason, e2eUnavailableReason)
+        // A stale-key resend is not sent either.
+        model.handle(.dispatch(msgKey: try XCTUnwrap(transport.dispatches.first?.msgKey), state: .rejected, reason: e2eStaleKeyReason))
+        XCTAssertEqual(transport.dispatches.count, 1)
+
+        // The key is back: sealed again.
+        model.handle(roster(e2e: published()))
+        XCTAssertFalse(model.e2eBlocked("desk-1"))
+        model.send(deviceId: "desk-1", pane: pane, text: "third", mode: .queue)
+        XCTAssertEqual(transport.dispatches.count, 2)
         XCTAssertEqual(transport.dispatches.last?.encKey, desktopKey.encKey)
     }
 

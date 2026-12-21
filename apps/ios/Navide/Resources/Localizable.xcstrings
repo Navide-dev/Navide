@@ -8533,6 +8533,77 @@
         }
       }
     },
+    "pane_reason_e2e_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "kann gerade nicht verschlüsselt gesendet werden; versuchen Sie es später erneut"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "can’t be sent securely right now; try again later"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ahora no se puede enviar cifrado; inténtalo más tarde"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "impossible d’envoyer de façon chiffrée pour le moment ; réessayez plus tard"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今は暗号化して送信できません。しばらくしてからもう一度お試しください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금은 암호화해서 보낼 수 없어요. 잠시 후 다시 시도해 주세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "não é possível enviar com criptografia agora; tente mais tarde"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "сейчас нельзя отправить в зашифрованном виде; попробуйте позже"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hiện chưa thể gửi có mã hóa; hãy thử lại sau"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前无法加密发送，请稍后再试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前無法加密傳送，請稍後再試"
+          }
+        }
+      }
+    },
     "pane_reason_key_unavailable": {
       "extractionState": "manual",
       "localizations": {

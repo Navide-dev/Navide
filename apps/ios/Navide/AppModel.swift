@@ -112,6 +112,8 @@ final class AppModel {
     @ObservationIgnored private var staleResent = Set<String>()
     /// The answers sent this session, by promptId, to send one again after an e2e_stale_key.
     @ObservationIgnored private var answerRequests: [String: AnswerRequest] = [:]
+    /// Whether each computer's latest roster carried its E2E key, by deviceId (absent: no roster yet).
+    @ObservationIgnored private var rosterHasE2E: [String: Bool] = [:]
     @ObservationIgnored private var unsubscribe: (() -> Void)?
     /// The agent widget sync over this connection, while paired.
     @ObservationIgnored private(set) var widgetLink: AgentWidgetLink?
@@ -831,6 +833,12 @@ final class AppModel {
         pairedDesktop(deviceId).flatMap { $0.isE2EPinned ? $0.desktopEncKey : nil }
     }
 
+    /// A pinned computer whose roster no longer carries its E2E key (a relay that cannot carry sealed
+    /// frames): nothing is sent to it, sealed or in the clear, until the key is back. The pin stays.
+    func e2eBlocked(_ deviceId: String) -> Bool {
+        (pairedDesktop(deviceId)?.isE2EPinned ?? false) && rosterHasE2E[deviceId] == false
+    }
+
     /// Computers reached in the clear: online, new enough, and with no verified E2E key.
     var e2eOld: Set<String> {
         Set(roster.filter { !$0.needsUpdate && !$0.offline && !(pairedDesktop($0.deviceId)?.isE2EPinned ?? false) }.map(\.deviceId))
@@ -841,6 +849,9 @@ final class AppModel {
     private func takeEncKeys(_ desktops: [DesktopRoster], from phoneId: String) {
         guard let i = pairings.firstIndex(where: { $0.phoneId == phoneId }) else { return }
         let c = pairings[i]
+        for d in c.desktops {
+            if let entry = desktops.first(where: { $0.deviceId == d.deviceId }) { rosterHasE2E[d.deviceId] = entry.e2e != nil }
+        }
         var changed = false
         let updated = c.desktops.map { d -> PairedDesktop in
             guard let entry = desktops.first(where: { $0.deviceId == d.deviceId }), let next = d.taking(entry.e2e) else { return d }
@@ -894,7 +905,7 @@ final class AppModel {
     private func resendAfterStaleKey(msgKey: String) -> Bool {
         guard !staleResent.contains("m:" + msgKey), let m = sent.first(where: { $0.msgKey == msgKey }) else { return false }
         let parts = m.paneKey.split(separator: "\u{0}", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 3, let encKey = pinnedEncKey(parts[0]), let keys = try? phoneKeys() else { return false }
+        guard parts.count == 3, !e2eBlocked(parts[0]), let encKey = pinnedEncKey(parts[0]), let keys = try? phoneKeys() else { return false }
         staleResent.insert("m:" + msgKey)
         link(for: parts[0]).dispatch(DispatchRequest(msgKey: msgKey, deviceId: parts[0], workspace: parts[1], paneName: parts[2],
                                                      text: m.text, mode: m.mode, encKey: encKey), keys: keys)
@@ -903,7 +914,7 @@ final class AppModel {
 
     /// The same for an answer: once more under the same promptId.
     private func resendAfterStaleKey(promptId: String) -> Bool {
-        guard !staleResent.contains("a:" + promptId), var r = answerRequests[promptId], let encKey = pinnedEncKey(r.deviceId),
+        guard !staleResent.contains("a:" + promptId), var r = answerRequests[promptId], !e2eBlocked(r.deviceId), let encKey = pinnedEncKey(r.deviceId),
               let keys = try? phoneKeys() else { return false }
         staleResent.insert("a:" + promptId)
         r.encKey = encKey
@@ -917,6 +928,10 @@ final class AppModel {
         saveConversation()
         if tooOld.contains(deviceId) {
             handle(.dispatch(msgKey: msgKey, state: .failed, reason: desktopTooOldReason))
+            return
+        }
+        if e2eBlocked(deviceId) {
+            handle(.dispatch(msgKey: msgKey, state: .failed, reason: e2eUnavailableReason))
             return
         }
         guard let keys = try? phoneKeys() else {
@@ -933,6 +948,10 @@ final class AppModel {
     func answer(_ prompt: Prompt, _ choice: AnswerChoice) {
         if tooOld.contains(prompt.deviceId) {
             answers[prompt.promptId] = AnswerStatus(state: .failed, reason: desktopTooOldReason)
+            return
+        }
+        if e2eBlocked(prompt.deviceId) {
+            answers[prompt.promptId] = AnswerStatus(state: .failed, reason: e2eUnavailableReason)
             return
         }
         guard let keys = try? phoneKeys() else {

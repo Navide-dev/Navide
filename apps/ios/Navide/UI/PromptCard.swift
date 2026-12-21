@@ -10,6 +10,7 @@ private let answerReasons: [String: String] = [
     "replay": "pane_reason_replay",
     "bad_signature": "pane_reason_bad_signature",
     "rate_limited": "pane_reason_rate_limited",
+    e2eUnavailableReason: "pane_reason_e2e_unavailable",
 ]
 
 /// What became of an answer, with the reason when the phone knows how to say it.

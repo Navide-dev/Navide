@@ -145,6 +145,9 @@ func plainFrameAllowed(from desktop: PairedDesktop?) -> Bool { !(desktop?.isE2EP
 /// (spec 2.6): the relay can forge it, so never more than once, and the computer runs it once.
 let e2eStaleKeyReason = E2EFailure.staleKey.rawValue
 
+/// The phone-side reason when a pinned computer cannot be reached sealed right now (nothing was sent).
+let e2eUnavailableReason = "e2e_unavailable"
+
 /// How long a sealed reply's id is remembered, and the oldest `at` taken (spec 2.6).
 let e2eReplyWindowMs: Int64 = 24 * 60 * 60 * 1000
 
