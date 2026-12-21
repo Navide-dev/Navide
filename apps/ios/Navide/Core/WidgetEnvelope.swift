@@ -577,9 +577,9 @@ final class AgentWidgetSync {
             }
             if let reqId, keyRequests[reqId] != nil {
                 if leftOut != nil {
-                    // Only "none" or a refusal is that computer's answer; anything else (offline,
-                    // rate limited) waits out the 60 seconds.
-                    guard ["not_found", "refused", "forbidden"].contains(code ?? "") else { return [] }
+                    // Only "none" or a request it cannot answer is that computer's answer; offline or
+                    // rate limited waits out the 60 seconds.
+                    guard code == "not_found" || code == "bad_request" else { return [] }
                     keyRequests.removeValue(forKey: reqId)
                     // Every pinned computer asked answered without a grant it could take.
                     if keyRequests.isEmpty {

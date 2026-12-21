@@ -788,7 +788,20 @@ final class WidgetEnvelopeTests: XCTestCase {
         XCTAssertEqual(s.ke, 1)
     }
 
-    func testWhileWaitingOnlyNoneOrARefusalCountsAsAnAnswerAndCatchUpGoesOn() throws {
+    func testWhileWaitingABadRequestCountsAsAnAnswer() throws {
+        let s = sync(key: heldKey)
+        var committer = computer.rotated()
+        committer.deviceId = "dev-9"
+        committer.seed = randomBytes(32)
+        committer.accountSeed = randomBytes(32)
+        let asks = s.handle(committer.grant(reqId: "rotate:2", xpub: xpub, phoneId: "phone-1", certify: true))
+        XCTAssertTrue(s.handle(["type": "error", "code": "rate_limited", "reqId": str(asks[0]["reqId"])!]).isEmpty)
+        XCTAssertFalse(s.store.needsAnotherComputer())
+        _ = s.handle(["type": "error", "code": "bad_request", "reqId": str(asks[0]["reqId"])!])
+        XCTAssertTrue(s.store.needsAnotherComputer())
+    }
+
+    func testWhileWaitingOnlyNoneOrABadRequestCountsAsAnAnswerAndCatchUpGoesOn() throws {
         var clock: Int64 = 1_797_000_000_000
         let s = sync(key: heldKey, now: { clock })
         var committer = computer.rotated()
