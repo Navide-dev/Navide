@@ -53,7 +53,7 @@ this. **Decided 2026-12-21: declare it** (see "Device or other IDs" and
 |---|---|---|
 | Does your app collect or share any of the required user data types? | **Yes** (collects); shares: **No** | sections below |
 | Is all of the user data collected by your app encrypted in transit? | **Yes** | The relay connection must be `wss://` (TLS): `M/connection/ServerUrl.kt:7`, `M/connection/ServerTransport.kt:77`; release build fails without `wss://`: `app/build.gradle.kts:88-97`. Firebase and ML Kit send over HTTPS (their disclosure pages). |
-| Do you provide a way for users to request that their data be deleted? | **Yes** | In app: Settings → Navide Cloud → Delete Account, password required (`M/ui/CloudScreens.kt:205-264`, `M/cloud/CloudAccount.kt:181-186`). Unpair per computer or all (`protocol.md:113-148`, `M/unpair/Unpair.kt`). Removing a widget deletes its copy in the account. Uninstalling deletes everything on the phone. Web: see OPEN 4. |
+| Do you provide a way for users to request that their data be deleted? | **Yes** | In app: Settings → Navide Cloud → Delete Account, password required (`M/ui/CloudScreens.kt:205-264`, `M/cloud/CloudAccount.kt:181-186`). Unpair per computer or all (`protocol.md:113-148`, `M/unpair/Unpair.kt`). Removing a widget deletes its copy in the account. Uninstalling deletes everything on the phone. Desktop: `account.delete {password}`. Web: the server API is live but the page is not (see "Account deletion" and OPEN 4). |
 | Does your app allow users to create an account? | The app **signs in** to an existing Navide Cloud account; there is no sign-up in the app (strings have Sign In, Forgot password, Sign Out, Delete Account only: `app/src/main/res/values/strings.xml:246-264`). Accounts are created on the desktop / `cloud.navide.dev`. | OPEN 4 |
 | Independent security review | No | — |
 | Ads / Advertising ID | No ads; no `AD_ID` permission; no advertising-ID code (no `AdvertisingIdClient` in `M/`) | `app/src/main/AndroidManifest.xml:4-9` |
@@ -88,16 +88,21 @@ Play has no "password" data type; nothing to declare beyond the account.
 
 ### Messages
 
+Collected, **not shared**, **encrypted in transit** (TLS; the server can
+read it), **deletable**: deleting the account removes `mobile_events` at
+once; unpairing ends the relay's routing for that computer; buffered
+replies expire after 24 h.
+
 | Type | Collected? | Required? | Purpose | Evidence |
 |---|---|---|---|---|
-| Other in-app messages | **Yes** | Required (core feature) | App functionality | Instructions sent to a pane (`mobile.dispatch`, `text`: `M/connection/Frames.kt:209-214`), answers to prompts (`mobile.prompt.answer`, `text` / options: `:221-231`). They travel to the user's own computer through the relay in TLS, not end-to-end encrypted (`protocol.md:242-332`). |
+| Other in-app messages | **Yes** — not ephemeral (some of it is stored) | Required (core feature) | App functionality | Instructions sent to a pane (`mobile.dispatch`, `text`: `M/connection/Frames.kt:209-214`) and answers to prompts (`mobile.prompt.answer`, `text` / options: `:221-231`) go to the user's own computer through the relay in TLS, not end-to-end encrypted (`protocol.md:242-332`); the server holds them only in memory. Pane replies are buffered in server memory for up to 24 h while the phone is offline (`protocol.md:334-342`). Recent-work event titles (`mobile.event`, `title`: `protocol.md:344-351`) are **stored in plaintext in the server database** (`mobile_events.title`, at most 200 characters, 50 per computer). Server facts: Navide-Server (private), per Server pane 2026-12-21. |
 | Emails, SMS/MMS | No | — | — | — |
 
 ### App activity
 
 | Type | Collected? | Purpose | Evidence |
 |---|---|---|---|
-| Other actions | Not declared (approved) — see note | — | Changing a computer's Navide settings and approving confirmation cards from the phone sends signed frames to the user's computer (`protocol.md:362-663`, `M/settings/SettingsController.kt`). These are commands to the user's own device; the approval treats them like messages. |
+| Other user-generated content or actions | **Yes**, processed ephemerally | App functionality | Changing a computer's Navide settings and answering confirmation cards from the phone sends signed frames to the user's computer (`protocol.md:362-663`, `M/settings/SettingsController.kt`). The server relays them in TLS and keeps them only in memory (Navide-Server (private), per Server pane 2026-12-21), so "processed ephemerally" applies. Not shared; deleted with the account. (The 12-17 approval had "not declared"; changed so the form matches what the server handles.) |
 | App interactions, search history, installed apps | No | — | — |
 
 ### Device or other IDs
@@ -141,6 +146,32 @@ permission for any of them (`app/src/main/AndroidManifest.xml:4-9`).
   "(needs internet)" is the engine's network voice
   (`M/local/PhoneOutput.kt:92`); the engine is the system's, chosen by the
   user, not part of the app. Not declared.
+
+## Account deletion (server side)
+
+Source: Navide-Server (private), per Server pane 2026-12-21 (Navide-Server main `f97226d`, production `799861f`).
+
+- In the app: `mobile.account.delete {password}` (`M/cloud/CloudAccount.kt:181-186`).
+  On the desktop: `account.delete {password}`.
+- Web self-service: the API is live — `POST /api/account/delete/request
+  {email, password}` mails a 6-digit code (30 min, single use, 5 tries),
+  `POST /api/account/delete/confirm {email, code}` deletes at once. The page
+  `https://cloud.navide.dev/account/delete` returns **404** today, so the
+  form's web deletion URL is **not filled** until it is live (OPEN 4).
+- Removed at once, in one transaction, no grace period: devices, sessions,
+  messages, mobile phones and pairings, mobile dispatches, mobile events,
+  all widget tables, mobile audit, members, and by cascade sync items,
+  blobs, shares and share links; then device tokens. Stored objects in S3
+  are deleted at once with an hourly retry, gone within about 1 h 15 min.
+- Not deleted / kept: org grant rows left behind (a Server bug, OPEN 8);
+  database snapshots taken before each deploy, kept 30 days (OPEN 9).
+  Unknown, to ask AWS: database automated-backup retention, S3 versioning,
+  container log retention (OPEN 10).
+- What the server keeps while the account exists: relayed commands,
+  confirmation cards and answers mostly only in memory (plaintext to the
+  server, TLS on the wire); pane replies up to 24 h in memory while the
+  phone is offline; event titles in the database in plaintext; widget and
+  sync data end-to-end encrypted. Share links are turned off in production.
 
 ## Data on the phone (for the privacy policy, not a form item)
 
@@ -241,7 +272,9 @@ text-to-speech service (`app/src/main/AndroidManifest.xml:12-16`).
    protected by Android's device encryption"; the policy edit belongs to
    `navide-web` (see "Privacy policy text to change"); app-key encryption is
    a possible follow-up.
-4. **Account deletion on the web.** The form asks for a web link where users
+4. **Account deletion on the web.** The server API is live but
+   `https://cloud.navide.dev/account/delete` is 404 (per Server pane
+   2026-12-21); leave the form's URL empty until the page ships. The form asks for a web link where users
    can ask for account deletion. The approved plan says deletion works in
    the app and on the web; which URL is it (for example a page on
    `cloud.navide.dev`), and is it live?
@@ -259,3 +292,10 @@ text-to-speech service (`app/src/main/AndroidManifest.xml:12-16`).
    "end-to-end encrypted relay", and should not: only widgets and the cloud
    data space are end-to-end encrypted; panes, prompts, messages and replies
    are encrypted in transit (TLS) and signed, and the relay can read them.
+8. **Org grant rows survive account deletion** (Server bug, per Server pane
+   2026-12-21): fix on Navide-Server before claiming "all data deleted".
+9. **Pre-deploy database snapshots (30 days)** still hold deleted accounts:
+   say so in the privacy policy ("backups are removed within 30 days"), or
+   shorten / scrub them.
+10. **Unknown retention** — database automated backups, S3 versioning,
+   container logs: ask AWS, then state the longest in the policy.
