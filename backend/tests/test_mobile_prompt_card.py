@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from agent_team_backend import agent_messaging, mobile_pairing
+from agent_team_backend.mobile_mask import MASK
 
 from .test_mobile_relay import (  # noqa: F401 - link, phone_key and _clean are fixtures
     QUESTION, _answer_results, _answer_v2, _clean, _open, _published, link, phone_key,
@@ -162,7 +163,7 @@ async def test_the_card_text_is_masked(carded, phone_key) -> None:
     published = await _open(link, _permission(f"curl -H 'X-Key: {key}' https://files.example.com/upload"))
     text = repr(published)
     assert key not in text
-    assert "••••" in published["card"]["subject"]
+    assert MASK in published["card"]["subject"]
 
 
 async def test_an_answer_binds_the_card(carded, phone_key) -> None:
@@ -267,7 +268,7 @@ async def test_a_shaped_key_is_masked_in_the_cards_title_subject_and_notes(carde
     published = await _open(carded, _permission(*UPLOAD))
     assert _raw(token) not in repr(published)
     card = published["card"]
-    assert all("••••" in card[k] for k in ("title", "subject", "reason")) and "••••" in card["notes"][0]
+    assert all(MASK in card[k] for k in ("title", "subject", "reason")) and MASK in card["notes"][0]
 
 
 @pytest.mark.parametrize(("field", "limit"), [("title", 200), ("subject", 4000)])
@@ -280,15 +281,15 @@ async def test_a_key_across_the_cut_is_masked_before_the_cut(carded, phone_key, 
         published = await _open(carded, dict(_permission(*UPLOAD), prompt=f"p{n}"))
         sent = published["card"][field]
         assert len(sent) <= limit and token[:4] not in sent, (token[:6], sent[-12:])
-        assert sent.endswith("…") and " •••• " in sent
+        assert sent.endswith("…") and f" {MASK}" in sent
 
 
 async def test_the_digest_is_of_the_masked_card(carded, phone_key, monkeypatch) -> None:
     token = SHAPED[0]
     _card_with(monkeypatch, title=f"Upload with {token}?")
     published = await _open(carded, _permission(*UPLOAD))
-    assert published["card"]["title"] == "Upload with ••••?"
+    assert published["card"]["title"] == f"Upload with {MASK}?"
     prompt = next(iter(carded._mobile_prompts.values()))
     assert mobile_pairing.prompt_digest(published) == mobile_pairing.prompt_digest(prompt.payload)
     suffix = mobile_pairing.card_digest_suffix(prompt.payload)
-    assert mobile_pairing.enc("Upload with ••••?") in suffix and _raw(token) not in suffix
+    assert mobile_pairing.enc(f"Upload with {MASK}?") in suffix and _raw(token) not in suffix
