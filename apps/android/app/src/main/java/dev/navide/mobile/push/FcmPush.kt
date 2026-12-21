@@ -72,7 +72,7 @@ class NavideMessagingService : FirebaseMessagingService() {
         // The switches above apply to one that arrives here too (the app is in the foreground). One that
         // arrives while the app is in the background is shown by the system itself and cannot be filtered.
         val text = inPickedLanguage()
-        showNotification(pushTitle(text, m), pushBody(text, m), pushRoute(data), pushNotificationId(data), silent = !prefs.sound && !prefs.vibration)
+        showNotification(pushTitle({ id, pane -> if (pane == null) text.getString(id) else text.getString(id, pane) }, m), pushBody(text::getString, m), pushRoute(data), pushNotificationId(data), silent = !prefs.sound && !prefs.vibration)
     }
 
     private fun showNotification(title: String, body: String?, route: String, id: Int, silent: Boolean) {
@@ -101,24 +101,41 @@ class NavideMessagingService : FirebaseMessagingService() {
     }
 }
 
-private fun pushTitle(c: Context, m: PushMessage): String = when (m) {
-    is PushMessage.Pane -> c.getString(
-        when (m.kind) {
-            PaneEventKind.Done -> R.string.notifications_done
-            PaneEventKind.Approval -> R.string.notifications_approval
-            PaneEventKind.Question -> R.string.notifications_question
-        },
-        m.paneName,
-    )
-    is PushMessage.Reply -> c.getString(R.string.push_reply, m.paneName)
-    is PushMessage.Dispatch -> m.paneName
-    is PushMessage.Confirm -> c.getString(R.string.push_confirm)
+/**
+ * The notification's title, from the push data only: the pane name with the kind. A push
+ * that names no pane gets the kind alone; the workspace name is never shown.
+ * [str] formats a string resource with the pane name, or without one when null.
+ */
+internal fun pushTitle(str: (Int, String?) -> String, m: PushMessage): String = when (m) {
+    is PushMessage.Pane -> if (m.paneName.isEmpty()) {
+        str(
+            when (m.kind) {
+                PaneEventKind.Done -> R.string.settings_local_notify_finished
+                PaneEventKind.Approval -> R.string.panes_needsApproval
+                PaneEventKind.Question -> R.string.panes_hasQuestion
+            },
+            null,
+        )
+    } else {
+        str(
+            when (m.kind) {
+                PaneEventKind.Done -> R.string.notifications_done
+                PaneEventKind.Approval -> R.string.notifications_approval
+                PaneEventKind.Question -> R.string.notifications_question
+            },
+            m.paneName,
+        )
+    }
+    is PushMessage.Reply -> if (m.paneName.isEmpty()) str(R.string.pane_sentTitle, null) else str(R.string.push_reply, m.paneName)
+    is PushMessage.Dispatch -> m.paneName.ifEmpty { str(R.string.app_name, null) }
+    is PushMessage.Confirm -> str(R.string.push_confirm, null)
 }
 
-private fun pushBody(c: Context, m: PushMessage): String? = when (m) {
-    is PushMessage.Pane -> m.workspace.ifEmpty { null }
-    is PushMessage.Reply -> m.workspace.ifEmpty { null }
-    is PushMessage.Dispatch -> m.state?.let { c.getString(dispatchLabel(it)) }
+/** The notification's second line: only a sent message's state. The pane name and kind are the title; no workspace. */
+internal fun pushBody(label: (Int) -> String, m: PushMessage): String? = when (m) {
+    is PushMessage.Pane -> null
+    is PushMessage.Reply -> null
+    is PushMessage.Dispatch -> m.state?.let { label(dispatchLabel(it)) }
     is PushMessage.Confirm -> null
 }
 

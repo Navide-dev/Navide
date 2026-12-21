@@ -9,12 +9,14 @@ import dev.navide.mobile.push.PushTokens
 import dev.navide.mobile.push.needsNotificationPermission
 import dev.navide.mobile.push.notificationsNote
 import dev.navide.mobile.push.pushUsable
+import dev.navide.mobile.push.pushBody
 import dev.navide.mobile.push.pushKinds
 import dev.navide.mobile.push.pushLocale
 import dev.navide.mobile.push.pushMessage
 import dev.navide.mobile.push.pushNotificationId
 import dev.navide.mobile.push.pushNotifies
 import dev.navide.mobile.push.pushRoute
+import dev.navide.mobile.push.pushTitle
 import dev.navide.mobile.push.pushTransportFor
 import dev.navide.mobile.push.turnedNotificationOn
 import dev.navide.mobile.widgets.NoWidgetPush
@@ -188,5 +190,36 @@ class PushTest {
         registration.start()
         assertEquals(token, sent[1]["pushToken"]!!.jsonPrimitive.content)
         assertEquals(listOf("awaiting", "dispatch", "reply", "confirm", "widgets"), sent[1]["kinds"]!!.jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test
+    fun notificationShowsNoWorkspace() {
+        val label: (Int) -> String = { "label-$it" }
+        val ws = "secret-client-project"
+        assertEquals(null, pushBody(label, PushMessage.Pane(PaneEventKind.Approval, "lead", ws)))
+        assertEquals(null, pushBody(label, PushMessage.Pane(PaneEventKind.Done, "lead", ws)))
+        assertEquals(null, pushBody(label, PushMessage.Reply("lead", ws)))
+        assertEquals(null, pushBody(label, PushMessage.Confirm("computer-1")))
+        assertEquals("label-${R.string.pane_state_delivered}", pushBody(label, PushMessage.Dispatch("lead", ws, DispatchState.Delivered)))
+        assertEquals(null, pushBody(label, PushMessage.Dispatch("lead", ws, null)))
+    }
+
+    @Test
+    fun titleNamesThePaneOrOnlyTheKind() {
+        val str: (Int, String?) -> String = { id, pane -> if (pane == null) "s$id" else "s$id($pane)" }
+        val ws = "secret-client-project"
+        assertEquals("s${R.string.notifications_approval}(lead)", pushTitle(str, PushMessage.Pane(PaneEventKind.Approval, "lead", ws)))
+        assertEquals("s${R.string.push_reply}(lead)", pushTitle(str, PushMessage.Reply("lead", ws)))
+        assertEquals("lead", pushTitle(str, PushMessage.Dispatch("lead", ws, DispatchState.Delivered)))
+        // No pane name: the kind alone, never the workspace (the relay's own title may fall back to it).
+        assertEquals("s${R.string.panes_needsApproval}", pushTitle(str, PushMessage.Pane(PaneEventKind.Approval, "", ws)))
+        assertEquals("s${R.string.panes_hasQuestion}", pushTitle(str, PushMessage.Pane(PaneEventKind.Question, "", ws)))
+        assertEquals("s${R.string.settings_local_notify_finished}", pushTitle(str, PushMessage.Pane(PaneEventKind.Done, "", ws)))
+        assertEquals("s${R.string.pane_sentTitle}", pushTitle(str, PushMessage.Reply("", ws)))
+        assertEquals("s${R.string.app_name}", pushTitle(str, PushMessage.Dispatch("", ws, null)))
+        val data = mapOf("kind" to "awaiting", "awaitingKind" to "approval", "deviceId" to "c1", "workspace" to ws, "paneName" to "")
+        val m = pushMessage(data)!!
+        assertFalse(pushTitle(str, m).contains(ws))
+        assertEquals(null, pushBody({ "x" }, m))
     }
 }
