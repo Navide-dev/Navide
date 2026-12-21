@@ -179,5 +179,7 @@ final class PermissionCardTests: XCTestCase {
         XCTAssertEqual(straddle.shown, "echo a ; rm\n-rf ~ ; echo b")
         XCTAssertEqual(straddle.others, ["Run this?", "OK"])
         XCTAssertNil(commandSplit("echo a", subject: "rm"))
+        // Each place it appears counts (shared vector).
+        XCTAssertEqual(commandSplit("rm -rf ~\nrm -rf ~", subject: "rm -rf ~")?.shown, "rm -rf ~\nrm -rf ~")
     }
 }

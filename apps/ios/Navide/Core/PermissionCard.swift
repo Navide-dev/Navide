@@ -134,8 +134,8 @@ func subjectMatches(_ subject: String?, body: String) -> Bool {
 
 /// The card's command block and the CLI's other lines, both from the body itself: the subject
 /// only says where the command is, so what shows is what runs, line by line. The subject is
-/// found in the normalized body (as `subjectMatches` does) and every body line that overlaps
-/// it shows in full, so no part of a line the command touches can fold. Only lines outside it
+/// found in the normalized body (as `subjectMatches` does), at every place it appears, and
+/// every body line that overlaps one shows in full, so no part of a line the command touches can fold. Only lines outside it
 /// fold under "Show full command". nil when the subject is not in the body.
 struct CommandSplit: Equatable {
     let shown: String
@@ -158,10 +158,16 @@ func commandSplit(_ body: String, subject: String) -> CommandSplit? {
         joined += n
         spans.append((i, start, joined.utf16.count))
     }
-    guard let r = joined.range(of: s) else { return nil }
-    let lo = joined.utf16.distance(from: joined.startIndex, to: r.lowerBound)
-    let hi = joined.utf16.distance(from: joined.startIndex, to: r.upperBound)
-    let inCommand = Set(spans.filter { $0.start < hi && $0.end > lo }.map(\.line))
+    // Every place the subject appears counts (overlapping ones too): better a line too many.
+    var inCommand = Set<Int>()
+    var from = joined.startIndex
+    while from < joined.endIndex, let r = joined.range(of: s, range: from..<joined.endIndex) {
+        let lo = joined.utf16.distance(from: joined.startIndex, to: r.lowerBound)
+        let hi = joined.utf16.distance(from: joined.startIndex, to: r.upperBound)
+        inCommand.formUnion(spans.filter { $0.start < hi && $0.end > lo }.map(\.line))
+        from = joined.index(after: r.lowerBound)
+    }
+    guard !inCommand.isEmpty else { return nil }
     let strip: (Character) -> Bool = { $0.isWhitespace || isBoxDrawing($0) }
     var command: [String] = [], others: [String] = []
     for span in spans {
