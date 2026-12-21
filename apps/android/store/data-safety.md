@@ -240,12 +240,27 @@ policy could say "all encrypted" again.
 
 ## Push notifications through Google
 
-Push goes through Firebase Cloud Messaging (Google as service provider; not
-"sharing"). The Android app has no Expo code; see open question 11. The push data is **not end-to-end encrypted**: it carries the
+**Push provider: Expo (exp.host) or none today; direct FCM later — pending
+AWS / commander.** Production Navide-Server sends push either through Expo
+or not at all (default `NAVIDE_PUSH_PROVIDER=none`; the production value is
+being asked from AWS). A direct-FCM branch (`feat/push-fcm`, `081a9e3`) is
+not merged; once live, push goes Server → FCM without Expo. Either way the
+provider is a service provider, not "sharing". The Android app itself has
+no Expo code; see open question 11.
+
+Payload the Server sends (Navide-Server (private), per Server pane
+2026-12-21): push token; `title` = pane name, falling back to the
+**workspace name** when there is no pane name; a fixed-string body; `data`
+= `kind`, the computer's `deviceId`, `workspace`, `paneName`, plus an event
+field. No pane output, prompt text or message content. The phone builds its
+own text from `data` and never shows the workspace (branch
+`fix/android-push-no-workspace-0259`); the Server's title fallback to the
+workspace name should be dropped too, and `data.workspace` still reaches
+the provider in the clear. The push data is **not end-to-end encrypted**: it carries the
 computer id, workspace name, pane name and the kind of event in the clear
 (`protocol.md:353-360`), and the notification shows the workspace name as
 its second line (`M/push/FcmPush.kt:118-120`). The pane name and workspace
-pass through Google in plain text. Decided 2026-12-21: the notification shows the pane name and kind only (branch `fix/android-push-no-workspace-0259`); payload encryption is under evaluation (open question 5).
+pass through Google in plain text. Decided 2026-12-21: the notification shows the pane name and kind only (branch `fix/android-push-no-workspace-0259`); the payload stays as is, without further encryption (open question 5).
 
 A store build has push only when built with `google-services.json`
 (`app/build.gradle.kts:19-31`); see `README.md`.
@@ -288,8 +303,10 @@ text-to-speech service (`app/src/main/AndroidManifest.xml:12-16`).
    said push content is end-to-end encrypted and notifications show only the
    pane name and kind. Decided 2026-12-21: notifications show the pane name
    and kind only (workspace line removed on `fix/android-push-no-workspace-0259`);
-   encrypting the push payload itself is being evaluated. Until it ships,
-   the pane and workspace names still pass through FCM in the clear.
+   the commander confirmed push carries only the pane name and fixed
+   text, so the payload is not encrypted further. The provider still sees
+   the pane name and `data.workspace`; the Server's title fallback to the
+   workspace name should be dropped (Server side).
 6. **App access for Play review.** The release build has no demo computer,
    so reviewers see only the pairing screen. Provide reviewer instructions
    with a test desktop, or allow the demo computer in release builds?
