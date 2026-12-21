@@ -164,11 +164,20 @@ class PermissionCardTest {
     // The command: the subject (the whole command block) always shown, only the body's other lines behind "Show full command".
 
     @Test
-    fun subjectIsShownWholeAndOnlyTheOtherLinesFold() {
+    fun claudeDescriptionLineIsPartOfTheSubjectAndNeverFolds() {
+        // Claude: the subject keeps every content line of the dialog, the description included, so a last
+        // command line dressed up as a description can never drop off the card.
         val body = "\u256d\u2500\u2500\u2500\u256e\n\u2502 Bash command \u2502\n\u2502   cd /tmp && \u2502\n\u2502   rm -rf build \u2502\n\u2502   Clean up the build folder \u2502\n\u2570\u2500\u2500\u2500\u256f"
-        val p = commandPreview(body, "cd /tmp &&\nrm -rf build")
-        assertEquals("cd /tmp &&\nrm -rf build", p.first)
-        assertEquals("\u2502 Bash command \u2502\n\u2502   Clean up the build folder \u2502", p.rest)
+        val p = commandPreview(body, "cd /tmp &&\nrm -rf build\nClean up the build folder")
+        assertEquals("cd /tmp &&\nrm -rf build\nClean up the build folder", p.first)
+        assertEquals("\u2502 Bash command \u2502", p.rest)
+    }
+
+    @Test
+    fun codexReasonLineIsTheOneThatFolds() {
+        val p = commandPreview("curl -X POST https://example.com/upload\nReason: send the report", "curl -X POST https://example.com/upload")
+        assertEquals("curl -X POST https://example.com/upload", p.first)
+        assertEquals("Reason: send the report", p.rest)
         assertTrue(p.expandable)
     }
 
