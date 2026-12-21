@@ -44,7 +44,8 @@ identifier, and performance metrics and error codes "for diagnostics and
 usage analytics", over HTTPS, not shared with third parties (ML Kit "Data
 disclosure", developers.google.com/ml-kit/android-data-disclosure, read
 2026-12-21). The approved answer said "no analytics SDK" and did not cover
-this. **OPEN 1.**
+this. **Decided 2026-12-21: declare it** (see "Device or other IDs" and
+"App info and performance").
 
 ## Overview questions
 
@@ -72,9 +73,14 @@ sold or shared with third parties.
 | User IDs | **Yes** | Optional (same) | App functionality, Account management | account token issued at sign-in and sent as `accountToken` in `mobile.hello` (`M/cloud/CloudAccount.kt:99-104`, `protocol.md:1090-1100`) |
 | Name, address, phone, race, etc. | No | — | — | The account's display name is received from the server, not entered on the phone (`M/cloud/CloudAccount.kt:137-141`) |
 
-The approved answer listed email and user IDs as "required". In the code
-both are needed only for signing in, and the app works without signing in
-(pairing alone); "optional" is the accurate answer. **OPEN 2.**
+**Decided 2026-12-21: both "optional".** Evidence: they are sent only by
+the Navide Cloud sign-in (`M/cloud/CloudAccount.kt:126-127`), which the
+user starts from Settings → Navide Cloud; pairing sends no email or account
+(`M/connection/ServerTransport.kt:180-201`), and "dispatch, prompts, events
+and the roster need only the pairing credential" (`protocol.md:1102-1107`).
+Without signing in the app still pairs, shows panes, notifies and answers;
+only agent widgets need the account. (The 12-17 approval had said
+"required".)
 
 The password is sent to sign in and to delete the account
 (`M/cloud/CloudAccount.kt:127,184`) and is never stored on the phone.
@@ -98,7 +104,8 @@ Play has no "password" data type; nothing to declare beyond the account.
 
 | Type | Collected? | Required? | Purpose | Evidence |
 |---|---|---|---|---|
-| Device or other IDs | **Yes** | Required | App functionality | Phone public key and nonce at pairing (`M/connection/ServerTransport.kt:199`); `phoneId` / pairing id issued at approval (`protocol.md:47-58`); FCM push token in `mobile.push.register` (`M/widgets/WidgetPush.kt:56-63`, `M/push/FcmPush.kt:40-52`); Firebase installation ID created by the Firebase SDK (Firebase "Play data disclosure"). ML Kit's per-installation identifier: OPEN 1. |
+| Device or other IDs | **Yes** | Required | App functionality | Phone public key and nonce at pairing (`M/connection/ServerTransport.kt:199`); `phoneId` / pairing id issued at approval (`protocol.md:47-58`); FCM push token in `mobile.push.register` (`M/widgets/WidgetPush.kt:56-63`, `M/push/FcmPush.kt:40-52`); Firebase installation ID created by the Firebase SDK (Firebase "Play data disclosure"). |
+| Device or other IDs (ML Kit) | **Yes**, collected by the ML Kit SDK | Required (sent whenever the scanner runs; no setting turns it off) | **Analytics** | ML Kit's per-installation identifier, "not intended to uniquely identify a user or physical device", for diagnostics and usage analytics (ML Kit "Data disclosure"); the SDK: `app/build.gradle.kts:117`, used at `M/ui/QrScanner.kt:34`. Decided 2026-12-21. |
 
 The phone's **device name** (`Settings.Global.DEVICE_NAME`, else
 `Build.MODEL`) is sent at pairing so the computer can show which phone asks
@@ -111,7 +118,8 @@ No `ANDROID_ID`, IMEI, serial number or advertising ID is read anywhere in
 | Type | Collected? | Evidence |
 |---|---|---|
 | Crash logs | **No** (no crash reporting in the app) | see "Analytics and crash reports" |
-| Diagnostics, other app performance data | By Navide: **No**. By ML Kit: yes (OPEN 1). Firebase Messaging sends its app version and SDK "user agent", which Firebase says is not linked to a user or device. | ML Kit and Firebase disclosure pages |
+| Diagnostics | **Yes**, collected by the ML Kit SDK, purpose **Analytics** (diagnostics), required, not shared. Navide's own code sends none. | ML Kit "Data disclosure": device info (maker, model, OS version), app info (package name, version), performance metrics, API configuration, error codes. Decided 2026-12-21. |
+| Other app performance data | No (Firebase Messaging sends its app version and SDK "user agent", which Firebase says is not linked to a user or device; used only to deliver messages) | Firebase "Play data disclosure" |
 
 ### User content not declared (end-to-end encrypted)
 
@@ -144,9 +152,55 @@ permission for any of them (`app/src/main/AndroidManifest.xml:4-9`).
   `app/src/main/res/xml/data_extraction_rules.xml`).
 - Agent widget content received on the phone is written as plain files in
   the app's private storage (`M/widgets/AgentWidgetStore.kt:32-38,163-171`),
-  not sealed with the Keystore key. It is still app-private and covered by
-  Android's device encryption, but the published privacy policy says "All of
-  it is stored encrypted on the phone". **OPEN 3.**
+  not sealed with the Keystore key. **Decided 2026-12-21**: the wording is
+  "stored on the phone, protected by Android's device encryption", never
+  "all encrypted".
+
+### Privacy policy text to change (not in this repo)
+
+The live policy at https://navide.dev/privacy/mobile/ is built from the
+`navide-web` repo (github.com/Navide-dev/navide-web, `origin/main`), which
+has it in **3 languages**, not 11; nothing in this repo holds it (the
+handoff copies in the main checkout's `.agent-team/manual/2026-12-17/privacy-mobile/`
+are ignored by Git). The sentence is at:
+
+- `content/legal/privacy/mobile/en-US.md:3` (front-matter `summary`) and `:9`
+- `content/legal/privacy/mobile/zh-TW.md:3` and `:7`
+- `content/legal/privacy/mobile/ja-JP.md:3` and `:7`
+- built copies in `dist/privacy/mobile/index.html` and `dist/llms.txt:36`
+  (regenerated by the site build)
+
+Proposed replacement for that paragraph's second sentence (the website
+pane edits `navide-web`; this branch does not):
+
+- en-US: "Your keys, pairing credentials and the messages and replies are
+  stored encrypted on the phone; widget content is stored on the phone,
+  protected by Android's device encryption. None of it is included in cloud
+  backups or transferred to a new phone."
+- zh-TW：「金鑰、配對憑證、訊息與回覆紀錄都加密存在手機上；小工具內容存在手機上，受 Android 的裝置加密保護。這些資料都不會進入雲端備份，也不會轉移到新手機。」
+- ja-JP：「キー、ペアリングの資格情報、メッセージと返信の履歴は暗号化してスマートフォンに保存されます。ウィジェットの内容はスマートフォンに保存され、Android の端末暗号化で保護されます。いずれもクラウドバックアップには含まれず、新しいスマートフォンにも移行されません。」
+
+### Possible follow-up: app-key encryption of widget content at rest
+
+Seal the widget store with the same Android Keystore AES-256-GCM key that
+`SecureStore` already uses (`M/identity/SecureStore.kt:165-210`), so the
+policy could say "all encrypted" again.
+
+- Change: `AgentWidgetStore`'s single `write` (`:164`) and its five reads
+  (`:66,70,91,133,147,153`) go through a seal / open pair; old plain files
+  are read once and rewritten sealed (or dropped and synced again from the
+  account, since the account copy is the source).
+- The home-screen widget reads the same store in the same process
+  (`M/widgets/AgentWidgetStore.kt:35`), so the Keystore key is available
+  there too; widgets do not run before the first unlock (the app is not
+  direct-boot aware), so no locked-device case.
+- Risks: a Keystore key that is lost or invalidated makes the cache
+  unreadable — handle as "no widgets held" and sync again; one AES-GCM pass
+  per read costs little at these sizes (widgets are a few KiB).
+- Effort: about 1 day on Android (code, migration, unit tests for
+  seal/open, migration and a corrupt file), plus one test pass of the
+  widgets on a phone. No server or desktop change. iOS has its own store
+  and is a separate estimate.
 
 ## Push notifications through Google
 
@@ -155,7 +209,7 @@ Push goes through Firebase Cloud Messaging (Google as service provider; not
 computer id, workspace name, pane name and the kind of event in the clear
 (`protocol.md:353-360`), and the notification shows the workspace name as
 its second line (`M/push/FcmPush.kt:118-120`). The pane name and workspace
-pass through Google in plain text. **OPEN 5.**
+pass through Google in plain text. Decided 2026-12-21: the notification shows the pane name and kind only (branch `fix/android-push-no-workspace-0259`); payload encryption is under evaluation (open question 5).
 
 A store build has push only when built with `google-services.json`
 (`app/build.gradle.kts:19-31`); see `README.md`.
@@ -180,19 +234,13 @@ text-to-speech service (`app/src/main/AndroidManifest.xml:12-16`).
 
 ## Open questions for the user
 
-1. **ML Kit telemetry.** The barcode scanner SDK sends Google device info,
-   app info, a per-installation id and performance data for diagnostics and
-   analytics. Declare it (Device or other IDs → Analytics; App info and
-   performance → Diagnostics, collected, not shared), or replace ML Kit with
-   a scanner that sends nothing (e.g. ZXing)? Recommendation: declare it for
-   1.0.0; replacing the scanner is a code change outside this task.
-2. **Email and user IDs: "optional", not "required".** The code needs them
-   only for Navide Cloud sign-in (widgets); pairing works without an
-   account. Change the approved "required" to "optional"?
-3. **Widget content on the phone is not app-encrypted.** Either seal the
-   widget files with the Keystore key, or change the privacy policy
-   sentence "All of it is stored encrypted on the phone" (published at
-   navide.dev/privacy/mobile).
+1. **ML Kit telemetry** — decided 2026-12-21: declared (Device or other IDs
+   → Analytics; Diagnostics → Analytics), collected by the ML Kit SDK.
+2. **Email and user IDs** — decided 2026-12-21: optional.
+3. **Widget content at rest** — decided 2026-12-21: "stored on the phone,
+   protected by Android's device encryption"; the policy edit belongs to
+   `navide-web` (see "Privacy policy text to change"); app-key encryption is
+   a possible follow-up.
 4. **Account deletion on the web.** The form asks for a web link where users
    can ask for account deletion. The approved plan says deletion works in
    the app and on the web; which URL is it (for example a page on
@@ -200,8 +248,10 @@ text-to-speech service (`app/src/main/AndroidManifest.xml:12-16`).
 5. **Push content through Google.** Pane name and workspace name go through
    FCM unencrypted, and notifications show the workspace. The approved plan
    said push content is end-to-end encrypted and notifications show only the
-   pane name and kind. Keep as is and fix the wording, or change push to
-   carry no names?
+   pane name and kind. Decided 2026-12-21: notifications show the pane name
+   and kind only (workspace line removed on `fix/android-push-no-workspace-0259`);
+   encrypting the push payload itself is being evaluated. Until it ships,
+   the pane and workspace names still pass through FCM in the clear.
 6. **App access for Play review.** The release build has no demo computer,
    so reviewers see only the pairing screen. Provide reviewer instructions
    with a test desktop, or allow the demo computer in release builds?
