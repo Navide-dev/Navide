@@ -200,6 +200,8 @@ interface PermissionCard {
   destructive?: boolean
   /** The CLI's whole command block the card was written for, shown in full. */
   subject?: string
+  /** The whole dialog the card read (header, command, description, question). */
+  dialog?: string
 }
 
 /** Text compared without box lines, invisible characters or spacing (the
@@ -213,13 +215,21 @@ const normalized = (text: string): string =>
     .filter(Boolean)
     .join(' ')
 
-/** Whether `card` was written for the prompt `p`: the text above its menu is
- *  part of the command block the card describes. */
+/** Text's non-empty lines, each normalized. */
+const normalizedLines = (text: string): string[] => text.split('\n').map(normalized).filter(Boolean)
+
+/** Whether `card` was written for the prompt `p`: the lines above its menu are
+ *  a run of whole lines of the dialog the card read. */
 function cardFits(card: PermissionCard | null, p: Prompt | null): card is PermissionCard {
-  if (!card || p?.kind !== 'menu' || typeof card.subject !== 'string') return false
-  const heading = normalized(p.heading)
-  const subject = normalized(card.subject)
-  return !!heading && !!subject && subject.includes(heading)
+  if (!card || p?.kind !== 'menu' || typeof card.subject !== 'string' || typeof card.dialog !== 'string') return false
+  if (!normalized(card.subject)) return false
+  const heading = normalizedLines(p.heading)
+  const dialog = normalizedLines(card.dialog)
+  if (!heading.length) return false
+  for (let start = 0; start + heading.length <= dialog.length; start++) {
+    if (heading.every((line, k) => dialog[start + k] === line)) return true
+  }
+  return false
 }
 
 /** A tool approval menu the way the chat relay tells one from a question
@@ -232,8 +242,15 @@ const permissionMenu = computed(() => {
   return first.startsWith('yes') || (bridge?.agentKey.value === 'goose' && /^allow\b/.test(first))
 })
 const loadedCard = ref<PermissionCard | null>(null)
+/** The text above the menu the card was asked for, normalized. */
+const loadedHeading = ref('')
+/** The prompt on screen is the very one the card was asked for. */
+function samePrompt(p: Prompt | null): boolean {
+  return p?.kind === 'menu' && !!loadedHeading.value && normalized(p.heading) === loadedHeading.value
+}
 /** The card, only while the prompt on screen is the one it was written for. */
-const permissionCard = computed(() => (permissionMenu.value && cardFits(loadedCard.value, prompt.value) ? loadedCard.value : null))
+const permissionCard = computed(() =>
+  permissionMenu.value && samePrompt(prompt.value) && cardFits(loadedCard.value, prompt.value) ? loadedCard.value : null)
 const moreOpen = ref(false)
 const commandOpen = ref(false)
 let cardAsk = 0
@@ -241,13 +258,14 @@ let cardAsk = 0
 async function loadCard(): Promise<void> {
   const ask = ++cardAsk
   loadedCard.value = null
+  loadedHeading.value = ''
   moreOpen.value = false
   commandOpen.value = false
   if (!permissionMenu.value || !send || !bridge) return
   let card: PermissionCard | null = null
+  // The menu's own text, so the card is written for this prompt and no other.
+  const subject = prompt.value?.kind === 'menu' ? prompt.value.heading : ''
   try {
-    // The menu's own text, so the card is written for this prompt and no other.
-    const subject = prompt.value?.kind === 'menu' ? prompt.value.heading : ''
     const resp = await send('pane.prompt_card', { pane_id: bridge.paneId, lang: String(locale.value), subject })
     const payload = resp.ok ? (resp.payload as { ok?: boolean; card?: PermissionCard | null } | null) : null
     card = payload?.ok && payload.card && typeof payload.card === 'object' && payload.card.title ? payload.card : null
@@ -256,14 +274,16 @@ async function loadCard(): Promise<void> {
   }
   if (ask !== cardAsk || !permissionMenu.value) return
   loadedCard.value = card
+  loadedHeading.value = card ? normalized(subject) : ''
 }
-/** The prompt's own lines that are not part of the card's command block,
- *  behind "Show full command" (the block itself is always shown whole). */
+/** The dialog's lines that are not part of the command block (header,
+ *  description, question), behind "Show full command"; the block itself is
+ *  always shown whole. */
 const outsideLines = computed(() => {
   const card = permissionCard.value
-  if (!card || prompt.value?.kind !== 'menu') return []
+  if (!card) return []
   const subject = normalized(card.subject ?? '')
-  return prompt.value.heading.split('\n').filter((line) => {
+  return (card.dialog ?? '').split('\n').filter((line) => {
     const text = normalized(line)
     return !!text && !subject.includes(text)
   })
@@ -350,8 +370,8 @@ function pick(i: number): void {
   // screen again, and on another prompt show the menu as it is instead.
   if (permissionCard.value) {
     read()
-    if (!cardFits(loadedCard.value, prompt.value)) {
-      loadedCard.value = null
+    if (!samePrompt(prompt.value) || !cardFits(loadedCard.value, prompt.value)) {
+      void loadCard()
       return
     }
   }
