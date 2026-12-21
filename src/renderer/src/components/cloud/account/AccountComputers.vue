@@ -595,6 +595,7 @@ const networkStale = computed(
 .cmp-bar .pane-search { flex: 1; min-width: 0; margin-bottom: 0; }
 .cmp-bar .net-rules { margin-left: auto; }
 /* Destructive and permanent, unlike unpairing beside it: red at rest. */
-.dev-remove { color: var(--danger-fg); }
-.dev-remove:hover { color: var(--danger-fg); border-color: var(--danger-fg); }
+/* Doubled class so the red wins over the window-wide .acct-modal .dev-review. */
+.dev-review.dev-remove { color: var(--danger-fg); }
+.dev-review.dev-remove:hover { color: var(--danger-fg); border-color: var(--danger-fg); }
 </style>

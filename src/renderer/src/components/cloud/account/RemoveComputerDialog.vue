@@ -103,7 +103,7 @@ watch(finished, (now) => { if (now) emit('done') }, { immediate: true })
         </div>
       </div>
       <div class="rm-foot">
-        <button type="button" class="btn ghost" data-act="cancel" @click="emit('cancel')">
+        <button type="button" class="btn ghost rm-text" data-act="cancel" @click="emit('cancel')">
           {{ t('account.remove.cancel') }}
         </button>
         <button type="button" class="btn rm-go" data-act="confirm" :disabled="!canConfirm" @click="confirm">
@@ -191,6 +191,8 @@ watch(finished, (now) => { if (now) emit('done') }, { immediate: true })
 }
 .rm-nopw-text { margin: 0 0 4px; }
 .rm-nopw .btn { margin-top: 4px; }
+/* Cancel is plain text, as in the mockup; the hover still marks it as a button. */
+.rm-foot .btn.rm-text, .rm-foot .btn.rm-text:hover { border-color: transparent; }
 .rm-steps { list-style: none; margin: 14px 0 10px 44px; padding: 0; font-size: 12.5px; color: var(--text-primary); }
 .rm-steps li { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .rm-s { width: 14px; flex: none; text-align: center; font-size: 12px; }
