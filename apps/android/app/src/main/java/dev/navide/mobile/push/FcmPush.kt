@@ -65,40 +65,48 @@ class NavideMessagingService : FirebaseMessagingService() {
             runBlocking { handler.onDataMessage(data) }
             return
         }
-        val m = pushMessage(data) ?: return
-        val prefs = LocalPrefs.fromMap(getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE).all)
-        if (!pushNotifies(m, prefs)) return
-        // The text is always the app's own, built from data; a notification block, if any, is not used.
-        // The switches above apply to one that arrives here too (the app is in the foreground). One that
-        // arrives while the app is in the background is shown by the system itself and cannot be filtered.
-        val text = inPickedLanguage()
-        showNotification(pushTitle({ id, pane -> if (pane == null) text.getString(id) else text.getString(id, pane) }, m), pushBody(text::getString, m), pushRoute(data), pushNotificationId(data), silent = !prefs.sound && !prefs.vibration)
+        showPushNotification(this, data)
     }
+}
 
-    private fun showNotification(title: String, body: String?, route: String, id: Int, silent: Boolean) {
-        // Android 13 and later: not allowed, nothing is shown (the app works without it).
-        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        if (needsNotificationPermission(Build.VERSION.SDK_INT, granted)) return
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, inPickedLanguage().getString(R.string.push_channel), NotificationManager.IMPORTANCE_HIGH),
-        )
-        val open = PendingIntent.getActivity(
-            this,
-            id,
-            Intent(Intent.ACTION_VIEW, Uri.parse(route), this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.aw_icon_bell)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .setSilent(silent)
-            .build()
-        NotificationManagerCompat.from(this).notify(id, notification)
-    }
+/**
+ * Turns a push's data into the app's own notification and shows it, if the local switches allow.
+ * Called by the messaging service, and by the debug build's push demo so screenshots use the same path.
+ */
+internal fun showPushNotification(context: Context, data: Map<String, String>) {
+    val m = pushMessage(data) ?: return
+    val prefs = LocalPrefs.fromMap(context.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE).all)
+    if (!pushNotifies(m, prefs)) return
+    // The text is always the app's own, built from data; a notification block, if any, is not used.
+    // The switches above apply to one that arrives here too (the app is in the foreground). One that
+    // arrives while the app is in the background is shown by the system itself and cannot be filtered.
+    val text = context.inPickedLanguage()
+    showNotification(context, pushTitle({ id, pane -> if (pane == null) text.getString(id) else text.getString(id, pane) }, m), pushBody(text::getString, m), pushRoute(data), pushNotificationId(data), silent = !prefs.sound && !prefs.vibration)
+}
+
+private fun showNotification(context: Context, title: String, body: String?, route: String, id: Int, silent: Boolean) {
+    // Android 13 and later: not allowed, nothing is shown (the app works without it).
+    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    if (needsNotificationPermission(Build.VERSION.SDK_INT, granted)) return
+    val manager = context.getSystemService(NotificationManager::class.java)
+    manager.createNotificationChannel(
+        NotificationChannel(CHANNEL, context.inPickedLanguage().getString(R.string.push_channel), NotificationManager.IMPORTANCE_HIGH),
+    )
+    val open = PendingIntent.getActivity(
+        context,
+        id,
+        Intent(Intent.ACTION_VIEW, Uri.parse(route), context, MainActivity::class.java),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    val notification = NotificationCompat.Builder(context, CHANNEL)
+        .setSmallIcon(R.drawable.aw_icon_bell)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setContentIntent(open)
+        .setAutoCancel(true)
+        .setSilent(silent)
+        .build()
+    NotificationManagerCompat.from(context).notify(id, notification)
 }
 
 /**
