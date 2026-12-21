@@ -9726,6 +9726,7 @@
     "api-key-takeover-partial": "額度已用完，新分格會用 {name}，改為依用量計費。維持原狀的分格：{count} 個。",
     "api-key-login-back": "訂閱額度已恢復。分格仍在使用 API key，要換回請到帳號頁。",
     "api-key-takeover": "額度已用完，分格已換到 {name}，改為依用量計費。額度重置後請到帳號頁換回。",
+    "spend-reminder": "「{name}」本月估算花費約 {amount}，已超過提醒金額 {limit}。實際金額以廠商帳單為準，帳號照常使用。",
     "folder-login-takeover": "額度已用完，分格已換到 {name}，這個訂閱帳號還有額度。",
     "folder-login-takeover-partial": "額度已用完，新分格會用 {name}，這個訂閱帳號還有額度。維持原狀的分格：{count} 個。",
     "default": "原始登入",

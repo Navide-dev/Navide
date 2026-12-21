@@ -939,7 +939,24 @@ def update(profile_id: Any, fields: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(fields["allowAgents"], bool):
             raise ApiKeyError("invalid-allow-agents", "Choose on or off.")
         changes["allowAgents"] = fields["allowAgents"]
-    return _store().update_api_key(profile["id"], changes)
+    updated = _store().update_api_key(profile["id"], changes)
+    if changes.get("monthlyReminderUsd") is not None:
+        _note_reminder_amount(profile["id"], changes["monthlyReminderUsd"])
+    return updated
+
+
+def _note_reminder_amount(profile_id: str, amount: float) -> None:
+    """Tell spend_reminder the amount just set, so a lowering made between
+    two calls is still known as one."""
+    from . import app, spend_reminder
+
+    db = getattr(app, "database", None)
+    if db is None:
+        return
+    try:
+        spend_reminder.note_amount(db, profile_id, spend_reminder.month_window()[0], amount)
+    except Exception as err:  # noqa: BLE001 - the amount is saved; only the reminder bookkeeping missed it
+        log.warning("spend reminder: noting the amount failed (%s)", type(err).__name__)
 
 
 def replace_secret(profile_id: Any, secret: Any) -> dict[str, Any]:

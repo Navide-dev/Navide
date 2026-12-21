@@ -9726,6 +9726,7 @@
     "api-key-takeover-partial": "Đã dùng hết hạn mức. Các khung mới dùng {name}, tính phí theo mức dùng. Số khung được giữ nguyên: {count}.",
     "api-key-login-back": "Hạn mức gói đăng ký đã trở lại. Các khung vẫn dùng khóa API cho đến khi bạn chuyển lại trong Tài khoản.",
     "api-key-takeover": "Đã dùng hết hạn mức. Các khung đã chuyển sang {name}, tính phí theo mức dùng. Hãy chuyển lại trong Tài khoản sau khi hạn mức được đặt lại.",
+    "spend-reminder": "{name} ước tính đã dùng khoảng {amount} trong tháng này, vượt mức nhắc {limit}. Số tiền thực tế theo hóa đơn của nhà cung cấp. Tài khoản vẫn dùng bình thường.",
     "folder-login-takeover": "Đã dùng hết hạn mức. Đã chuyển các khung sang {name}, một tài khoản gói đăng ký còn hạn mức.",
     "folder-login-takeover-partial": "Đã dùng hết hạn mức. Các khung mới dùng {name}, một tài khoản gói đăng ký còn hạn mức. Số khung được giữ nguyên: {count}.",
     "default": "Đăng nhập ban đầu",

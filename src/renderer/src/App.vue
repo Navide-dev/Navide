@@ -529,6 +529,7 @@ import { usePluginRescanNotices } from './composables/usePluginRescanNotices'
 import { usePluginResultHelperNotice } from './composables/usePluginResultHelperNotice'
 import { openConvenienceOverview, useConvenience } from './composables/useConvenience'
 import { loginSpent, reopenOnKey, useApiKeyTakeover, useLoginResetNotice } from './composables/useApiKeyTakeover'
+import { usdText, useSpendReminder } from './composables/useSpendReminder'
 import { usageVersion } from './composables/useUsage'
 import {
   useQuotaFailover,
@@ -12604,6 +12605,19 @@ useApiKeyTakeover(backend, {
       { type: 'info' }
     )
   },
+})
+
+// An API key account's estimated spend this month passed the reminder the
+// user set (spend_reminder.py): told once per account per month, until closed.
+useSpendReminder(backend, (ev) => {
+  notifyRestore.toast(
+    i18n.global.t('cli-account.spend-reminder', {
+      name: ev.name,
+      amount: usdText(ev.estimatedUsd),
+      limit: usdText(ev.reminderUsd),
+    }),
+    { type: 'info', duration: 0, key: `spend-reminder:${ev.profileId}` }
+  )
 })
 
 useLoginResetNotice(usageVersion, {

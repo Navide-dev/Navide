@@ -9726,6 +9726,7 @@
     "api-key-takeover-partial": "Cota esgotada. Novos painéis usam {name}, com cobrança por uso. Painéis que continuam como estavam: {count}.",
     "api-key-login-back": "Sua cota de assinatura voltou. Os painéis continuam na chave de API até você voltar em Contas.",
     "api-key-takeover": "Cota esgotada. Os painéis agora usam {name}, com cobrança por uso. Volte em Contas depois que a cota for redefinida.",
+    "spend-reminder": "{name} tem um gasto estimado de cerca de {amount} neste mês, acima do seu lembrete de {limit}. O valor real é o da fatura do provedor. A conta continua funcionando.",
     "folder-login-takeover": "Cota esgotada. Os painéis foram movidos para {name}, uma conta de assinatura com cota restante.",
     "folder-login-takeover-partial": "Cota esgotada. Novos painéis usam {name}, uma conta de assinatura com cota restante. Painéis que continuam como estavam: {count}.",
     "default": "Login original",

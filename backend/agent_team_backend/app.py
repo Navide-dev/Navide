@@ -40,6 +40,7 @@ from . import guard_fail_closed, guard_hooks
 from .guard import runtime as guard_runtime
 from . import ws_auth
 from . import error_ledger
+from . import spend_reminder
 from . import launch_id
 from . import startup_timing
 from . import loop_watchdog
@@ -115,7 +116,7 @@ from .store_migrations import run_startup_migrations, version_change
 from .send_priority import PriorityLock
 from .terminals import TerminalService, output_frame_session_id
 from .tokens_store import TokensStore
-from .cost_ledger import CostLedger
+from .cost_ledger import CostLedger, account_of
 
 
 # Electron gives the backend one bearer used only for the private Host WebSocket
@@ -3538,6 +3539,9 @@ async def _on_log_token_usage(usage: TokenUsage) -> TokenSinkResult:
             usage, workspace_path, attributed.slot_key or attributed.pane_id or "",
             usage.profile_id,
         )
+        # An API key account's month is checked against its reminder a little
+        # later (spend_reminder); never feeds `handled` either.
+        spend_reminder.note_call(account_of(usage.profile_id, usage.file_path))
         # The watcher just told us this session's log grew — the cheapest and
         # most timely rescan trigger there is, since it already carries the
         # vendor, the session id and the attributed workspace/pane. Skipped for

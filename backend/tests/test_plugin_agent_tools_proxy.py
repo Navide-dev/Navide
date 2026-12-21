@@ -291,7 +291,10 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.59 placeholder status (previous pin 0fc7e7c6…): the
 #: cli_get_status description documents `realized: false` for a restore
 #: placeholder (busy false, ui.status "not-opened"). No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "e1c4ae9cbe27af7f08b48ac35da08212393f6fa380cdaa6cad1cae0a40b7fe2d"
+#: Re-pinned for 0.2.59 API key spend estimate (previous pin e1c4ae9c…): the
+#: cli_usage description documents `apiKeySpend`, Navide's own month-to-date
+#: estimate per API key account. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "420e86c66dd6c8f2118d89a50f031a3ff4c4d58936f6a423ad1d96110324fc1c"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -698,7 +701,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.57 item 46 cli_permission_settings (previous pin 9ae17a13…).
 #: Re-pinned with MAIN for 0.2.58 share_create / share_revoke user_instruction (previous pin 14af951f…).
 #: Re-pinned with MAIN for 0.2.59 cli_get_status `realized: false` (previous pin 0d7595df…).
-ACP_ON_TOOLS_LIST_SHA256 = "18417c8dc40b7201981b81038b23d00b07e85978579b742109b8c4b55c00a44b"
+#: Re-pinned with MAIN for 0.2.59 cli_usage apiKeySpend (previous pin 18417c8d…).
+ACP_ON_TOOLS_LIST_SHA256 = "0c405a703b677702d3ca231d2196588c9d371c8e546ca759c366310abfa9993d"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

@@ -2919,6 +2919,39 @@ def _account_pin_for_history(pin: str) -> str:
     return pin or DEFAULT_SLOT_ID
 
 
+def _launched_account(pane_id: str) -> str | None:
+    """The account the live terminal of ``pane_id`` was started on (its
+    ``profile_id`` as terminal.create resolved it), or None when no regular
+    terminal of that pane is running."""
+    from . import app
+
+    for tid, owner in list(app._PTY_OWNERS.items()):
+        lookup = getattr(getattr(owner, "terminals", None), "get", None)
+        term = lookup(tid) if callable(lookup) else None
+        if term is None or getattr(term, "closed", False) or getattr(term, "pane_id", "") != pane_id:
+            continue
+        metadata = getattr(term, "metadata", {}) or {}
+        if metadata.get("login_profile_id"):
+            return None
+        return str(metadata.get("profile_id") or "")
+    return None
+
+
+def _bookkeeping_history_pin(pane_id: object, pin: str) -> str:
+    """``_account_pin_for_history`` for a bookkeeping message, which repeats
+    the account the window asked for. When terminal.create started the pane on
+    another account and either one is an API key account, the pane's calls are
+    paid by the one it was started on, so its history keeps that one."""
+    from . import api_key_accounts, app
+
+    launched = _launched_account(str(pane_id or ""))
+    if launched and launched != pin and any(
+        api_key_accounts.is_api_key(app.cli_profiles_store.get(p)) for p in (launched, pin) if p
+    ):
+        return launched
+    return _account_pin_for_history(pin)
+
+
 #: In-flight profile broadcasts, held so a shielded task is not garbage-collected.
 _PROFILE_BROADCASTS: set[asyncio.Task[None]] = set()
 
@@ -14047,7 +14080,8 @@ async def pipeline_slot_spawn(session: "Session", msg_id: str, msg_type: str, pa
     except StageOutOfRange as err:
         await session.send_json(_stage_out_of_range(msg_id, msg_type, err))
         return
-    await run_in_db_thread(app.pane_account_history.pin, str(payload["pane_id"]), _account_pin_for_history(slot_pin))
+    await run_in_db_thread(app.pane_account_history.pin, str(payload["pane_id"]),
+                           _bookkeeping_history_pin(payload["pane_id"], slot_pin))
     from .guard.taint import pipeline_pane_spawned
 
     await run_in_db_thread(pipeline_pane_spawned, payload["workspace_path"], str(payload["pane_id"]))
@@ -14446,7 +14480,8 @@ async def manual_pane_spawn(session: "Session", msg_id: str, msg_type: str, payl
         remote=remote_target,
         routing=payload.get("routing") if isinstance(payload.get("routing"), dict) else None,
     )
-    await run_in_db_thread(app.pane_account_history.pin, str(payload["pane_id"]), _account_pin_for_history(manual_pin))
+    await run_in_db_thread(app.pane_account_history.pin, str(payload["pane_id"]),
+                           _bookkeeping_history_pin(payload["pane_id"], manual_pin))
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
