@@ -1,0 +1,9 @@
+Navide en tu teléfono te mantiene al tanto de cada pane de agente de tu ordenador cuando no estás delante.
+• Resumen de panes: el nombre de cada pane, su CLI, si está trabajando o inactivo y si espera tu aprobación o tu respuesta.
+• Notificaciones: entérate al momento cuando un pane termina, necesita aprobación o tiene una pregunta.
+• Aprobar y responder: aprueba una solicitud o responde a la pregunta de un pane desde tu teléfono.
+• Enviar trabajo: dale a un pane su siguiente instrucción.
+• Ajustes del ordenador: consulta y cambia los ajustes de Navide en tu ordenador; los cambios importantes te piden confirmación antes.
+• Emparejamiento: escanea el código QR de tu ordenador, comprueba que ambas pantallas muestran los mismos seis dígitos y elige «Confiar en este teléfono» en el ordenador. Cualquiera de los dos puede desemparejar en cualquier momento.
+• Widgets de pantalla de inicio: deja que los agentes de tu ordenador diseñen widgets para ti, como el progreso de una compilación, el número de tareas o gráficos. Tú eliges cuáles añadir y puedes quitarlos cuando quieras. Con el ordenador apagado, un widget muestra su último contenido; tócalo para abrir la página correspondiente en la app.
+Requiere Navide en tu ordenador (navide.dev).

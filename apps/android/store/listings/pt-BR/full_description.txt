@@ -1,0 +1,9 @@
+Com o Navide no celular, você acompanha cada pane de agente do seu computador mesmo longe dele.
+• Visão geral dos panes: o nome de cada pane, sua CLI, se está trabalhando ou ocioso e se está esperando sua aprovação ou resposta.
+• Notificações: saiba na hora quando um pane termina, precisa de aprovação ou tem uma pergunta.
+• Aprovar e responder: aprove uma solicitação ou responda à pergunta de um pane direto do celular.
+• Enviar trabalho: passe a próxima instrução para um pane.
+• Configurações do computador: veja e altere as configurações do Navide no seu computador; mudanças importantes pedem sua confirmação antes.
+• Pareamento: leia o QR code no computador, confira se as duas telas mostram os mesmos seis dígitos e escolha "Confiar neste celular" no computador. Qualquer um dos lados pode desfazer o pareamento a qualquer momento.
+• Widgets na tela inicial: deixe os agentes do seu computador criarem widgets para você, como o progresso de um build, o número de tarefas ou gráficos. Você escolhe quais adicionar e pode removê-los quando quiser. Com o computador desligado, o widget mostra o último conteúdo; toque nele para abrir a página correspondente no app.
+Requer o Navide no seu computador (navide.dev).

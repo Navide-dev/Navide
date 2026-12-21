@@ -1,0 +1,9 @@
+Navide sur votre téléphone vous garde en contact avec chaque pane d’agent de votre ordinateur, même loin de celui-ci.
+• Vue des panes : le nom de chaque pane, sa CLI, s’il travaille ou est inactif, et s’il attend votre approbation ou votre réponse.
+• Notifications : sachez tout de suite quand un pane a terminé, attend une approbation ou a une question.
+• Approuver et répondre : approuvez une demande ou répondez à la question d’un pane depuis votre téléphone.
+• Envoyer du travail : donnez à un pane sa prochaine instruction.
+• Paramètres de l’ordinateur : consultez et modifiez les paramètres de Navide sur votre ordinateur ; les changements importants vous sont d’abord soumis.
+• Appairage : scannez le code QR affiché sur votre ordinateur, vérifiez que les deux écrans montrent les mêmes six chiffres, puis choisissez « Faire confiance à ce téléphone » sur l’ordinateur. Chaque côté peut dissocier à tout moment.
+• Widgets d’écran d’accueil : laissez les agents de votre ordinateur concevoir des widgets pour vous, comme l’avancement d’un build, le nombre de tâches ou des graphiques. Vous choisissez lesquels ajouter et pouvez les retirer à tout moment. Quand votre ordinateur est éteint, un widget affiche son dernier contenu ; touchez-le pour ouvrir la page correspondante dans l’app.
+Nécessite Navide sur votre ordinateur (navide.dev).

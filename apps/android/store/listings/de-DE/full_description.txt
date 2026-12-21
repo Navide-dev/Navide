@@ -1,0 +1,9 @@
+Mit Navide auf dem Smartphone behalten Sie jeden Agent-Bereich auf Ihrem Computer im Blick, auch wenn Sie nicht davor sitzen.
+• Bereichsübersicht: Name und CLI jedes Bereichs, ob er arbeitet oder im Leerlauf ist und ob er auf Ihre Genehmigung oder Antwort wartet.
+• Benachrichtigungen: Sie erfahren sofort, wenn ein Bereich fertig ist, eine Genehmigung braucht oder eine Frage hat.
+• Genehmigen und antworten: Genehmigen Sie Anfragen oder beantworten Sie Fragen eines Bereichs direkt auf dem Smartphone.
+• Aufgaben senden: Geben Sie einem Bereich seine nächste Anweisung.
+• Computer-Einstellungen: Navide-Einstellungen auf Ihrem Computer ansehen und ändern; bei wichtigen Änderungen werden Sie zuerst gefragt.
+• Koppeln: QR-Code auf dem Computer scannen, prüfen, ob beide Bildschirme dieselben sechs Ziffern zeigen, und auf dem Computer „Diesem Smartphone vertrauen“ wählen. Beide Seiten können die Kopplung jederzeit aufheben.
+• Startbildschirm-Widgets: Lassen Sie die Agenten auf Ihrem Computer Widgets für Sie gestalten, etwa Build-Fortschritt, Anzahl offener Aufgaben oder Diagramme. Sie wählen, welche Sie hinzufügen, und können sie jederzeit entfernen. Ist Ihr Computer aus, zeigt ein Widget den letzten Stand; tippen Sie darauf, um die passende Seite in der App zu öffnen.
+Erfordert Navide auf Ihrem Computer (navide.dev).

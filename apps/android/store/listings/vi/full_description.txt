@@ -1,0 +1,9 @@
+Navide trên điện thoại giúp bạn nắm được mọi pane agent trên máy tính, kể cả khi không ngồi trước máy.
+• Tổng quan pane: tên từng pane, CLI đang dùng, đang làm việc hay đang rảnh, và có đang chờ bạn phê duyệt hoặc trả lời không.
+• Thông báo: biết ngay khi một pane làm xong, cần phê duyệt hoặc có câu hỏi.
+• Phê duyệt và trả lời: phê duyệt yêu cầu hoặc trả lời câu hỏi của pane ngay trên điện thoại.
+• Giao việc: gửi chỉ dẫn tiếp theo cho pane bạn chọn.
+• Cài đặt máy tính: xem và thay đổi cài đặt Navide trên máy tính; thay đổi quan trọng sẽ hỏi bạn trước.
+• Ghép đôi: quét mã QR trên máy tính, kiểm tra hai màn hình hiện cùng sáu chữ số, rồi chọn "Tin cậy điện thoại này" trên máy tính. Cả hai bên đều có thể hủy ghép đôi bất cứ lúc nào.
+• Tiện ích màn hình chính: để agent trên máy tính thiết kế tiện ích cho bạn, như tiến độ build, số việc cần làm hoặc biểu đồ. Bạn chọn tiện ích nào để thêm và có thể gỡ bất cứ lúc nào. Khi máy tính tắt, tiện ích hiển thị nội dung gần nhất; chạm vào để mở trang tương ứng trong ứng dụng.
+Cần cài Navide trên máy tính (navide.dev).
