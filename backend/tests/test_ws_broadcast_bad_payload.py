@@ -87,28 +87,6 @@ async def test_an_unexpected_send_error_does_not_drop_a_live_window() -> None:
         app_module._SESSIONS.discard(session)
 
 
-async def test_a_live_window_missing_from_the_broadcast_set_is_added_back() -> None:
-    """Whatever left a live connection out of _SESSIONS, its next message puts
-    it back, so it does not miss broadcasts for the rest of its life."""
-    sock = Utf8Socket()
-    session = app_module.Session(sock)  # type: ignore[arg-type]
-    try:
-        await app_module.handle_message(session, {"id": "1", "type": "no.such.type"})
-        assert session in app_module._SESSIONS
-        await app_module.broadcast({"type": "after"})
-        assert sock.sent[-1] == {"type": "after"}
-    finally:
-        app_module._SESSIONS.discard(session)
-
-
-async def test_a_dead_session_is_not_added_back() -> None:
-    sock = Utf8Socket()
-    session = app_module.Session(sock)  # type: ignore[arg-type]
-    session.dead = True
-    await app_module.handle_message(session, {"id": "1", "type": "no.such.type"})
-    assert session not in app_module._SESSIONS
-
-
 async def test_unicast_any_error_keeps_a_live_window() -> None:
     sock = FlakySocket()
     session = app_module.Session(sock)  # type: ignore[arg-type]

@@ -6227,12 +6227,6 @@ def _is_transient_storage_error(err: sqlite3.OperationalError) -> bool:
 
 
 async def handle_message(session: Session, msg: dict[str, Any]) -> None:
-    if session not in _SESSIONS and not session.dead:
-        # A live window left out of the broadcast set would miss every
-        # broadcast (agent_msg.deliver, window_list included) while its
-        # socket stays open; it is talking, so it is here.
-        log.warning("ws session %#x was missing from the broadcast set; added back", id(session))
-        _SESSIONS.add(session)
     msg_id: str = msg.get("id", "")
     msg_type: str = msg.get("type", "")
     payload: dict[str, Any] = msg.get("payload") or {}
