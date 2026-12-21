@@ -229,14 +229,19 @@ private fun PermissionBody(
             Text(card.destination, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
         }
     }
-    // What will run is never hidden: its first line always shows; the rest expands in place.
+    // What will run is never hidden: the whole command block always shows; only the body's other lines expand in place.
     if (prompt.body.isNotEmpty()) {
-        val preview = commandPreview(prompt.body)
-        Box(
-            Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(BoxShape).background(c.bg)
-                .verticalScroll(rememberScrollState()).padding(10.dp),
-        ) {
-            Text(if (command && preview.expandable) prompt.body else preview.first, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+        val preview = commandPreview(prompt.body, card.subject.orEmpty())
+        Box(Modifier.fillMaxWidth().clip(BoxShape).background(c.bg).padding(10.dp)) {
+            Text(preview.first, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+        }
+        if (command && preview.expandable) {
+            Box(
+                Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(BoxShape).background(c.bg)
+                    .verticalScroll(rememberScrollState()).padding(10.dp),
+            ) {
+                Text(preview.rest, color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+            }
         }
         if (preview.expandable) {
             Text(

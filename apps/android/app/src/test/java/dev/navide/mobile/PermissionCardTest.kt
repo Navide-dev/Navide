@@ -161,23 +161,31 @@ class PermissionCardTest {
         assertFalse(red("null", ""","destructive":true"""))
     }
 
-    // The command: first line always shown, the rest behind "Show full command".
+    // The command: the subject (the whole command block) always shown, only the body's other lines behind "Show full command".
 
     @Test
-    fun commandSplitsIntoFirstLineAndRest() {
-        val p = commandPreview("cd /tmp\nrm -rf build\nmake")
-        assertEquals("cd /tmp", p.first)
-        assertEquals("rm -rf build\nmake", p.rest)
+    fun subjectIsShownWholeAndOnlyTheOtherLinesFold() {
+        val body = "\u256d\u2500\u2500\u2500\u256e\n\u2502 Bash command \u2502\n\u2502   cd /tmp && \u2502\n\u2502   rm -rf build \u2502\n\u2502   Clean up the build folder \u2502\n\u2570\u2500\u2500\u2500\u256f"
+        val p = commandPreview(body, "cd /tmp &&\nrm -rf build")
+        assertEquals("cd /tmp &&\nrm -rf build", p.first)
+        assertEquals("\u2502 Bash command \u2502\n\u2502   Clean up the build folder \u2502", p.rest)
         assertTrue(p.expandable)
     }
 
     @Test
-    fun singleLineCommandHasNoExpandRow() {
-        val p = commandPreview("npm run build")
+    fun aWholeLineSubjectIsNeverSplit() {
+        // The guard vector of backend/tests/channels/test_prompt_action.py: the subject is the whole line.
+        val p = commandPreview("rm -rf ~ ; echo safe\nClean up temp files", "rm -rf ~ ; echo safe")
+        assertEquals("rm -rf ~ ; echo safe", p.first)
+        assertEquals("Clean up temp files", p.rest)
+    }
+
+    @Test
+    fun bodyThatIsOnlyTheSubjectHasNoExpandRow() {
+        val p = commandPreview("npm run build\n", "npm run build")
         assertEquals("npm run build", p.first)
         assertEquals("", p.rest)
         assertFalse(p.expandable)
-        assertFalse(commandPreview("npm run build\n").expandable)
     }
 
     @Test
