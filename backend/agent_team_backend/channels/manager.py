@@ -205,6 +205,9 @@ LIMIT_PROBE_EVERY_S = 15.0  # a running chat run asks the window whether its CLI
 # Probes that may hold the usage-limit notice while a quota switch can still carry the pane
 # on; the next one sends it anyway, so the chat is never left without an answer.
 LIMIT_HOLD_MAX = 2
+# Probes running on which the visible screen must end with the limit menu before the chat
+# is told without the pane's quota flag (a screen replayed by a reload is seen only once).
+LIMIT_SCREEN_PROBES = 2
 RUN_TICK_S = 0.5
 # Claude can write one message as two end_turn lines, thinking only and then the text; across
 # 3912 such splits in local transcripts the text came 1.9 s later at the median, 26.6 s at p99
@@ -716,6 +719,7 @@ class _Pending:
     owner: str = ""  # pane whose messages these are, for reply-to routing
     limit_noticed: bool = False  # the chat was told this run's pane hit a usage limit
     limit_deferred: int = 0  # probes that held the notice while a quota switch could carry on
+    limit_screen_seen: int = 0  # probes running that saw the limit menu end the visible screen
     next_limit_probe: float = 0.0
     # The queued message whose place in the pane's queue the status message shows, and the
     # line last shown; cleared once a message of this chat goes in.
@@ -7554,7 +7558,11 @@ class ChannelManager:
         # the live thing on screen and the pane's quota flag is up) and hands over that
         # screen. The same words in scrollback, a menu answered or a screen replayed after a
         # reload, are not the pane stopped (12-22).
-        menu = info.get("menu") is True
+        # Without that flag, the menu ending the visible screen on LIMIT_SCREEN_PROBES probes
+        # running counts too, so a pane whose flag never came up is still told.
+        on_screen = info.get("menu_on_screen") is True
+        pending.limit_screen_seen = pending.limit_screen_seen + 1 if on_screen else 0
+        menu = info.get("menu") is True or pending.limit_screen_seen >= LIMIT_SCREEN_PROBES
         screen = " ".join(str(info.get("screen") or "").split()) if menu else ""
         told_key = pending.loc.key()
         if until is None and not menu:

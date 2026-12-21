@@ -8,7 +8,8 @@ new chat message, every pane rebuilt by a reload) told the chat again.
 
 The window now says whether the pane is parked on the menu (the menu is the live thing on
 screen and the pane's quota flag is still up: paneParkedOnLimitMenu) and hands over that
-screen; the chat is told once per limit, not once per run.
+screen; the chat is told once per limit, not once per run. When the quota flag never
+comes up, a menu that ends the visible screen on two probes running is told too.
 """
 
 from __future__ import annotations
@@ -50,13 +51,32 @@ async def test_a_menu_only_in_the_scrollback_is_not_told(env: Env) -> None:
     assert _told(env) == 0
 
 
-async def test_a_menu_left_on_screen_after_the_switch_is_not_told(env: Env) -> None:
-    """The switch cleared the pane's quota flag; the window does not count the menu
-    still drawn there as the pane being stopped (paneParkedOnLimitMenu)."""
+async def test_a_menu_seen_once_without_the_quota_flag_is_not_told(env: Env) -> None:
+    """The quota flag is down (an account switch cleared it) and the menu is on the
+    visible screen for one probe only, then gone (left with Esc after the switch)."""
+    seen: list[bool] = []
+
+    async def once(_pane_id: str) -> dict:
+        seen.append(not seen)  # the menu on the first probe only
+        return {"menu": False, "menu_on_screen": True, "screen": _LIMIT_SCREEN} if seen[-1] else {"menu": False}
+
+    env.m._seams.limit_info = once
     await _run(env)
-    env.fake.limit = {"buffer": _LIMIT_SCREEN, "menu": False, "screen": ""}
-    await _probes(env, 3)
+    await _until(lambda: len(seen) >= 4)
+    assert seen[0] and not any(seen[1:])
     assert _told(env) == 0
+
+
+async def test_a_menu_on_screen_two_probes_running_is_told_without_the_flag(env: Env) -> None:
+    """The way back when the pane's quota flag never comes up: the visible screen (not
+    the scrollback) ends with the menu on two probes running."""
+    await _run(env)
+    env.fake.limit = {"menu": False, "menu_on_screen": True, "screen": _LIMIT_SCREEN}
+    await _until(lambda: _said(env, WAIT))
+    assert env.fake.limit_probes >= 2
+    notice = next(t for t in env.tg.texts() if WAIT in t)
+    assert "Oct 16 at 12pm (Asia/Taipei) 重置" in notice
+    assert notices.text("zh-TW", "usage_limit_menu") in notice
 
 
 async def test_the_live_menu_is_told_with_its_reset_time(env: Env) -> None:
