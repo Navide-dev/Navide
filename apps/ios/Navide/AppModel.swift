@@ -38,6 +38,7 @@ final class AppModel {
     @ObservationIgnored private let widgets: WidgetSync
     @ObservationIgnored private let widgetStore: AgentWidgetStore
     @ObservationIgnored private let conversationStore: ConversationStore
+    @ObservationIgnored private let replySeen: ReplySeenStore
 
     private(set) var phase: Phase = .loading
     /// Every pairing, in the order made.
@@ -123,7 +124,8 @@ final class AppModel {
 
     init(transport: Transport = createTransport(), store: SecureStore = SecureStore(), widgets: WidgetSync = WidgetSync(),
          conversation: ConversationStore = ConversationStore(), makeTransport: @escaping () -> Transport = createTransport,
-         widgetStore: AgentWidgetStore = AgentWidgetStore()) {
+         widgetStore: AgentWidgetStore = AgentWidgetStore(), replySeen: ReplySeenStore = ReplySeenStore()) {
+        self.replySeen = replySeen
         self.transport = transport
         self.widgetStore = widgetStore
         self.makeTransport = makeTransport
@@ -863,6 +865,8 @@ final class AppModel {
         case .reply:
             switch openReplyFrame(f, phoneId: c.phoneId, desktop: desktop, keys: keys) {
             case .success(let reply):
+                // Over 24 hours old, or taken already (the relay sent it again): dropped.
+                guard replySeen.take(replyId: reply.replyId, at: reply.at) == nil else { return }
                 handle(.reply(reply), from: phoneId)
             case .failure:
                 guard let replyId = str(f["replyId"]), !replyId.isEmpty, let paneName = str(f["paneName"]), !paneName.isEmpty else { return }

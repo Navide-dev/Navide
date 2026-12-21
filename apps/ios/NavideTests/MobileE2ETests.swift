@@ -350,3 +350,34 @@ final class MobileE2ETests: XCTestCase {
         }
     }
 }
+
+/// Sealed replies are taken once per replyId for 24 hours, remembered on disk; older ones are dropped.
+final class ReplySeenStoreTests: XCTestCase {
+    private let store = ReplySeenStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("reply-seen-\(UUID().uuidString).json"))
+
+    override func tearDown() {
+        store.clear()
+        super.tearDown()
+    }
+
+    func testAReplyIsTakenOnceAndForgottenAfter24Hours() {
+        let now: Int64 = 1_766_300_000_000
+        XCTAssertNil(store.take(replyId: "r1", at: now - 1000, now: now))
+        XCTAssertEqual(store.take(replyId: "r1", at: now - 1000, now: now + 1), .replay)
+        // Remembered across a restart (a new store on the same file).
+        XCTAssertEqual(ReplySeenStore(url: store.url).take(replyId: "r1", at: now, now: now + 2), .replay)
+        XCTAssertEqual(store.take(replyId: "r2", at: now - e2eReplyWindowMs - 1, now: now), .stale)
+        XCTAssertNil(store.take(replyId: "r3", at: now - e2eReplyWindowMs, now: now))
+        // Kept by time, not by count: 24 hours later r1 is dropped from the list.
+        _ = store.take(replyId: "r4", at: now + e2eReplyWindowMs + 5, now: now + e2eReplyWindowMs + 5)
+        XCTAssertNil(store.load()["r1"])
+        XCTAssertNotNil(store.load()["r4"])
+    }
+
+    func testManyRepliesAreAllKept() {
+        let now: Int64 = 1_766_300_000_000
+        for i in 0..<600 { XCTAssertNil(store.take(replyId: "r\(i)", at: now, now: now + Int64(i))) }
+        XCTAssertEqual(store.load().count, 600)
+        XCTAssertEqual(store.take(replyId: "r0", at: now, now: now + 700), .replay)
+    }
+}

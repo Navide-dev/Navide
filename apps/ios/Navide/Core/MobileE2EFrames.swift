@@ -137,3 +137,40 @@ func plainFrameAllowed(from desktop: PairedDesktop?) -> Bool { !(desktop?.isE2EP
 /// A reason after which the same message is sent once more, under the same msgKey or promptId
 /// (spec 2.6): the relay can forge it, so never more than once, and the computer runs it once.
 let e2eStaleKeyReason = E2EFailure.staleKey.rawValue
+
+/// How long a sealed reply's id is remembered, and the oldest `at` taken (spec 2.6).
+let e2eReplyWindowMs: Int64 = 24 * 60 * 60 * 1000
+
+/// The replyIds of sealed replies taken in the last 24 hours, on disk, so a reply the relay sends
+/// again (after a restart too) is taken once. Kept by time, not by count. Excluded from backups.
+struct ReplySeenStore {
+    var url: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("e2e-reply-seen.json")
+
+    /// nil: take it (and it is remembered); otherwise why not: stale (`at` over 24 hours old) or replay.
+    func take(replyId: String, at: Int64, now: Int64 = nowMillis()) -> E2EFailure? {
+        guard at >= now - e2eReplyWindowMs else { return .stale }
+        var seen = load().filter { $0.value >= now - e2eReplyWindowMs }
+        if seen[replyId] != nil { return .replay }
+        seen[replyId] = now
+        save(seen)
+        return nil
+    }
+
+    func load() -> [String: Int64] {
+        guard let data = try? Data(contentsOf: url) else { return [:] }
+        return (try? JSONDecoder().decode([String: Int64].self, from: data)) ?? [:]
+    }
+
+    private func save(_ seen: [String: Int64]) {
+        guard let data = try? JSONEncoder().encode(seen) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var u = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? u.setResourceValues(values)
+    }
+
+    func clear() { try? FileManager.default.removeItem(at: url) }
+}
