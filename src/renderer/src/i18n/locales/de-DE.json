@@ -9234,6 +9234,8 @@
       "open-backups-failed": "Der Sicherungsordner konnte nicht geöffnet werden.",
       "cancel": "Abbrechen",
       "still-usable": "Nichts wurde geändert. Du kannst diese Version weiter nutzen.",
+      "skip-project": "Ohne Sicherung dieses Projekts wechseln",
+      "skipped-cloud": "Die Daten dieses Projekts liegen in der Cloud und sind nicht auf diesen Computer heruntergeladen, deshalb wurden sie diesmal nicht gesichert: {projects}",
       "last-failure": "Der Wechsel zu {version} wurde nicht abgeschlossen. Deine ursprüngliche Version und deine Daten wurden nicht geändert.",
       "last-failure-aside": "Der Wechsel zu {version} wurde nicht abgeschlossen. Ein Teil deiner ursprünglichen Daten liegt noch woanders; hole ihn mit „Ursprüngliche Daten einbinden“ zurück.",
       "last-failure-reattach": "Das Einbinden deiner ursprünglichen Daten wurde nicht abgeschlossen. Sie liegen noch woanders; versuche es erneut.",

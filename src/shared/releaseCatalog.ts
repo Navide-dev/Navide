@@ -340,6 +340,11 @@ export interface VersionInstallRequest {
    * red version without it, so the gate does not live only in the UI.
    */
   acknowledgedRisk?: boolean
+  /**
+   * Projects whose database could not be backed up and that the user chose to
+   * switch without. Main honours only projects in the recent list.
+   */
+  skipProjects?: string[]
 }
 
 export type VersionInstallPhase =
@@ -387,6 +392,8 @@ export interface VersionInstallProgress {
   failure?: VersionInstallFailure
   /** With 'project-database-busy': the project's path. */
   blockedWorkspace?: string
+  /** Projects left out of the backup because their data is only in the cloud. */
+  skippedProjects?: string[]
   /** Diagnostic text for the failure; not shown verbatim to the user. */
   message?: string
 }
@@ -398,6 +405,8 @@ export interface VersionInstallResult {
   failure?: VersionInstallFailure
   /** With 'project-database-busy': the project's path. */
   blockedWorkspace?: string
+  /** Projects left out of the backup because their data is only in the cloud. */
+  skippedProjects?: string[]
   message?: string
 }
 

@@ -11,6 +11,7 @@
 //   progress              a download at 40%
 //   failed-update-pending an install refused because an update is waiting
 //   failed-db-busy        an install refused because a project database is busy
+//   skipped-cloud         an install under way that left out a cloud-only project
 //   last-failure          the last switch did not finish
 //   reattach              back from a separate-data version: offer to reattach
 // Without the parameter, versions stays unsupported like any other desktop call.
@@ -31,6 +32,7 @@ export const VERSIONS_SCENARIOS = [
   'progress',
   'failed-update-pending',
   'failed-db-busy',
+  'skipped-cloud',
   'last-failure',
   'reattach',
 ] as const
@@ -97,6 +99,7 @@ const PROGRESS: Partial<Record<VersionsScenario, VersionInstallProgress>> = {
     failure: 'project-database-busy',
     blockedWorkspace: '/Users/demo/code/shop-app',
   },
+  'skipped-cloud': { version: '0.2.54', phase: 'installing', skippedProjects: ['/Users/demo/Drive/ssh-tool'] },
 }
 
 function reattachState(scenario: VersionsScenario): DataReattachState {

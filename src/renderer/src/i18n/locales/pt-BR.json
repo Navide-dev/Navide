@@ -9234,6 +9234,8 @@
       "open-backups-failed": "Não foi possível abrir a pasta de cópias.",
       "cancel": "Cancelar",
       "still-usable": "Nada foi alterado. Você pode continuar usando esta versão.",
+      "skip-project": "Trocar sem fazer backup deste projeto",
+      "skipped-cloud": "Os dados deste projeto estão na nuvem e não foram baixados para este computador, então não houve backup desta vez: {projects}",
       "last-failure": "A troca para a {version} não terminou. Sua versão e seus dados originais não foram alterados.",
       "last-failure-aside": "A troca para a {version} não terminou. Parte dos seus dados originais ainda está separada; use Reconectar dados originais para trazê-la de volta.",
       "last-failure-reattach": "A reconexão dos seus dados originais não terminou. Eles ainda estão separados; tente de novo.",
