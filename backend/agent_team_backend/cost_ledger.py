@@ -212,6 +212,13 @@ def _profile(profile_id: str) -> str:
     return "" if pid == "unknown" else pid
 
 
+def account_of(profile_id: str, source_file: str) -> str:
+    """The account a call is filed under: the one the sink attributed it to,
+    else the claude profile dir its log lives in (a call no pane claimed still
+    ran on that dir's account, an API key account included), else ''."""
+    return _profile(profile_id) or profile_from_path(source_file)
+
+
 def _row(usage: TokenUsage, workspace: str, pane: str, profile_id: str = "") -> tuple:
     totals = usage.raw.get("ledger_session_totals")
     if isinstance(totals, dict):
@@ -288,13 +295,13 @@ class CostLedger:
     ) -> bool:
         """Insert one call. Never raises: the token sink must not depend on it.
         Returns True when a new row was written. ``profile_id`` is the account
-        slot the sink attributed the call to ("unknown" is stored as '')."""
+        slot the sink attributed the call to; without one, ``account_of``."""
         if not self.enabled:
             return False
         try:
             if not self._accept(usage):
                 return False
-            row = _row(usage, workspace, pane, profile_id)
+            row = _row(usage, workspace, pane, account_of(profile_id, usage.file_path))
             with self._db.transaction() as cur:
                 cur.execute(_sql(usage), row)
                 written = cur.rowcount == 1
@@ -314,6 +321,12 @@ class CostLedger:
         if not self.enabled:
             raise ValueError(f"cost ledger is disabled: {self.disabled_reason}")
         return cost_report(self._db, by, **filters)
+
+    def account_spend(self, profile_ids: Iterable[str], since_ts: float) -> dict[str, dict[str, Any]]:
+        """``account_spend`` over this ledger's database; {} while disabled."""
+        if not self.enabled:
+            return {}
+        return account_spend(self._db, profile_ids, since_ts)
 
     def record_many(self, events: Iterable[TokenUsage]) -> tuple[int, int]:
         """Batch insert for the backfill. Returns (written, skipped). A call's
@@ -338,22 +351,70 @@ def load_pricing(path: Path = PRICING_FILE) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+# A dated snapshot id ("claude-haiku-4-5-20251001") is priced as its model.
+_DATED_MODEL = re.compile(r"-\d{8}$")
+
+
+def model_price(model: str, pricing: dict[str, Any]) -> dict[str, Any] | None:
+    """The pricing entry of ``model``: its own key, else its key without a
+    trailing -YYYYMMDD snapshot date. None for a model the table lacks."""
+    models = pricing.get("models", {})
+    name = model or ""
+    return models.get(name) or models.get(_DATED_MODEL.sub("", name))
+
+
 def call_cost_usd(row: dict[str, Any], pricing: dict[str, Any]) -> float | None:
-    """Dollar cost of one call (or one summed bucket); None for an unpriced model."""
-    price = pricing.get("models", {}).get(row.get("model") or "")
+    """Dollar cost of one call (or one summed bucket); None for an unpriced
+    model, or for tokens of a kind the model has no published price for."""
+    price = model_price(row.get("model") or "", pricing)
     if price is None:
         return None
-    per_token = 1_000_000
-    return (
-        row["input"] * price["input"]
-        + row["cache_read"] * price["cache_read"]
-        + row["cache_write_5m"] * price["cache_write_5m"]
-        + row["cache_write_1h"] * price["cache_write_1h"]
-        + row["output"] * price["output"]
-    ) / per_token
+    total = 0.0
+    for field in _TOKEN_FIELDS:
+        tokens = row.get(field) or 0
+        if not tokens:
+            continue
+        if field not in price:
+            return None
+        total += tokens * price[field]
+    return total / 1_000_000
 
 
 _TOKEN_FIELDS = ("input", "cache_read", "cache_write_5m", "cache_write_1h", "output")
+
+
+def account_spend(
+    db: Database, profile_ids: Iterable[str], since_ts: float, pricing: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Estimated dollars of each named account's calls at or after
+    ``since_ts``: ``{profile_id: {calls, usd, unpriced_calls}}``, every named
+    account present. List prices from the pricing table, so an estimate, not a
+    bill. Reads only the named accounts' rows (usage_calls_profile_ts), so its
+    cost follows those accounts' calls, not the whole ledger."""
+    ids = sorted({str(p) for p in profile_ids if p})
+    answer = {pid: {"calls": 0, "usd": 0.0, "unpriced_calls": 0} for pid in ids}
+    if not ids:
+        return answer
+    pricing = pricing if pricing is not None else load_pricing()
+    sums = ", ".join(f"SUM({f})" for f in _TOKEN_FIELDS)
+    marks = ", ".join("?" for _ in ids)
+    sql = (
+        f"SELECT profile_id, model, COUNT(*), {sums} FROM usage_calls"
+        f" WHERE profile_id IN ({marks}) AND ts >= ? GROUP BY profile_id, model"
+    )
+    with db.transaction() as cur:
+        rows = cur.execute(sql, (*ids, int(since_ts))).fetchall()
+    for pid, model, calls, *tokens in rows:
+        entry = answer[pid]
+        entry["calls"] += calls
+        usd = call_cost_usd(dict(zip(_TOKEN_FIELDS, (int(t or 0) for t in tokens)), model=model), pricing)
+        if usd is None:
+            entry["unpriced_calls"] += calls
+        else:
+            entry["usd"] += usd
+    for entry in answer.values():
+        entry["usd"] = round(entry["usd"], 4)
+    return answer
 
 # A call's pane: its own, else the pane its session ran in (the latest one, when
 # a session moved between panes).

@@ -9583,6 +9583,7 @@
     "api-key-takeover-partial": "Quota épuisé. Les nouveaux volets utilisent {name}, facturé à l’usage. Volets restés inchangés : {count}.",
     "api-key-login-back": "Votre quota d’abonnement est de retour. Les volets restent sur la clé API jusqu’à ce que vous reveniez en arrière dans Comptes.",
     "api-key-takeover": "Quota épuisé. Les volets utilisent maintenant {name}, facturé à l’usage. Revenez en arrière dans Comptes après la réinitialisation.",
+    "spend-reminder": "{name} atteint environ {amount} estimés ce mois-ci, au-delà de votre rappel de {limit}. Le montant réel est celui de la facture du fournisseur. Le compte reste utilisable.",
     "folder-login-takeover": "Quota épuisé. Les volets sont passés à {name}, un compte d’abonnement avec du quota restant.",
     "folder-login-takeover-partial": "Quota épuisé. Les nouveaux volets utilisent {name}, un compte d’abonnement avec du quota restant. Volets restés inchangés : {count}.",
     "default": "Connexion d’origine",

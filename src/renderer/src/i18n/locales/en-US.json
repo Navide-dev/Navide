@@ -9583,6 +9583,7 @@
     "api-key-takeover-partial": "Quota used up. New panes use {name}, billed by usage. Panes that stayed where they were: {count}.",
     "api-key-login-back": "Your subscription quota is back. Panes stay on the API key until you switch back in Accounts.",
     "api-key-takeover": "Quota used up. Panes moved to {name}, billed by usage. Switch back in Accounts after the quota resets.",
+    "spend-reminder": "{name} is estimated at about {amount} this month, past your reminder of {limit}. The provider's bill is the actual amount. The account keeps working.",
     "folder-login-takeover": "Quota used up. Panes moved to {name}, a subscription account with quota left.",
     "folder-login-takeover-partial": "Quota used up. New panes use {name}, a subscription account with quota left. Panes that stayed where they were: {count}.",
     "default": "Original login",

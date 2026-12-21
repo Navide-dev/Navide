@@ -8352,8 +8352,8 @@ async def cli_usage(ctx: Context, agent: str = "") -> dict[str, Any]:
     same key cli_whoami reports as agent_key. Left empty, every tracked vendor
     comes back.
 
-    Returns {ok, providers, accounts, enabled, intervalSec}, plus `agent` when
-    a filter was applied. `providers` maps a vendor key to its current
+    Returns {ok, providers, accounts, enabled, intervalSec, apiKeySpend}, plus
+    `agent` when a filter was applied. `providers` maps a vendor key to its current
     snapshot; `accounts` maps a vendor key to that vendor's per-account
     snapshots, keyed by account slot, for the vendors where Navide tracks more
     than one login. Each per-account snapshot also carries `accountName`, what
@@ -8372,6 +8372,15 @@ async def cli_usage(ctx: Context, agent: str = "") -> dict[str, Any]:
     means no 5-hour limit: read the weekly window as the account's limit. On
     another vendor it only says the vendor's answer holds no such window. A
     kind in neither `windows` nor `absentWindows` means no data, not no limit.
+
+    `apiKeySpend` is the one figure Navide computes itself: an ESTIMATE of what
+    each API key account spent this calendar month (local time, from `since`),
+    priced at list prices (`pricing.effective`) from the calls Navide saw. It
+    is not the provider's bill: credits and discounts are not in it, and calls
+    on a model with no price are only counted (`unpricedCalls`). Each entry has
+    `agent`, `profileId`, `accountName`, `estimatedUsd`, `calls`,
+    `unpricedCalls` and `monthlyReminderUsd` (the amount that triggers a
+    reminder, or null). `available` false means no estimate can be read.
 
     This call only reads what Navide already holds and never contacts a
     vendor: each snapshot is what the background poll last read (about every
@@ -8400,7 +8409,17 @@ async def cli_usage(ctx: Context, agent: str = "") -> dict[str, Any]:
     result["accounts"] = await asyncio.to_thread(_label_account_snapshots, accounts)
     result["enabled"] = payload.get("enabled")
     result["intervalSec"] = payload.get("intervalSec")
+    result["apiKeySpend"] = await asyncio.to_thread(_api_key_spend, agent)
     return result
+
+
+def _api_key_spend(agent: str) -> dict[str, Any]:
+    """Navide's own month-to-date estimate per API key account
+    (spend_reminder.estimates). Blocking (the ledger and the account store)."""
+    from agent_team_backend import app as _app
+    from agent_team_backend import spend_reminder
+
+    return spend_reminder.estimates(_app.cost_ledger, _app.cli_profiles_store, agent)
 
 
 def _label_account_snapshots(accounts: dict[str, Any]) -> dict[str, Any]:

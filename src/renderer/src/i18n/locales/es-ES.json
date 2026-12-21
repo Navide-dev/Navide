@@ -9583,6 +9583,7 @@
     "api-key-takeover-partial": "Cuota agotada. Los paneles nuevos usan {name}, con facturación por uso. Paneles que siguen igual: {count}.",
     "api-key-login-back": "Tu cuota de suscripción ha vuelto. Los paneles siguen con la clave de API hasta que cambies en Cuentas.",
     "api-key-takeover": "Cuota agotada. Los paneles usan ahora {name}, con facturación por uso. Vuelve a cambiar en Cuentas cuando se restablezca.",
+    "spend-reminder": "{name} lleva un gasto estimado de unos {amount} este mes, por encima de tu aviso de {limit}. El importe real es el de la factura del proveedor. La cuenta sigue funcionando.",
     "folder-login-takeover": "Cuota agotada. Los paneles pasaron a {name}, una cuenta de suscripción con cuota disponible.",
     "folder-login-takeover-partial": "Cuota agotada. Los paneles nuevos usan {name}, una cuenta de suscripción con cuota disponible. Paneles que siguen igual: {count}.",
     "default": "Inicio de sesión original",

@@ -162,6 +162,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_reason_fresh": "原本的對話接不回來",
         "update_reason_failed": "接回失敗",
         "update_reason_missing": "沒有接回",
+        "api_key_spend_reminder": "💰「{name}」本月估算花費約 {amount}，已超過你設的提醒金額 {limit}。這是 Navide 依用量估算的金額，實際以廠商帳單為準；帳號照常使用。",
     },
     "en-US": {
         "received_busy": "Received; waiting for the pane to be free…",
@@ -319,6 +320,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_reason_fresh": "its conversation could not be reopened",
         "update_reason_failed": "could not be brought back",
         "update_reason_missing": "did not come back",
+        "api_key_spend_reminder": "💰 \"{name}\" is estimated at about {amount} this month, past the reminder amount you set ({limit}). This is Navide's estimate from usage; the provider's bill is the actual amount. The account keeps working.",
     },
     "ja-JP": {
         "received_busy": "受け取りました。pane が空くのを待っています…",
@@ -476,6 +478,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_reason_fresh": "元の会話を再開できませんでした",
         "update_reason_failed": "戻せませんでした",
         "update_reason_missing": "戻っていません",
+        "api_key_spend_reminder": "💰「{name}」の今月の推定利用額は約 {amount} で、設定したお知らせ金額 {limit} を超えました。Navide が使用量から見積もった金額で、実際の金額はプロバイダーの請求書をご確認ください。アカウントはそのまま使えます。",
     },
     "zh-CN": {
         "received_busy": "已收到，等分格空闲…",
@@ -633,6 +636,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_reason_fresh": "原来的对话接不回来",
         "update_reason_failed": "接回失败",
         "update_reason_missing": "没有接回",
+        "api_key_spend_reminder": "💰「{name}」本月估算花费约 {amount}，已超过你设置的提醒金额 {limit}。这是 Navide 根据用量估算的金额，实际以厂商账单为准；账号照常使用。",
     },
     "ko-KR": {
         "received_busy": "받았어요. pane이 비기를 기다리는 중…",
@@ -790,6 +794,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_reason_fresh": "원래 대화를 다시 열 수 없었습니다",
         "update_reason_failed": "다시 연결하지 못했습니다",
         "update_reason_missing": "다시 연결되지 않았습니다",
+        "api_key_spend_reminder": "💰 「{name}」의 이번 달 예상 사용 금액이 약 {amount}로, 설정한 알림 금액 {limit}을(를) 넘었습니다. Navide가 사용량으로 추정한 금액이며 실제 금액은 제공업체 청구서를 기준으로 합니다. 계정은 그대로 사용할 수 있습니다.",
     },
     "es-ES": {
         "received_busy": "Recibido; esperando a que el pane quede libre…",
@@ -947,6 +952,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_reason_fresh": "no se pudo reabrir su conversación",
         "update_reason_failed": "no se pudo recuperar",
         "update_reason_missing": "no ha vuelto",
+        "api_key_spend_reminder": "💰 «{name}» lleva un gasto estimado de unos {amount} este mes, por encima del aviso que pusiste ({limit}). Es una estimación de Navide según el uso; el importe real es el de la factura del proveedor. La cuenta sigue funcionando.",
     },
     "fr-FR": {
         "received_busy": "Reçu ; en attente que le pane se libère…",
@@ -1104,6 +1110,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_reason_fresh": "sa conversation n’a pas pu être rouverte",
         "update_reason_failed": "n’a pas pu être rétabli",
         "update_reason_missing": "n’est pas revenu",
+        "api_key_spend_reminder": "💰 « {name} » atteint environ {amount} estimés ce mois-ci, au-delà du montant de rappel choisi ({limit}). C’est une estimation de Navide d’après l’utilisation ; le montant réel est celui de la facture du fournisseur. Le compte reste utilisable.",
     },
     "de-DE": {
         "received_busy": "Erhalten; warte, bis das pane frei ist…",
@@ -1261,6 +1268,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_reason_fresh": "die Unterhaltung ließ sich nicht wieder öffnen",
         "update_reason_failed": "konnte nicht zurückgeholt werden",
         "update_reason_missing": "ist nicht zurückgekommen",
+        "api_key_spend_reminder": "💰 „{name}“ liegt diesen Monat bei geschätzt etwa {amount} und damit über dem eingestellten Erinnerungsbetrag ({limit}). Das ist Navides Schätzung anhand der Nutzung; maßgeblich ist die Rechnung des Anbieters. Das Konto funktioniert weiter.",
     },
     "pt-BR": {
         "received_busy": "Recebido; aguardando o pane ficar livre…",
@@ -1418,6 +1426,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_reason_fresh": "não foi possível reabrir a conversa",
         "update_reason_failed": "não foi possível trazer de volta",
         "update_reason_missing": "não voltou",
+        "api_key_spend_reminder": "💰 \"{name}\" tem um gasto estimado de cerca de {amount} neste mês, acima do valor de lembrete que você definiu ({limit}). É uma estimativa do Navide com base no uso; o valor real é o da fatura do provedor. A conta continua funcionando.",
     },
     "ru-RU": {
         "received_busy": "Получено; ждём, пока pane освободится…",
@@ -1575,6 +1584,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_reason_fresh": "не удалось снова открыть беседу",
         "update_reason_failed": "не удалось вернуть",
         "update_reason_missing": "не вернулся",
+        "api_key_spend_reminder": "💰 Расходы «{name}» в этом месяце — примерно {amount} по оценке, это больше суммы напоминания ({limit}). Это оценка Navide по использованию; точная сумма — в счёте поставщика. Аккаунт продолжает работать.",
     },
     "vi-VN": {
         "received_busy": "Đã nhận; đang chờ pane rảnh…",
@@ -1732,6 +1742,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_reason_fresh": "không mở lại được cuộc trò chuyện cũ",
         "update_reason_failed": "không kết nối lại được",
         "update_reason_missing": "chưa kết nối lại",
+        "api_key_spend_reminder": "💰 \"{name}\" ước tính đã dùng khoảng {amount} trong tháng này, vượt mức nhắc bạn đặt ({limit}). Đây là số Navide ước tính theo mức dùng; số tiền thực tế theo hóa đơn của nhà cung cấp. Tài khoản vẫn dùng bình thường.",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"

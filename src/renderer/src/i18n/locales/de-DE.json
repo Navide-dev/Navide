@@ -9583,6 +9583,7 @@
     "api-key-takeover-partial": "Kontingent aufgebraucht. Neue Bereiche nutzen {name} und werden nach Nutzung abgerechnet. Unverändert gebliebene Bereiche: {count}.",
     "api-key-login-back": "Dein Abo-Kontingent ist wieder da. Bereiche bleiben beim API-Schlüssel, bis du unter Konten zurückwechselst.",
     "api-key-takeover": "Kontingent aufgebraucht. Bereiche laufen jetzt auf {name} und werden nach Nutzung abgerechnet. Wechsle nach dem Zurücksetzen unter Konten zurück.",
+    "spend-reminder": "{name} liegt diesen Monat bei geschätzt etwa {amount}, über deiner Erinnerung von {limit}. Maßgeblich ist die Rechnung des Anbieters. Das Konto funktioniert weiter.",
     "folder-login-takeover": "Kontingent aufgebraucht. Bereiche wurden auf {name} verschoben, ein Abonnementkonto mit verbleibendem Kontingent.",
     "folder-login-takeover-partial": "Kontingent aufgebraucht. Neue Bereiche nutzen {name}, ein Abonnementkonto mit verbleibendem Kontingent. Unverändert gebliebene Bereiche: {count}.",
     "default": "Ursprüngliche Anmeldung",
