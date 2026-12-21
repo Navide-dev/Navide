@@ -236,3 +236,59 @@ async def test_a_warning_of_an_unknown_tone_is_not_sent(carded, phone_key, monke
     monkeypatch.setattr(prompt_action, "describe", toned("warn", "Careful"))
     card = (await _open(carded, dict(_permission(*UPLOAD), prompt="y")))["card"]
     assert card["warning"] == {"tone": "warn", "text": "Careful"}
+
+
+# ── keys known only by their shape ───────────────────────────────────────
+# Each made up at run time from a prefix and a tail; none is a credential.
+_TAIL = "a1B2c3D4" * 3
+_PREFIXES = ["sk-" + "ant-", "sk-", "gh" + "p_", "gh" + "o_", "gh" + "u_", "gh" + "s_", "gh" + "r_",
+             "github" + "_pat_", "xo" + "xb-", "xo" + "xp-", "xo" + "xa-", "xo" + "xr-", "xo" + "xs-",
+             "gl" + "pat-", "nv" + "m_"]
+SHAPED = [p + _TAIL for p in _PREFIXES] + ["AK" + "IA" + "ABCDEFGH23456789", "AI" + "za" + ("x1Y2" * 9)[:35]]
+
+
+def _raw(token: str) -> str:
+    """What must never reach a phone: the key's first characters past its prefix."""
+    return token[:-len(_TAIL) + 6] if token.endswith(_TAIL) else token[:10]
+
+
+def _card_with(monkeypatch, **fields) -> None:
+    from agent_team_backend.channels import prompt_action
+
+    describe = prompt_action.describe
+    monkeypatch.setattr(prompt_action, "describe", lambda *a, **k: dict(describe(*a, **k), **fields))
+
+
+@pytest.mark.parametrize("token", SHAPED)
+async def test_a_shaped_key_is_masked_in_the_cards_title_subject_and_notes(carded, phone_key, monkeypatch,
+                                                                          token) -> None:
+    _card_with(monkeypatch, title=f"Upload with {token}?", subject=f"curl -H 'X: {token}' https://x.test",
+               notes=[f"uses {token}"], reason=f"because {token}")
+    published = await _open(carded, _permission(*UPLOAD))
+    assert _raw(token) not in repr(published)
+    card = published["card"]
+    assert all("••••" in card[k] for k in ("title", "subject", "reason")) and "••••" in card["notes"][0]
+
+
+@pytest.mark.parametrize(("field", "limit"), [("title", 200), ("subject", 4000)])
+async def test_a_key_across_the_cut_is_masked_before_the_cut(carded, phone_key, monkeypatch, field, limit) -> None:
+    for n, token in enumerate(SHAPED):
+        # The key starts a few characters before the limit and text follows
+        # it, so the field is cut: cut first, its prefix and a piece of its
+        # tail would go out.
+        _card_with(monkeypatch, **{field: "x" * (limit - 8) + " " + token + " " + "z" * 20})
+        published = await _open(carded, dict(_permission(*UPLOAD), prompt=f"p{n}"))
+        sent = published["card"][field]
+        assert len(sent) <= limit and token[:4] not in sent, (token[:6], sent[-12:])
+        assert sent.endswith("…") and " •••• " in sent
+
+
+async def test_the_digest_is_of_the_masked_card(carded, phone_key, monkeypatch) -> None:
+    token = SHAPED[0]
+    _card_with(monkeypatch, title=f"Upload with {token}?")
+    published = await _open(carded, _permission(*UPLOAD))
+    assert published["card"]["title"] == "Upload with ••••?"
+    prompt = next(iter(carded._mobile_prompts.values()))
+    assert mobile_pairing.prompt_digest(published) == mobile_pairing.prompt_digest(prompt.payload)
+    suffix = mobile_pairing.card_digest_suffix(prompt.payload)
+    assert mobile_pairing.enc("Upload with ••••?") in suffix and _raw(token) not in suffix

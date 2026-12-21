@@ -51,10 +51,15 @@ def phone_may_decide(request: dict[str, Any]) -> bool:
 
 def _shown(text: str, limit: int) -> str:
     """``text`` as the phone may see it: secrets masked, share links cut and
-    their keys dropped (channels' own rules for a chat that is not direct)."""
+    their keys dropped (channels' own rules for a chat that is not direct),
+    then a key known only by its shape (``sk-ant-…``, ``ghp_…``) masked as
+    the phone's prompt card masks it, all before the cut. A stopgap until
+    mobile_mask lands; then this path switches to it."""
+    from . import server_link
     from .channels import redact, share_cmds
 
     text = share_cmds.mask_links(redact.redact_text(str(text or "")))
+    text = server_link._mask_secrets(text)  # noqa: SLF001
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 

@@ -4,6 +4,8 @@ Keys are generated per test; nothing here is a credential."""
 
 from __future__ import annotations
 
+import pytest
+
 from agent_team_backend import change_gate, change_gate_text, mobile_pairing, mobile_settings
 
 from .test_mobile_gate_cards import _gate_cards, _request, _result, gate  # noqa: F401 - gate is a fixture
@@ -142,3 +144,60 @@ async def test_the_window_cards_destructive_mark_counts_too(gate, link, phone_ke
     assert mobile_pairing.confirm_wording_suffix(_wording(card), True).endswith("1")
     await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
     assert _result(link)["state"] == "approved" and applied == ["job-1"]
+
+
+# Keys known only by their shape, made up at run time; none is a credential.
+_TAIL = "a1B2c3D4" * 3
+_SHAPED = [p + _TAIL for p in ["sk-" + "ant-", "sk-", "gh" + "p_", "gh" + "o_", "gh" + "u_", "gh" + "s_", "gh" + "r_",
+                               "github" + "_pat_", "xo" + "xb-", "xo" + "xp-", "xo" + "xa-", "xo" + "xr-",
+                               "xo" + "xs-", "gl" + "pat-", "nv" + "m_"]] + [
+    "AK" + "IA" + "ABCDEFGH23456789", "AI" + "za" + ("x1Y2" * 9)[:35]]
+
+
+def _raw(token: str) -> str:
+    return token[:-len(_TAIL) + 6] if token.endswith(_TAIL) else token[:10]
+
+
+def _worded(**fields):
+    window_card = change_gate_text.window_card
+
+    def worded(request, lang=""):
+        return dict(window_card(request, lang), **fields)
+    return worded
+
+
+@pytest.mark.parametrize("token", _SHAPED)
+async def test_a_shaped_key_is_masked_in_the_confirm_wording(gate, link, phone_key, token) -> None:
+    from unittest import mock
+
+    with mock.patch.object(change_gate_text, "window_card", _worded(
+            title=f"Delete {token}?", warning={"tone": "danger", "text": f"Removes {token}"},
+            approve_label=f"Delete {token}", reject_label=f"Keep {token}", requested_by=f"lead {token}")):
+        await _request([])
+    [card] = _gate_cards(link)
+    assert _raw(token) not in repr(card)
+    assert "••••" in card["title"] and "••••" in card["warning"]["text"]
+    assert all("••••" in card[k] for k in ("approveLabel", "rejectLabel", "requestedBy"))
+    held = link._mobile_settings.cards[card["confirmId"]]
+    assert held.digest() == mobile_pairing.confirm_digest(
+        card["title"], card["body"], card["items"], card["expiresAt"], _wording(card),
+        card.get("destructive") is True)
+
+
+async def test_a_key_across_the_cards_cut_is_masked_before_the_cut(gate, link, phone_key) -> None:
+    from unittest import mock
+
+    from agent_team_backend import mobile_gate_cards
+
+    limit = mobile_gate_cards.LABEL_MAX
+    for token in _SHAPED:
+        with mock.patch.object(change_gate_text, "window_card", _worded(
+                title="x" * (limit - 8) + " " + token + " " + "z" * 20,
+                requested_by="y" * (limit - 8) + " " + token + " " + "z" * 20)):
+            await _request([], targets=[{"id": f"job-{token[:6]}", "label": "Nightly build"}])
+    cards = _gate_cards(link)
+    assert len(cards) == len(_SHAPED)
+    for card, token in zip(cards, _SHAPED, strict=True):
+        for sent in (card["title"], card["requestedBy"]):
+            assert len(sent) <= limit and token[:4] not in sent, (token[:6], sent[-12:])
+            assert sent.endswith("…") and " •••• " in sent
