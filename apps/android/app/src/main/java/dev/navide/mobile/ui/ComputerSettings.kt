@@ -72,6 +72,7 @@ import dev.navide.mobile.settings.SettingsState
 import dev.navide.mobile.settings.approveText
 import dev.navide.mobile.settings.noteKey
 import dev.navide.mobile.settings.redApprove
+import dev.navide.mobile.settings.neutralFrame
 import dev.navide.mobile.settings.rejectText
 import dev.navide.mobile.settings.selection
 import dev.navide.mobile.settings.standIn
@@ -547,7 +548,8 @@ private fun CardView(ctx: Ctx, card: ConfirmCard) {
     val c = colors
     val note = ctx.state.cardNotes[card.confirmId]
     Column(
-        Modifier.fillMaxWidth().card(c, BorderStroke(1.dp, c.attention)).padding(14.dp),
+        // A scheme-B card's level shows only in the warning box and the main button; older cards keep their frame.
+        Modifier.fillMaxWidth().card(c, BorderStroke(1.dp, if (card.neutralFrame) c.border else c.attention)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         card.wording.requestedByLine?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent) }

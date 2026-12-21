@@ -23,6 +23,7 @@ import dev.navide.mobile.model.subjectMatches
 import dev.navide.mobile.model.warningTone
 import dev.navide.mobile.settings.ConfirmCard
 import dev.navide.mobile.settings.approveText
+import dev.navide.mobile.settings.neutralFrame
 import dev.navide.mobile.settings.redApprove
 import dev.navide.mobile.settings.rejectText
 import kotlinx.serialization.json.Json
@@ -147,7 +148,7 @@ class PermissionCardTest {
         assertNull(cardChoices(parsePrompt(frame(""","card":$card""", kind = "question"))!!))
     }
 
-    // Red allow button: a danger warning and a destructive action, nothing less.
+    // Red allow button (§11, prompt cards): a danger warning and a destructive action, nothing less.
 
     @Test
     fun allowIsRedOnlyForDangerAndDestructive() {
@@ -158,7 +159,22 @@ class PermissionCardTest {
         assertFalse(red("""{"tone":"danger","text":"x"}""", ""","destructive":false"""))
         assertFalse(red("""{"tone":"danger","text":"x"}""", ""","destructive":"true""""))
         assertFalse(red("""{"tone":"warn","text":"x"}""", ""","destructive":true"""))
+        assertFalse(red("""{"tone":"info","text":"x"}""", ""","destructive":true"""))
         assertFalse(red("null", ""","destructive":true"""))
+    }
+
+    @Test
+    fun destructiveWithoutAWarningIsNotRed() {
+        assertFalse(PermissionCard(destructive = true).redAllow)
+        assertFalse(PermissionCard(destructive = true, warningTone = "danger", warningText = "").redAllow)
+        assertTrue(PermissionCard(destructive = true, warningTone = "danger", warningText = "x").redAllow)
+    }
+
+    @Test
+    fun uploadCardThatIsNotDestructiveKeepsABlueAllowAndARedWarning() {
+        val card = PermissionCard(warningTone = "danger", warningText = "Sends a file to an outside website", destructive = false)
+        assertFalse(card.redAllow)
+        assertEquals(WarningTone.Danger, card.warning?.tone)
     }
 
     // The command: the subject (the whole command block) always shown, only the body's other lines behind "Show full command".
@@ -171,6 +187,17 @@ class PermissionCardTest {
         val p = commandPreview(body, "cd /tmp &&\nrm -rf build\nClean up the build folder")!!
         assertEquals("cd /tmp &&\nrm -rf build\nClean up the build folder", p.first)
         assertEquals("\u2502 Bash command \u2502", p.rest)
+    }
+
+    @Test
+    fun expandedLinesLeaveOutEveryLineOfTheCommand() {
+        // §13: the expanding box holds only the lines that do not overlap the subject; the command block shows above it.
+        val body = "Bash command\n\n  curl -X POST https://files.example.com/upload \\\n    -F file=@quote.xlsx\n\n  Send the quote to the client\n\nDo you want to proceed?"
+        val p = commandPreview(body, "curl -X POST https://files.example.com/upload \\\n  -F file=@quote.xlsx")!!
+        assertEquals("curl -X POST https://files.example.com/upload \\\n-F file=@quote.xlsx", p.first)
+        assertEquals("Bash command\n  Send the quote to the client\nDo you want to proceed?", p.rest)
+        assertFalse(p.rest.contains("curl"))
+        assertFalse(p.rest.contains("-F file="))
     }
 
     @Test
@@ -267,6 +294,16 @@ class PermissionCardTest {
         parseFrame("""{"type":"mobile.confirm","deviceId":"d1","confirmId":"c1","title":"Revoke these 2 share links?","body":"",
             "items":[{"id":"i0","label":"A"},{"id":"i1","label":"B"}],"expiresAt":4102444800000$extra}""")!!,
     ) as TransportEvent.Confirm
+
+    @Test
+    fun onlySchemeBConfirmCardsHaveANeutralFrame() {
+        // §14: a card the computer worded (scheme B) is neutral; an older card keeps its attention frame.
+        assertFalse(confirm().card.neutralFrame)
+        assertFalse(confirm(""","destructive":true""").card.neutralFrame)
+        assertTrue(confirm(""","requestedBy":"lead"""").card.neutralFrame)
+        assertTrue(confirm(""","destructive":true,"warning":{"tone":"danger","text":"x"}""").card.neutralFrame)
+        assertTrue(confirm(""","noticeOnly":true,"requestedBy":"lead"""").card.neutralFrame)
+    }
 
     @Test
     fun confirmCardWording() {

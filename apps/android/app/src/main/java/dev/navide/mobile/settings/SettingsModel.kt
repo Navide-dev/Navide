@@ -233,6 +233,9 @@ fun ConfirmCard.approveText(ticked: Int, default: String): String =
 /** The Reject button text: the computer's when it sent one, else [default]. */
 fun ConfirmCard.rejectText(default: String): String = wording.rejectLabel?.takeIf { it.isNotBlank() } ?: default
 
+/** A card with the computer's wording (scheme B) keeps a neutral frame; an older card keeps the attention frame. */
+val ConfirmCard.neutralFrame: Boolean get() = wording.present
+
 /** Approve is red for a destructive card, unless the computer marks its warning as less than danger. */
 val ConfirmCard.redApprove: Boolean get() = destructive && wording.warning.let { it == null || it.tone == WarningTone.Danger }
 
