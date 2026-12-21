@@ -288,6 +288,8 @@ def receive(kind: str, frame: dict[str, Any], recipient: str, state: dict[str, A
     if opened.reason != e2e.OK:
         return opened.reason
     at = header.at
+    if e2e.too_far_ahead(at, now):
+        return e2e.BAD_SIGNATURE
     if kind in ("dispatch", "answer") and abs(now - at) > 5 * MIN:
         return "stale"
     if kind == "reply" and now - at > 24 * HOUR:
@@ -389,6 +391,18 @@ def build() -> dict[str, Any]:
         "title": "要允許這個修改嗎？編集を許可しますか？🚀", "body": "é café 👩‍💻 第二行\n第三行",
         "options": [{"id": "1", "label": "是／はい ✅"}, {"id": "2", "label": "否／いいえ ❌"}],
         "allowText": True, "multiSelect": False, "allowKeys": False,
+    }), "phone")
+
+    # 3 a prompt with a card and moreOptions (settled 12-21 16:20 (a)): they
+    # are content and travel inside the inner only, never beside it
+    pos(3, "prompt-card", "prompt", frame_of("prompt", promptId="prm-3c"), inner_text({
+        "title": "Allow this command?", "body": "rm -r build", "options": [{"id": "1", "label": "Allow"},
+                                                                        {"id": "2", "label": "Reject"}],
+        "allowText": False, "multiSelect": False, "allowKeys": False,
+        "card": {"title": "Delete a folder", "reason": "Clean the build output", "destination": "build/",
+                 "notes": ["3 files"], "allowLabel": "Delete", "rejectLabel": "Keep", "subject": "build",
+                 "warning": "This cannot be undone", "destructive": True},
+        "moreOptions": [{"id": "3", "label": "Always allow in this folder"}],
     }), "phone")
 
     # 4 workspace / paneName with newlines and CJK
@@ -679,10 +693,86 @@ def build() -> dict[str, Any]:
         neg(42, f"newline-in-{field}", "prompt", dict(good_prompt, **{field: value}), "bad_signature", "phone",
             note="deviceId, phoneId, the id and extra may not hold a newline")
 
-    # 35-37 pairing: slots only, filled in a later version of this file
-    for spec, name, kind in ((35, "pair-proof", "pairProof"), (36, "pair-digits", "pairDigits"),
-                             (37, "approval-v3", "approvalV3")):
-        add(spec, name, {"kind": kind, "pending": True, "note": "not generated yet"}, None)
+    # 43 the clock (settled 12-21 16:20): more than 10 minutes past the
+    # recipient's clock is bad_signature; within 10 minutes it is taken.
+    for minutes, want in ((11, "bad_signature"), (9, "ok")):
+        f43 = frame_of("prompt", promptId=f"prm-43-{minutes}", at=NOW + minutes * MIN)
+        name = f"prompt-at-{minutes}-min-ahead"
+        _, s43 = seal_case(name, "prompt", f43, PROMPT_INNER, "phone")
+        neg(43, name, "prompt", received(f43, s43.e2e), want, "phone",
+            note=f"at is {minutes} minutes past the recipient's clock")
+    f43d = frame_of("dispatch", msgKey="msg-43", sentAt=NOW + 11 * MIN)
+    _, s43d = seal_case("dispatch-at-11-min-ahead", "dispatch", f43d, inner_text({"text": "early"}), "desktop")
+    neg(43, "dispatch-at-11-min-ahead", "dispatch", received(f43d, s43d.e2e, s43d.sig), "bad_signature", "desktop",
+        note="the clock rule comes before the dispatch's +-5 minute window")
+
+    # 35-37 pairing (1.3). Keys inside the proof and the six digits are raw
+    # 32 bytes; in the approval they are base64url text, times in decimal.
+    pair = {
+        "code": keys_block()["pairCode"],
+        "phoneKey": b64(ed_public(PHONE_SIGN)),
+        "desktopKey": b64(ed_public(DESKTOP_SIGN)),
+        "phoneNonce": keys_block()["phoneNonce"],
+        "desktopNonce": keys_block()["desktopNonce"],
+        "encKey": b64(PUB["phone"]),
+    }
+    swapped = b64(PUB["phone2"])
+    proof_v1 = mobile_pairing.code_proof(pair["code"], pair["phoneKey"], pair["phoneNonce"])
+    proof_v2 = mobile_pairing.code_proof_v2(pair["code"], pair["phoneKey"], pair["phoneNonce"], pair["encKey"])
+    proof_swapped = mobile_pairing.code_proof_v2(pair["code"], pair["phoneKey"], pair["phoneNonce"], swapped)
+    if len({proof_v1, proof_v2, proof_swapped}) != 3:
+        raise SystemExit("pair-proof: tampering must change the proof")
+    add(35, "pair-proof", {
+        "kind": "pairProof", "inputs": pair,
+        "encoding": "HMAC-SHA256(key = code as UTF-8, 'navide/mobile-proof/v2' || phoneKey raw 32 || phoneNonce "
+                    "UTF-8 || encKey raw 32 || 'e2e=1'), base64url without padding; v1 has no encKey and no 'e2e=1'",
+        "expect": {"proofV1": proof_v1, "proofV2": proof_v2},
+        "tampered": [
+            {"name": "e2e-stripped", "note": "the relay drops the e2e fields: the phone sent v2, the computer "
+                                            "recomputes v1", "sent": proof_v2, "recomputed": proof_v1,
+             "result": "bad_proof"},
+            {"name": "enc-key-swapped", "note": "the relay swaps encKey for phone2EncPub", "encKey": swapped,
+             "sent": proof_v2, "recomputed": proof_swapped, "result": "bad_proof"},
+        ],
+    }, "ok")
+    raw = {k: e2e.strict_b64url(v) for k, v in pair.items() if k in ("phoneKey", "desktopKey", "encKey")}
+    digits_v1 = mobile_pairing.pairing_code(raw["desktopKey"], raw["phoneKey"], pair["desktopNonce"], pair["phoneNonce"])
+    digits_v2 = mobile_pairing.pairing_code_v2(raw["desktopKey"], raw["phoneKey"], raw["encKey"],
+                                               pair["desktopNonce"], pair["phoneNonce"])
+    digits_swapped = mobile_pairing.pairing_code_v2(raw["desktopKey"], raw["phoneKey"], PUB["phone2"],
+                                                    pair["desktopNonce"], pair["phoneNonce"])
+    if digits_v2 == digits_swapped:
+        raise SystemExit("pair-digits: swapping encKey must change the digits")
+    add(36, "pair-digits", {
+        "kind": "pairDigits", "inputs": pair,
+        "encoding": "SHA-256('navide/mobile-pair/v2' || desktopKey raw 32 || phoneKey raw 32 || encKey raw 32 || "
+                    "desktopNonce UTF-8 || phoneNonce UTF-8); first 4 bytes big-endian mod 1000000, 6 digits",
+        "expect": {"digitsV1": digits_v1, "digitsV2": digits_v2, "digitsV2EncKeySwapped": digits_swapped},
+    }, "ok")
+    approval = {
+        "deviceId": DEVICE_ID, "phoneKey": pair["phoneKey"], "phoneNonce": pair["phoneNonce"], "phoneId": PHONE_ID,
+        "expiresAt": NOW + 5 * MIN, "encKey": pair["encKey"], "encKeyAt": NOW - HOUR,
+        "desktopEncKey": b64(PUB["desktop"]), "desktopEncKeyAt": NOW - HOUR,
+    }
+    message = mobile_pairing.approval_message_v3(
+        approval["deviceId"], approval["phoneKey"], approval["phoneNonce"], approval["phoneId"],
+        approval["expiresAt"], approval["encKey"], approval["encKeyAt"], approval["desktopEncKey"],
+        approval["desktopEncKeyAt"])
+    v2_message = mobile_pairing.approval_message_v2(
+        DEVICE_ID, PHONE_ID, pair["phoneKey"], pair["phoneNonce"], approval["expiresAt"])
+    add(37, "approval-v3", {
+        "kind": "approvalV3", "inputs": approval,
+        "encoding": "the ten lines joined with \\n, keys as base64url text, times in decimal; Ed25519 by the "
+                    "computer's signing key (desktopSignPub), base64url without padding",
+        "expect": {"messageUtf8": message.decode("utf-8"), "sig": b64(signer(DESKTOP_SIGN)(message))},
+        "tampered": [
+            {"name": "v2-approval-after-e2e-qr", "note": "the QR said e2e=1 but the approval is v2",
+             "messageUtf8": v2_message.decode("utf-8"), "sig": b64(signer(DESKTOP_SIGN)(v2_message)),
+             "result": "abort"},
+            {"name": "enc-key-swapped", "note": "the approval names phone2EncPub, not this phone's key",
+             "encKey": swapped, "result": "abort"},
+        ],
+    }, "ok")
 
     # 38 sealed with the widget or share-link info
     for name, key_info in (("widget-info", b"navide/widget-key/v1"), ("share-url-info", b"navide/mobile-share-url/v1")):
@@ -698,6 +788,8 @@ def build() -> dict[str, Any]:
             "now": NOW,
             "receive": "the frame as the recipient gets it. Its deviceId and phoneId stand for the values the recipient puts in AAD lines 2-3 (the phone: its stored pairing; the desktop: its own id and the phoneId "
                        "the server attaches), so a tampered one is a mismatch with what the sender bound",
+            "clock": "after the signature: at (sentAt) more than 10 minutes past state.now is bad_signature; within "
+                     "10 minutes it is taken, and its replay entry is kept from max(now, at)",
             "state.pinned": "the sender is e2ePinned",
             "state.seen": "replyIds (phone) or msgKeys (desktop) already taken",
             "state.answered": "promptIds already answered (desktop)",

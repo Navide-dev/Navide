@@ -51,6 +51,9 @@ REQUEST_TTL_S = 300.0
 
 _SAS_DOMAIN = b"navide/mobile-pair/v1"
 _PROOF_DOMAIN = b"navide/mobile-proof/v1"
+_PROOF_V2_DOMAIN = b"navide/mobile-proof/v2"
+_SAS_V2_DOMAIN = b"navide/mobile-pair/v2"
+_APPROVAL_V3_DOMAIN = "navide/mobile-approval/v3"
 _APPROVAL_DOMAIN = "navide/mobile-approval/v1"
 _APPROVAL_V2_DOMAIN = "navide/mobile-approval/v2"
 _DISPATCH_DOMAIN = "navide/mobile-dispatch/v1"
@@ -188,6 +191,46 @@ def pairing_code(
         + phone_nonce.encode("utf-8")
     ).digest()
     return f"{int.from_bytes(digest[:4], 'big') % 1_000_000:06d}"
+
+
+def code_proof_v2(code: str, phone_key: str, phone_nonce: str, enc_key: str) -> str:
+    """The proof for a redeem carrying e2e fields (plan 0-2-59_56ea32, 1.3):
+    v1's, plus the phone's E2E key (raw 32 bytes) and the literal "e2e=1", so
+    a relay that strips the fields or swaps the key fails it."""
+    digest = hmac.new(
+        code.encode("utf-8"),
+        _PROOF_V2_DOMAIN + from_b64url(phone_key) + phone_nonce.encode("utf-8") + from_b64url(enc_key) + b"e2e=1",
+        hashlib.sha256,
+    ).digest()
+    return b64url(digest)
+
+
+def pairing_code_v2(
+    desktop_key: bytes, phone_key: bytes, enc_key: bytes, desktop_nonce: str, phone_nonce: str
+) -> str:
+    """The six digits when both sides do E2E: v1's, with the phone's E2E key
+    (raw 32 bytes) after the phone's key, so swapping it changes the digits."""
+    digest = hashlib.sha256(
+        _SAS_V2_DOMAIN
+        + desktop_key
+        + phone_key
+        + enc_key
+        + desktop_nonce.encode("utf-8")
+        + phone_nonce.encode("utf-8")
+    ).digest()
+    return f"{int.from_bytes(digest[:4], 'big') % 1_000_000:06d}"
+
+
+def approval_message_v3(
+    device_id: str, phone_key: str, phone_nonce: str, phone_id: str, expires_at: int,
+    enc_key: str, enc_key_at: int, desktop_enc_key: str, desktop_enc_key_at: int,
+) -> bytes:
+    """The v3 approval (1.3): the keys as base64url text, the times in decimal,
+    one per line in the spec's order."""
+    return "\n".join([
+        _APPROVAL_V3_DOMAIN, device_id, phone_key, phone_nonce, phone_id, str(expires_at),
+        enc_key, str(enc_key_at), desktop_enc_key, str(desktop_enc_key_at),
+    ]).encode("utf-8")
 
 
 def approval_message(device_id: str, phone_key: str, phone_nonce: str) -> bytes:

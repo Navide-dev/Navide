@@ -86,6 +86,8 @@ def _receive(kind: str, frame: dict[str, Any], recipient: str, state: dict[str, 
     if opened.reason != e2e.OK:
         return opened.reason
     at = frame[AT_FIELD[kind]]
+    if e2e.too_far_ahead(at, now):
+        return e2e.BAD_SIGNATURE
     if kind in ("dispatch", "answer") and abs(now - at) > 5 * MIN:
         return "stale"
     if kind == "reply" and now - at > 24 * HOUR:
@@ -200,7 +202,8 @@ def test_pinned_hello_without_e2e_keeps_the_key():
 
 def test_every_spec_case_is_present():
     # 1-38 from the spec table; 40-42 the cases settled after review (2026-12-21).
-    assert {c["spec"] for c in DATA["cases"]} == set(range(1, 39)) | {40, 41, 42}
+    assert {c["spec"] for c in DATA["cases"]} == set(range(1, 39)) | {40, 41, 42, 43}
+    assert not [c["name"] for c in DATA["cases"] if c.get("pending")]
     assert DATA["serverChecks"]
 
 
@@ -270,3 +273,42 @@ def test_each_seal_uses_a_fresh_one_time_key_and_nonce():
     one = e2e.seal(header, "{}", _pub("phoneEncPub"), sign).e2e
     two = e2e.seal(header, "{}", _pub("phoneEncPub"), sign).e2e
     assert one["epk"] != two["epk"] and one["nonce"] != two["nonce"]
+
+
+def _pair_case(kind: str) -> dict[str, Any]:
+    return next(c for c in DATA["cases"] if c["kind"] == kind)
+
+
+def test_pair_proof_v1_and_v2():
+    case = _pair_case("pairProof")
+    i = case["inputs"]
+    assert mobile_pairing.code_proof(i["code"], i["phoneKey"], i["phoneNonce"]) == case["expect"]["proofV1"]
+    assert mobile_pairing.code_proof_v2(i["code"], i["phoneKey"], i["phoneNonce"], i["encKey"]) == case["expect"]["proofV2"]
+    for t in case["tampered"]:
+        assert t["sent"] != t["recomputed"] and t["result"] == "bad_proof"
+    swapped = next(t for t in case["tampered"] if t["name"] == "enc-key-swapped")
+    assert mobile_pairing.code_proof_v2(i["code"], i["phoneKey"], i["phoneNonce"], swapped["encKey"]) == swapped["recomputed"]
+
+
+def test_pair_digits_v2():
+    case = _pair_case("pairDigits")
+    i = case["inputs"]
+    raw = {k: e2e.strict_b64url(i[k]) for k in ("desktopKey", "phoneKey", "encKey")}
+    assert mobile_pairing.pairing_code(raw["desktopKey"], raw["phoneKey"], i["desktopNonce"], i["phoneNonce"]) == (
+        case["expect"]["digitsV1"])
+    assert mobile_pairing.pairing_code_v2(raw["desktopKey"], raw["phoneKey"], raw["encKey"], i["desktopNonce"],
+                                          i["phoneNonce"]) == case["expect"]["digitsV2"]
+    assert case["expect"]["digitsV2EncKeySwapped"] != case["expect"]["digitsV2"]
+
+
+def test_approval_v3():
+    case = _pair_case("approvalV3")
+    i = case["inputs"]
+    message = mobile_pairing.approval_message_v3(
+        i["deviceId"], i["phoneKey"], i["phoneNonce"], i["phoneId"], i["expiresAt"], i["encKey"], i["encKeyAt"],
+        i["desktopEncKey"], i["desktopEncKeyAt"])
+    assert message.decode() == case["expect"]["messageUtf8"] and len(message.decode().split("\n")) == 10
+    desktop = _pub("desktopSignPub")
+    assert e2e.verify_strict(desktop, case["expect"]["sig"], message)
+    v2 = next(t for t in case["tampered"] if t["name"] == "v2-approval-after-e2e-qr")
+    assert v2["messageUtf8"].startswith("navide/mobile-approval/v2\n") and v2["result"] == "abort"

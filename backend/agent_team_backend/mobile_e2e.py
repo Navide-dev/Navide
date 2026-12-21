@@ -199,6 +199,17 @@ class Header:
     extra: str
 
 
+#: A frame stamped more than this far past the recipient's clock is refused as
+#: bad_signature (plan 0-2-59_56ea32 note 12-21 16:20 (c)); within it, it is
+#: taken and its replay entry is kept from max(now, at).
+CLOCK_AHEAD_MAX_MS = 10 * 60_000
+
+
+def too_far_ahead(at: int, now: int) -> bool:
+    """Whether ``at`` is more than CLOCK_AHEAD_MAX_MS past ``now``."""
+    return at - now > CLOCK_AHEAD_MAX_MS
+
+
 def raw_fields_ok(header: Header) -> bool:
     """The AAD lines taken as they are (deviceId, phoneId, the id, extra)
     hold no newline: one would shift the lines that follow."""
