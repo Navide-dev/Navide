@@ -60,6 +60,9 @@ export interface LinkStatus {
    * would blame the network for their own switch.
    */
   paused?: boolean
+  /** Signed out without the server hearing it: this machine still has to be
+   *  removed from the account on another computer. */
+  logoutPending?: { deviceName: string; at: string } | null
 }
 
 /**

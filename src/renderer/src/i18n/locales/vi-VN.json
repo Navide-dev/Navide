@@ -10949,6 +10949,16 @@
       "count": "Hiện có {count} tiện ích",
       "off-note": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. Các tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng.",
       "off-note-count": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. {count} tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng."
+    },
+    "logout-pending": {
+      "title": "Máy tính này vẫn còn trong tài khoản",
+      "body": "Trên một máy tính khác, mở trang Máy tính trong cửa sổ tài khoản và gỡ “{device}”.",
+      "notify": "Trên một máy tính khác, mở cửa sổ tài khoản và gỡ “{device}”."
+    },
+    "recovery-hint": {
+      "title": "Nhập mã khôi phục để kết nối lại tiện ích điện thoại",
+      "body": "Bạn vừa đăng nhập lại máy tính này. Nhập mã khôi phục đã lưu để tiếp tục cập nhật tiện ích điện thoại.",
+      "action": "Nhập mã khôi phục"
     }
   },
   "channels": {

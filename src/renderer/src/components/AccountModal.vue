@@ -747,8 +747,8 @@ async function signOut(): Promise<void> {
     await window.agentTeam?.developer?.signOut?.().catch(() => undefined)
     // A pasted token has no account to log out of; clearing it is the same act.
     const resp = signedIn.value
-      ? await props.backend.send<{ status: LinkStatus }>('p2p.account.logout', {})
-      : await props.backend.send<{ status: LinkStatus }>('p2p.link.configure', { token: '' })
+      ? await props.backend.send<{ status: LinkStatus; revoked?: boolean }>('p2p.account.logout', {})
+      : await props.backend.send<{ status: LinkStatus; revoked?: boolean }>('p2p.link.configure', { token: '' })
     if (!resp.ok) {
       error.value = resp.error?.message ?? t('account.err-generic')
       return
@@ -761,6 +761,15 @@ async function signOut(): Promise<void> {
     // machines.
     pairingState.clear()
     if (resp.payload?.status) status.value = resp.payload.status
+    // The server never heard it: this machine stays on the account until
+    // another computer removes it, and the user may not be looking here.
+    const stillOn = resp.payload?.revoked === false ? resp.payload.status?.logoutPending : null
+    if (stillOn) {
+      void window.agentTeam?.notify?.({
+        title: t('account.logout-pending.title'),
+        body: t('account.logout-pending.notify', { device: stillOn.deviceName }),
+      })
+    }
     emit('changed')
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
@@ -1073,7 +1082,13 @@ onUnmounted(() => {
             />
             <!-- The phone app's own section is passed in here once it is part
                  of this window; the widget switch below it is the page's own. -->
-            <AccountPhones v-else-if="section === 'phones'" :widget-count="widgetCount" />
+            <!-- needs-recovery-code has no source yet: entering the code
+                 needs a backend command that is still to come. -->
+            <AccountPhones
+              v-else-if="section === 'phones'"
+              :widget-count="widgetCount"
+              :needs-recovery-code="false"
+            />
             <AccountSecurity
               v-else
               :signed-in="signedIn"
@@ -1188,6 +1203,13 @@ onUnmounted(() => {
             {{ t('settings.p2p.account.submit-' + mode) }}
           </button>
           <p v-if="mode === 'register'" class="hint">{{ t('account.no-recovery') }}</p>
+          <div v-if="status?.logoutPending" class="logout-pending" role="status" data-logout-pending>
+            <span class="lp-dot" aria-hidden="true"></span>
+            <div>
+              <p class="lp-title">{{ t('account.logout-pending.title') }}</p>
+              <p class="lp-body">{{ t('account.logout-pending.body', { device: status.logoutPending.deviceName }) }}</p>
+            </div>
+          </div>
         </section>
 
         <footer class="acct-foot">
@@ -1550,6 +1572,14 @@ onUnmounted(() => {
 .acct-modal .dev-tag.ts-local { background: var(--accent-subtle); color: var(--accent-fg); }
 .acct-modal .dev-tag.ts-trusted { background: color-mix(in srgb, var(--success-fg) 12%, transparent); color: var(--success-fg); }
 .acct-modal .dev-tag.ts-pending { background: var(--bg-muted); color: var(--text-secondary); }
+.acct-modal .logout-pending {
+  display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--attention-fg) 55%, transparent); border-radius: var(--radius-md);
+  background: var(--bg-base); font-size: 12.5px;
+}
+.acct-modal .lp-dot { width: 8px; height: 8px; flex: none; margin-top: 18px; border-radius: 50%; background: var(--attention-fg); }
+.acct-modal .lp-title { margin: 0; font-weight: 600; color: var(--text-bright); }
+.acct-modal .lp-body { margin: 2px 0 0; color: var(--text-secondary); line-height: 1.5; }
 .acct-modal .dev-tag.ts-blocked { color: var(--danger-fg); }
 .acct-modal .dev-tag.ts-revoked { color: var(--danger-fg); }
 /* Another organization's machine, on the pairing and knock cards. */

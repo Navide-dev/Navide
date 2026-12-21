@@ -10949,6 +10949,16 @@
       "count": "Du hast {count} Widget | Du hast {count} Widgets",
       "off-note": "Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Widgets auf deinem Smartphone bleiben und zeigen ihren letzten Inhalt.",
       "off-note-count": "Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Das Widget auf deinem Smartphone bleibt und zeigt seinen letzten Inhalt. | Aus: Agents können keine Widgets hinzufügen oder aktualisieren. Die {count} Widgets auf deinem Smartphone bleiben und zeigen ihren letzten Inhalt."
+    },
+    "logout-pending": {
+      "title": "Dieser Computer ist noch mit dem Konto verbunden",
+      "body": "Öffne auf einem anderen Computer im Kontofenster die Seite „Computer“ und entferne „{device}“.",
+      "notify": "Öffne auf einem anderen Computer das Kontofenster und entferne „{device}“."
+    },
+    "recovery-hint": {
+      "title": "Wiederherstellungscode eingeben, um Smartphone-Widgets wieder zu verbinden",
+      "body": "Du hast dich auf diesem Computer neu angemeldet. Gib deinen gespeicherten Wiederherstellungscode ein, um deine Smartphone-Widgets weiter zu aktualisieren.",
+      "action": "Code eingeben"
     }
   },
   "channels": {

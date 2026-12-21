@@ -6178,6 +6178,14 @@ async def p2p_link_set_paused(
     await session.send_json(make_response(msg_id, msg_type, {"status": status}))
 
 
+def _logout_pending_value(device_name: str, revoked: bool) -> dict[str, str] | None:
+    """What LOGOUT_PENDING_SETTING becomes after a sign-out: set only when this
+    machine was linked and the server did not confirm the sign-out."""
+    if revoked or not device_name:
+        return None
+    return {"deviceName": device_name, "at": datetime.now(timezone.utc).isoformat()}
+
+
 @handler("p2p.link.configure")
 @outlives_requester
 async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
@@ -6205,12 +6213,19 @@ async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, pay
     # An install upgrading from the configurable era still carries the address
     # its user typed. Nothing reads it any more, so drop it rather than leave a
     # value that looks like it is in effect.
-    delta = await run_in_db_thread(app.ui_settings_store.set, {server_link.SERVER_URL_SETTING: None})
+    settings: dict[str, Any] = {server_link.SERVER_URL_SETTING: None}
+    revoked: bool | None = None
     if token == "":
         # Clearing is a sign-out: revoke on the server first, as
         # p2p.account.logout does, or the token stays valid there.
-        if not await server_link.logout_on_server():
+        device_name = server_link.link_device_name()
+        revoked = await server_link.logout_on_server()
+        if not revoked:
             log.info("cleared the navide-server token locally only: the server did not confirm the sign-out")
+        settings[server_link.LOGOUT_PENDING_SETTING] = _logout_pending_value(device_name, revoked)
+    elif token:
+        settings[server_link.LOGOUT_PENDING_SETTING] = None  # signed in again
+    delta = await run_in_db_thread(app.ui_settings_store.set, settings)
     if token is not None:
         try:
             await vault_to_thread(server_link.replace_access_token, token)
@@ -6224,9 +6239,10 @@ async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, pay
     await server_link.reconfigure(
         rotate_pasted_token=bool(token) and not token.startswith(server_link.DEVICE_TOKEN_PREFIX)
     )
-    await session.send_json(
-        make_response(msg_id, msg_type, {"status": await server_link.status()})
-    )
+    reply: dict[str, Any] = {"status": await server_link.status()}
+    if revoked is not None:
+        reply["revoked"] = revoked
+    await session.send_json(make_response(msg_id, msg_type, reply))
     if delta:
         await app.broadcast(make_event("ui.settings_changed", {"settings": delta}))
 
@@ -6296,6 +6312,7 @@ async def _account_call(
             # any stale user-entered one is cleared on the way past.
             server_link.SERVER_URL_SETTING: None,
             server_link.ACCOUNT_EMAIL_SETTING: str(result.get("email") or email).strip(),
+            server_link.LOGOUT_PENDING_SETTING: None,
         }
     )
     try:
@@ -6454,6 +6471,7 @@ async def p2p_account_logout(session: "Session", msg_id: str, msg_type: str, pay
 
     # Revoke the token on the server first, while the link can still carry the
     # request; offline that is skipped and the local token is erased anyway.
+    device_name = server_link.link_device_name()
     revoked = await server_link.logout_on_server()
     # N1b: this token is never used again here, so its member pin goes too;
     # otherwise every sign-out and sign-in adds an entry to the trust record.
@@ -6472,10 +6490,19 @@ async def p2p_account_logout(session: "Session", msg_id: str, msg_type: str, pay
             "(offline, or a server without auth.logout), so this device's token may "
             "stay valid there until it is revoked from another device"
         )
-    delta = await run_in_db_thread(app.ui_settings_store.set, {server_link.ACCOUNT_EMAIL_SETTING: None})
+    delta = await run_in_db_thread(
+        app.ui_settings_store.set,
+        {
+            server_link.ACCOUNT_EMAIL_SETTING: None,
+            # The sign-in form says which computer still has to be removed.
+            server_link.LOGOUT_PENDING_SETTING: _logout_pending_value(device_name, revoked),
+        },
+    )
     await server_link.reconfigure()
     await session.send_json(
-        make_response(msg_id, msg_type, {"status": await server_link.status()})
+        make_response(
+            msg_id, msg_type, {"status": await server_link.status(), "revoked": revoked}
+        )
     )
     if delta:
         await app.broadcast(make_event("ui.settings_changed", {"settings": delta}))

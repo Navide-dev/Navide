@@ -10949,6 +10949,16 @@
       "count": "Vous avez {count} widget | Vous avez {count} widgets",
       "off-note": "Désactivé : les agents ne peuvent ni ajouter ni mettre à jour de widgets. Ceux déjà sur votre téléphone restent et affichent leur dernier contenu.",
       "off-note-count": "Désactivé : les agents ne peuvent ni ajouter ni mettre à jour de widgets. Le widget déjà sur votre téléphone reste et affiche son dernier contenu. | Désactivé : les agents ne peuvent ni ajouter ni mettre à jour de widgets. Les {count} widgets déjà sur votre téléphone restent et affichent leur dernier contenu."
+    },
+    "logout-pending": {
+      "title": "Cet ordinateur est toujours lié au compte",
+      "body": "Sur un autre ordinateur, ouvrez la page Ordinateurs de la fenêtre du compte et retirez « {device} ».",
+      "notify": "Sur un autre ordinateur, ouvrez la fenêtre du compte et retirez « {device} »."
+    },
+    "recovery-hint": {
+      "title": "Saisissez le code de récupération pour reconnecter les widgets",
+      "body": "Vous vous êtes reconnecté sur cet ordinateur. Saisissez le code de récupération enregistré pour continuer à mettre à jour les widgets du téléphone.",
+      "action": "Saisir le code"
     }
   },
   "channels": {

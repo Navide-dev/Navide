@@ -10949,6 +10949,16 @@
       "count": "Tienes {count} widget | Tienes {count} widgets",
       "off-note": "Desactivado: los agents no pueden añadir ni actualizar widgets. Los que ya están en tu teléfono se mantienen y muestran su último contenido.",
       "off-note-count": "Desactivado: los agents no pueden añadir ni actualizar widgets. El widget que ya está en tu teléfono se mantiene y muestra su último contenido. | Desactivado: los agents no pueden añadir ni actualizar widgets. Los {count} widgets que ya están en tu teléfono se mantienen y muestran su último contenido."
+    },
+    "logout-pending": {
+      "title": "Este equipo sigue en la cuenta",
+      "body": "En otro equipo, abre la página Equipos de la ventana de cuenta y quita «{device}».",
+      "notify": "En otro equipo, abre la ventana de cuenta y quita «{device}»."
+    },
+    "recovery-hint": {
+      "title": "Introduce el código de recuperación para volver a conectar los widgets",
+      "body": "Has vuelto a iniciar sesión en este equipo. Introduce el código de recuperación que guardaste para seguir actualizando los widgets del teléfono.",
+      "action": "Introducir código"
     }
   },
   "channels": {

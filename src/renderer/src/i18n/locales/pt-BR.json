@@ -10949,6 +10949,16 @@
       "count": "Você tem {count} widget | Você tem {count} widgets",
       "off-note": "Desativado: os agents não podem adicionar nem atualizar widgets. Os que já estão no celular continuam e mostram o último conteúdo.",
       "off-note-count": "Desativado: os agents não podem adicionar nem atualizar widgets. O widget que já está no celular continua e mostra o último conteúdo. | Desativado: os agents não podem adicionar nem atualizar widgets. Os {count} widgets que já estão no celular continuam e mostram o último conteúdo."
+    },
+    "logout-pending": {
+      "title": "Este computador ainda está na conta",
+      "body": "Em outro computador, abra a página Computadores da janela da conta e remova “{device}”.",
+      "notify": "Em outro computador, abra a janela da conta e remova “{device}”."
+    },
+    "recovery-hint": {
+      "title": "Digite o código de recuperação para reconectar os widgets",
+      "body": "Você entrou de novo neste computador. Digite o código de recuperação salvo para continuar atualizando os widgets do celular.",
+      "action": "Digitar código"
     }
   },
   "channels": {
