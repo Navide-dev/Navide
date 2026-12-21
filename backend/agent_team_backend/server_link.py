@@ -294,6 +294,8 @@ MOBILE_TITLE_MAX = 200
 MOBILE_BODY_MAX = 4000
 MOBILE_LABEL_MAX = 200
 MOBILE_OPTIONS_MAX = 10
+MOBILE_CARD_NOTES_MAX = 10  # a card's notes past this are not sent (the relay's cap)
+MOBILE_CARD_TONES = ("danger", "warn", "info")  # a warning of any other tone is not sent
 MOBILE_NAME_MAX = 512  # workspace and paneName: addresses, never cut
 MOBILE_MASK = "••••"
 #: The server relay's secret detector, ported one for one (server e728ae0;
@@ -847,11 +849,14 @@ def _cut(text: str, limit: int) -> str:
 
 
 def _build_mobile_prompt(
-    entry: agent_messaging.RegisteredPane, info: dict[str, Any], seams: Any, lang: str = ""
+    entry: agent_messaging.RegisteredPane, info: dict[str, Any], seams: Any, lang: str = "",
+    cards: bool = False,
 ) -> _MobilePrompt | None:
     """The phone's view of a pane's prompt, read the way the chat relay reads
     it (channels.manager._relay_awaiting), or None when there is nothing a
-    phone could answer. Blocking (Guard preview, settings read)."""
+    phone could answer. ``cards``: the relay forwards a prompt's card
+    (``promptCard: 1``); without it the frame is as before. Blocking (Guard
+    preview, settings read)."""
     from . import prompt_skills
     from .channels import redact, relay
     from .channels.base import Location
@@ -876,10 +881,10 @@ def _build_mobile_prompt(
     request.cut = bool(info.get("command_cut"))
     request.scopes = relay.option_scopes(info.get("option_scopes"), options)
     request.direct = True
+    decision = None
     if kind == "permission":
-        request.local_only = (
-            relay.screen_request(request, entry.workspace_path, record=False, direct=True).action != "allow"
-        )
+        decision = relay.screen_request(request, entry.workspace_path, record=False, direct=True)
+        request.local_only = decision.action != "allow"
     answerable = bool(info.get("answerable", True))
     free = 0
     if not answerable:
@@ -907,6 +912,10 @@ def _build_mobile_prompt(
     # an answer is checked against what it always was.
     masked = _mask_secrets(redact.redact_text(str(info.get("display") or prompt))).strip()
     title, _, body = masked.partition("\n")
+    card = (
+        _mobile_card(request, entry, decision, lang, shown)
+        if cards and kind == "permission" and answerable and not request.multi else {}
+    )
     return _MobilePrompt(
         prompt_id=prompt_id,
         workspace_path=entry.workspace_path,
@@ -927,8 +936,59 @@ def _build_mobile_prompt(
             "allowText": bool(free),
             "multiSelect": answerable and request.multi,
             "allowKeys": not answerable,
+            **card,
         },
     )
+
+
+def _mobile_card(
+    request: Any, entry: agent_messaging.RegisteredPane, decision: Any, lang: str, shown: list[tuple[str, str]]
+) -> dict[str, Any]:
+    """The prompt's plain-words card for the phone (protocol.md "card/v1"):
+    ``{"card": …, "moreOptions"?: […]}``, or {} when it has none, so the
+    frame stays as before. The words are prompt_action's, as the desktop and
+    the chat show them, masked like the body; the desktop's ``dialog`` is not
+    sent. Only when the phone's buttons are allow ("y") first and the refusal
+    ("n") last, so the card's two labels can only ever name those two."""
+    from .channels import prompt_action, redact
+
+    ids = [oid for oid, _ in shown[:MOBILE_OPTIONS_MAX]]
+    if len(ids) < 2 or ids[0] != "y" or ids[-1] != "n":
+        return {}
+    described = prompt_action.describe(
+        request.prompt, request.command, request.agent_key, decision, "permission", lang, pane=entry.name,
+        cut=request.cut, options=request.options, scopes=request.scopes,
+        blocked=request.local_only and str(getattr(decision, "top_rule", "") or "").startswith("user-deny:"),
+    )
+    if not described.get("title"):
+        return {}
+
+    def masked(text: Any, limit: int) -> str:
+        return _cut(_mask_secrets(redact.redact_text(str(text or ""))).strip(), limit)
+
+    card: dict[str, Any] = {
+        "title": masked(described["title"], MOBILE_TITLE_MAX),
+        "reason": masked(described.get("reason"), MOBILE_LABEL_MAX),
+        "destination": masked(described.get("destination"), MOBILE_LABEL_MAX),
+        "notes": [masked(n, MOBILE_LABEL_MAX) for n in (described.get("notes") or [])[:MOBILE_CARD_NOTES_MAX]],
+        "allowLabel": masked(described.get("allow_label"), MOBILE_LABEL_MAX),
+        "rejectLabel": masked(described.get("reject_label"), MOBILE_LABEL_MAX),
+        "subject": masked(described.get("subject"), MOBILE_BODY_MAX),
+    }
+    warning = described.get("warning") or {}
+    warning_text = masked(warning.get("text"), MOBILE_LABEL_MAX)
+    if warning.get("tone") in MOBILE_CARD_TONES and warning_text:
+        card["warning"] = {"tone": warning["tone"], "text": warning_text}
+    if described.get("destructive") is True:
+        card["destructive"] = True
+    out: dict[str, Any] = {"card": card}
+    more = [
+        {"id": str(row["option"]), "label": masked(row["label"], MOBILE_LABEL_MAX)}
+        for row in described.get("more_options") or [] if str(row["option"]) in ids
+    ][:MOBILE_OPTIONS_MAX]
+    if more:
+        out["moreOptions"] = more
+    return out
 
 
 def _panel_window(
@@ -1196,6 +1256,10 @@ class ServerLink:
         # Prompt ids this connection has published; cleared on connect so a
         # new connection gets every open prompt again.
         self._mobile_prompts_sent: set[str] = set()
+        #: The relay said ``promptCard: 1`` in this connection's auth.hello
+        #: reply: it forwards a prompt's card and moreOptions. An older relay
+        #: drops them, which would break every carded prompt's digest.
+        self._prompt_card = False
         # The channel relay's seams (delivery, interrupt, prompt reading and
         # answering), built on first use; tests put a fake here.
         self._mobile_seams: Any = None
@@ -1459,6 +1523,7 @@ class ServerLink:
                 # covers: without it the loop waits for ever, with no error and
                 # no retry, which from outside looks like the Keychain wait
                 # above and is not — there is nobody to click anything.
+                self._prompt_card = False  # per connection: the hello reply says
                 async with asyncio.timeout(DIAL_TIMEOUT_S):
                     await self._authenticate(config)
                 authenticated = True
@@ -2298,6 +2363,7 @@ class ServerLink:
             and not config.token.startswith(DEVICE_TOKEN_PREFIX)
         )
         self.email_verified = bool(payload.get("emailVerified"))
+        self._prompt_card = type(payload.get("promptCard")) is int and payload["promptCard"] == 1
         # Per connection, not per process: the server this dialled may be a
         # newer one than the last. A sticky flag meant a machine that met an old
         # server once kept the fallback for ever, and never noticed the upgrade.
@@ -5427,13 +5493,15 @@ class ServerLink:
             current = self._mobile_prompts.get(pane_id)
             # A prompt worded in another language than the phones now read is
             # published again (a new digest), as a changed prompt would be.
-            if current is not None and current.matches(entry, info) and current.lang == lang:
+            # So is one with a card when this connection's relay would drop it.
+            if current is not None and current.matches(entry, info) and current.lang == lang \
+                    and (self._prompt_card or "card" not in current.payload):
                 if current.prompt_id not in self._mobile_prompts_sent and not current.refused:
                     await self._publish_mobile_prompt(current)
                 continue
             if current is not None:
                 await self._clear_mobile_prompt(pane_id)
-            built = await asyncio.to_thread(_build_mobile_prompt, entry, info, seams, lang)
+            built = await asyncio.to_thread(_build_mobile_prompt, entry, info, seams, lang, self._prompt_card)
             if built is not None:
                 self._mobile_prompts[pane_id] = built
                 await self._publish_mobile_prompt(built)
