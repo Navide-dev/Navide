@@ -374,6 +374,17 @@ final class ReplySeenStoreTests: XCTestCase {
         XCTAssertNotNil(store.load()["r4"])
     }
 
+    func testAReplyDatedInTheFutureCannotBeReplayedAfterThePrunePoint() {
+        let now: Int64 = 1_766_300_000_000
+        let at = now + 2 * e2eReplyWindowMs
+        XCTAssertNil(store.take(replyId: "future", at: at, now: now))
+        // Past the point where a record kept from `now` would have been pruned: still a replay.
+        XCTAssertEqual(store.take(replyId: "future", at: at, now: now + e2eReplyWindowMs + 1), .replay)
+        XCTAssertEqual(store.take(replyId: "future", at: at, now: now + 2 * e2eReplyWindowMs + 1), .replay)
+        // Once `at` itself is over 24 hours old it is stale anyway.
+        XCTAssertEqual(store.take(replyId: "future", at: at, now: at + e2eReplyWindowMs + 1), .stale)
+    }
+
     func testManyRepliesAreAllKept() {
         let now: Int64 = 1_766_300_000_000
         for i in 0..<600 { XCTAssertNil(store.take(replyId: "r\(i)", at: now, now: now + Int64(i))) }

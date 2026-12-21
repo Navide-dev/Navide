@@ -152,7 +152,9 @@ struct ReplySeenStore {
         guard at >= now - e2eReplyWindowMs else { return .stale }
         var seen = load().filter { $0.value >= now - e2eReplyWindowMs }
         if seen[replyId] != nil { return .replay }
-        seen[replyId] = now
+        // Kept until 24 hours after the later of now and `at`: a reply dated in the future stays
+        // remembered for as long as it would still pass the age check above.
+        seen[replyId] = max(now, at)
         save(seen)
         return nil
     }
