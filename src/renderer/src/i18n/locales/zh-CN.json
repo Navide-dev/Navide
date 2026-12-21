@@ -11067,7 +11067,22 @@
       "placeholder": "例如 AB12",
       "confirm": "确认已保存",
       "mismatch": "和恢复码最后 4 个字符不一致，请再核对一次。",
-      "file-heading": "Navide Cloud 恢复码"
+      "file-heading": "Navide Cloud 恢复码",
+      "elsewhere-title": "新的恢复码还没确认",
+      "elsewhere-body": "这组恢复码是在下面这台电脑生成的，要在那台电脑上保存并确认。",
+      "elsewhere-online": "在线 · {ago}生成",
+      "elsewhere-offline": "离线 · {ago}生成",
+      "entry-title": "用恢复码找回手机小组件",
+      "entry-body": "换了电脑、重装系统，或这台电脑看不到手机小组件时，输入你保存的恢复码。",
+      "entry-button": "输入恢复码",
+      "dialog-title": "输入恢复码",
+      "dialog-body": "输入你保存的 24 个字恢复码，这台电脑就能继续更新手机小组件。",
+      "dialog-cancel": "取消",
+      "dialog-confirm": "确认",
+      "dialog-wrong": "恢复码不正确。恢复码可能刚换过，请改用最新的那一组。",
+      "dialog-bad-code": "这不是恢复码，请再检查一次。",
+      "dialog-no-recovery": "这个账号还没有恢复码。",
+      "dialog-failed": "现在无法找回，请稍后再试。"
     },
     "remove": {
       "row": "移除",

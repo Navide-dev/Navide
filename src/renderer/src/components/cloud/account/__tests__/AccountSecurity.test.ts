@@ -78,3 +78,29 @@ describe('the account and security page', () => {
     expect(wrapper!.find('.ident').exists()).toBe(true)
   })
 })
+
+describe('a new recovery code waiting on another computer', () => {
+  const OTHER = { deviceId: 'imac', name: 'Office-iMac', at: new Date(Date.now() - 10 * 60e3).toISOString(), online: true }
+
+  it('says which computer and when, and is not there without one', () => {
+    mountPage()
+    expect(wrapper!.find('[data-recovery-elsewhere]').exists()).toBe(false)
+    wrapper!.unmount()
+    mountPage({ recoveryElsewhere: OTHER })
+    const card = wrapper!.find('[data-recovery-elsewhere]').text()
+    expect(card).toContain(t('account.recovery.elsewhere-title'))
+    expect(card).toContain('Office-iMac')
+    expect(card).toContain(t('account.recovery.elsewhere-online', { ago: t('time.ago-minutes', { count: 10 }, 10) }))
+  })
+
+  it('says offline when that computer is not reachable', () => {
+    mountPage({ recoveryElsewhere: { ...OTHER, online: false } })
+    expect(wrapper!.find('[data-recovery-elsewhere]').text())
+      .toContain(t('account.recovery.elsewhere-offline', { ago: t('time.ago-minutes', { count: 10 }, 10) }))
+  })
+
+  it('gives way to this computer\'s own code, which is the one to save here', () => {
+    mountPage({ recovery: { code: fakeCode() }, recoveryElsewhere: OTHER })
+    expect(wrapper!.find('[data-recovery-elsewhere]').exists()).toBe(false)
+  })
+})

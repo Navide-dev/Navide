@@ -11067,7 +11067,22 @@
       "placeholder": "z. B. AB12",
       "confirm": "Ich habe ihn gespeichert",
       "mismatch": "Das passt nicht zu den letzten 4 Zeichen. Prüfe den Code und versuche es erneut.",
-      "file-heading": "Navide Cloud Wiederherstellungscode"
+      "file-heading": "Navide Cloud Wiederherstellungscode",
+      "elsewhere-title": "Neuer Wiederherstellungscode noch nicht bestätigt",
+      "elsewhere-body": "Dieser Wiederherstellungscode wurde auf dem Computer unten erstellt. Speichere und bestätige ihn dort.",
+      "elsewhere-online": "Online · erstellt {ago}",
+      "elsewhere-offline": "Offline · erstellt {ago}",
+      "entry-title": "Smartphone-Widgets mit dem Wiederherstellungscode zurückholen",
+      "entry-body": "Wenn du den Computer gewechselt oder neu installiert hast oder dieser Computer deine Widgets nicht mehr sieht, gib den gespeicherten Wiederherstellungscode ein.",
+      "entry-button": "Wiederherstellungscode eingeben",
+      "dialog-title": "Wiederherstellungscode eingeben",
+      "dialog-body": "Gib den gespeicherten 24-stelligen Wiederherstellungscode ein, dann kann dieser Computer deine Smartphone-Widgets weiter aktualisieren.",
+      "dialog-cancel": "Abbrechen",
+      "dialog-confirm": "Bestätigen",
+      "dialog-wrong": "Der Wiederherstellungscode stimmt nicht. Vielleicht wurde er gerade ersetzt; nimm den neuesten.",
+      "dialog-bad-code": "Das ist kein Wiederherstellungscode. Bitte prüfe ihn noch einmal.",
+      "dialog-no-recovery": "Dieses Konto hat noch keinen Wiederherstellungscode.",
+      "dialog-failed": "Das Zurückholen klappt gerade nicht. Bitte versuche es später noch einmal."
     },
     "remove": {
       "row": "Entfernen",

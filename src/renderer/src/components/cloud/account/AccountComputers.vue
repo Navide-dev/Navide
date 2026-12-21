@@ -286,7 +286,7 @@ const networkStale = computed(
   <div class="acct-page">
     <h1 class="page-title">
       {{ t('account.nav.computers') }}
-      <span v-if="limits?.devices" class="page-cap" data-page-cap>{{ t('account.limits.mine-computers', limits.devices) }}</span>
+      <span v-if="limits?.devices" class="page-cap" data-page-cap>{{ t('account.limits.mine-computers', { ...limits.devices }) }}</span>
     </h1>
     <LimitNotice
       v-if="limits?.devices && limits.devices.used >= limits.devices.max"

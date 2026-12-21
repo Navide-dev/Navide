@@ -11067,7 +11067,22 @@
       "placeholder": "ví dụ AB12",
       "confirm": "Tôi đã lưu",
       "mismatch": "Không khớp với 4 ký tự cuối. Hãy kiểm tra mã và thử lại.",
-      "file-heading": "Mã khôi phục Navide Cloud"
+      "file-heading": "Mã khôi phục Navide Cloud",
+      "elsewhere-title": "Mã khôi phục mới chưa được xác nhận",
+      "elsewhere-body": "Mã khôi phục này được tạo trên máy tính bên dưới. Hãy lưu và xác nhận trên máy đó.",
+      "elsewhere-online": "Trực tuyến · tạo {ago}",
+      "elsewhere-offline": "Ngoại tuyến · tạo {ago}",
+      "entry-title": "Lấy lại tiện ích điện thoại bằng mã khôi phục",
+      "entry-body": "Nếu bạn đã đổi máy tính, cài lại, hoặc máy tính này không còn thấy tiện ích điện thoại, hãy nhập mã khôi phục bạn đã lưu.",
+      "entry-button": "Nhập mã khôi phục",
+      "dialog-title": "Nhập mã khôi phục",
+      "dialog-body": "Nhập mã khôi phục 24 ký tự bạn đã lưu để máy tính này tiếp tục cập nhật tiện ích điện thoại.",
+      "dialog-cancel": "Hủy",
+      "dialog-confirm": "Xác nhận",
+      "dialog-wrong": "Mã khôi phục không đúng. Có thể mã vừa được thay; hãy dùng mã mới nhất.",
+      "dialog-bad-code": "Đây không phải là mã khôi phục. Hãy kiểm tra lại.",
+      "dialog-no-recovery": "Tài khoản này chưa có mã khôi phục.",
+      "dialog-failed": "Hiện không lấy lại được. Vui lòng thử lại sau."
     },
     "remove": {
       "row": "Gỡ",

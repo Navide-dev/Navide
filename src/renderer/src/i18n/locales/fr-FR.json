@@ -11067,7 +11067,22 @@
       "placeholder": "par ex. AB12",
       "confirm": "Je l’ai enregistré",
       "mismatch": "Cela ne correspond pas aux 4 derniers caractères. Vérifiez le code et réessayez.",
-      "file-heading": "Code de récupération Navide Cloud"
+      "file-heading": "Code de récupération Navide Cloud",
+      "elsewhere-title": "Nouveau code de récupération pas encore confirmé",
+      "elsewhere-body": "Ce code de récupération a été créé sur l’ordinateur ci-dessous. Enregistrez-le et confirmez-le sur celui-ci.",
+      "elsewhere-online": "En ligne · créé {ago}",
+      "elsewhere-offline": "Hors ligne · créé {ago}",
+      "entry-title": "Récupérer les widgets du téléphone avec le code de récupération",
+      "entry-body": "Si vous avez changé d’ordinateur, réinstallé, ou si cet ordinateur ne voit plus les widgets du téléphone, saisissez le code de récupération enregistré.",
+      "entry-button": "Saisir le code de récupération",
+      "dialog-title": "Saisir le code de récupération",
+      "dialog-body": "Saisissez le code de récupération de 24 caractères que vous avez enregistré, et cet ordinateur pourra continuer à mettre à jour les widgets du téléphone.",
+      "dialog-cancel": "Annuler",
+      "dialog-confirm": "Confirmer",
+      "dialog-wrong": "Ce code de récupération est incorrect. Il vient peut-être d’être remplacé ; utilisez le plus récent.",
+      "dialog-bad-code": "Ce n’est pas un code de récupération. Vérifiez-le à nouveau.",
+      "dialog-no-recovery": "Ce compte n’a pas encore de code de récupération.",
+      "dialog-failed": "Impossible de les récupérer pour l’instant. Réessayez plus tard."
     },
     "remove": {
       "row": "Retirer",

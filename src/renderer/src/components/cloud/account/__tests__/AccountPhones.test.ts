@@ -100,3 +100,13 @@ describe('the server cap on the phones page', () => {
     expect(wrapper!.find('[data-limit-full="phones"]').text()).toContain(t('account.limits.phones-full-page'))
   })
 })
+
+describe('the recovery code entry on the phones page', () => {
+  it('is always there and asks the window to open the code dialog', async () => {
+    mountPage()
+    const entry = wrapper!.find('[data-recovery-entry]')
+    expect(entry.text()).toContain(t('account.recovery.entry-title'))
+    await entry.find('[data-act="enter-recovery"]').trigger('click')
+    expect(wrapper!.emitted('enter-recovery')).toHaveLength(1)
+  })
+})

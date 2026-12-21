@@ -11067,7 +11067,22 @@
       "placeholder": "例：AB12",
       "confirm": "保存しました",
       "mismatch": "復元コードの最後の 4 文字と一致しません。もう一度確認してください。",
-      "file-heading": "Navide Cloud 復元コード"
+      "file-heading": "Navide Cloud 復元コード",
+      "elsewhere-title": "新しい復元コードはまだ確認されていません",
+      "elsewhere-body": "この復元コードは下のコンピューターで作成されました。そのコンピューターで保存して確認してください。",
+      "elsewhere-online": "オンライン · {ago}に作成",
+      "elsewhere-offline": "オフライン · {ago}に作成",
+      "entry-title": "復元コードでスマートフォンのウィジェットを取り戻す",
+      "entry-body": "コンピューターを替えた、再インストールした、またはこのコンピューターでウィジェットが見えなくなったときは、保存した復元コードを入力してください。",
+      "entry-button": "復元コードを入力",
+      "dialog-title": "復元コードを入力",
+      "dialog-body": "保存した 24 文字の復元コードを入力すると、このコンピューターでスマートフォンのウィジェットを引き続き更新できます。",
+      "dialog-cancel": "キャンセル",
+      "dialog-confirm": "確認",
+      "dialog-wrong": "復元コードが正しくありません。最近変更された可能性があります。最新のコードを使ってください。",
+      "dialog-bad-code": "復元コードではありません。もう一度確認してください。",
+      "dialog-no-recovery": "このアカウントにはまだ復元コードがありません。",
+      "dialog-failed": "今は取り戻せません。しばらくしてからもう一度お試しください。"
     },
     "remove": {
       "row": "削除",

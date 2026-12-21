@@ -27,6 +27,10 @@ withDefaults(
 )
 const emit = defineEmits<{ (e: 'enter-recovery-code'): void }>()
 
+const emit = defineEmits<{
+  (e: 'enter-recovery'): void
+}>()
+
 const { t } = useI18n()
 
 const readEnabled = (): boolean => settingsGet<boolean>(WIDGETS_KEY, true) !== false
@@ -48,7 +52,7 @@ onUnmounted(stopSync)
   <div class="acct-page">
     <h1 class="page-title">
       {{ t('account.nav.phones') }}
-      <span v-if="limits?.phones" class="page-cap" data-page-cap>{{ t('account.limits.mine-phones', limits.phones) }}</span>
+      <span v-if="limits?.phones" class="page-cap" data-page-cap>{{ t('account.limits.mine-phones', { ...limits.phones }) }}</span>
     </h1>
     <LimitNotice
       v-if="limits?.phones && limits.phones.used >= limits.phones.max"
@@ -87,6 +91,17 @@ onUnmounted(stopSync)
       </div>
       <div v-if="widgetCount !== null" class="ph-row" data-widget-count>
         <div class="ph-d ph-count">{{ t('account.widgets.count', { count: widgetCount }, widgetCount) }}</div>
+      </div>
+      <!-- Always here, not only when something is wrong: someone who has just
+           reinstalled comes looking for it before anything has failed. -->
+      <div class="ph-row" data-recovery-entry>
+        <div class="ph-grow">
+          <div class="ph-t">{{ t('account.recovery.entry-title') }}</div>
+          <div class="ph-d">{{ t('account.recovery.entry-body') }}</div>
+        </div>
+        <button type="button" class="btn ghost small" data-act="enter-recovery" @click="emit('enter-recovery')">
+          {{ t('account.recovery.entry-button') }}
+        </button>
       </div>
     </div>
     <p v-if="!enabled" class="ph-note" role="status" data-widgets-off>

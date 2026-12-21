@@ -11067,7 +11067,22 @@
       "placeholder": "例如 AB12",
       "confirm": "確認已保存",
       "mismatch": "和復原碼最後 4 個字不一樣，請再核對一次。",
-      "file-heading": "Navide Cloud 復原碼"
+      "file-heading": "Navide Cloud 復原碼",
+      "elsewhere-title": "新的復原碼還沒確認",
+      "elsewhere-body": "這組復原碼是在下面這台電腦產生的，要在那台電腦上保存並確認。",
+      "elsewhere-online": "在線 · {ago}產生",
+      "elsewhere-offline": "離線 · {ago}產生",
+      "entry-title": "用復原碼找回手機小工具",
+      "entry-body": "換了電腦、重灌，或這台電腦看不到手機小工具時，輸入你保存的復原碼。",
+      "entry-button": "輸入復原碼",
+      "dialog-title": "輸入復原碼",
+      "dialog-body": "輸入你保存的 24 個字復原碼，這台電腦就能繼續更新手機小工具。",
+      "dialog-cancel": "取消",
+      "dialog-confirm": "確認",
+      "dialog-wrong": "復原碼不正確。復原碼可能剛換過，請改用最新的那一組。",
+      "dialog-bad-code": "這不是復原碼，請再檢查一次。",
+      "dialog-no-recovery": "這個帳號還沒有復原碼。",
+      "dialog-failed": "現在無法找回，請稍後再試。"
     },
     "remove": {
       "row": "移除",

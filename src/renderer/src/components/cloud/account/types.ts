@@ -21,6 +21,16 @@ export interface RecoveryCode {
   code: string
 }
 
+/** `agent_widgets.recovery.pending`'s `elsewhere`, with `online` added from
+ *  the device list: a new code waiting to be saved on another computer. */
+export interface RecoveryElsewhere {
+  deviceId: string
+  name: string
+  /** ISO time the code was made. */
+  at: string
+  online: boolean
+}
+
 /** `agent_widgets.summary`. `count` feeds the phones page's `widgetCount`. */
 export interface AgentWidgetsSummary {
   enabled: boolean

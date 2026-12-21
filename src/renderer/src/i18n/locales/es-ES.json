@@ -11067,7 +11067,22 @@
       "placeholder": "p. ej., AB12",
       "confirm": "Ya lo guardé",
       "mismatch": "No coincide con los últimos 4 caracteres. Revisa el código e inténtalo de nuevo.",
-      "file-heading": "Código de recuperación de Navide Cloud"
+      "file-heading": "Código de recuperación de Navide Cloud",
+      "elsewhere-title": "El nuevo código de recuperación aún no está confirmado",
+      "elsewhere-body": "Este código de recuperación se creó en el ordenador de abajo. Guárdalo y confírmalo allí.",
+      "elsewhere-online": "En línea · creado {ago}",
+      "elsewhere-offline": "Sin conexión · creado {ago}",
+      "entry-title": "Recupera los widgets del teléfono con el código de recuperación",
+      "entry-body": "Si cambiaste de ordenador, reinstalaste o este ordenador ya no ve los widgets del teléfono, introduce el código de recuperación que guardaste.",
+      "entry-button": "Introducir código de recuperación",
+      "dialog-title": "Introducir código de recuperación",
+      "dialog-body": "Introduce el código de recuperación de 24 caracteres que guardaste y este ordenador podrá seguir actualizando los widgets del teléfono.",
+      "dialog-cancel": "Cancelar",
+      "dialog-confirm": "Confirmar",
+      "dialog-wrong": "El código de recuperación no es correcto. Puede que se haya cambiado hace poco; usa el más reciente.",
+      "dialog-bad-code": "Eso no es un código de recuperación. Revísalo de nuevo.",
+      "dialog-no-recovery": "Esta cuenta aún no tiene código de recuperación.",
+      "dialog-failed": "Ahora no se pueden recuperar. Inténtalo más tarde."
     },
     "remove": {
       "row": "Quitar",

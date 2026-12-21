@@ -11067,7 +11067,22 @@
       "placeholder": "e.g. AB12",
       "confirm": "I've saved it",
       "mismatch": "That doesn't match the last 4 characters. Check the code and try again.",
-      "file-heading": "Navide Cloud recovery code"
+      "file-heading": "Navide Cloud recovery code",
+      "elsewhere-title": "New recovery code not confirmed yet",
+      "elsewhere-body": "This recovery code was made on the computer below. Save and confirm it there.",
+      "elsewhere-online": "Online · created {ago}",
+      "elsewhere-offline": "Offline · created {ago}",
+      "entry-title": "Get your phone widgets back with the recovery code",
+      "entry-body": "If you changed computers, reinstalled, or this computer can no longer see your phone widgets, enter the recovery code you saved.",
+      "entry-button": "Enter recovery code",
+      "dialog-title": "Enter recovery code",
+      "dialog-body": "Enter the 24-character recovery code you saved, and this computer can keep updating your phone widgets.",
+      "dialog-cancel": "Cancel",
+      "dialog-confirm": "Confirm",
+      "dialog-wrong": "That recovery code is not right. It may have just been replaced; use the newest one.",
+      "dialog-bad-code": "That is not a recovery code. Please check it again.",
+      "dialog-no-recovery": "This account has no recovery code yet.",
+      "dialog-failed": "Could not get them back right now. Please try again later."
     },
     "remove": {
       "row": "Remove",

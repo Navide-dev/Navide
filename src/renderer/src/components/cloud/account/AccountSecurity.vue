@@ -5,12 +5,14 @@
 //
 // Copying the fingerprint is the parent's act (it owns the clipboard timer);
 // this page only shows the result.
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { relativeTime } from '../../../lib/relativeTime'
 import RecoveryCodeCard from './RecoveryCodeCard.vue'
 import { grouped } from './format'
-import type { LinkStatus, RecoveryCode, TrustNotice } from './types'
+import type { LinkStatus, RecoveryCode, RecoveryElsewhere, TrustNotice } from './types'
 
-defineProps<{
+const props = withDefaults(defineProps<{
   signedIn: boolean
   tokenOnly: boolean
   status: LinkStatus | null
@@ -21,7 +23,9 @@ defineProps<{
   logByDevice: { key: string; label: string; count: number }[]
   /** A new recovery code waiting to be saved; null when there is none. */
   recovery: RecoveryCode | null
-}>()
+  /** A new code waiting on another computer instead; null when there is none. */
+  recoveryElsewhere?: RecoveryElsewhere | null
+}>(), { recoveryElsewhere: null })
 
 const emit = defineEmits<{
   (e: 'copy-fingerprint'): void
@@ -31,6 +35,16 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const copyFingerprint = (): void => emit('copy-fingerprint')
+
+/** "Online · made 10 minutes ago" for the computer holding the waiting code. */
+const elsewhereWhen = computed(() => {
+  const other = props.recoveryElsewhere
+  if (!other) return ''
+  const at = Date.parse(other.at)
+  const { unit, count } = relativeTime(Number.isFinite(at) ? at : Date.now(), Date.now())
+  const ago = t(`time.ago-${unit}`, { count }, count)
+  return t(other.online ? 'account.recovery.elsewhere-online' : 'account.recovery.elsewhere-offline', { ago })
+})
 </script>
 
 <template>
@@ -39,6 +53,19 @@ const copyFingerprint = (): void => emit('copy-fingerprint')
     <!-- First, and until it is confirmed: a code that is lost before it is
          saved cannot be shown again. -->
     <RecoveryCodeCard v-if="recovery" :code="recovery.code" @confirm="(last4) => emit('confirm-recovery', last4)" />
+    <!-- The code is waiting on another computer: it can only be saved there,
+         so this says which one and when, and nothing here can act on it. -->
+    <section v-else-if="recoveryElsewhere" class="rc-else" data-recovery-elsewhere>
+      <h2 class="rc-else-title">{{ t('account.recovery.elsewhere-title') }}</h2>
+      <p class="rc-else-body">{{ t('account.recovery.elsewhere-body') }}</p>
+      <div class="rc-else-row">
+        <span class="rc-else-ic" aria-hidden="true">▭</span>
+        <div>
+          <div class="rc-else-name">{{ recoveryElsewhere.name }}</div>
+          <div class="rc-else-when">{{ elsewhereWhen }}</div>
+        </div>
+      </div>
+    </section>
     <div class="card">
       <template v-if="signedIn">
         <!-- No link-state row: the overview's network card and the sidebar
@@ -120,3 +147,25 @@ const copyFingerprint = (): void => emit('copy-fingerprint')
     </div>
   </div>
 </template>
+
+<style scoped>
+/* Amber like the recovery code card: something to do, on another computer. */
+.rc-else {
+  margin: 12px 0; padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--attention-fg) 55%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--attention-fg) 9%, var(--bg-base));
+}
+.rc-else-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-bright); }
+.rc-else-body { margin: 4px 0 10px; font-size: 12px; line-height: 1.5; color: var(--text-primary); }
+.rc-else-row {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+  border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-base);
+}
+.rc-else-ic {
+  width: 28px; height: 28px; flex: none; display: grid; place-items: center;
+  border: 1px solid var(--border-default); border-radius: var(--radius-sm); color: var(--accent-fg);
+}
+.rc-else-name { font-size: 13px; font-weight: 600; color: var(--text-bright); }
+.rc-else-when { margin-top: 2px; font-size: 11.5px; color: var(--text-secondary); }
+</style>

@@ -31,6 +31,7 @@ import AccountComputers from './cloud/account/AccountComputers.vue'
 import AccountPhones from './cloud/account/AccountPhones.vue'
 import AccountSecurity from './cloud/account/AccountSecurity.vue'
 import RemoveComputerDialog from './cloud/account/RemoveComputerDialog.vue'
+import RecoveryCodeDialog from './cloud/account/RecoveryCodeDialog.vue'
 import { deviceLabel, type PaneGroupKey } from './cloud/account/paneGroups'
 import {
   isAccountSection,
@@ -40,6 +41,8 @@ import {
   type DeviceLimits,
   type LinkStatus,
   type NetworkDevice,
+  type RecoveryCode,
+  type RecoveryElsewhere,
   type NetworkSnapshot,
   type Pairing,
   type PendingDevice,
@@ -237,10 +240,60 @@ async function loadPhones(): Promise<void> {
 }
 const shownPhoneCount = computed(() => (signedIn.value ? phoneCount.value : null))
 let offPhones: (() => void) | null = null
+/** A new recovery code waiting to be saved here, and one waiting on another
+ *  computer instead. Read on every tick: both are local reads (the other
+ *  computer's is the backend's cached copy), and either changes the sidebar. */
+const recovery = ref<RecoveryCode | null>(null)
+const recoveryElsewhereRaw = ref<{ deviceId: string; name: string; at: string } | null>(null)
+async function loadRecovery(): Promise<void> {
+  if (!signedIn.value) { recovery.value = null; recoveryElsewhereRaw.value = null; return }
+  const resp = await props.backend.send('agent_widgets.recovery.pending', {})
+  if (!resp?.ok) return
+  const p = (resp.payload ?? {}) as { code?: unknown; elsewhere?: unknown }
+  recovery.value = typeof p.code === 'string' && p.code ? { code: p.code } : null
+  const other = p.elsewhere as { deviceId?: unknown; name?: unknown; at?: unknown } | null | undefined
+  recoveryElsewhereRaw.value =
+    other && typeof other.deviceId === 'string' && typeof other.at === 'string'
+      ? { deviceId: other.deviceId, name: typeof other.name === 'string' && other.name ? other.name : other.deviceId, at: other.at }
+      : null
+}
 
 /** Everything the modal shows, on one tick of the one timer. */
 async function refresh(): Promise<void> {
-  await Promise.all([loadStatus(), loadNetwork(), loadWidgets()])
+  await Promise.all([loadStatus(), loadNetwork(), loadWidgets(), loadRecovery()])
+}
+
+/** The user wrote the code down; the backend erases it when the last four match. */
+async function confirmRecovery(last4: string): Promise<void> {
+  const resp = await props.backend.send('agent_widgets.recovery.confirm', { last4 })
+  if (resp?.ok && (resp.payload as { confirmed?: unknown } | undefined)?.confirmed === true) recovery.value = null
+  await loadRecovery()
+}
+
+/** Entering the saved code (the phones page's entry). The error is an i18n key. */
+const recoveryDialog = ref<{ open: boolean; error: string; busy: boolean }>({ open: false, error: '', busy: false })
+const RECOVERY_ERRORS: Record<string, string> = {
+  wrong_code: 'account.recovery.dialog-wrong',
+  bad_code: 'account.recovery.dialog-bad-code',
+  no_recovery: 'account.recovery.dialog-no-recovery',
+}
+function openRecoveryDialog(): void {
+  recoveryDialog.value = { open: true, error: '', busy: false }
+}
+async function submitRecovery(code: string): Promise<void> {
+  recoveryDialog.value = { ...recoveryDialog.value, busy: true, error: '' }
+  const resp = await props.backend.send('agent_widgets.recovery.join', { code })
+  if (resp?.ok) {
+    recoveryDialog.value = { open: false, error: '', busy: false }
+    await Promise.all([loadRecovery(), loadWidgets()])
+    return
+  }
+  const code_ = (resp?.error as { code?: unknown } | undefined)?.code
+  recoveryDialog.value = {
+    open: true,
+    busy: false,
+    error: (typeof code_ === 'string' && RECOVERY_ERRORS[code_]) || 'account.recovery.dialog-failed',
+  }
 }
 
 const trustNotices = computed<TrustNotice[]>(() => network.value?.trustNotices ?? [])
@@ -641,6 +694,14 @@ async function reviewPending(): Promise<void> {
 
 const devices = computed<NetworkDevice[]>(() => network.value?.devices ?? [])
 
+/** The other computer's waiting code, with whether that computer is reachable. */
+const recoveryElsewhere = computed<RecoveryElsewhere | null>(() => {
+  const raw = recoveryElsewhereRaw.value
+  if (!raw) return null
+  const row = devices.value.find((d) => d.deviceId === raw.deviceId)
+  return { ...raw, name: row?.deviceName || raw.name, online: row?.online === true }
+})
+
 /**
  * The server's caps on this account's own computers and phones; null when it
  * sends none, and then every page shows the plain counts it showed before.
@@ -1036,7 +1097,9 @@ const overviewCount = computed(
     standingNotices.value.filter((n) => alertKinds.includes(n.kind)).length,
 )
 /** Flagged on the account page until the address is confirmed. */
-const securityAttention = computed(() => signedIn.value && !verified.value)
+const securityAttention = computed(
+  () => signedIn.value && (!verified.value || recovery.value !== null || recoveryElsewhereRaw.value !== null),
+)
 
 function onKeyDown(e: KeyboardEvent): void {
   if (e.key === 'Escape' && props.open) emit('close')
@@ -1190,6 +1253,7 @@ onUnmounted(() => {
               :widget-count="widgetCount"
               :needs-recovery-code="false"
               :limits="limits"
+              @enter-recovery="openRecoveryDialog"
             >
               <MobileAppSection v-if="signedIn" :backend="backend" />
             </AccountPhones>
@@ -1203,8 +1267,10 @@ onUnmounted(() => {
               :copied-fingerprint="copiedFingerprint"
               :log-notices="logNotices"
               :log-by-device="logByDevice"
-              :recovery="null"
+              :recovery="recovery"
+              :recovery-elsewhere="recoveryElsewhere"
               @copy-fingerprint="copyFingerprint"
+              @confirm-recovery="confirmRecovery"
             />
 
             <!-- Only when the sidebar has become a bar across the top: then
@@ -1348,6 +1414,13 @@ onUnmounted(() => {
           <p v-if="error" class="err">{{ error }}</p>
         </footer>
       </template>
+      <RecoveryCodeDialog
+        v-if="signedIn && recoveryDialog.open"
+        :error="recoveryDialog.error"
+        :busy="recoveryDialog.busy"
+        @cancel="recoveryDialog.open = false"
+        @submit="submitRecovery"
+      />
     </div>
   </div>
 </template>

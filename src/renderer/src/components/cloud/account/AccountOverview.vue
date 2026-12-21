@@ -432,7 +432,7 @@ const localDeviceName = computed(() => {
          how many machines, how many are working, how many phones. -->
     <div class="ov-tiles">
       <div class="ov-tile" data-tile="computers">
-        <b v-if="computerCap">{{ t('account.limits.computers', computerCap) }}</b>
+        <b v-if="computerCap">{{ t('account.limits.computers', { ...computerCap }) }}</b>
         <b v-else>{{ t('account.overview.computers-count', { count: devices.length }, devices.length) }}</b>
         <span v-if="computerCap && computerCap.used >= computerCap.max" class="ov-full">{{ t('account.limits.computers-full') }}</span>
         <template v-else>{{ t('account.overview.computers-online', { count: onlineCount }) }}</template>
@@ -442,7 +442,7 @@ const localDeviceName = computed(() => {
         {{ t('account.overview.panes-running') }}
       </div>
       <div v-if="phoneCount !== null" class="ov-tile" data-tile="phones">
-        <b v-if="phoneCap">{{ t('account.limits.phones', phoneCap) }}</b>
+        <b v-if="phoneCap">{{ t('account.limits.phones', { ...phoneCap }) }}</b>
         <b v-else>{{ t('account.overview.phones-count', { count: phoneCount }, phoneCount) }}</b>
         <span v-if="phoneCap && phoneCap.used >= phoneCap.max" class="ov-full">{{ t('account.limits.phones-full') }}</span>
         <template v-else>{{ t('account.overview.phones-label') }}</template>
