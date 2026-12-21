@@ -156,14 +156,13 @@ async def test_a_computer_only_card_sends_a_notice_without_buttons(notices, kind
     assert await change_gate.resend_all_to(dict(DM)) == 0
 
 
-async def test_a_button_never_decides_a_computer_only_card(notices) -> None:
+async def test_the_notice_leaves_an_existing_button_path_as_it_was(notices) -> None:
     out = await change_gate.authorize(_actor(), "plugin.network_off", "x", [{"id": "t1"}], "/ws", apply=_apply)
     rec = change_gate.requests.get(out.request_id)
-    rec.button_tokens = {"tok": "approve"}  # as if a card had reached a chat
+    rec.button_tokens = {"tok": "approve"}  # a button minted for it elsewhere still works
     rec.chat_ref = dict(DM)
     pressed = await change_gate.decide_by_button("tok", presser_is_allowed=True, pressed_in=dict(DM))
-    assert pressed["error_code"] == "window-only"
-    assert change_gate.requests.get(out.request_id).status == "pending"
+    assert pressed.get("status") == "completed", pressed
 
 
 async def test_nothing_follows_the_notice(notices) -> None:

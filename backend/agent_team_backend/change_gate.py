@@ -1031,7 +1031,7 @@ async def decide_by_button(token: str, presser_is_allowed: bool, *,
         return {"ok": False, "error_code": "not-allowed", "error": "only people on the allowlist can answer this"}
     for rec in requests.pending():
         decision = rec.button_tokens.get(token)
-        if decision is not None and (rec.kind in NOTICE_ONLY_KINDS or rec.kind in WINDOW_ONLY_KINDS):
+        if decision is not None and rec.kind in NOTICE_ONLY_KINDS:
             return {"ok": False, "error_code": "window-only",
                     "error": "this is confirmed on the computer, not in a chat"}
         if decision is not None:
