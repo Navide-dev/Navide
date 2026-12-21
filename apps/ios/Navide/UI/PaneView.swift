@@ -9,6 +9,7 @@ private let dispatchReasons: [String: String] = [
     "rate_limited": "pane_reason_rate_limited",
     "busy": "pane_reason_busy",
     keyUnavailableReason: "pane_reason_key_unavailable",
+    e2eUnavailableReason: "pane_reason_e2e_unavailable",
 ]
 
 func sentStateText(_ m: SentMessage) -> String {
@@ -86,7 +87,7 @@ struct PaneView: View {
                 Section(L("pane_sentTitle")) {
                     ForEach(items, id: \.key) { item in
                         switch item {
-                        case .reply(let r): ReplyBubble(name: pane?.name ?? r.paneName, text: r.text)
+                        case .reply(let r): ReplyBubble(name: pane?.name ?? r.paneName, text: r.text, plain: r.plain == true, unreadable: r.unreadable == true)
                         case .sent(_, _, let m): SentBubble(message: m)
                         }
                     }
@@ -196,15 +197,36 @@ private struct SentBubble: View {
     }
 }
 
+/// The small "Not encrypted" label on a prompt or reply that came in the clear.
+struct UnencryptedTag: View {
+    var body: some View {
+        Label(L("e2e_unencrypted"), systemImage: "lock.open")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color(.tertiarySystemFill), in: Capsule())
+    }
+}
+
 private struct ReplyBubble: View {
     let name: String
     let text: String
+    var plain = false
+    var unreadable = false
 
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(name).font(.caption.bold()).foregroundStyle(.secondary)
-                Text(text)
+                HStack(spacing: 6) {
+                    Text(name).font(.caption.bold()).foregroundStyle(.secondary)
+                    if plain { UnencryptedTag() }
+                }
+                if unreadable {
+                    Text(L("e2e_unreadable")).foregroundStyle(.secondary)
+                } else {
+                    Text(text)
+                }
             }
             .padding(12)
             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))

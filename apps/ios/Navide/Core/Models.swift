@@ -27,6 +27,8 @@ struct DesktopRoster: Equatable {
     /// The computer's Navide version, shown only (protocol.md "Version handshake").
     var navideVersion: String? = nil
     var mobileProtocol: Int? = nil
+    /// The computer's published E2E key (`e2e`), as received: checked against the pinned signing key before use.
+    var e2e: DesktopEncKey? = nil
 
     /// Every pane arrives as `disconnected` while the computer is offline.
     var offline: Bool { !panes.isEmpty && panes.allSatisfy { $0.status == "disconnected" } }
@@ -85,6 +87,10 @@ struct Prompt: Equatable {
     var card: PermissionCard? = nil
     /// The choices kept behind "More options", by ids in `options`; nil when not sent. In `digest` when present.
     var moreOptions: [PromptOption]? = nil
+    /// Came in the clear (not sealed to this phone): marked as not encrypted.
+    var plain = false
+    /// Sealed, but it could not be opened on this phone: only a notice is shown, and it cannot be answered.
+    var unreadable = false
 
     /// What an answer to this prompt signs, so the desktop can refuse an answer to anything else.
     var digest: String {
@@ -133,6 +139,10 @@ struct PaneReply: Equatable, Codable {
     let inReplyTo: String
     let text: String
     let at: Int64
+    /// Came in the clear: marked as not encrypted. Nil (sealed or from the demo) in older items too.
+    var plain: Bool? = nil
+    /// Sealed, but it could not be opened on this phone: only a notice is shown.
+    var unreadable: Bool? = nil
 }
 
 let maxReplies = 100

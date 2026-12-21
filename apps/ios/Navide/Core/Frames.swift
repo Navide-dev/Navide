@@ -38,6 +38,9 @@ enum TransportEvent: Equatable {
     case promptCleared(deviceId: String, promptId: String)
     case answer(promptId: String, state: AnswerState, reason: String?)
     case reply(PaneReply)
+    /// A prompt or reply sealed to this phone (mobile-e2e/v1), as received: opened by the app,
+    /// which holds the computer's pinned keys.
+    case sealed(E2EKind, String)
     /// A settings view as received: verified with the paired key before use.
     case settingsView(SignedView)
     /// A verified catalog; `reqId` is the read it answers.
@@ -70,6 +73,11 @@ struct AnswerRequest {
     let answer: AnswerChoice
     /// promptDigest() of the prompt being answered.
     let digest: String
+    /// The prompt's workspace and pane as received (in the E2E AAD).
+    var workspace = ""
+    var paneName = ""
+    /// The computer's pinned encKey: set, the answer is sealed to it and never sent in the clear.
+    var encKey: String? = nil
 }
 
 struct DispatchRequest {
@@ -79,6 +87,8 @@ struct DispatchRequest {
     let paneName: String
     let text: String
     let mode: DispatchMode
+    /// The computer's pinned encKey: set, the text is sealed to it and never sent in the clear.
+    var encKey: String? = nil
 }
 
 enum PairErrorCode: String, Error {
@@ -138,7 +148,8 @@ func parseRoster(_ raw: Any?) -> [DesktopRoster] {
     return list.compactMap { d in
         guard let r = d as? JSONObject, let deviceId = str(r["deviceId"]), let panes = r["panes"] as? [Any] else { return nil }
         return DesktopRoster(deviceId: deviceId, deviceName: str(r["deviceName"]) ?? deviceId, panes: panes.compactMap(pickPaneSummary),
-                             navideVersion: str(r["navideVersion"]), mobileProtocol: mobileProtocolValue(r["mobileProtocol"]))
+                             navideVersion: str(r["navideVersion"]), mobileProtocol: mobileProtocolValue(r["mobileProtocol"]),
+                             e2e: parseDesktopEncKey(r["e2e"]))
     }
 }
 
@@ -169,7 +180,12 @@ func sessionEvent(_ f: JSONObject, now: Int64 = nowMillis()) -> TransportEvent? 
               let state = DispatchState(rawValue: str(f["state"]) ?? ""), state != .offline, state != .unsure else { return nil }
         return .dispatch(msgKey: msgKey, state: state, reason: str(f["reason"]))
     case "mobile.prompt":
-        return parsePrompt(f).map { .promptOpened($0) }
+        if f["e2e"] != nil { return .sealed(.prompt, encodeFrame(f)) }
+        return parsePrompt(f).map { p in
+            var p = p
+            p.plain = true
+            return .promptOpened(p)
+        }
     case "mobile.prompt.cleared":
         guard let deviceId = str(f["deviceId"]), let promptId = str(f["promptId"]) else { return nil }
         return .promptCleared(deviceId: deviceId, promptId: promptId)
@@ -186,6 +202,7 @@ func sessionEvent(_ f: JSONObject, now: Int64 = nowMillis()) -> TransportEvent? 
         }
         return .dispatchStatuses(reqId: reqId, items: items)
     case "mobile.reply":
+        if f["e2e"] != nil { return .sealed(.reply, encodeFrame(f)) }
         let replyId = str(f["replyId"]) ?? "", deviceId = str(f["deviceId"]) ?? "", paneName = str(f["paneName"]) ?? ""
         guard let text = str(f["text"]), !replyId.isEmpty, !deviceId.isEmpty, !paneName.isEmpty else { return nil }
         return .reply(PaneReply(
@@ -195,7 +212,8 @@ func sessionEvent(_ f: JSONObject, now: Int64 = nowMillis()) -> TransportEvent? 
             paneName: paneName,
             inReplyTo: str(f["inReplyTo"]) ?? "",
             text: text,
-            at: millis(f["at"]) ?? now
+            at: millis(f["at"]) ?? now,
+            plain: true
         ))
     case "error":
         if let promptId = str(f["promptId"]) {
@@ -233,8 +251,10 @@ func replyAckFrame(for f: JSONObject) -> String? {
 }
 
 /// `accountToken`: the phone's own Navide Cloud sign-in (or a token still to be logged out).
-func helloFrame(phoneId: String, token: String, locale: String?, accountToken: String? = nil) -> String {
+/// `e2e`: the E2E capability and key for this pairing (`e2eHelloFields`), on every hello.
+func helloFrame(phoneId: String, token: String, locale: String?, accountToken: String? = nil, e2e: JSONObject? = nil) -> String {
     var f: JSONObject = ["type": "mobile.hello", "phoneId": phoneId, "token": token, "mobileProtocol": phoneMobileProtocol]
+    for (k, v) in e2e ?? [:] { f[k] = v }
     if let phoneAppVersion { f["appVersion"] = phoneAppVersion }
     if let locale { f["locale"] = locale }
     if let accountToken { f["accountToken"] = accountToken }

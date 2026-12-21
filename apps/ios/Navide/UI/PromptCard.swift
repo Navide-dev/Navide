@@ -10,6 +10,7 @@ private let answerReasons: [String: String] = [
     "replay": "pane_reason_replay",
     "bad_signature": "pane_reason_bad_signature",
     "rate_limited": "pane_reason_rate_limited",
+    e2eUnavailableReason: "pane_reason_e2e_unavailable",
 ]
 
 /// What became of an answer, with the reason when the phone knows how to say it.
@@ -49,8 +50,13 @@ struct PromptCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(kindLabel(prompt.kind)).font(.footnote.bold()).foregroundStyle(NavideColor.attention)
-            if let card = prompt.card, let choices = cardChoices(prompt) {
+            HStack(spacing: 6) {
+                Text(kindLabel(prompt.kind)).font(.footnote.bold()).foregroundStyle(NavideColor.attention)
+                if prompt.plain { UnencryptedTag() }
+            }
+            if prompt.unreadable {
+                Text(L("e2e_unreadable")).font(.subheadline).foregroundStyle(.secondary)
+            } else if let card = prompt.card, let choices = cardChoices(prompt) {
                 permissionBody(card, choices)
             } else {
                 plainBody

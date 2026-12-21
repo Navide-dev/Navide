@@ -54,6 +54,7 @@ struct SecureStore {
     private static let exchangeKeyName = "navide.phone.widgetExchange"
     private static let cloudKey = "navide.phone.cloud"
     private static let cloudLogoutKey = "navide.phone.cloudLogout"
+    private static let e2eKeyName = "navide.phone.e2eKey"
 
     private enum Read {
         case found([UInt8])
@@ -185,7 +186,46 @@ struct SecureStore {
 
     func clearCloudPendingLogout() { _ = keychain.delete(base(Self.cloudLogoutKey)) }
 
-    private static let allKeys = [secretKey, credentialKey, unpairKey, widgetKeyName, exchangeKeyName, cloudKey, cloudLogoutKey]
+    /// The phone's E2E key (X25519) for prompts, replies, dispatches and answers: made once, shared by
+    /// every pairing, never the widget exchange key. Only in this app's own Keychain group (never the
+    /// App Group, so the widget cannot read it), AfterFirstUnlockThisDeviceOnly: not synchronized, not
+    /// in a backup. A new one only when there is none; a Keychain that cannot be read now throws.
+    func loadOrCreateE2EKey(now: () -> Int64 = nowMillis) throws -> PhoneE2EKey {
+        switch read(Self.e2eKeyName) {
+        case .found(var raw):
+            defer { wipe(&raw) }
+            guard let key = PhoneE2EKey(stored: raw) else { throw KeyUnavailable(status: errSecDecode) }
+            return key
+        case .failed(let status):
+            throw KeyUnavailable(status: status)
+        case .notFound:
+            let key = PhoneE2EKey(createdAt: now())
+            var raw = key.stored
+            defer { wipe(&raw) }
+            let status = keychain.add(newItem(Self.e2eKeyName, raw, accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly))
+            if status == errSecDuplicateItem {
+                // Made by another call first: that one is the key, never overwritten.
+                guard case .found(var existing) = read(Self.e2eKeyName) else { throw KeyUnavailable(status: status) }
+                defer { wipe(&existing) }
+                guard let other = PhoneE2EKey(stored: existing) else { throw KeyUnavailable(status: errSecDecode) }
+                return other
+            }
+            guard status == errSecSuccess else { throw KeyUnavailable(status: status) }
+            return key
+        }
+    }
+
+    /// The attributes the E2E key was stored with (tests only).
+    func e2eKeyAttributes() -> [String: Any]? {
+        var q = base(Self.e2eKeyName)
+        q[kSecReturnAttributes as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: AnyObject?
+        guard keychain.copyMatching(q, &out) == errSecSuccess else { return nil }
+        return out as? [String: Any]
+    }
+
+    private static let allKeys = [secretKey, credentialKey, unpairKey, widgetKeyName, exchangeKeyName, cloudKey, cloudLogoutKey, e2eKeyName]
 
     /// Removes everything this store holds (tests only).
     func clearAll() {
@@ -221,10 +261,10 @@ struct SecureStore {
         ]
     }
 
-    private func newItem(_ account: String, _ value: [UInt8]) -> [String: Any] {
+    private func newItem(_ account: String, _ value: [UInt8], accessible: CFString = kSecAttrAccessibleWhenUnlockedThisDeviceOnly) -> [String: Any] {
         var add = base(account)
         add[kSecValueData as String] = Data(value)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        add[kSecAttrAccessible as String] = accessible
         add[kSecAttrSynchronizable as String] = kCFBooleanFalse
         return add
     }

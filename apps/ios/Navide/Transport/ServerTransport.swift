@@ -52,6 +52,12 @@ final class ServerTransport: Transport {
     func pair(offer: PairOffer, keys: PhoneKeys, deviceName: String) async throws -> PairSession {
         let phoneNonce = newNonce()
         let phoneKey = keys.publicKey
+        // An e2e=1 offer: this phone's E2E key goes in the proof, the digits and the approval.
+        var e2eKey: PhoneE2EKey?
+        if offer.e2e {
+            guard let key = e2eKeyForPairing() else { throw PairErrorCode.keyUnavailable }
+            e2eKey = key
+        }
         let pending = Deferred<Void>()
         let approved = Deferred<Credential>()
         let accepted = Locked(false)
@@ -77,7 +83,7 @@ final class ServerTransport: Transport {
                     ws.cancel(with: .normalClosure, reason: nil)
                     return
                 case "mobile.pair.approved":
-                    if let c = acceptApproval(offer: offer, phoneKey: phoneKey, phoneNonce: phoneNonce, frame: f, now: nowMillis()) {
+                    if let c = acceptApproval(offer: offer, phoneKey: phoneKey, phoneNonce: phoneNonce, frame: f, now: nowMillis(), e2eKey: e2eKey) {
                         // Too old: nothing is stored and the token is dropped; the user scans again after updating.
                         if approvalFromTooOldDesktop(f) { fail(.desktopTooOld) } else { approved.complete(.success(c)) }
                     } else {
@@ -96,7 +102,7 @@ final class ServerTransport: Transport {
         #if DEBUG
         if LaunchOptions.badProof { proofCode = String(offer.code.reversed()) == offer.code ? "000000" : String(offer.code.reversed()) }
         #endif
-        let redeem = encodeFrame([
+        var redeemFields: JSONObject = [
             "type": "mobile.pair.redeem",
             "codeHash": codeHash(offer.code),
             "proof": codeProof(code: proofCode, phoneKey: keys.publicKey, phoneNonce: phoneNonce),
@@ -104,7 +110,16 @@ final class ServerTransport: Transport {
             "phoneKey": keys.publicKey,
             "phoneNonce": phoneNonce,
             "deviceName": deviceName,
-        ])
+        ]
+        if let e2eKey {
+            // No encKeySig here: there is no phoneId yet. Proof v2 and approval v3 cover the key; the
+            // first hello after pairing registers it signed.
+            redeemFields["e2e"] = 1
+            redeemFields["encKey"] = e2eKey.encKey
+            redeemFields["encKeyAt"] = e2eKey.createdAt
+            redeemFields["proof"] = codeProofV2(code: proofCode, phoneKey: keys.publicKey, phoneNonce: phoneNonce, encKey: e2eKey.encKey)
+        }
+        let redeem = encodeFrame(redeemFields)
         ws.send(.string(redeem)) { if $0 != nil { fail(.network) } }
         receive()
         do {
@@ -119,7 +134,8 @@ final class ServerTransport: Transport {
             throw error
         }
         return PairSession(
-            code: pairingCode(desktopKey: offer.desktopKey, phoneKey: keys.publicKey, desktopNonce: offer.desktopNonce, phoneNonce: phoneNonce),
+            code: e2eKey.map { pairingCodeV2(desktopKey: offer.desktopKey, phoneKey: keys.publicKey, encKey: $0.encKey, desktopNonce: offer.desktopNonce, phoneNonce: phoneNonce) }
+                ?? pairingCode(desktopKey: offer.desktopKey, phoneKey: keys.publicKey, desktopNonce: offer.desktopNonce, phoneNonce: phoneNonce),
             wait: { try await approved.value() },
             cancel: {
                 ws.cancel(with: .normalClosure, reason: nil)
@@ -160,11 +176,22 @@ final class ServerTransport: Transport {
                 return self.emitter.emit(.dispatch(msgKey: request.msgKey, state: .offline, reason: nil))
             }
             let sentAt = nowMillis()
-            let sig = keys.sign(dispatchMessage(DispatchFields(
-                msgKey: request.msgKey, phoneId: c.phoneId, deviceId: request.deviceId, workspace: request.workspace,
-                paneName: request.paneName, mode: request.mode, sentAt: sentAt, text: request.text
-            )))
-            ws.send(.string(dispatchFrame(request, sentAt: sentAt, sig: sig))) { _ in }
+            let frame: String
+            if let encKey = request.encKey {
+                // A pinned computer: sealed, or not sent at all (never in the clear).
+                do {
+                    frame = try sealedDispatchFrame(request, phoneId: c.phoneId, sentAt: sentAt, desktopEncKey: encKey) { keys.sign($0) }
+                } catch {
+                    return self.emitter.emit(.dispatch(msgKey: request.msgKey, state: .failed, reason: (error as? E2EFailure)?.rawValue))
+                }
+            } else {
+                let sig = keys.sign(dispatchMessage(DispatchFields(
+                    msgKey: request.msgKey, phoneId: c.phoneId, deviceId: request.deviceId, workspace: request.workspace,
+                    paneName: request.paneName, mode: request.mode, sentAt: sentAt, text: request.text
+                )))
+                frame = dispatchFrame(request, sentAt: sentAt, sig: sig)
+            }
+            ws.send(.string(frame)) { _ in }
             self.emitter.emit(.dispatch(msgKey: request.msgKey, state: .pending, reason: nil))
         }
     }
@@ -175,11 +202,21 @@ final class ServerTransport: Transport {
                 return self.emitter.emit(.answer(promptId: request.promptId, state: .offline, reason: nil))
             }
             let sentAt = nowMillis()
-            let sig = keys.sign(answerMessage(AnswerFields(
-                promptId: request.promptId, phoneId: c.phoneId, deviceId: request.deviceId, sentAt: sentAt,
-                answer: request.answer, digest: request.digest
-            )))
-            ws.send(.string(answerFrame(request, sentAt: sentAt, sig: sig))) { _ in }
+            let frame: String
+            if let encKey = request.encKey {
+                do {
+                    frame = try sealedAnswerFrame(request, phoneId: c.phoneId, sentAt: sentAt, desktopEncKey: encKey) { keys.sign($0) }
+                } catch {
+                    return self.emitter.emit(.answer(promptId: request.promptId, state: .failed, reason: (error as? E2EFailure)?.rawValue))
+                }
+            } else {
+                let sig = keys.sign(answerMessage(AnswerFields(
+                    promptId: request.promptId, phoneId: c.phoneId, deviceId: request.deviceId, sentAt: sentAt,
+                    answer: request.answer, digest: request.digest
+                )))
+                frame = answerFrame(request, sentAt: sentAt, sig: sig)
+            }
+            ws.send(.string(frame)) { _ in }
             self.emitter.emit(.answer(promptId: request.promptId, state: .pending, reason: nil))
         }
     }
@@ -210,6 +247,10 @@ final class ServerTransport: Transport {
 
     /// The Navide Cloud token for every `mobile.hello`.
     var accountToken: () -> String? = { nil }
+    /// This phone's E2E key for an `e2e=1` pairing; nil when it cannot be read now.
+    var e2eKeyForPairing: () -> PhoneE2EKey? = { try? SecureStore().loadOrCreateE2EKey() }
+    /// The E2E fields for this pairing's `mobile.hello`; nil (none sent) when a key cannot be read now.
+    var e2eHello: (Credential) -> JSONObject? = { phoneE2EHello($0, store: SecureStore()) }
     /// Requests waiting for the frame with their reqId (on `queue`).
     private var waiting: [String: CheckedContinuation<JSONObject, Error>] = [:]
 
@@ -243,7 +284,7 @@ final class ServerTransport: Transport {
         ws.resume()
         // Not on a credential of another account: that connection carries no widget sync.
         let hello = helloFrame(phoneId: c.phoneId, token: c.token, locale: appHelloLocale(),
-                               accountToken: c.sameAccount == false ? nil : accountToken())
+                               accountToken: c.sameAccount == false ? nil : accountToken(), e2e: e2eHello(c))
         ws.send(.string(hello)) { [weak self] error in
             guard let self else { return }
             self.queue.async {
@@ -344,6 +385,15 @@ final class ServerTransport: Transport {
         waiting = [:]
         ws?.cancel(with: .normalClosure, reason: nil)
     }
+}
+
+/// The E2E key signed with the phone key for the computer of this pairing. Nil when either key
+/// cannot be read now (a locked phone): the hello goes without, and the computer keeps what it pinned.
+/// Only a credential of exactly one computer registers (the signature names that computer).
+func phoneE2EHello(_ c: Credential, store: SecureStore) -> JSONObject? {
+    guard c.desktops.count == 1, let deviceId = c.desktops.first?.deviceId, let key = try? store.loadOrCreateE2EKey(),
+          let keys = try? store.loadOrCreateKeys() else { return nil }
+    return e2eHelloFields(key: key, deviceId: deviceId, phoneId: c.phoneId) { keys.sign($0) }
 }
 
 /// Whether a closed session means the credential is void: only 4401. Any other close, whatever its
