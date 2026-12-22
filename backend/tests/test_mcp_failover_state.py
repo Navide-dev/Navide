@@ -280,15 +280,16 @@ async def test_accounts_list_reports_the_store_through_named_fields_only(profile
     result = await plan_mcp.cli_accounts_list(_ctx())
 
     assert result["ok"] is True
-    # authKind is part of every row (cli_accounts_list's docstring); these
-    # accounts are logins, so none carries allowAgents.
+    # authKind and loginState are part of every row (cli_accounts_list's
+    # docstring); these accounts are logins nobody has checked yet, so none
+    # carries allowAgents and each login state is "unknown".
     assert result["accounts"] == [
         {"id": "a1", "agentKey": "claude", "name": "Work", "createdAt": "2026-10-01T00:00:00Z",
-         "authKind": "login"},
+         "authKind": "login", "loginState": "unknown"},
         {"id": "c1", "agentKey": "codex", "name": "Account 2", "createdAt": "2026-10-02T00:00:00Z",
-         "authKind": "login"},
+         "authKind": "login", "loginState": "unknown"},
         {"id": "o1", "agentKey": "opencode", "name": "Account 2", "scope": "anthropic",
-         "createdAt": "2026-10-03T00:00:00Z", "authKind": "login"},
+         "createdAt": "2026-10-03T00:00:00Z", "authKind": "login", "loginState": "unknown"},
     ]
     assert result["active"] == {"claude": "a1", "codex": "__default__", "opencode": "o1"}
     assert result["defaultNames"] == {"claude": "Personal"}
