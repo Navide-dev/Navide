@@ -54,7 +54,7 @@ async def test_a_long_diff_goes_as_its_head_and_a_redacted_file(env: Env, tmp_pa
 
     env.tg.send_file = send_file  # type: ignore[attr-defined]
     secret = "sk-" + "b" * 40
-    monkeypatch.setattr(redact, "redact_text", lambda text: text.replace(secret, "[redacted]"))
+    monkeypatch.setattr(redact, "redact_outgoing", lambda text: text.replace(secret, "[redacted]"))
     workspace = _repo(tmp_path / "ws")
     (workspace / "a.txt").write_text("".join(f"line {i}\n" for i in range(2000)) + secret + "\n")
     env.m._seams.pane_workspace = lambda pane_id: str(workspace)  # noqa: SLF001

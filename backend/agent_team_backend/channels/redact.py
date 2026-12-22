@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 
 _BOT_SEGMENT_RE = re.compile(r"/bot[^/\s\"']+/")
 REDACTED = "<redacted>"
@@ -104,6 +105,101 @@ def redact_text(text: str) -> str:
     text = _KEY_HEADER.sub(r"\1" + REDACTED, text)
     return _SECRET_QUERY.sub(r"\1" + REDACTED, text)
 
+
+#: The words Guard's ``name=value`` and ``--flag value`` shapes key on.
+_NAMED_SECRET = re.compile(r"(?i)password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key")
+_NAME_TAIL = re.compile(r"[A-Za-z0-9_\-]*$")
+_SHELL_VAR = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?")
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff66-\uff9f]")
+_PLAIN_WORDS = frozenset({"ok", "none", "null", "true", "false"})
+
+
+#: One character for one, so a match's positions hold in the original text.
+_HALF_WIDTH = str.maketrans("＝：", "=:")
+
+
+#: Where a named value that is kept ends, with ``,`` and ``;``.
+_CJK_PUNCT = "，。、；！？（）［］｛｝【】《》〈〉「」『』“”‘’"
+_LEADING_PUNCT = re.compile(f"[{_CJK_PUNCT},;]*")
+_FIRST_PIECE = re.compile(f"[^{_CJK_PUNCT},;]*")
+
+
+def _sub_half_width(pattern: re.Pattern[str], repl: Callable[[re.Match[str]], tuple[str, int]], text: str) -> str:
+    """``pattern.sub`` matched on the half-width text; what does not match
+    stays as it was written. ``repl`` answers what to put in and where the
+    search goes on, which may be before the match's end."""
+    half = text.translate(_HALF_WIDTH)
+    out, last = [], 0
+    while m := pattern.search(half, last):
+        new, end = repl(m)
+        out += [text[last:m.start()], new]
+        last = end
+    return "".join(out) + text[last:]
+
+
+#: The next named value in the same run, which is judged on its own.
+_NEXT_NAMED = re.compile(
+    f"(?<=[{_CJK_PUNCT}&'\",;])[A-Za-z0-9_\\-]*(?:{_NAMED_SECRET.pattern.removeprefix('(?i)')})\\s*[=:＝：]", re.I)
+_TO_SPACE = re.compile(r"\S*")
+
+
+def _named_value_end(name: str, text: str, start: int, end: int) -> tuple[bool, int]:
+    """Whether to mask the value in ``text[start:end]``, and up to where.
+    A value to mask is masked whole. One that is certainly no secret up to
+    its first comma, semicolon or CJK punctuation mark is kept up to there,
+    unless an ASCII letter or digit follows before the next space or the next
+    named value: that may be the secret (改成「<key>」), so all is masked."""
+    first = _LEADING_PUNCT.match(text, start, end).end()
+    stop = _FIRST_PIECE.match(text, first, end).end()
+    if not _named_value_is_not_a_secret(name, text[first:stop]):
+        return True, end
+    space = _TO_SPACE.match(text, stop).end()
+    following = _NEXT_NAMED.search(text, stop, space)
+    if re.search(r"[A-Za-z0-9]", text[stop:following.start() if following else space]):
+        return True, space
+    return False, stop
+
+
+def _named_value_is_not_a_secret(name: str, value: str) -> bool:
+    """Only values that are certainly no secret; anything else stays masked."""
+    name = name.lower().strip("-")
+    if name == "pwd" and value[:1] in ("/", "~"):
+        return True  # a working directory
+    if "token" in name and value.isdigit() and not re.search(r"password|passwd|secret|api[_-]?key|access[_-]?key", name):
+        return True  # a usage count
+    if _CJK.search(value) and not re.search(r"[A-Za-z0-9]", value):
+        return True  # words, not a key: "已更新" (a key followed by words is not this)
+    return bool(_SHELL_VAR.fullmatch(value) or value.lower() in _PLAIN_WORDS)
+
+
+def redact_outgoing(text: str) -> str:
+    """Pane text on its way to a chat platform: ``redact_text`` plus Guard's
+    secret shapes (bare token prefixes, JWTs, ``KEY=value``, bearer values,
+    URL passwords), as the copy kept in navide.db is masked. Guard's
+    ``name=value`` and ``--flag value`` shapes keep a value that is certainly
+    no secret (``_named_value_is_not_a_secret``), so a report stays readable.
+    A full-width ``＝`` or ``：`` counts as ``=`` or ``:``, and what
+    follows a kept value's comma, semicolon or CJK punctuation mark is judged
+    on its own. Guard itself is unchanged."""
+    from ..guard.engine import _SECRET_PATTERNS
+
+    for pattern, repl in _SECRET_PATTERNS:
+        named = "passwd" in pattern.pattern
+
+        def mask(m: re.Match[str], repl: str = repl, source: str = text, named: bool = named) -> tuple[str, int]:
+            # Every replacement is the match's own head and tail around the
+            # mask; both are cut from the text as it was written.
+            head, _, tail = m.expand(repl).partition(REDACTED)
+            start, end = m.start() + len(head), m.end() - len(tail)
+            if named:
+                word = _NAMED_SECRET.search(head)
+                name = _NAME_TAIL.search(source[:m.start()]).group(0) + head[: word.end()] if word else head
+                masked, end = _named_value_end(name, source, start, end)
+                return source[m.start():start] + (REDACTED if masked else source[start:end]), end
+            return source[m.start():start] + REDACTED + source[end:m.end()], m.end()
+
+        text = _sub_half_width(pattern, mask, text)
+    return redact_text(text)
 
 #: ``-k <value>``: not when what follows is a flag, a path or a URL (curl's -k
 #: takes none); masked only when the value looks like a key (``_keylike``).

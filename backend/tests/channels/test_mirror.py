@@ -270,6 +270,26 @@ async def test_local_prompt_text_is_redacted(env: Env) -> None:
     assert not _said(env, "sk-live-1234567890abcdef") and _said(env, "<redacted>")
 
 
+def _unregistered_credentials() -> list[str]:
+    """Credential shapes no one registered, built at run time (never a real value)."""
+    tail = "Q7xK2mZ9vB4nW8pL"
+    return ["gh" + "p_" + tail + tail, "s" + "k-" + tail + tail, "AKIA" + "Q7XK2MZ9VB4NW8PL",
+            "ey" + tail + "." + tail + "." + tail, "pw" + tail[:8]]
+
+
+async def test_unregistered_credential_shapes_never_reach_the_chat(env: Env) -> None:
+    """Pane text goes to a third-party chat: it is masked at least as the local copy is."""
+    creds = _unregistered_credentials()
+    lines = [f"token {creds[0]}", f"OPENAI_API_KEY={creds[1]}", f"aws {creds[2]}",
+             f"Authorization: Bearer {creds[3]}", f"remote https://user:{creds[4]}@example.test/repo.git"]
+    env.m.mirror.on_local_prompt("pane-1", "\n".join(lines))
+    env.turn_complete("pane-1", "printed:\n" + "\n".join(lines))
+    await _until(lambda: _said(env, "🖥 你：") and _said(env, "printed:"))
+    for secret in creds:
+        assert not _said(env, secret), secret
+    assert _said(env, "<redacted>")
+
+
 async def test_a_turn_nobody_announced_is_still_mirrored_as_local(env: Env) -> None:
     env.turn_complete("pane-1", "result from a turn we never saw start")
     await _until(lambda: "✅ 完成 · 🤖 pane-1\nresult from a turn we never saw start" in env.tg.texts())

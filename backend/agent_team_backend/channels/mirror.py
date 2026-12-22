@@ -776,7 +776,7 @@ class Mirror:
         if box is None or not text.strip():
             return
         text = self.m._for_chat(loc, text)
-        box.post("", owner, chunks=chunk_for(loc.platform, redact.redact_text(text)))
+        box.post("", owner, chunks=chunk_for(loc.platform, redact.redact_outgoing(text)))
 
     async def send(self, loc: Location, text: str, *, owner: str = "",
                    buttons: list[tuple[str, str]] | None = None, reply_to: str = "",
@@ -786,7 +786,7 @@ class Mirror:
         ``reply_to`` quotes that message where the platform can; elsewhere it is ignored.
         ``keep``: for a notice nobody retries itself, how many seconds it is worth sending
         again if it fails (channels.outbound; 0: not kept). The error still reaches the caller."""
-        out = redact.redact_text(self.m._for_chat(loc, text))
+        out = redact.redact_outgoing(self.m._for_chat(loc, text))
         box = self._outbox(loc)
         if keep > 0 and not buttons:
             # Piece by piece, so a failure part way keeps only what is not in the chat yet.
@@ -850,7 +850,7 @@ class Mirror:
         # Only what can go out is redacted (twice the cap: a character is at least a byte, so a
         # secret cut at that edge lies past the cap), and off the event loop.
         cut = full[: 2 * limit]
-        data = (await asyncio.to_thread(lambda: redact.redact_text(self.m._for_chat(loc, cut)))).encode("utf-8")
+        data = (await asyncio.to_thread(lambda: redact.redact_outgoing(self.m._for_chat(loc, cut)))).encode("utf-8")
         if len(data) > limit or len(cut) < len(full):
             note = ("\n\n" + chat_text(lang, "prompt_truncated").lstrip("…\n")).encode("utf-8")
             data = data[:limit - len(note)].decode("utf-8", "ignore").encode("utf-8") + note
