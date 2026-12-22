@@ -349,3 +349,6 @@ def test_what_a_run_leaves_behind_is_not_reported(tmp_path: Path) -> None:
     (cache / "b.pyc").write_bytes(BY_HASH)
     (tmp_path / "c.pyc").write_bytes(PLAIN)
     assert _compiled(scan_directory(tmp_path)) == {"__pycache__/b.pyc", "c.pyc"}
+    seen = scan_directory(tmp_path).digest
+    (cache / "b.pyc").write_bytes(BY_HASH + b" changed after its head")
+    assert scan_directory(tmp_path).digest != seen

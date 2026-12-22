@@ -109,6 +109,15 @@ def mark_reviewed(store: Any, real_path: str, digest: str) -> dict[str, Any]:
     return _state(folder, scan, reviewed)
 
 
+def forget_review(folder: Path) -> None:
+    """A skill was installed here: a review of what was here before is over,
+    whatever the digest leaves out (compiled files) included."""
+    with _lock:
+        reviewed = _reviewed()
+        if reviewed.pop(str(folder.resolve()), None) is not None:
+            _db().kv_set(KV_REVIEWED, reviewed, now=int(time.time()))
+
+
 def read_file(store: Any, real_path: str, relative: str) -> dict[str, Any]:
     folder = _folder(store, real_path)
     try:

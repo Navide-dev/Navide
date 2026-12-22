@@ -680,14 +680,18 @@ def scan_directory(root: Path, shipped: Mapping[str, str] | None = None) -> Scan
             budget -= len(data)
             yield relative, data
         for relative, path, info in caches:
-            # Its head tells how it was made; the whole is only for comparing.
-            whole = relative in shipped and info.st_size <= budget
+            # Its head tells how it was made; the whole is for comparing and for
+            # the digest.
             try:
-                data = _read(path, info.st_size if whole else 16)
+                data = _read(path, 16)
+                if relative in shipped or _hash_based(data):
+                    if info.st_size > budget:
+                        unread.append((relative, _stat_mark(info)))
+                        continue
+                    data = _read(path, budget)
+                    budget -= len(data)
             except OSError:
                 continue
-            if whole:
-                budget -= len(data)
             yield relative, data
 
     result = scan_files(contents(), unread=unread, shipped=shipped)

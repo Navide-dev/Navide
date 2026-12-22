@@ -23,6 +23,7 @@ import re
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Any
 
 from .plugins.agent_tools_contract import APPROVAL_KINDS, FORM_APPROVAL_KINDS, FORM_APPROVAL_TTL_S, PLUGIN_APPROVAL_TTL_S
@@ -542,6 +543,15 @@ async def decide(approval_id: str, approve: bool, installer: Any) -> dict[str, A
     return public(final)
 
 
+def _forget_review(folder: Path) -> None:
+    from . import skill_scan_state
+
+    try:
+        skill_scan_state.forget_review(folder)
+    except Exception:  # noqa: BLE001 - the skill is installed either way
+        log.warning("could not clear the review of %s", folder, exc_info=True)
+
+
 async def carry_out(record: dict[str, Any], installer: Any) -> tuple[str, Any, str | None]:
     """Install a skill or change its delivery as ``record`` describes (an
     approved request, or the same fields for the user's own instruction):
@@ -561,6 +571,8 @@ async def carry_out(record: dict[str, Any], installer: Any) -> tuple[str, Any, s
                 installer.install, record["preview_id"], record["expected_digest"],
                 owner_key=record["owner"], targets=record["targets"], consent=True,
             )
+            if result.get("changed", True):
+                await asyncio.to_thread(_forget_review, app.skills_store.root / record["name"])
     except Exception as err:  # noqa: BLE001 - never leave a claimed request stuck in "installing"
         return "failed", None, str(err)
     return "installed", result, None

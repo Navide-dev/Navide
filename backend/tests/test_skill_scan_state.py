@@ -181,3 +181,19 @@ async def test_compiled_files_an_installation_brought_are_told_from_later_ones(e
     (folder / "__pycache__" / "a.pyc").write_bytes(plain + b"made here")
     later = state()
     assert later["findings"] == [] and later["reviewed"] and not later["changed"]
+
+
+async def test_a_review_ends_when_a_skill_is_installed_again(env) -> None:
+    source = _skill(env.tmp / "source", "again")
+    folder = _skill(env.store.root, "again")
+    await _mark(folder, skill_scan_state.skill_scan.scan_directory(folder).digest)
+    (folder / "SKILL.md").unlink()
+    folder.rmdir()
+    installer = skills_tools._installer()
+    preview = installer.preview(str(source), owner_key="pane:pa")
+    status, _result, error = await skills_approvals.carry_out({
+        "action": "install", "name": "again", "preview_id": preview["preview_id"], "expected_digest": preview["digest"],
+        "owner": "pane:pa", "targets": None,
+    }, installer)
+    assert (status, error) == ("installed", None)
+    assert [s["reviewed"] for s in skill_scan_state.scan_all(env.store) if s["real_path"] == str(folder)] == [False]
