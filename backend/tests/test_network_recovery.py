@@ -402,3 +402,56 @@ def test_codex_live_screen_continues_on_its_give_up_line_only():
     h.tick()
     h.tick()
     assert h.sent == [("p1", quick_menu.text("en-US", "network_resume_prompt"))]
+
+
+# agy's TUI was not run live (its first start asks the user to accept its
+# terms). The give-up line below is the one --print printed; the screen
+# forms wrap it the way a TUI paints a line (indent, box border, a status
+# glyph, colors, erase-line, CR). Its retries print no such line.
+AGY_GIVE_UP = "There was a network issue connecting to the server, please try again."
+AGY_TUI_FORMS = [
+    f"  {CSI}31m✗ {AGY_GIVE_UP}{CSI}0m\r\n",
+    f"│ {CSI}38;5;196m{AGY_GIVE_UP}{CSI}39m │\r\n",
+    f"{CSI}2K{CSI}1G{CSI}1;31mError: {CSI}22m{AGY_GIVE_UP}{CSI}0m\r",
+    f"╭──────╮\r\n│ ⚠ {AGY_GIVE_UP}\r\n╰──────╯\r\n",
+]
+AGY_RETRYING = [
+    "Run: attempt 3 failed (unexpected EOF), retrying in 10.837674193s",
+    "doRequest: error sending request: connect: connection refused",
+    "Our servers are experiencing high traffic right now, please try again in a minute.",
+    "request timed out; please try again",
+]
+
+
+@pytest.mark.parametrize("screen", AGY_TUI_FORMS)
+def test_agy_give_up_line_matches_inside_tui_framing(screen):
+    pats = nr.compiled(registry.vendor("antigravity").network_error_patterns)
+    assert nr.match_line(pats, nr.strip_ansi(screen)) is not None
+
+
+@pytest.mark.parametrize("line", AGY_RETRYING)
+def test_agy_retry_and_other_errors_are_not_a_give_up(line):
+    pats = nr.compiled(registry.vendor("antigravity").network_error_patterns)
+    assert nr.match_line(pats, nr.strip_ansi(f"  {CSI}33m{line}{CSI}0m\r\n")) is None
+
+
+def test_agy_tui_screen_continues_on_its_give_up_line_only():
+    h = Harness()
+    agy = registry.vendor("antigravity")
+    spec = FakeSpec(network_error_patterns=agy.network_error_patterns, network_recovery=agy.network_recovery)
+    h.session.agent_key = "antigravity"
+    h.watch._vendor = lambda key: spec if key == "antigravity" else None
+    h.tick(0)
+    h.net_up = False
+    h.tick(60)
+    for line in AGY_RETRYING[:2]:
+        h.session.emit(f"  {line}\r\n")
+    h.tick(5)
+    assert not h.watch.pending
+    h.session.emit(AGY_TUI_FORMS[0])
+    h.tick(5)
+    assert h.watch.pending
+    h.net_up = True
+    h.tick()
+    h.tick()
+    assert h.sent == [("p1", quick_menu.text("en-US", "network_resume_prompt"))]
