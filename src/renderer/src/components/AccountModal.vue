@@ -245,11 +245,16 @@ let offPhones: (() => void) | null = null
  *  computer's is the backend's cached copy), and either changes the sidebar. */
 const recovery = ref<RecoveryCode | null>(null)
 const recoveryElsewhereRaw = ref<{ deviceId: string; name: string; at: string } | null>(null)
+/** Whether a code can be entered or replaced: the account has widget keys.
+ *  Null from the backend means it cannot tell now (the link is down): the last
+ *  answer since the window opened stands, so the rows do not come and go. */
+const recoveryAvailable = ref(false)
 async function loadRecovery(): Promise<void> {
-  if (!signedIn.value) { recovery.value = null; recoveryElsewhereRaw.value = null; return }
+  if (!signedIn.value) { recovery.value = null; recoveryElsewhereRaw.value = null; recoveryAvailable.value = false; return }
   const resp = await props.backend.send('agent_widgets.recovery.pending', {})
   if (!resp?.ok) return
-  const p = (resp.payload ?? {}) as { code?: unknown; elsewhere?: unknown }
+  const p = (resp.payload ?? {}) as { code?: unknown; elsewhere?: unknown; available?: unknown }
+  if (typeof p.available === 'boolean') recoveryAvailable.value = p.available
   recovery.value = typeof p.code === 'string' && p.code ? { code: p.code } : null
   const other = p.elsewhere as { deviceId?: unknown; name?: unknown; at?: unknown } | null | undefined
   recoveryElsewhereRaw.value =
@@ -260,7 +265,8 @@ async function loadRecovery(): Promise<void> {
 
 /** Everything the modal shows, on one tick of the one timer. */
 async function refresh(): Promise<void> {
-  await Promise.all([loadStatus(), loadNetwork(), loadWidgets(), loadRecovery()])
+  // The recovery read needs to know whether the window is signed in.
+  await Promise.all([loadStatus().then(loadRecovery), loadNetwork(), loadWidgets()])
 }
 
 /** The user wrote the code down; the backend erases it when the last four match. */
@@ -316,12 +322,15 @@ function openRecoveryDialog(): void {
 }
 async function submitRecovery(code: string): Promise<void> {
   recoveryDialog.value = { ...recoveryDialog.value, busy: true, error: '' }
-  const resp = await props.backend.send('agent_widgets.recovery.join', { code })
+  // A dropped connection or a timeout rejects: the same as a refusal, so the
+  // dialog is usable again.
+  const resp = await props.backend.send('agent_widgets.recovery.join', { code }).catch(() => null)
   if (resp?.ok) {
     recoveryDialog.value = { open: false, error: '', busy: false }
     await Promise.all([loadRecovery(), loadWidgets()])
     return
   }
+  if (!recoveryDialog.value.open) return // cancelled while it waited
   const code_ = (resp?.error as { code?: unknown } | undefined)?.code
   recoveryDialog.value = {
     open: true,
@@ -1149,7 +1158,7 @@ function stopPolling(): void {
 }
 
 watch(() => props.open, (open) => {
-  if (open) { error.value = ''; resent.value = false; section.value = openingSection(); needsOpen.value = false; startPolling(); void loadPhones() } else stopPolling()
+  if (open) { error.value = ''; resent.value = false; section.value = openingSection(); needsOpen.value = false; recoveryAvailable.value = false; startPolling(); void loadPhones() } else stopPolling()
 })
 
 onMounted(() => {
@@ -1303,6 +1312,7 @@ onUnmounted(() => {
               :recovery="recovery"
               :recovery-elsewhere="recoveryElsewhere"
               :recovery-raced="recoveryRaced"
+              :recovery-available="recoveryAvailable"
               :replace-busy="replaceBusy"
               :replace-error="replaceError"
               @copy-fingerprint="copyFingerprint"

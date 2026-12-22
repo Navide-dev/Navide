@@ -57,6 +57,8 @@ _KEYRING_TRIES = 5
 _recovery_checked = False
 #: (relay, recoveryPending) as that relay last said it; read again for another relay.
 _pending_mark: tuple[WidgetRelay, Any] | None = None
+#: The relay that said the account has widget keys; read again for another relay.
+_keyed_relay: WidgetRelay | None = None
 
 
 class NeedsRecoveryCode(Exception):
@@ -265,6 +267,7 @@ async def ensure(relay: WidgetRelay) -> AccountKeys:
     Raises :class:`NeedsRecoveryCode` when the account has keys this computer
     cannot open, and :class:`RelayError` for a refusal it cannot settle here.
     """
+    global _keyed_relay
     held = load()
     if held is not None:
         await _ensure_recovery(relay, held)
@@ -283,6 +286,7 @@ async def ensure(relay: WidgetRelay) -> AccountKeys:
             raise
         stored.recovery_code = pending.recovery_code
         _settle(stored)
+        _keyed_relay = relay
         stored.recovery_code = None
         await _mark_recovery_pending(relay, "set")
         return stored
@@ -304,6 +308,7 @@ async def ensure(relay: WidgetRelay) -> AccountKeys:
             raise NeedsRecoveryCode() from exc
         raise
     _settle(pending)
+    _keyed_relay = relay
     pending.recovery_code = None
     await _mark_recovery_pending(relay, "set")
     return pending
@@ -595,7 +600,7 @@ async def _mark_recovery_pending(relay: WidgetRelay, state: str) -> None:
     and waits to be written down here, "clear" once the user confirmed it.
     Best effort: a relay that cannot answer is read again on the next
     ``keys.get``."""
-    global _pending_mark
+    global _pending_mark, _keyed_relay
     mark = getattr(relay, "recovery_pending", None)
     if mark is None:
         return
@@ -606,6 +611,7 @@ async def _mark_recovery_pending(relay: WidgetRelay, state: str) -> None:
         return
     if isinstance(answer, dict) and "recoveryPending" in answer:
         _pending_mark = (relay, answer["recoveryPending"])
+        _keyed_relay = relay
 
 
 async def recovery_confirmed() -> None:
@@ -626,7 +632,7 @@ async def recovery_elsewhere() -> dict[str, Any] | None:
     waits to be written down, or None (none, this computer's own, or no
     relay). Read from the relay once per relay, then kept up to date by
     :func:`on_recovery_pending_changed`."""
-    global _pending_mark
+    global _pending_mark, _keyed_relay
     relay = current_relay()
     if relay is None:
         return None
@@ -637,17 +643,34 @@ async def recovery_elsewhere() -> dict[str, Any] | None:
             log.warning("agent widgets: recovery pending not read (%s)", type(exc).__name__)
             return None
         _pending_mark = (relay, blobs.get("recoveryPending"))
+        if blobs.get("keyring"):
+            _keyed_relay = relay
     return _elsewhere(_pending_mark[1], relay)
+
+
+def recovery_available() -> bool | None:
+    """Whether a recovery code can be entered or replaced: the linked relay
+    said the account has widget keys. This computer need not hold them (a new
+    one joins with the code). None when that is not known now: no relay, or
+    one that did not answer. Known once :func:`recovery_elsewhere` read this
+    relay."""
+    relay = current_relay()
+    if relay is None:
+        return None
+    if _keyed_relay is relay:
+        return True
+    return False if _pending_mark is not None and _pending_mark[0] is relay else None
 
 
 async def on_recovery_pending_changed(recovery_pending: Any) -> None:
     """The relay's ``widget.recovery.pending.changed`` {recoveryPending}: kept,
     and the windows told (``agent_widgets.recovery.changed`` {elsewhere})."""
-    global _pending_mark
+    global _pending_mark, _keyed_relay
     relay = current_relay()
     if relay is None:
         return
     _pending_mark = (relay, recovery_pending)
+    _keyed_relay = relay  # only an account with keys has a recovery to wait for
     from agent_team_backend import app
     from agent_team_backend.ipc import make_event
 
@@ -656,9 +679,10 @@ async def on_recovery_pending_changed(recovery_pending: Any) -> None:
 
 
 def _reset_for_test() -> None:
-    global _recovery_checked, _pending_mark
+    global _recovery_checked, _pending_mark, _keyed_relay
     _recovery_checked = False
     _pending_mark = None
+    _keyed_relay = None
     keys_path().unlink(missing_ok=True)
     pending_path().unlink(missing_ok=True)
     exchange_path().unlink(missing_ok=True)

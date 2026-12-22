@@ -163,3 +163,63 @@ async def test_the_answer_updates_this_computer_without_a_push() -> None:
     await keys.replace_recovery(relay)  # the relay pushes nothing to the computer that set it
     assert await keys.recovery_elsewhere() is None
     assert keys._pending_mark[1]["deviceId"] == relay.device_id()
+
+
+async def test_a_code_is_available_only_once_the_account_has_keys() -> None:
+    assert (await _pending())["available"] is None  # not linked: not known
+    relay = MemoryRelay()
+    set_relay(relay)
+    assert (await _pending())["available"] is False  # no keys on the account yet
+    await keys.ensure(relay)
+    assert (await _pending())["available"] is True
+    set_relay(None)
+    assert (await _pending())["available"] is None
+
+
+async def test_a_code_is_available_on_a_computer_that_holds_no_keys() -> None:
+    relay = MemoryRelay()
+    await keys.ensure(relay)
+    keys._reset_for_test()  # a new computer of the same account
+    set_relay(relay)
+    assert keys.load() is None
+    assert (await _pending())["available"] is True
+
+
+async def test_it_is_not_known_when_the_server_does_not_answer() -> None:
+    relay = MemoryRelay()
+    await keys.ensure(relay)
+
+    async def unsupported() -> dict:
+        raise RelayError("UNAVAILABLE")
+
+    relay.keys_get = unsupported
+    keys._reset_for_test()
+    set_relay(relay)
+    assert (await _pending())["available"] is None
+
+
+async def test_a_code_becomes_available_when_another_computer_makes_the_keys(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    relay = MemoryRelay()
+    set_relay(relay)
+    assert (await _pending())["available"] is False
+
+    async def broadcast(event: dict) -> None:
+        pass
+
+    monkeypatch.setattr(app, "broadcast_main_windows", broadcast)
+    await keys.on_recovery_pending_changed(_other(relay))
+    assert (await _pending())["available"] is True
+
+
+async def test_the_first_computers_own_keys_make_it_available_even_when_the_mark_fails() -> None:
+    relay = MemoryRelay()
+    set_relay(relay)
+    assert (await _pending())["available"] is False
+
+    async def down(state: str) -> dict:
+        raise RelayError("TIMEOUT")
+
+    relay.recovery_pending = down
+    await keys.ensure(relay)
+    assert (await _pending())["available"] is True

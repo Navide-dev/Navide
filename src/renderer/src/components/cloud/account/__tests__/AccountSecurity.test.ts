@@ -32,7 +32,7 @@ function mountPage(over: Record<string, unknown> = {}) {
     props: {
       signedIn: true, tokenOnly: false, status: STATUS,
       verified: true, verifyPending: false, copiedFingerprint: false,
-      logNotices: [], logByDevice: [], recovery: null,
+      logNotices: [], logByDevice: [], recovery: null, recoveryAvailable: true,
       ...over,
     },
     global: { plugins: [i18n] },
@@ -125,12 +125,18 @@ describe('after another computer replaced the code first', () => {
 })
 
 describe('the recovery code entry and a new code', () => {
-  it('is always there while signed in and asks the window to open the code dialog', async () => {
+  it('is there while signed in and asks the window to open the code dialog', async () => {
     mountPage()
     const entry = wrapper!.find('[data-recovery-entry]')
     expect(entry.text()).toContain(t('account.recovery.entry-title'))
     await entry.find('[data-act="enter-recovery"]').trigger('click')
     expect(wrapper!.emitted('enter-recovery')).toHaveLength(1)
+  })
+
+  it('is not there, and no new code can be made, while the account has no widget keys', () => {
+    mountPage({ recoveryAvailable: false })
+    expect(wrapper!.find('[data-recovery-entry]').exists()).toBe(false)
+    expect(wrapper!.find('[data-recovery-replace]').exists()).toBe(false)
   })
 
   it('is not there when signed out', () => {

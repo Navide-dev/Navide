@@ -41,7 +41,9 @@ async def _window_only(session: Any, msg_id: str, msg_type: str) -> bool:
 async def ws_recovery_pending(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
     """``{code, createdAt}`` of a new code the user has not confirmed, or
     ``{code: null}``; ``elsewhere`` {deviceId, name, at} when another
-    computer's new code waits instead (null otherwise)."""
+    computer's new code waits instead (null otherwise); ``available`` whether
+    a code can be entered or replaced at all (the account has widget keys),
+    null when that cannot be told now (not linked, or no answer)."""
     if not await _window_only(session, msg_id, msg_type):
         return
     held = recovery.pending_recovery_code()
@@ -49,6 +51,7 @@ async def ws_recovery_pending(session: Any, msg_id: str, msg_type: str, payload:
     if held is not None:
         out = {"ok": True, "code": recovery.format_code(held["code"]), "createdAt": held["createdAt"]}
     out["elsewhere"] = await keys.recovery_elsewhere()
+    out["available"] = keys.recovery_available()
     await session.send_json(make_response(msg_id, msg_type, out))
 
 

@@ -28,11 +28,13 @@ const props = withDefaults(defineProps<{
   /** This computer tried to replace the code and another one had just done
    *  it: the new code is that one's, and nothing here needs redoing. */
   recoveryRaced?: boolean
+  /** The account has widget keys, so a code can be entered or replaced. */
+  recoveryAvailable?: boolean
   /** A new code is being made here. */
   replaceBusy?: boolean
   /** Why making a new code failed, as an i18n key; '' when it did not. */
   replaceError?: string
-}>(), { recoveryElsewhere: null, recoveryRaced: false, replaceBusy: false, replaceError: '' })
+}>(), { recoveryElsewhere: null, recoveryRaced: false, recoveryAvailable: false, replaceBusy: false, replaceError: '' })
 
 const emit = defineEmits<{
   (e: 'copy-fingerprint'): void
@@ -96,10 +98,10 @@ const elsewhereWhen = computed(() => {
         </div>
       </div>
     </section>
-    <!-- Always here while signed in, not only when something is wrong:
+    <!-- Here whenever the account has widget keys, not only when something is wrong:
          someone who has just reinstalled comes looking for it before
          anything has failed. -->
-    <section v-if="signedIn" class="card rc-tools" data-recovery-entry>
+    <section v-if="signedIn && recoveryAvailable" class="card rc-tools" data-recovery-entry>
       <div class="rc-tool">
         <div class="rc-grow">
           <div class="rc-t">{{ t('account.recovery.entry-title') }}</div>

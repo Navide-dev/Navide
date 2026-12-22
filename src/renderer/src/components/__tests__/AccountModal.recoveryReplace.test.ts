@@ -2,7 +2,7 @@
 // Making a new recovery code from the account and security page: the new code
 // shows to be saved, a code another computer replaced first lights the bar,
 // and a refusal says why in one line.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import { i18n } from '@navide/plugin-ui/foundation'
@@ -15,6 +15,7 @@ import { _resetForTest } from '../../composables/usePairingState'
 let wrapper: VueWrapper | undefined
 
 afterEach(() => {
+  vi.useRealTimers()
   _resetForTest()
   wrapper?.unmount()
   wrapper = undefined
@@ -31,10 +32,10 @@ function fakeCode(): string {
   return out
 }
 
-async function mountSecurity() {
+async function mountSecurity(available: boolean | null = true) {
   const mock = createMockBackend('connected')
   mock.setResponse('p2p.link.status', { status: SIGNED_IN })
-  mock.setResponse('agent_widgets.recovery.pending', { code: null, elsewhere: null })
+  mock.setResponse('agent_widgets.recovery.pending', { code: null, elsewhere: null, available })
   wrapper = mount(AccountModal, {
     props: { open: true, backend: mock.backend as never, initialSection: 'security' },
     global: { plugins: [i18n] },
@@ -83,5 +84,85 @@ describe('making a new recovery code', () => {
     })
     await makeNewCode()
     expect(wrapper!.find('[data-replace-error]').text()).toBe(t('account.recovery.replace-failed'))
+  })
+})
+
+describe('the recovery code rows', () => {
+  it('are hidden while the account has no widget keys', async () => {
+    await mountSecurity(false)
+    expect(wrapper!.find('[data-recovery-entry]').exists()).toBe(false)
+    expect(wrapper!.find('[data-recovery-replace]').exists()).toBe(false)
+  })
+
+  it('show once it has', async () => {
+    await mountSecurity()
+    expect(wrapper!.find('[data-recovery-entry]').exists()).toBe(true)
+    expect(wrapper!.find('[data-recovery-replace]').exists()).toBe(true)
+  })
+
+  /** The open window reads again every 3 s. */
+  async function nextRead(mock: Awaited<ReturnType<typeof mountSecurity>>, available: boolean | null) {
+    mock.setResponse('agent_widgets.recovery.pending', { code: null, elsewhere: null, available })
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+  }
+  const shown = () => wrapper!.find('[data-recovery-entry]').exists()
+
+  it('stay while the link is down, and appear without reopening once the first keys are made', async () => {
+    vi.useFakeTimers()
+    const mock = await mountSecurity(false)
+    expect(shown()).toBe(false)
+    await nextRead(mock, true)
+    expect(shown()).toBe(true)
+    await nextRead(mock, null)
+    expect(shown()).toBe(true)
+    await nextRead(mock, false)
+    expect(shown()).toBe(false)
+  })
+
+  it('stay hidden when it was never known, and a reopened window starts over', async () => {
+    vi.useFakeTimers()
+    const mock = await mountSecurity(null)
+    expect(shown()).toBe(false)
+    await nextRead(mock, true)
+    expect(shown()).toBe(true)
+    await wrapper!.setProps({ open: false })
+    mock.setResponse('agent_widgets.recovery.pending', { code: null, elsewhere: null, available: null })
+    await wrapper!.setProps({ open: true })
+    await flushPromises()
+    expect(shown()).toBe(false)
+  })
+})
+
+describe('entering the code over a dropped connection', () => {
+  async function submitAndHold(): Promise<(err: Error) => void> {
+    const mock = await mountSecurity()
+    const send = mock.backend.send
+    let fail: (err: Error) => void = () => {}
+    mock.backend.send = ((type: string, payload?: Record<string, unknown>) =>
+      type === 'agent_widgets.recovery.join'
+        ? new Promise((_, reject) => { fail = reject })
+        : send(type, payload)) as typeof send
+    await wrapper!.find('[data-act="enter-recovery"]').trigger('click')
+    await wrapper!.find('[data-recovery-input]').setValue(fakeCode())
+    await wrapper!.find('[data-recovery-dialog] [data-act="submit"]').trigger('click')
+    expect(wrapper!.find('[data-recovery-dialog] [data-act="submit"]').attributes('disabled')).toBeDefined()
+    return (err) => fail(err)
+  }
+
+  it('ends busy, says so, and can be sent again', async () => {
+    const fail = await submitAndHold()
+    fail(new Error('WebSocket closed'))
+    await flushPromises()
+    expect(wrapper!.find('[data-recovery-error]').text()).toBe(t('account.recovery.dialog-failed'))
+    expect(wrapper!.find('[data-recovery-dialog] [data-act="submit"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('stays closed when it was cancelled first', async () => {
+    const fail = await submitAndHold()
+    await wrapper!.find('[data-recovery-dialog] [data-act="cancel"]').trigger('click')
+    fail(new Error('request timeout'))
+    await flushPromises()
+    expect(wrapper!.find('[data-recovery-dialog]').exists()).toBe(false)
   })
 })

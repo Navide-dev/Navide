@@ -445,7 +445,7 @@ async def test_only_a_navide_window_reaches_the_recovery_messages(name: str) -> 
 
 async def test_the_window_reads_and_confirms_the_pending_code() -> None:
     assert (await _ask("agent_widgets.recovery.pending"))["payload"] == {"ok": True, "code": None,
-                                                                         "elsewhere": None}
+                                                                         "elsewhere": None, "available": None}
     relay = MemoryRelay()
     set_relay(relay)
     await keys.ensure(relay)
