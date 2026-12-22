@@ -71,7 +71,10 @@ struct PromptCard: View {
         .padding(.vertical, 6)
         .buttonStyle(.borderless)
         #if DEBUG
-        .onAppear { if LaunchOptions.moreOptions { moreShown = true } }
+        .onAppear {
+            if LaunchOptions.moreOptions { moreShown = true }
+            if LaunchOptions.commandFolded { commandOpen = false }
+        }
         #endif
     }
 
