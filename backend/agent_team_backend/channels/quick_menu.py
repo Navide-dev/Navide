@@ -194,7 +194,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "回收閒置分格",
         "resource_reclaimed": "✅ 已回收 {count} 個閒置分格：{names}",
         "resource_reclaim_none": "目前沒有可以回收的閒置分格。",
-        "resource_reclaim_skipped": "已略過 {count} 個：{reasons}",
+        "chat_reclaim_skipped": "已略過 {count} 個：{reasons}",
         "resource_reclaim_unavailable": "這裡還不能回收分格，請到 Navide 手動回收已交差的分格。",
         "resource_reclaim_skipped": "略過 {count} 個：{reasons}",
         "reclaim_skip_scheduled": "{count} 個被排程使用",
@@ -331,7 +331,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Reclaim idle panes",
         "resource_reclaimed": "✅ Reclaimed {count} idle panes: {names}",
         "resource_reclaim_none": "There are no idle panes to reclaim right now.",
-        "resource_reclaim_skipped": "Skipped {count}: {reasons}",
+        "chat_reclaim_skipped": "Skipped {count}: {reasons}",
         "resource_reclaim_unavailable": "Panes cannot be reclaimed from here yet. Reclaim the panes that are done in Navide.",
         "resource_reclaim_skipped": "Skipped {count}: {reasons}",
         "reclaim_skip_scheduled": "{count} used by a schedule",
@@ -468,7 +468,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "アイドルのペインを回収",
         "resource_reclaimed": "✅ アイドルのペインを {count} 個回収しました：{names}",
         "resource_reclaim_none": "いま回収できるアイドルのペインはありません。",
-        "resource_reclaim_skipped": "{count} 個はスキップしました：{reasons}",
+        "chat_reclaim_skipped": "{count} 個はスキップしました：{reasons}",
         "resource_reclaim_unavailable": "ここからはまだペインを回収できません。Navide で作業が終わったペインを回収してください。",
         "resource_reclaim_skipped": "{count} 個はスキップ：{reasons}",
         "reclaim_skip_scheduled": "スケジュールで使う {count} 個",
@@ -605,7 +605,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "回收闲置分格",
         "resource_reclaimed": "✅ 已回收 {count} 个闲置分格：{names}",
         "resource_reclaim_none": "目前没有可以回收的闲置分格。",
-        "resource_reclaim_skipped": "已跳过 {count} 个：{reasons}",
+        "chat_reclaim_skipped": "已跳过 {count} 个：{reasons}",
         "resource_reclaim_unavailable": "这里还不能回收分格，请到 Navide 手动回收已完成的分格。",
         "resource_reclaim_skipped": "跳过 {count} 个：{reasons}",
         "reclaim_skip_scheduled": "{count} 个被计划任务使用",
@@ -742,7 +742,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "유휴 pane 회수",
         "resource_reclaimed": "✅ 유휴 pane {count}개를 회수했습니다: {names}",
         "resource_reclaim_none": "지금 회수할 수 있는 유휴 pane이 없습니다.",
-        "resource_reclaim_skipped": "{count}개 건너뜀: {reasons}",
+        "chat_reclaim_skipped": "{count}개 건너뜀: {reasons}",
         "resource_reclaim_unavailable": "아직 여기서는 pane을 회수할 수 없습니다. Navide에서 작업이 끝난 pane을 회수하세요.",
         "resource_reclaim_skipped": "{count}개 건너뜀: {reasons}",
         "reclaim_skip_scheduled": "예약 작업이 쓰는 {count}개",
@@ -879,7 +879,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Recuperar paneles inactivos",
         "resource_reclaimed": "✅ Se recuperaron {count} paneles inactivos: {names}",
         "resource_reclaim_none": "Ahora mismo no hay paneles inactivos que recuperar.",
-        "resource_reclaim_skipped": "Se omitieron {count}: {reasons}",
+        "chat_reclaim_skipped": "Se omitieron {count}: {reasons}",
         "resource_reclaim_unavailable": "Todavía no se pueden recuperar paneles desde aquí. Recupera en Navide los paneles que ya terminaron.",
         "resource_reclaim_skipped": "Omitidos {count}: {reasons}",
         "reclaim_skip_scheduled": "{count} usados por una programación",
@@ -1016,7 +1016,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Récupérer les panneaux inactifs",
         "resource_reclaimed": "✅ {count} panneaux inactifs récupérés : {names}",
         "resource_reclaim_none": "Aucun panneau inactif à récupérer pour le moment.",
-        "resource_reclaim_skipped": "{count} ignorés : {reasons}",
+        "chat_reclaim_skipped": "{count} ignorés : {reasons}",
         "resource_reclaim_unavailable": "Les panneaux ne peuvent pas encore être récupérés d’ici. Récupérez dans Navide les panneaux qui ont terminé.",
         "resource_reclaim_skipped": "{count} ignorés : {reasons}",
         "reclaim_skip_scheduled": "{count} utilisés par une planification",
@@ -1153,7 +1153,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Inaktive Bereiche zurückholen",
         "resource_reclaimed": "✅ {count} inaktive Bereiche zurückgeholt: {names}",
         "resource_reclaim_none": "Gerade gibt es keine inaktiven Bereiche zum Zurückholen.",
-        "resource_reclaim_skipped": "{count} übersprungen: {reasons}",
+        "chat_reclaim_skipped": "{count} übersprungen: {reasons}",
         "resource_reclaim_unavailable": "Bereiche können von hier aus noch nicht zurückgeholt werden. Hol die erledigten Bereiche in Navide zurück.",
         "resource_reclaim_skipped": "{count} übersprungen: {reasons}",
         "reclaim_skip_scheduled": "{count} von einem Zeitplan genutzt",
@@ -1290,7 +1290,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Recuperar painéis ociosos",
         "resource_reclaimed": "✅ {count} painéis ociosos recuperados: {names}",
         "resource_reclaim_none": "No momento não há painéis ociosos para recuperar.",
-        "resource_reclaim_skipped": "{count} ignorados: {reasons}",
+        "chat_reclaim_skipped": "{count} ignorados: {reasons}",
         "resource_reclaim_unavailable": "Ainda não é possível recuperar painéis por aqui. Recupere no Navide os painéis que já terminaram.",
         "resource_reclaim_skipped": "{count} ignorados: {reasons}",
         "reclaim_skip_scheduled": "{count} usados por um agendamento",
@@ -1427,7 +1427,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Освободить простаивающие панели",
         "resource_reclaimed": "✅ Освобождено простаивающих панелей: {count} — {names}",
         "resource_reclaim_none": "Сейчас нет простаивающих панелей, которые можно освободить.",
-        "resource_reclaim_skipped": "Пропущено: {count} — {reasons}",
+        "chat_reclaim_skipped": "Пропущено: {count} — {reasons}",
         "resource_reclaim_unavailable": "Отсюда панели пока освободить нельзя. Освободите завершившие работу панели в Navide.",
         "resource_reclaim_skipped": "Пропущено: {count} ({reasons})",
         "reclaim_skip_scheduled": "{count} нужны расписанию",
@@ -1564,7 +1564,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Thu hồi pane nhàn rỗi",
         "resource_reclaimed": "✅ Đã thu hồi {count} pane nhàn rỗi: {names}",
         "resource_reclaim_none": "Hiện không có pane nhàn rỗi nào để thu hồi.",
-        "resource_reclaim_skipped": "Đã bỏ qua {count}: {reasons}",
+        "chat_reclaim_skipped": "Đã bỏ qua {count}: {reasons}",
         "resource_reclaim_unavailable": "Chưa thể thu hồi pane từ đây. Hãy thu hồi các pane đã xong việc trong Navide.",
         "resource_reclaim_skipped": "Bỏ qua {count}: {reasons}",
         "reclaim_skip_scheduled": "{count} được lịch chạy dùng",
@@ -1891,10 +1891,11 @@ RECLAIM_SKIP_CATEGORY: dict[str, str] = {
     "focused": "in_use", "not-idle": "in_use", "mid-turn": "in_use", "has-draft": "in_use",
     "loop-active": "in_use", "rebuilding": "in_use", "restoring": "in_use", "preparing": "in_use",
     "injecting": "in_use", "spawn-report-pending": "in_use", "manager-routing": "in_use",
-    "global-manager-routing": "in_use", "stage-watched": "in_use",
+    "global-manager-routing": "in_use", "stage-watched": "in_use", "changed": "in_use",
     "too-recent": "recent", "never-touched": "new",
     "has-queued-messages": "queued",
     "live-children": "background", "screen-shells": "background", "probe-unreadable": "background",
+    "background": "background",
     "scheduled": "scheduled",
     "awaiting-reply": "awaiting",
     "no-resume-id": "no_resume", "ended": "no_resume",
@@ -1918,17 +1919,18 @@ def rescue_problems_text(lang: str, problems: list[str]) -> str:
 
 def reclaim_skipped_text(lang: str, skipped: list[dict[str, Any]]) -> str:
     """The line a reclaim answer adds for the panes it kept, "Skipped 3: in use 2,
-    had output just now 1"; empty when it kept none."""
+    had output just now 1"; empty when it kept none. A row is one pane, or
+    ``count`` panes when it has one ({reason, count}, as "reclaim now" sums)."""
     if not skipped:
         return ""
     labels = RECLAIM_SKIP_REASONS.get(lang, RECLAIM_SKIP_REASONS[DEFAULT_LANGUAGE])
     counts: dict[str, int] = {}
     for row in skipped:
         cat = RECLAIM_SKIP_CATEGORY.get(str(row.get("reason") or ""), "other")
-        counts[cat] = counts.get(cat, 0) + 1
+        counts[cat] = counts.get(cat, 0) + int(row.get("count") or 1)
     sep = RESCUE_PROBLEM_SEPARATOR.get(lang, RESCUE_PROBLEM_SEPARATOR[DEFAULT_LANGUAGE])
     reasons = sep.join(f"{labels[c]} {counts[c]}" for c in labels if c in counts)
-    return text(lang, "resource_reclaim_skipped", count=len(skipped), reasons=reasons)
+    return text(lang, "chat_reclaim_skipped", count=sum(counts.values()), reasons=reasons)
 
 
 def strip_mention(body: str, identity: str = "") -> str:
