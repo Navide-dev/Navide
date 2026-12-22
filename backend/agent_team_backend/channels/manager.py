@@ -6178,8 +6178,9 @@ class ChannelManager:
         (each usable once) under its last message. A message that fails is
         tried once more; if it fails again the chat is told to reply "resend"
         and the buttons stay usable. False when nothing reached the chat."""
-        from .. import change_gate_text
+        from .. import card_values, change_gate_text
 
+        request = card_values.for_sending(request)
         lang = str(chat_ref.get("lang") or await self._lang())
         # Sent again (/pending moved it): the card before loses its buttons, which answer nothing now.
         await self._drop_card_buttons(str(request.get("request_id") or ""))
@@ -6232,12 +6233,13 @@ class ChannelManager:
     async def post_window_notice(self, chat_ref: dict[str, Any], request: dict[str, Any]) -> None:
         """Tell a direct chat that a request waits on the computer: its question and
         where it is confirmed, with no buttons (change_gate.WINDOW_ONLY_KINDS)."""
-        from .. import change_gate_text
+        from .. import card_values, change_gate_text
 
         if self._kind_at(self._chat_ref_loc(chat_ref)) != "direct":
             return  # never a group, whatever found it
         lang = str(chat_ref.get("lang") or await self._lang())
-        await self._post_to_chat(chat_ref, change_gate_text.window_notice_text(request, lang), None, plain=True)
+        await self._post_to_chat(chat_ref, change_gate_text.window_notice_text(card_values.for_sending(request), lang),
+                                 None, plain=True)
 
     async def post_change_summary(self, chat_ref: dict[str, Any], text: str, items: list[dict[str, Any]]) -> None:
         """Tell the chat an instruction it gave was carried out."""

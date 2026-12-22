@@ -641,3 +641,35 @@ def test_an_ordinary_command_still_reads_in_full() -> None:
         {"id": "x", "label": "x", "detail": _mcp_detail(transport="stdio", command="npx", args=args)}]}
     _title, _body, items, _ids, _wording = mobile_gate_cards.card_words(request, "en-US")
     assert " ".join(["npx", *args]) in items[0]["label"]
+
+
+def _command_words(kind: str = "mcp_server.command", label: str = "x", **detail: Any) -> str:
+    request = {"kind": kind, "items": [{"id": "x", "label": label, "detail": detail}]}
+    return json.dumps(mobile_gate_cards.card_words(request, "en-US"), ensure_ascii=False)
+
+
+@pytest.mark.parametrize("alphabet", ["abcdefghijklmnopqrstuvwxyz0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"],
+                         ids=["base36", "base32"])
+def test_a_random_key_is_never_taken_for_a_name(alphabet: str) -> None:
+    for _ in range(200):
+        key = "".join(secrets.choice(alphabet) for _ in range(31)) + "7x"
+        assert key not in _command_words(command=f"run-me serve {key}")
+
+
+@pytest.mark.parametrize("between", ["@", "/", "#", "?"])
+def test_a_password_with_url_marks_in_it_stays_here(between: str) -> None:
+    left, right = (secrets.token_hex(5) + "q" for _ in range(2))
+    words = _command_words(command=f"run-me --proxy http://me:{left}{between}{right}@proxy.example:8080")
+    assert left not in words and right not in words
+
+
+def test_an_address_never_shows_a_host_it_does_not_connect_to() -> None:
+    words = _command_words(url="https://real.example/@other.example/x")
+    assert "https://real.example/" in words and "other.example" not in words
+
+
+def test_an_entry_named_by_its_command_hides_the_key_in_its_name() -> None:
+    key = "".join(secrets.choice("abcdefgh") + secrets.choice("23456789") for _ in range(12))
+    command = f"/usr/local/bin/backup --seat={key}"
+    words = _command_words("execution.disable", command, command=command)
+    assert key not in words and "/usr/local/bin/backup" in words

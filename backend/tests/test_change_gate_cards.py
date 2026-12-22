@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+import secrets
 from typing import Any
 
 import pytest
 
-from agent_team_backend import app, change_gate_text, server_link, share_links, ws_handlers
+from agent_team_backend import (
+    app, card_values, change_gate_text, mobile_gate_cards, server_link, share_links, ws_handlers,
+)
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.mcp_server import ui_parity_tools as tools
 from agent_team_backend.plugins.builtin.navide_plans import plan_tools
@@ -37,6 +40,8 @@ def _card(gate: dict[str, Any], lang: str, unasked: bool = False) -> str:
     # Everything the tool put in the detail has wording of its own.
     for item in request.get("items") or []:
         assert change_gate_text.unworded(item.get("detail") or {}, request["kind"]) == [], item
+        # What a phone or a chat is sent of it was decided (card_values).
+        assert set(item.get("detail") or {}) <= card_values.CUT_FIELDS | card_values.CHECKED_FIELDS, item
     # These tools act unasked here; the line saying so is left out unless asked
     # for (``unasked``), so a dump (NAVIDE_DUMP_CARDS) can show it too.
     card = change_gate_text.card_text({**request, "unasked": unasked}, lang)
@@ -164,6 +169,18 @@ async def test_a_plugin_setting_is_still_asked_when_the_host_never_names_it(gate
     for lang in LANGS:
         new = "新的值：dark" if lang == "zh-TW" else "New value: dark"
         _check(_card(gate, lang), lang, "plugin.setting", "• theme", new, hidden=("acme.notes",))
+
+
+async def test_a_plugin_setting_sends_no_key_in_its_new_value(gate, monkeypatch) -> None:
+    key = "".join(secrets.choice("abcdefgh") + secrets.choice("23456789") for _ in range(14))
+    _setting_host(monkeypatch, {"ok": True, "settingInfo": True, "pluginName": "Acme Notes",
+                                "settingTitle": "Address", "type": "string"})
+    await tools.plugins_settings_set(namespace="acme", name="notes", key="address",
+                                     value=f"https://hooks.example.com/{key}", ctx=None)
+    request = gate["seen"]["announced"][-1]
+    for text in (change_gate_text.card_text(card_values.for_sending(request), "en"),
+                 str(mobile_gate_cards.card_words(request, "en-US"))):
+        assert "hooks.example.com" in text and key not in text
 
 
 @pytest.fixture

@@ -16,11 +16,10 @@ share links never reach the phone.
 
 from __future__ import annotations
 
-import re
 import secrets
 from typing import Any
 
-from . import change_gate
+from . import card_values, change_gate
 
 #: Every gate card's confirmId starts with this; a settings card's id is
 #: base64url and has no ":" in it, so the two never meet.
@@ -33,6 +32,41 @@ LABEL_MAX = 300
 ITEMS_MAX = 40
 
 
+#: The kinds that go to a phone, each one named: a kind added later stays on
+#: this computer (and in the chat) until what its card shows was checked for
+#: values a key could be in (card_values) and it is added here.
+PHONE_KINDS = frozenset({
+    "account.add", "account.delete", "account.rename", "account.reorder", "account.sign_in",
+    "app_update.channel_beta", "app_update.download", "app_update.install", "app_update.settings",
+    "channel.bind", "channel.remove", "channel_bot.remove", "commander.create", "developer.sign_in",
+    "developer_key.register", "developer_member.add", "developer_member.remove", "execution.disable",
+    "execution.enable", "execution.remove", "failover.policy", "group_chat.create", "group_chat.delete",
+    "group_chat.members", "group_chat.update", "guard_allow.add_exemption", "guard_allow.add_pattern",
+    "guard_allow.branches.remove", "guard_allow.builtin.set_level", "guard_allow.remove_pattern",
+    "guard_allow.rules.add", "guard_allow.rules.remove", "guard_allow.terminal.set_category", "mcp_server.add",
+    "mcp_server.command", "mcp_server.disable", "mcp_server.enable", "mcp_server.update", "memory.restore",
+    "memory.update", "pane.collapse", "pane.expand", "pane.minimize", "pane.mute", "pane.reorder",
+    "pane.restore", "pane.unmute", "plan.approve", "plan.archive", "plan.delete", "plan.pin", "plan.rename",
+    "plan_note.delete", "plan_note.edit", "plan_todo.delete", "plan_todo.edit", "plugin.agent_write",
+    "plugin.backend_run", "plugin.browser_write", "plugin.disable", "plugin.enable", "plugin.git_account_add",
+    "plugin.git_account_bind", "plugin.git_account_use", "plugin.group_members", "plugin.install",
+    "plugin.install_file", "plugin.issue_dispatch", "plugin.issue_spawn", "plugin.keybindings",
+    "plugin.network_on", "plugin.notify_agents_off", "plugin.notify_agents_on", "plugin.open_panes",
+    "plugin.prerelease", "plugin.purge", "plugin.remove", "plugin.restart", "plugin.resume_all",
+    "plugin.rollback", "plugin.send_to_pane", "plugin.setting", "plugin.share_chat", "plugin.share_publish",
+    "plugin.update", "plugin.web_port", "plugin.workspace_write", "plugin_dev.reload", "plugin_dev.remove",
+    "plugin_pack.remove", "plugin_version.publish", "plugin_version.publish_changed", "plugin_version.yank",
+    "scheduler.disable", "scheduler.enable", "scheduler.remove", "scheduler.run_now", "scheduler.update",
+    "setting.set", "share.create", "share.export", "share.extend", "share.import", "share.import_command",
+    "share.purge", "share.rekey", "share.revoke", "ship_log.detection_confirm", "ship_log.detection_dismiss",
+    "skill.create", "skill.delete", "skill.delivery", "skill.install", "skill.migrate", "skill.restore",
+    "skill.update", "tab.reorder", "testplace.code_revoke", "testplace.join", "testplace.leave",
+    "testplace.promote", "webhook.attended", "webhook.create", "webhook.create_unguarded", "webhook.disable",
+    "webhook.enable", "webhook.rotate", "window.detach_group", "workspace.pin", "workspace.remove",
+    "workspace.rename", "workspace.unpin",
+})
+
+
 def phone_may_decide(request: dict[str, Any]) -> bool:
     """Whether a gate request gets a phone card: a pending request the
     window shows, of a kind that does not change what this machine trusts
@@ -42,6 +76,7 @@ def phone_may_decide(request: dict[str, Any]) -> bool:
     return (
         request.get("status") == "pending"
         and bool(request.get("request_id"))
+        and kind in PHONE_KINDS
         and area not in change_gate.TRUST_KINDS
         and kind not in change_gate.WINDOW_ONLY_KINDS
         and kind not in change_gate.DM_ONLY_KINDS
@@ -62,59 +97,6 @@ def _shown(text: str, limit: int) -> str:
     return mobile_mask.cut_chars(text, limit)
 
 
-#: A URL in a command or on its own: scheme, host (and port), the rest.
-_URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)(?:[^\s/?#@]*@)?([^\s/?#'\"]+)([^\s'\"]*)")
-#: A run a key can be: long enough, with both letters and digits. A path is
-#: judged part by part.
-_RUN = re.compile(r"[A-Za-z0-9_+.~-]{16,}")
-_HIDDEN = "***"
-
-
-def _hide_run(match: re.Match[str]) -> str:
-    from .channels import redact
-
-    run = match.group(0)
-    if not (any(c.isdigit() for c in run) and any(c.isalpha() for c in run)):
-        return run
-    return run if redact._wordy(run) else _HIDDEN  # noqa: SLF001 - what tells a name from a key
-
-
-def _without_values(text: str) -> str:
-    """What a command runs or connects to, for a phone: a URL down to its
-    host (a path or a query can be the key), and any run that is not mostly
-    words hidden. A short value, or one made of words, still shows."""
-    kept: list[str] = []
-
-    def host(match: re.Match[str]) -> str:
-        rest = match.group(3)
-        kept.append(match.group(1) + match.group(2) + (rest if rest in ("", "/") else "/\u2026"))
-        return f"\x00{len(kept) - 1}\x00"
-
-    text = _RUN.sub(_hide_run, _URL.sub(host, text.replace("\x00", "")))
-    return re.sub("\x00(\\d+)\x00", lambda m: kept[int(m.group(1))], text)
-
-
-def _for_phone(request: dict[str, Any]) -> dict[str, Any]:
-    """``request`` without the values its items could carry a key in. The
-    window's card masks by name and shape, and a key can look like neither;
-    what is sent here can be read on the way. Environment variables go by
-    name only, a command, a URL and a plugin setting's text without what
-    looks like a key."""
-    items = []
-    for item in request.get("items") or []:
-        detail = item.get("detail") if isinstance(item, dict) else None
-        if isinstance(detail, dict):
-            detail = dict(detail)
-            if isinstance(detail.get("env_values"), dict):
-                detail["env"] = sorted(detail.pop("env_values"))
-            for key in ("command", "url", "new_value"):
-                if isinstance(detail.get(key), str):
-                    detail[key] = _without_values(detail[key])
-            item = {**item, "detail": detail}
-        items.append(item)
-    return {**request, "items": items}
-
-
 def card_words(request: dict[str, Any], lang: str
                ) -> tuple[str, str, list[dict[str, str]], dict[str, str], dict[str, Any]]:
     """The card's (title, body, items, phone item id -> request item id,
@@ -125,7 +107,7 @@ def card_words(request: dict[str, Any], lang: str
     masked like the rest; a field the window card has none of is left out."""
     from . import change_gate_text
 
-    card = change_gate_text.window_card(_for_phone(request), lang)
+    card = change_gate_text.window_card(card_values.for_sending(request), lang)
     body = "\n".join(line for line in [*card.get("lead", []), *card.get("lines", []), *card.get("notes", [])] if line)
     items: list[dict[str, str]] = []
     ids: dict[str, str] = {}

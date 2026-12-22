@@ -1831,3 +1831,39 @@ async def test_an_agents_settings_card_shows_no_key_in_the_askers_name(link, pho
     await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": key}, reason="r")
     assert len(_sent(link, "mobile.confirm")) == 1
     assert not _leaves(link, key)
+
+
+async def test_a_masked_account_name_sent_back_does_not_rename_it(link, phone_key, monkeypatch) -> None:
+    key, renamed = _fake_key(), []
+    monkeypatch.setattr(app, "cli_profiles_store", SimpleNamespace(
+        list=lambda: {"profiles": [{"id": "p1", "agentKey": "claude", "name": key}], "defaults": {}, "defaultNames": {},
+                      "paneDefaults": {}, "slotOrder": {}, "homeOwners": {}},
+        rename=lambda slot, name: renamed.append((slot, name))), raising=False)
+    row = next(r for r in _find(await _catalog(link), "cli_profiles")["rows"] if r["rowId"] == "claude/p1")
+    for n, value in enumerate((row["values"]["label"], row["values"]["label"] + " 2")):
+        await link._mobile_settings.on_set(_set_frame(phone_key, "cli_profiles.label", json.dumps(value),
+                                                      row_id="claude/p1", req_id=f"r-{n}"))
+    assert [r["state"] for r in _results(link)] == ["unchanged", "refused"] and renamed == []
+
+
+async def test_a_masked_model_sent_back_asks_nothing(link, phone_key, routing) -> None:
+    key = _fake_key()
+    routing.save_global({"categories": [{"name": "Images", "hint": "", "picks": [{"cli": "claude", "model": key}]}]})
+    masked = _find(await _catalog(link), "taskRouting")["rows"][0]["values"]["model"]
+    await link._mobile_settings.on_set(_set_frame(phone_key, "taskRouting.model", json.dumps(masked), row_id="0:0"))
+    assert _results(link)[-1]["state"] == "unchanged" and _sent(link, "mobile.confirm") == []
+    assert routing.read_global()["categories"][0]["picks"][0]["model"] == key
+
+
+async def test_webhook_and_bot_rows_mask_a_key_and_keep_every_field(monkeypatch) -> None:
+    key = _fake_key()
+    monkeypatch.setattr(webhook_ws, "_service", lambda: SimpleNamespace(store=SimpleNamespace(list=lambda: [
+        {"id": "w1", "name": key, "kind": "github", "enabled": True}])))
+    bots = SimpleNamespace(list=lambda: {"platforms": [
+        {"platform": "telegram", "accounts": [{"account": "default", "name": key, "enabled": True}]}]})
+    monkeypatch.setattr(mobile_settings_lists, "_manager", lambda: bots)
+    hook, bot = [(await mobile_settings._describe_list(mobile_settings.list_by_id(i)[0], "en-US"))["rows"][0]
+                 for i in ("webhooks", "chatBots")]
+    assert key not in json.dumps([hook, bot])
+    assert (hook["rowId"], hook["detail"], hook["values"]) == ("w1", "github", {"enabled": True})
+    assert (bot["rowId"], bot["detail"], set(bot["values"])) == ("telegram/default", "telegram", {"enabled", "name"})

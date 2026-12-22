@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import secrets
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -19,8 +20,8 @@ from typing import Any, Awaitable, Callable
 import pytest
 
 from agent_team_backend import (
-    agent_messaging, app, change_gate, change_gate_text, channels, executions_service, guard_fail_closed,
-    quota_failover, settings_bundle, share_links, user_commands, webhook_service, webhook_triggers,
+    agent_messaging, app, card_values, change_gate, change_gate_text, channels, executions_service, guard_fail_closed,
+    mobile_gate_cards, quota_failover, settings_bundle, share_links, user_commands, webhook_service, webhook_triggers,
 )
 from agent_team_backend.mcp_server import gated_system_tools as tools
 from agent_team_backend.mcp_server import server as mcp
@@ -531,6 +532,19 @@ async def test_a_bundle_with_a_stdio_server_shows_the_command_and_the_chat_butto
     pressed = await change_gate.decide_by_button(approve, presser_is_allowed=True,
                                                  pressed_in={"channel": "telegram", "chat_id": "42"})
     assert pressed.get("status") == "completed" and env["imported"] != [], pressed
+
+
+async def test_an_imported_server_sends_none_of_its_values(env) -> None:
+    keys = {name: "".join(secrets.choice("abcdefgh") + secrets.choice("23456789") for _ in range(14))
+            for name in ("env", "argument")}
+    server = settings_bundle.read_bundle(BUNDLE)["mcp"]["local"]  # the fixture's own row
+    server.update(args=["-y", "tool", keys["argument"]], env={"SEAT": keys["env"]})
+    await tools.share_import_apply(bundle=BUNDLE, selection={"mcp": ["local"]}, ctx=None)
+    request = env["seen"]["announced"][-1]
+    sent = [change_gate_text.card_text(card_values.for_sending(request), "en"),
+            json.dumps(mobile_gate_cards.card_words(request, "en-US"))]
+    assert all("npx -y tool" in text and "SEAT" in text for text in sent)
+    assert [name for name, value in keys.items() if any(value in text for text in sent)] == []
 
 
 def _leaky_bundle(selection: dict[str, Any], **_kw: Any) -> dict[str, Any]:

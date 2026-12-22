@@ -763,10 +763,12 @@ async def finish_deferred(key: str, status: str, error: str | None = None, *,
     ref = dict(receipt.chat_ref) if receipt else {}
     if not ref.get("channel") or post_summary_to_chat is None:
         return  # the window that carried it out already says so
+    from . import card_values
     from .change_gate_text import change_failure_text
 
     try:
-        await post_summary_to_chat(ref, change_failure_text(entry["kind"], item, str(error or ""), ref.get("lang", "")),
+        await post_summary_to_chat(ref, change_failure_text(
+            entry["kind"], card_values.item_for_sending(entry["kind"], item), str(error or ""), ref.get("lang", "")),
                                    [item])
     except Exception as err:  # noqa: BLE001 — only the notice failed
         log.warning("change_gate: failure notice failed: %s", err)
@@ -792,11 +794,13 @@ async def _correct(key: str, status: str, error: str | None) -> None:
     ref = dict(receipt.chat_ref) if receipt else {}
     if not ref.get("channel") or post_summary_to_chat is None:
         return  # the window says so itself
+    from . import card_values
     from .change_gate_text import correction_text
 
     try:
-        await post_summary_to_chat(ref, correction_text(entry["kind"], item, status, str(error or ""),
-                                                        ref.get("lang", "")), [item])
+        await post_summary_to_chat(ref, correction_text(
+            entry["kind"], card_values.item_for_sending(entry["kind"], item), status, str(error or ""),
+            ref.get("lang", "")), [item])
     except Exception as err:  # noqa: BLE001 — only the notice failed
         log.warning("change_gate: correction failed: %s", err)
 
@@ -839,9 +843,11 @@ async def flush_summary(key: str) -> None:
     to_chat = bool(ref.get("channel")) and post_summary_to_chat is not None
     if to_chat:
         try:
+            from . import card_values
             from .change_gate_text import summary_text
 
-            await post_summary_to_chat(ref, summary_text(payload, ref.get("lang", "")), entry["items"])
+            text = summary_text(card_values.for_sending(payload), ref.get("lang", ""))
+            await post_summary_to_chat(ref, text, entry["items"])
         except Exception as err:  # noqa: BLE001 — the change is done; only the notice failed
             log.warning("change_gate: chat summary failed: %s", err)
     # An instruction typed into the pane is answered in the window too,
