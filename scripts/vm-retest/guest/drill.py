@@ -420,7 +420,7 @@ def s9():
         frozen5.write_text(str(pid0["h5"])); os.kill(pid0["h5"], signal.SIGSTOP)
         os.kill(pid0["h1"], signal.SIGSTOP); t0, boff = begin(); say("frozen h1", pid0["h1"])
         stuck, last_mark, watched, reopened, h1_pids = {}, {}, {n: 0.0 for n in H}, {}, []
-        back = None; h1_text = ""; h3_done_s = None; h5_done_s = None; guard = None; prev = t0; reopen_s = None; end_at = None
+        back = None; h1_text = ""; h3_done_s = None; h5_done_s = None; guard = None; spans = {}; prev = t0; reopen_s = None; end_at = None
         while True:
             time.sleep(10); now = time.time(); el = now - t0; recs = pane_recs()
             try: marks = stuck_marks()
@@ -428,6 +428,8 @@ def s9():
             for n in H:
                 pid_ = (recs.get(n) or {}).get("pane_id")
                 if pid_ in marks:
+                    if marks[pid_] != last_mark.get(n, False):  # every time the mark comes and goes, for the report
+                        spans.setdefault(n, []).append([round(el, 1), None]) if marks[pid_] else spans[n][-1].__setitem__(1, round(el, 1))
                     watched[n] += now - prev; last_mark[n] = marks[pid_]
                     if marks[pid_] and n not in stuck:
                         stuck[n] = round(el, 1); say("marked as stuck", n, stuck[n], "s"); shot(f"s9-stuck-{n}", ws)
@@ -453,7 +455,7 @@ def s9():
         for n in H:
             st = status(n); ui = st.get("ui") or {}; a = acct_of(st) if st.get("ok") else None
             panes.append({"pane": n, "missing": n not in recs, "alive": bool(st.get("ok")), "state": ui.get("status") or ("ok" if st.get("ok") else "unreachable"),
-                          "account": a, "want_account": acct0[n], "account_ok": a == acct0[n], "stuck_s": stuck.get(n), "watched_s": round(watched[n]),
+                          "account": a, "want_account": acct0[n], "account_ok": a == acct0[n], "stuck_s": stuck.get(n), "marked": spans.get(n, []), "watched_s": round(watched[n]),
                           "last_activity": (st.get("last_activity") or {}).get("type"), "awaiting": bool(ui.get("awaitingPrompt") or ui.get("awaitingKind"))})
         o1, o2, o3, o4, o5 = panes
         s0, s1_ = recs0["h1"].get("session_id"), (recs.get("h1") or {}).get("session_id")
@@ -465,7 +467,7 @@ def s9():
         o3["problem"] = None if h3_done_s is not None and o3["last_activity"] == "turn_complete" else "指令沒有跑完，或跑完後回合沒有結束"
         o4["problem"] = None if o4["awaiting"] else "確認選單不見了"
         o5.update(rule="kept", role="畫面不動、底下有指令在跑", mark_ok=True, reopened="h5" in reopened, guard_s=guard, done_s=h5_done_s,
-                  note=f"沒有重開；{stuck.get('h5')} 秒標成卡住；{guard} 秒確認只剩「底下有程序」這道保護在擋；{h5_done_s} 秒指令跑完後恢復正常")
+                  note=f"沒有重開；標成卡住 {len(spans.get('h5', []))} 次（起訖秒數 {spans.get('h5', [])}）；{guard} 秒確認只剩「底下有程序」這道保護在擋；{h5_done_s} 秒指令跑完後恢復正常")
         o5["problem"] = DV.held_up(guard, stuck.get("h5"), h5_done_s, o5["last_activity"] == "turn_complete", last_mark.get("h5", False))
         grey = any(tok("h2") in t and SUGGEST in t for _, t in stub_reqs(off))
         o2["note"] += "，灰字建議有出現" if grey else "，灰字建議沒有出現"
