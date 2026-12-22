@@ -25,12 +25,17 @@ SCREEN = {
     "pi": f"{CSI}31mRetry failed after 3 attempts: fetch failed{CSI}0m\r\n",
     "mcode": f"{CSI}31mAborted after 5 retry attempts: Connection error.{CSI}0m\r\n",
     "aider": "litellm.APIConnectionError: OpenAIException - Connection error.\r\n",
+    # agy 1.6.1, --print, after its retries ran out on a cut stream.
+    "antigravity": "error: There was a network issue connecting to the server, please try again.\r\n",
 }
 
 #: Each vendor's other declared forms, plus ordinary prose that must not match.
 MORE_MATCHES = {
     "claude": ["API Error: Connection error.", "Request timed out. Check your internet connection and proxy settings"],
-    "codex": ["exceeded retry limit, last status: 503"],
+    "codex": ["exceeded retry limit, last status: 503",
+              # codex 0.172.0 TUI, stream cut mid-response by a local endpoint.
+              "■ stream disconnected before completion: Transport error: network error: "
+              "error decoding response body"],
     "cursor": ["The connection stalled 2 times."],
     "copilot": ["Execution failed: Reconnect budget exhausted"],
 }
@@ -39,11 +44,15 @@ NO_MATCH = {
     # retrying on its own here, so these must never count as a give-up.
     "codex": ["⚠ Reconnecting... 2/5",
               "• Reconnecting... waiting for network (24s • esc to interrupt)",
-              "  └ Connection failed: error sending request"],
+              "  └ Connection failed: error sending request",
+              # Its retry detail, capitalized, painted before the give-up line.
+              "  └ Stream disconnected before completion: Transport error: network error: "
+              "error decoding response body"],
     "pi": ["Retry failed after 3 attempts: invalid api key"],
     "mcode": ["Aborted after 5 retry attempts: rate limited"],
     "qwen": ["[API Error: 400 Bad Request]"],
     "claude": ["We discussed the API and its connection pooling."],
+    "antigravity": ["Our servers are experiencing high traffic right now, please try again in a minute."],
 }
 
 
@@ -361,3 +370,35 @@ async def test_probe_proxy_with_credentials_checks_port_only():
     env = {"https_proxy": f"http://{user}:{'p' * 4}@proxy.invalid:8080"}
     assert await nr.probe_hosts(("api.example.invalid",), env=env, open_connection=connect)
     assert stream.written == b""
+
+
+# Live screen from codex 0.172.0 in a PTY (isolated CODEX_HOME, a local
+# endpoint that dropped the stream mid-response): a retry, then the give-up.
+# With no connection at all it shows "Reconnecting... waiting for network"
+# and picks the turn up on its own once the endpoint answers again.
+CODEX_LIVE_RETRY = ("•Reconnecting... 1/1(0s • esc to interrupt)\r\n"
+                    "  └ Stream disconnected before completion: Transport error: network error: "
+                    "error decoding response body\r\n")
+CODEX_LIVE_GIVE_UP = (f"{CSI}31m■ stream disconnected before completion: Transport error: network error: "
+                      f"error decoding response body{CSI}0m\r\n")
+
+
+def test_codex_live_screen_continues_on_its_give_up_line_only():
+    h = Harness()
+    codex = registry.vendor("codex")
+    spec = FakeSpec(network_error_patterns=codex.network_error_patterns, network_recovery=codex.network_recovery)
+    h.session.agent_key = "codex"
+    h.watch._vendor = lambda key: spec if key == "codex" else None
+    h.tick(0)
+    h.net_up = False
+    h.tick(60)
+    h.session.emit(CODEX_LIVE_RETRY)
+    h.tick(5)
+    assert not h.watch.pending  # still retrying on its own
+    h.session.emit(CODEX_LIVE_GIVE_UP)
+    h.tick(5)
+    assert h.watch.pending
+    h.net_up = True
+    h.tick()
+    h.tick()
+    assert h.sent == [("p1", quick_menu.text("en-US", "network_resume_prompt"))]
