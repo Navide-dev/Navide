@@ -168,6 +168,6 @@ describe('messages that were not encrypted', () => {
     expect(text).toContain('傳給 Old Mac 的訊息沒有加密')
     expect(text).toContain('收到 dev-older 的未加密訊息')
     expect(text).toContain('請把 Old Mac 的 Navide 更新到最新版，之後的訊息就會加密。')
-    expect(text).toContain('請把 dev-older 的 Navide 更新到最新版。')
+    expect(text).toContain('請把 dev-older 的 Navide 更新到最新版，之後它傳來的訊息就會加密。')
   })
 })
