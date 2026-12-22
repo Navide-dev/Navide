@@ -115,6 +115,35 @@ describe('API key spend cap', () => {
     // The pane tail is read with its line breaks folded into spaces.
     expect(detectUsageLimit('claude', text, now, { reading: undefined })).toBeNull()
   })
+  // Only the CLI's own line counts: at the start of a line, bare or after
+  // the TUI's "⎿" marker. The same line quoted, listed, indented or after
+  // other text is an agent talking about it, and must not switch accounts.
+  const CODE_BODY = '{"type":"error","error":{"type":"rate_limit_error","message":"x","details":{"error_code":"enforced_spend_limit_reached"}}}'
+  const REJECTED = 'Request rejected (429) \u00b7 You have reached your specified API usage limits.'
+  it.each([
+    ['after earlier output', 'Reading files\n  \u23bf  API Error: 429 ' + CODE_BODY],
+    ['bare after earlier output', 'done\nAPI Error: ' + REJECTED],
+    ['with its body wrapped by the TUI', 'Reading files\n  \u23bf  API Error: 429 {"type":"error","error":{"type":"rate_limit_error",\n     "details":{"error_code":"enforced_spend_limit_reached"}}}'],
+    ['with the message wrapped by the TUI', 'ok\n  \u23bf  API Error: Request rejected (429) \u00b7 You have reached your\n     specified API usage limits.'],
+  ])('reads the CLI line as a spend cap %s', (_label, text) => {
+    expect(detectUsageLimit('claude', text, now, { reading: undefined })).toMatchObject({ resetAt: null })
+  })
+  it.each([
+    ['a quote mark', '> API Error: 429 ' + CODE_BODY],
+    ['a quote mark before the TUI marker', '> \u23bf  API Error: 429 ' + CODE_BODY],
+    ['a list dash', '- API Error: 429 ' + CODE_BODY],
+    ['a list star', '* API Error: ' + REJECTED],
+    ['a numbered item', '1. API Error: 429 ' + CODE_BODY],
+    ['indentation', '    API Error: 429 ' + CODE_BODY],
+    ['indentation after earlier output', 'The pane said:\n    API Error: ' + REJECTED],
+    ['other text on the line', 'The CLI printed API Error: 429 ' + CODE_BODY],
+    ['other text after earlier output', 'ok\nIt failed with API Error: ' + REJECTED],
+    ['a code span', '`API Error: 429 ' + CODE_BODY + '`'],
+  ])('does not read the CLI line after %s as a spend cap', (_label, text) => {
+    const spec = AGENT_SPECS.find((s) => s.agentKey === 'claude')?.quotaExhausted?.pattern
+    expect(spec?.test(text)).toBe(false)
+    expect(detectUsageLimit('claude', text, now, { reading: undefined })).toBeNull()
+  })
   it('leaves a plain rate limit alone', () => {
     const spec = AGENT_SPECS.find((s) => s.agentKey === 'claude')?.quotaExhausted?.pattern
     expect(spec?.test('API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}')).toBe(false)

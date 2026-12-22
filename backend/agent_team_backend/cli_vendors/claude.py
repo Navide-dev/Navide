@@ -2070,11 +2070,16 @@ SPEC = VendorSpec(
         # CLI's own matcher for that line, then the code or the message as a
         # quoted JSON value in its body), never the words in prose or code.
         # Claude Code 2.1.339 prints it as "API Error: Request rejected (429) ·
-        # <the API's message>", the final alternative.
+        # <the API's message>", the final alternative. Both spend-cap
+        # alternatives count only at the start of a line, bare or after the
+        # TUI's own "⎿" marker, never quoted, listed, indented or after other
+        # text; the body may wrap onto the next line.
         r"hit your .{0,40}limit.{0,80}?resets\s+(?:[a-z]{3,9}\.?\s+\d{1,2}(?:,?\s+\d{4})?\s+(?:at\s+)?)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*\([^)]+\)"
-        r'|API Error:\s*(?:429\s*)?\{[^\n]{0,800}?(?:\\?"(?:type|error_code)\\?"\s*:\s*\\?"enforced_spend_limit_reached\\?"'
-        r'|\\?"message\\?"\s*:\s*\\?"You have reached your (?:specified )?API usage limits)'
-        r'|API Error:\s*Request rejected \(429\)\s*·\s*You have reached your (?:specified )?API usage limits',
+        r'|(?:^|\n)(?:[ \t]*⎿[ \t]*)?API Error:\s*(?:429\s*)?\{[\s\S]{0,800}?'
+        r'(?:\\?"(?:type|error_code)\\?"\s*:\s*\\?"enforced_spend_limit_reached\\?"'
+        r'|\\?"message\\?"\s*:\s*\\?"You\s+have\s+reached\s+your\s+(?:specified\s+)?API\s+usage\s+limits)'
+        r'|(?:^|\n)(?:[ \t]*⎿[ \t]*)?API Error:\s*Request\s+rejected\s+\(429\)\s*·\s*You\s+have\s+reached\s+your'
+        r'\s+(?:specified\s+)?API\s+usage\s+limits',
     ),
     live_file=(".claude", ".credentials.json"),
     slot_file=".credentials.json",

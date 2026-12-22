@@ -248,6 +248,46 @@ def test_claude_spend_cap_words_in_prose_are_not_a_quota_pattern(text: str) -> N
     assert not any(p.search(text) for p in quota_text_patterns("claude"))
 
 
+_CODE_BODY = ('{"type":"error","error":{"type":"rate_limit_error","message":"x",'
+              '"details":{"error_code":"enforced_spend_limit_reached"}}}')
+_REJECTED = "Request rejected (429) \u00b7 You have reached your specified API usage limits."
+
+
+@pytest.mark.parametrize("text", [
+    "Reading files\n  \u23bf  API Error: 429 " + _CODE_BODY,
+    "done\nAPI Error: " + _REJECTED,
+    'Reading files\n  \u23bf  API Error: 429 {"type":"error","error":{"type":"rate_limit_error",\n'
+    '     "details":{"error_code":"enforced_spend_limit_reached"}}}',
+    "ok\n  \u23bf  API Error: Request rejected (429) \u00b7 You have reached your\n     specified API usage limits.",
+])
+def test_claude_spend_cap_counts_at_the_start_of_a_line(text: str) -> None:
+    """The CLI's own line, bare or after the TUI's marker, after earlier
+    output and with a body the TUI wrapped."""
+    from agent_team_backend.quota_failover import quota_text_patterns
+
+    assert any(p.search(text) for p in quota_text_patterns("claude"))
+
+
+@pytest.mark.parametrize("text", [
+    "> API Error: 429 " + _CODE_BODY,
+    "> \u23bf  API Error: 429 " + _CODE_BODY,
+    "- API Error: 429 " + _CODE_BODY,
+    "* API Error: " + _REJECTED,
+    "1. API Error: 429 " + _CODE_BODY,
+    "    API Error: 429 " + _CODE_BODY,
+    "The pane said:\n    API Error: " + _REJECTED,
+    "The CLI printed API Error: 429 " + _CODE_BODY,
+    "ok\nIt failed with API Error: " + _REJECTED,
+    "`API Error: 429 " + _CODE_BODY + "`",
+])
+def test_claude_spend_cap_quoted_listed_or_indented_is_not_a_quota_pattern(text: str) -> None:
+    """The same line quoted, listed, indented or after other text is an agent
+    talking about the error, and must not switch accounts."""
+    from agent_team_backend.quota_failover import quota_text_patterns
+
+    assert not any(p.search(text) for p in quota_text_patterns("claude"))
+
+
 def test_preflight_scopes_env_checks_to_the_panes_own_provider() -> None:
     from agent_team_backend.cli_vendors.base import switch_preflight
 

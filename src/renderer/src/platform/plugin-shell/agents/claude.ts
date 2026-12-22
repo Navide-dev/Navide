@@ -172,10 +172,15 @@ export const SPEC = {
   // a quoted JSON value, so the words in prose or code an agent prints are not
   // a quota hit. Claude Code 2.1.339 itself prints the 429 as "API Error:
   // Request rejected (429) · <the API's message>" (in -p text and in the
-  // json result alike), so that exact line is the last alternative. The
+  // json result alike), so that exact line is the last alternative. Both
+  // spend-cap alternatives count only at the start of a line, bare or after
+  // the TUI's own "⎿" marker: the same words quoted, listed, indented or
+  // after other text are an agent talking about the error, not the CLI
+  // reporting it. The body may wrap onto the next line (the TUI wraps a long
+  // one), so it can cross a line break. The
   // CLI's friendly "You've hit your monthly spend limit …" lines belong to a
   // subscription's usage credits, not to an API key.
   quotaExhausted: {
-    pattern: /hit your .{0,40}limit.{0,80}?resets\s+(?:[a-z]{3,9}\.?\s+\d{1,2}(?:,?\s+\d{4})?\s+(?:at\s+)?)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*\([^)]+\)|API Error:\s*(?:429\s*)?\{[^\n]{0,800}?(?:\\?"(?:type|error_code)\\?"\s*:\s*\\?"enforced_spend_limit_reached\\?"|\\?"message\\?"\s*:\s*\\?"You have reached your (?:specified )?API usage limits)|API Error:\s*Request rejected \(429\)\s*·\s*You have reached your (?:specified )?API usage limits/i,
+    pattern: /hit your .{0,40}limit.{0,80}?resets\s+(?:[a-z]{3,9}\.?\s+\d{1,2}(?:,?\s+\d{4})?\s+(?:at\s+)?)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*\([^)]+\)|(?:^|\n)(?:[ \t]*⎿[ \t]*)?API Error:\s*(?:429\s*)?\{[\s\S]{0,800}?(?:\\?"(?:type|error_code)\\?"\s*:\s*\\?"enforced_spend_limit_reached\\?"|\\?"message\\?"\s*:\s*\\?"You\s+have\s+reached\s+your\s+(?:specified\s+)?API\s+usage\s+limits)|(?:^|\n)(?:[ \t]*⎿[ \t]*)?API Error:\s*Request\s+rejected\s+\(429\)\s*·\s*You\s+have\s+reached\s+your\s+(?:specified\s+)?API\s+usage\s+limits/i,
   },
 } as const satisfies AgentSpec

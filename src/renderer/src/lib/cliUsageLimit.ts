@@ -230,7 +230,9 @@ export function detectUsageLimit(
   // the same positive reading. It names no window, so the reset comes from
   // the reading or stays unknown.
   const declared = AGENT_SPECS.find((s) => s.agentKey === agentKey)?.quotaExhausted?.pattern
-  const own = declared ? declared.exec(tail.replace(/\s+/g, ' ')) : null
+  // Folded first, as before; then the tail as it is, for a notice that counts
+  // only at the start of a line (claude's spend cap), which folding hides.
+  const own = declared ? (declared.exec(tail.replace(/\s+/g, ' ')) ?? declared.exec(tail)) : null
   if (own) {
     if (hasHeadlineHeadroom(reading)) return QUOTA_READING_VETO
     return limitHit(agentKey, own[0], usageResumeAt(agentKey, now), now)
