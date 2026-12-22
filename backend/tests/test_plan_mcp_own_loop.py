@@ -26,13 +26,15 @@ from agent_team_backend.mcp_server import auth as plan_mcp_auth, own_loop, serve
 _HEADERS = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
 
 
-def _post(port: int, body: dict[str, Any], host: str = "") -> tuple[int, Any, float]:
-    """A blocking POST, from whatever thread calls it: (status, json, seconds)."""
+def _post(port: int, body: dict[str, Any] | None, host: str = "") -> tuple[int, Any, float]:
+    """A blocking POST, from whatever thread calls it: (status, json, seconds).
+    ``body=None`` sends an empty one (Content-Length: 0)."""
     url = f"http://127.0.0.1:{port}/plan-mcp?client=host&t={plan_mcp_auth.internal_token()}"
     headers = dict(_HEADERS)
     if host:
         headers["host"] = host
-    request = urllib.request.Request(url, json.dumps(body).encode(), headers)
+    data = b"" if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(url, data, headers)
     started = time.monotonic()
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
@@ -42,10 +44,27 @@ def _post(port: int, body: dict[str, Any], host: str = "") -> tuple[int, Any, fl
 
 
 def _in_thread(fn: Any, *args: Any) -> tuple[threading.Thread, list[Any]]:
+    """Run fn on a thread; ``out`` gets its result, or the exception it raised
+    (so a failed request fails the test with its own error, not an IndexError)."""
     out: list[Any] = []
-    thread = threading.Thread(target=lambda: out.append(fn(*args)), daemon=True)
+
+    def run() -> None:
+        try:
+            out.append(fn(*args))
+        except BaseException as err:  # noqa: BLE001 - handed back to the test
+            out.append(err)
+
+    thread = threading.Thread(target=run, daemon=True)
     thread.start()
     return thread, out
+
+
+def _result(thread: threading.Thread, out: list[Any]) -> Any:
+    assert not thread.is_alive(), "the request thread is still running"
+    assert out, "the request thread ended without a result"
+    if isinstance(out[0], BaseException):
+        raise out[0]
+    return out[0]
 
 
 @pytest.fixture()
@@ -75,7 +94,7 @@ async def test_tools_list_is_answered_while_the_main_loop_is_blocked(served: int
     time.sleep(3.0)  # the main loop (this test's) is stuck for 3 s
     thread.join(10)
 
-    status, document, seconds = out[0]
+    status, document, seconds = _result(thread, out)
     assert status == 200
     assert document["result"]["tools"]
     assert seconds < 2.0, f"tools/list waited {seconds:.1f}s for the blocked main loop"
@@ -104,18 +123,21 @@ async def test_a_tool_call_runs_on_the_main_loop(served: int) -> None:
         plan_mcp.server.remove_tool("where_am_i")
         plan_mcp.server._mcp_server._tool_cache.pop("where_am_i", None)  # noqa: SLF001
 
-    status, document, _ = out[0]
+    status, document, _ = _result(thread, out)
     assert status == 200, document
     assert document["result"]["content"][0]["text"] == "here"
     assert ran_on == [threading.get_ident()]
 
 
 async def test_a_foreign_host_and_other_paths_are_refused(served: int) -> None:
-    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
-    thread, out = _in_thread(_post, served, body, f"evil.example:{served}")
+    # No request body: the 403 is sent without reading one, and a body left
+    # unread when the server closes the socket makes Windows reset the
+    # connection, which can discard the 403 before the client reads it.
+    # The Host check comes before anything that looks at the body.
+    thread, out = _in_thread(_post, served, None, f"evil.example:{served}")
     while thread.is_alive():
         await asyncio.sleep(0.02)
-    assert out[0][0] == 403
+    assert _result(thread, out)[0] == 403
 
     def get_root() -> int:
         try:
@@ -127,7 +149,7 @@ async def test_a_foreign_host_and_other_paths_are_refused(served: int) -> None:
     thread, out = _in_thread(get_root)
     while thread.is_alive():
         await asyncio.sleep(0.02)
-    assert out[0] == 404
+    assert _result(thread, out) == 404
 
 
 async def test_it_stays_off_unless_enabled() -> None:
