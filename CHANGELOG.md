@@ -4,6 +4,11 @@ All notable released changes to Navide will be documented in this file. The form
 
 ## [Unreleased]
 
+### Added
+
+- Settings → Skills has a **Safety check**: it reads the files of each skill in the shared library and the CLIs' own skills folders for known ways of hiding harmful instructions or programs, and shows the file, line and reason. The same result appears before you approve a skill an agent wants to install. **I've Reviewed It** stops the reminder until the skill changes. Nothing is run, sent, deleted or blocked.
+- Settings → Security → **Check skills before they run** (off by default): Guard asks before an agent runs files of a skill marked high risk, runs a PowerShell download at once, or puts a key into a request to another computer.
+
 ### Changed
 
 - Navide plugin developers: the public packages are now `plugin-packages-1.0.5`, which makes public what Navide 0.2.59 runs (plugin API 1.6.0): the `agentConfirm` permission, the **Group chats** permission (`groupChat`), the instruction's origin on an agent tool call, and `aiCli.openAgents`. The Developer page's command, the guides, the examples, the bundled `plugin-authoring` skill and the Navide Marketplace website's commands name 1.0.5 and its SHA-256 sums. The Python SDK stays at 1.0.0.

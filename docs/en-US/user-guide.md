@@ -265,6 +265,19 @@ A local provenance receipt records the source, prepared digest and timestamps, s
 
 Open Skills views refresh after successful backend mutations and reconnects, preserving unsaved content and its original revision so stale saves still conflict. Direct edits by other filesystem tools require manual refresh. Preparation and installation never run bundled scripts or plugin hooks; later skill use remains subject to the CLI's tools and authorization.
 
+### Safety check
+
+Navide reads the files of every skill on the page (the shared library and each CLI's own skills folder) and looks for the ways a hostile skill is known to hide. It runs nothing, sends nothing anywhere, and never deletes, disables or blocks a skill. Skills inside a project's own folder (such as `.claude/skills`) are not read.
+
+- **High risk**: an "Action required" line that points at a script, download-and-run commands, packed code that runs itself, bundled programs, a script that reads a login or key file and also sends data out, all environment variables sent out, text in invisible characters, instructions in a hidden comment, text pushed out of sight, and commands that weaken the computer's own protection.
+- **Take a look**: things honest skills do too, such as asking to run a script first, archives, bundled packages, install hooks, mentions of a key file, or a key placed in a web address.
+
+Each finding shows the file, the line, the text and the reason, and **View File** shows the file with hidden characters spelled out. The same result appears in the install request before you approve it. **I've Reviewed It** stops the reminder for that exact content; any later change to the skill's files brings it back, marked **Changed**.
+
+"No known suspicious patterns found" does not mean a skill is safe: an instruction written as ordinary text, code downloaded while a script runs, and what a package does are not detected.
+
+**Settings → Security → Check skills before they run** (off by default) makes Guard ask before an agent runs files of a skill marked **High risk** that you have not reviewed, runs a PowerShell download at once, or puts a key into a request to another computer. It works in the CLIs Guard can block, and only while Guard and **Check dangerous commands** are on. Reading a skill never asks.
+
 ## Settings and portability
 
 **Settings → Language** is a separate page after Appearance in the sidebar. Choose one of 11 languages: English, Traditional Chinese and Japanese, plus Simplified Chinese, Korean, Spanish, French, German, Brazilian Portuguese, Russian and Vietnamese, which are marked Beta (machine-translated and awaiting native review; a string a Beta language lacks shows in English). This user-level preference applies to every workspace. On first launch, when no language preference has been saved, Navide follows the system language if it is one of these (a Chinese system picks Traditional Chinese for Taiwan, Hong Kong and Macau and Simplified Chinese otherwise) and uses English for any other system language. Language changes also reach the onboarding screen, native Navide menu labels, and standalone Plans and Token Monitor windows. Operating-system menu roles and externally supplied content may retain their own language.
