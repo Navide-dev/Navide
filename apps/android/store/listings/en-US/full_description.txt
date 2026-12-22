@@ -1,0 +1,9 @@
+Navide on your phone keeps you in touch with every agent pane on your computer while you are away from it.
+• Pane overview: each pane's name, its CLI, whether it is working or idle, and whether it is waiting for your approval or answer.
+• Notifications: know the moment a pane finishes, needs approval or has a question.
+• Approve and answer: approve a request or answer a pane's question right from your phone.
+• Send work: give a pane its next instruction.
+• Computer settings: view and change Navide's settings on your computer; important changes ask you first.
+• Pairing: scan the QR code on your computer, check that both screens show the same six digits, and press "Trust this phone" on the computer. Either side can unpair at any time.
+• Home screen widgets: let the agents on your computer design widgets for you, such as build progress, task counts or charts. You choose which ones to add and can remove them at any time. When your computer is off, a widget shows its latest content; tap it to open the matching page in the app.
+Requires Navide on your computer (navide.dev).
