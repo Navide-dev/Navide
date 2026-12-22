@@ -74,14 +74,18 @@ artifacts and commit them again (see Updating).
 
 ## Committed wheels
 
-Built by `pywinpty vendor build` run 47688353172 (at commit cb169fc0e),
-both tested there (7 passed each) with all four mutation builds red as expected.
-The next run rebuilt them from the same sources and matched every file.
+Built by `pywinpty vendor build` run 50979756801 (at commit bbd51db9f, linked
+with `/EMITTOOLVERSIONINFO:NO`), both tested there with all four mutation builds
+red as expected. Their code sections match the previous wheels (run 47688353172)
+byte for byte; only the Rich header, now gone, and the /Brepro-derived hash,
+PDB GUID and timestamps differ. The PE header still records the MSVC linker's
+major.minor (14.52): a runner image with 14.53 will fail the reproducibility
+check again until the wheels are rebuilt.
 
 | Wheel | sha256 | Size |
 |---|---|---|
-| `pywinpty-3.1.0+navide.1-cp312-cp312-win_amd64.whl` | `ef73d412200076279e3951285becaa4d9b2a26190431392f22caf03648a492ca` | 872,809 bytes |
-| `pywinpty-3.1.0+navide.1-cp312-cp312-win_arm64.whl` | `3a320483056c7deb43f28d963c1f4b3c93ddfe3837c3c3699f345c08246a70c8` | 831,155 bytes |
+| `pywinpty-3.1.0+navide.1-cp312-cp312-win_amd64.whl` | `bfbb29662fb30bd7d16b773fc9ada4d5a3dd1ce6b78ba76265462a7d12564df2` | 872,701 bytes |
+| `pywinpty-3.1.0+navide.1-cp312-cp312-win_arm64.whl` | `394fe663e23a09a2de9992aac929edb49ffc4730ee5ffd468c5739635a1b61f6` | 831,064 bytes |
 
 `python -I backend/vendor/pywinpty/verify_wheels.py` checks these against the
 table, `sources.json` and the official ConPTY binaries.

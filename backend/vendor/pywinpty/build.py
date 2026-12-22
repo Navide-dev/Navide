@@ -58,12 +58,18 @@ def reproducible_env(work: Path) -> dict[str, str]:
     so a committed wheel can be checked against a fresh build of its sources.
 
     `/Brepro` drops the MSVC linker's timestamps; the path remaps take the
-    build and cargo directories out of the binary.
+    build and cargo directories out of the binary. `/EMITTOOLVERSIONINFO:NO`
+    leaves out the Rich header, which records the exact compiler and linker
+    builds: a runner image that moved MSVC 14.52.37029 to 14.52.37032 changed
+    only that header and the /Brepro hash derived from it, and failed the check.
+    The PE header still records the linker's major.minor (14.52), so a move to
+    14.53 will change the build once more.
     """
     env = env_without_probed_tools()
     cargo_home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
     env["RUSTFLAGS"] = " ".join([
         "-C link-arg=/Brepro",
+        "-C link-arg=/EMITTOOLVERSIONINFO:NO",
         f"--remap-path-prefix={work}=/build",
         f"--remap-path-prefix={cargo_home}=/cargo",
     ])
