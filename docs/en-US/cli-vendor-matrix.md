@@ -244,8 +244,9 @@ Notes on the cells that are easy to misread:
 
 - **`claude` has no `fetch_usage` by design.** `usage_service.py` states it in
   its module docstring: Navide issues no quota request for Claude Code at all,
-  and reads the CLI's own `/usage` panel instead (`claude_cli_usage`), so the
-  request is made under Claude Code's own identity. The Anthropic
+  and asks the CLI instead (its `get_usage` control request, or its `/usage`
+  panel when that answer is incomplete), so the request is made under Claude
+  Code's own identity. The Anthropic
   `api/oauth/usage` endpoint is still called — but for the OAuth grants that
   `opencode` and `pi` keep in their own auth files, where there is no vendor
   CLI to delegate to.

@@ -1489,6 +1489,236 @@ async def read_usage_panel(binary: str, config_dir: str | None = None) -> str:
     return text
 
 
+# ---- usage quota: the light query ------------------------------------------
+# ``/usage`` also reports what the usage went on, and for that it reads every
+# transcript touched in the last seven days: gigabytes on a busy machine,
+# once per account (measured 2026-12-22: 45-139s and 32-35 CPU seconds a read).
+# The CLI answers the same plan figures to a ``get_usage`` control request, and
+# ``skip_behaviors`` leaves the transcripts alone (1.5s and 0.6 CPU seconds). The request is marked
+# experimental, so an answer is used only when it is complete and recognised;
+# anything else falls back to ``/usage``, and the log says why.
+LIGHT_USAGE_ARGS = (
+    "--strict-mcp-config",
+    "--mcp-config", '{"mcpServers":{}}',
+    "--no-session-persistence",
+    "--safe-mode",
+    "-p",
+    "--input-format", "stream-json",
+    "--output-format", "stream-json",
+    "--verbose",
+)
+_LIGHT_REQUEST_ID = "navide-usage"
+_LIGHT_REQUEST = json.dumps({
+    "type": "control_request",
+    "request_id": _LIGHT_REQUEST_ID,
+    "request": {"subtype": "get_usage", "skip_behaviors": True},
+}) + "\n"
+LIGHT_USAGE_TIMEOUT_S = 60.0
+# How long a CLI that cannot answer (an older one, or one too slow to) is read
+# through ``/usage`` directly instead of paying for both on every read.
+LIGHT_USAGE_RETRY_S = 3600.0
+# The CLI's start-up line lists every tool and command it has.
+_LIGHT_LINE_LIMIT = 8 * 1024 * 1024
+# binary identity -> (monotonic time to try again, why it was given up)
+_light_usage_off: dict[tuple, tuple[float, str]] = {}
+
+
+class LightUsageError(Exception):
+    """The light query gave nothing usable. ``unsupported`` blames the CLI
+    itself rather than this one answer. The message is ours, never the CLI's:
+    it goes to the log."""
+
+    def __init__(self, reason: str, *, unsupported: bool = False) -> None:
+        super().__init__(reason)
+        self.unsupported = unsupported
+
+
+def _light_binary_key(binary: str) -> tuple:
+    """Changes when the CLI is updated, so an update is tried at once."""
+    try:
+        real = os.path.realpath(binary)
+        info = os.stat(real)
+        return (real, info.st_mtime_ns, info.st_size)
+    except OSError:
+        return (binary,)
+
+
+def _light_percent(raw: Any) -> float:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not 0 <= raw <= 100:
+        raise LightUsageError("a window has no usable percentage")
+    return float(raw)
+
+
+def _light_reset(raw: Any, percent: float) -> str | None:
+    """The reset in the form ``_parse_reset`` gives: UTC, to the minute."""
+    if raw is None:
+        if percent > 0:
+            raise LightUsageError("a window in use has no reset time")
+        return None
+    try:
+        when = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        raise LightUsageError("a reset time is not readable") from None
+    if when.tzinfo is None:
+        raise LightUsageError("a reset time has no time zone")
+    when = when.astimezone(ZoneInfo("UTC")).replace(second=0, microsecond=0)
+    return when.isoformat().replace("+00:00", "Z")
+
+
+def parse_light_usage(reply: Any) -> tuple[list[dict], list[str]]:
+    """``(windows, absent windows)`` from a ``get_usage`` reply, the same as
+    ``parse_usage_panel`` and ``usage_panel_absent_windows`` read from the
+    printed report.
+
+    Raises ``LightUsageError`` unless the reply accounts for every window: a
+    figure that is missing or odd is never read as 0 or 100."""
+    from ..usage_common import _window
+
+    limits = reply.get("rate_limits") if isinstance(reply, dict) else None
+    if not isinstance(limits, dict) or reply.get("rate_limits_available") is not True:
+        raise LightUsageError("no plan limits in the answer")
+    # The server's own rows. When the server cannot be asked, the CLI answers
+    # from figures up to an hour old and leaves these rows out (the per-model
+    # list may stay), so their presence is what says the figures are current:
+    # just asked for, or by another session within the last minute (2.1.337).
+    rows, scoped = limits.get("limits"), limits.get("model_scoped")
+    if not isinstance(rows, list) or not rows:
+        raise LightUsageError("no limit rows in the answer")
+    if not isinstance(scoped, list):
+        raise LightUsageError("no per-model list in the answer")
+
+    found: dict[str, dict] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise LightUsageError("a limit row is not readable")
+        kind = row.get("kind")
+        if kind == "session":
+            key, window_kind, label = "session", "session", "Session (5h)"
+        elif kind == "weekly_all":
+            key, window_kind, label = "weekly", "weekly", "Weekly (all models)"
+        elif kind == "weekly_scoped":
+            scope = row.get("scope")
+            model = scope.get("model") if isinstance(scope, dict) else None
+            name = model.get("display_name") if isinstance(model, dict) else None
+            if not isinstance(name, str) or not name.strip():
+                raise LightUsageError("a scoped limit names no model")
+            name = name.strip()
+            key, window_kind, label = f"weekly:{name}", "weekly-model", f"Weekly ({name})"
+        else:
+            raise LightUsageError("a limit row of an unknown kind")
+        if key in found:
+            raise LightUsageError("a limit is listed twice")
+        percent = _light_percent(row.get("percent"))
+        found[key] = _window(window_kind, label, percent, _light_reset(row.get("resets_at"), percent))
+
+    if "weekly" not in found:
+        raise LightUsageError("no weekly limit in the answer")
+    # The rows ``/usage`` shows are the per-model list: a model in one and not
+    # the other is a row it would hide, or one we would miss.
+    names = {f"weekly:{str(m.get('display_name') or '').strip()}" for m in scoped if isinstance(m, dict)}
+    if names != {key for key in found if key.startswith("weekly:")}:
+        raise LightUsageError("the per-model lists disagree")
+    for field, name in (("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet")):
+        if limits.get(field) is not None and f"weekly:{name}" not in found:
+            raise LightUsageError("a per-model limit has no row")
+    # No 5-hour row counts as "this account has none" only when the reply says
+    # so itself, with the field there and empty.
+    if "five_hour" not in limits or (limits["five_hour"] is not None) != ("session" in found):
+        raise LightUsageError("the 5-hour limit is unclear")
+
+    order = {"session": 0, "weekly": 1}
+    windows = [found[k] for k in sorted(found, key=lambda k: (order.get(k, 2), k))]
+    return windows, [] if "session" in found else ["session"]
+
+
+async def _light_usage_reply(proc: Any) -> dict:
+    """Send the request and return the reply's payload. stdin stays open until
+    then: closing it tells the CLI the session is over."""
+    proc.stdin.write(_LIGHT_REQUEST.encode("utf-8"))
+    await proc.stdin.drain()
+    while True:
+        line = await proc.stdout.readline()
+        if not line:
+            raise LightUsageError("the CLI ended without answering", unsupported=True)
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(message, dict) or message.get("type") != "control_response":
+            continue
+        response = message.get("response")
+        if not isinstance(response, dict) or response.get("request_id") != _LIGHT_REQUEST_ID:
+            continue
+        if response.get("subtype") != "success" or not isinstance(response.get("response"), dict):
+            raise LightUsageError("the CLI refused the request", unsupported=True)
+        return response["response"]
+
+
+async def read_light_usage(binary: str, config_dir: str | None = None) -> dict:
+    """The CLI's ``get_usage`` reply, transcripts left alone. Raises
+    ``LightUsageError``."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *osplat.paths.launch_argv(binary, LIGHT_USAGE_ARGS),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            limit=_LIGHT_LINE_LIMIT,
+            env=_panel_probe_env(config_dir), start_new_session=True,
+        )
+    except OSError as err:
+        raise LightUsageError(f"the CLI did not start ({type(err).__name__})", unsupported=True) from None
+    try:
+        reply = await asyncio.wait_for(_light_usage_reply(proc), timeout=LIGHT_USAGE_TIMEOUT_S)
+        proc.stdin.close()
+        try:
+            await asyncio.wait_for(proc.communicate(), timeout=5)
+        except asyncio.TimeoutError:
+            pass  # answered but still up: ended below
+        return reply
+    except asyncio.TimeoutError:
+        raise LightUsageError(f"no answer in {LIGHT_USAGE_TIMEOUT_S:.0f}s", unsupported=True) from None
+    except (OSError, ValueError) as err:  # a broken pipe, or a line over the limit
+        raise LightUsageError(f"the exchange failed ({type(err).__name__})", unsupported=True) from None
+    finally:
+        # Every way out, an account switch cancelling the read included, must
+        # not leave a Claude Code behind (see read_usage_panel).
+        if proc.returncode is None:
+            _kill_group_now(proc.pid)
+
+
+async def fetch_light_usage(binary: str, config_dir: str | None = None) -> dict[str, Any] | None:
+    """An ``ok`` snapshot from the light query, or None to read ``/usage``."""
+    from ..usage_common import _snapshot
+
+    key = _light_binary_key(binary)
+    started = time.monotonic()
+    retry_at, given_up = _light_usage_off.get(key, (0.0, ""))
+    if started < retry_at:
+        log.info("claude usage: light query skipped, reading /usage (earlier: %s)", given_up)
+        return None
+    try:
+        reply = await read_light_usage(binary, config_dir)
+        windows, absent = parse_light_usage(reply)
+    except LightUsageError as err:
+        if err.unsupported:
+            _light_usage_off[key] = (time.monotonic() + LIGHT_USAGE_RETRY_S, str(err))
+        log.info("claude usage: light query not used after %.1fs, reading /usage: %s",
+                 time.monotonic() - started, err)
+        return None
+    _light_usage_off.pop(key, None)
+    # ``behaviors`` is null when the scan was skipped. A CLI too old to know
+    # ``skip_behaviors`` scans anyway; its figures are as good, and reading
+    # /usage as well would scan a second time.
+    log.info("claude usage: light query %s in %.1fs",
+             "ok" if reply.get("behaviors") is None else "answered with a full transcript scan",
+             time.monotonic() - started)
+    snap = _snapshot("claude", "ok", windows=windows)
+    if absent:
+        snap["absentWindows"] = absent
+    return snap
+
+
 async def fetch_claude_usage_via_cli(
     home: Path, config_dir: str | None = None
 ) -> dict[str, Any] | None:
@@ -1533,6 +1763,9 @@ async def fetch_claude_usage_via_cli(
             os.environ.get("PATH", ""),
         )
         return None
+    light = await fetch_light_usage(binary, config_dir)
+    if light is not None:
+        return light
     try:
         raw = await (
             read_usage_panel(binary, config_dir) if config_dir else read_usage_panel(binary)
