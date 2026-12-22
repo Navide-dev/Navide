@@ -191,8 +191,8 @@ async def test_a_review_ends_when_a_skill_is_installed_again(env) -> None:
     folder.rmdir()
     installer = skills_tools._installer()
     preview = installer.preview(str(source), owner_key="pane:pa")
-    status, _result, error = await skills_approvals.carry_out({
-        "action": "install", "name": "again", "preview_id": preview["preview_id"], "expected_digest": preview["digest"],
+    status, _result, error = await skills_approvals.carry_out({  # as skills_install passes it on the user's own instruction: no name
+        "preview_id": preview["preview_id"], "expected_digest": preview["digest"],
         "owner": "pane:pa", "targets": None,
     }, installer)
     assert (status, error) == ("installed", None)

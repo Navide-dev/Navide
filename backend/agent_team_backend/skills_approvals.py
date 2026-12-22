@@ -572,7 +572,7 @@ async def carry_out(record: dict[str, Any], installer: Any) -> tuple[str, Any, s
                 owner_key=record["owner"], targets=record["targets"], consent=True,
             )
             if result.get("changed", True):
-                await asyncio.to_thread(_forget_review, app.skills_store.root / record["name"])
+                await asyncio.to_thread(_forget_review, app.skills_store.root / result["name"])
     except Exception as err:  # noqa: BLE001 - never leave a claimed request stuck in "installing"
         return "failed", None, str(err)
     return "installed", result, None
