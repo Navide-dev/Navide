@@ -849,6 +849,8 @@
         "placeholder-files-commands": "Nhập cho CLI: {'@'} để chọn tệp, / để gọi lệnh, Enter để gửi, Shift+Enter để xuống dòng",
         "placeholder-commands": "Nhập cho CLI: / để gọi lệnh, Enter để gửi, Shift+Enter để xuống dòng",
         "label": "Nhập cho CLI",
+        "send": "Gửi",
+        "send-title": "Gửi cho CLI",
         "closed": "CLI của ô này đã thoát; không thể nhập."
       },
       "prompt": {

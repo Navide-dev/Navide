@@ -69,7 +69,7 @@ describe('TerminalPane – account badge under the Formatted input', () => {
     const w = await formatted()
     const row = [...w.get('.rich-meta').element.children]
     expect(row.map((e) => e.getAttribute('data-testid') ?? e.tagName.toLowerCase())).toEqual([
-      'usage-badge-stub', 'rich-model', 'rich-switch-cli', 'rich-interrupt-stop',
+      'usage-badge-stub', 'rich-model', 'rich-switch-cli', 'rich-interrupt-stop', 'rich-send',
     ])
   })
 

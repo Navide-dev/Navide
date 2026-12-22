@@ -849,6 +849,8 @@
         "placeholder-files-commands": "Mensagem para a CLI: {'@'} para arquivos, / para comandos, Enter envia, Shift+Enter adiciona uma linha",
         "placeholder-commands": "Mensagem para a CLI: / para comandos, Enter envia, Shift+Enter adiciona uma linha",
         "label": "Entrada para a CLI",
+        "send": "Enviar",
+        "send-title": "Enviar para a CLI",
         "closed": "A CLI deste painel foi encerrada; não é possível digitar."
       },
       "prompt": {

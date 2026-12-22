@@ -849,6 +849,8 @@
         "placeholder-files-commands": "CLI에 보낼 메시지: {'@'}로 파일 참조, /로 명령, Enter로 전송, Shift+Enter로 줄바꿈",
         "placeholder-commands": "CLI에 보낼 메시지: /로 명령, Enter로 전송, Shift+Enter로 줄바꿈",
         "label": "CLI 입력",
+        "send": "보내기",
+        "send-title": "CLI로 보내기",
         "closed": "이 창의 CLI가 종료되어 입력할 수 없습니다."
       },
       "prompt": {

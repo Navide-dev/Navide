@@ -849,6 +849,8 @@
         "placeholder-files-commands": "Сообщение для CLI: {'@'} — файлы, / — команды, Enter — отправить, Shift+Enter — новая строка",
         "placeholder-commands": "Сообщение для CLI: / — команды, Enter — отправить, Shift+Enter — новая строка",
         "label": "Ввод для CLI",
+        "send": "Отправить",
+        "send-title": "Отправить в CLI",
         "closed": "CLI этой панели завершена; ввод невозможен."
       },
       "prompt": {

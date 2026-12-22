@@ -849,6 +849,8 @@
         "placeholder-files-commands": "輸入要給 CLI 的內容：{'@'} 引用檔案，/ 指令，Enter 送出，Shift+Enter 換行",
         "placeholder-commands": "輸入要給 CLI 的內容：/ 指令，Enter 送出，Shift+Enter 換行",
         "label": "給 CLI 的輸入",
+        "send": "送出",
+        "send-title": "送出給 CLI",
         "closed": "這個分格的 CLI 已結束，無法輸入。"
       },
       "prompt": {

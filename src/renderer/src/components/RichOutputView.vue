@@ -576,7 +576,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
     </div>
     <!-- The pane's interactive part, under the transcript and never scrolled
          away with it. Top to bottom: the prompt the CLI is waiting on, the
-         input box; under it the model chip and STOP. What the screen holds that
+         input box; under it the account, the model, the CLI, STOP and Send. What the screen holds that
          the log does not (an exit message, a panel the CLI opened) is in the
          transcript, under the latest reply. Each reaches the CLI only
          through paneInputKey. -->
@@ -585,7 +585,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       <RichComposer ref="composer" />
     </div>
     <!-- Outside the dock's scroller: a tall prompt never pushes these out of view. -->
-    <ComposerMeta class="rich-meta">
+    <ComposerMeta class="rich-meta" :class="{ 'with-continue': input?.continueAvailable?.value }">
       <slot name="meta-start" />
       <RichModelChip />
       <ComposerChip
@@ -606,6 +606,16 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
         :title="$t('pane.rich.interrupt.stop-title')"
         @click="input.stop()"
       >{{ $t('pane.rich.interrupt.stop') }}</button>
+      <button
+        v-if="input"
+        type="button"
+        class="rich-send"
+        data-testid="rich-send"
+        :disabled="!composer?.canSend"
+        :title="$t('pane.rich.input.send-title')"
+        :aria-label="$t('pane.rich.input.send-title')"
+        @click="composer?.sendNow()"
+      ><span class="rich-send-text">{{ $t('pane.rich.input.send') }}</span><span class="rich-send-icon" aria-hidden="true">↑</span></button>
     </ComposerMeta>
   </div>
 </template>
@@ -685,6 +695,8 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   padding: 0 34px 20px;
   pointer-events: none;
 }
+/* TerminalPane's ↻ Continue sits at the right end of this row: leave it room. */
+.rich-meta.with-continue { padding-right: 134px; }
 .rich-meta > :deep(*) { pointer-events: auto; }
 .rich-meta :deep(.composer-chip) {
   height: 22px;
@@ -704,12 +716,40 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Crect x='9.5' y='9.5' width='5' height='5' rx='1'/%3E%3Cpath d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'/%3E%3C/svg%3E");
 }
 .rich-meta :deep(.composer-chip.rich-switch-cli)::before { --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h13l-3-3'/%3E%3Cpath d='M20 16H7l3 3'/%3E%3C/svg%3E"); }
-/* No room for any text beside the account badge and STOP: icons alone, with
-   the names in the tooltips and menus. */
-@container cli-pane-header (max-width: 200px) {
+/* The prompt card's primary button, at STOP's size. */
+.rich-send {
+  flex: none;
+  height: 20px;
+  padding: 0 10px;
+  border: 1px solid var(--accent-emphasis);
+  border-radius: 999px;
+  background: var(--accent-emphasis);
+  color: var(--text-on-emphasis);
+  font-size: var(--font-2xs);
+  cursor: pointer;
+}
+.rich-send:hover:not(:disabled) { filter: brightness(0.97); }
+.rich-send:disabled { cursor: default; opacity: 0.55; }
+.rich-send-icon { display: none; }
+/* A narrow pane keeps STOP and Send whole and gives up the rest in steps:
+   first the model and CLI names (tooltips and menus still have them), then the
+   account, which the title bar shows too, then the word on Send. */
+@container cli-pane-header (max-width: 280px) {
   .rich-meta :deep(.composer-chip) { flex: none; padding: 0 3px; }
   .rich-meta :deep(.composer-chip-label),
   .rich-meta :deep(.composer-chip-caret) { display: none; }
+  .rich-meta :deep(.usage-badge) { flex-shrink: 1; min-width: 0; overflow: hidden; }
+}
+@container cli-pane-header (max-width: 240px) {
+  .rich-meta :deep(.usage-badge-name) { display: none; }
+}
+@container cli-pane-header (max-width: 200px) {
+  .rich-meta :deep(.usage-badge) { display: none; }
+}
+@container cli-pane-header (max-width: 170px) {
+  .rich-send-text { display: none; }
+  .rich-send .rich-send-icon { display: inline; }
+  .rich-send { padding: 0 6px; }
 }
 .rich-dock:empty { display: none; }
 .rich-stop {
