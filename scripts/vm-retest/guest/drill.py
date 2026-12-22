@@ -385,16 +385,17 @@ def s9():
     command that prints nothing, h4 waits on a menu: none may be reopened or marked as stuck.
     h5 is h1 with one difference: a command its CLI started still runs. Its screen is dead still and nothing uses CPU, so
     only the "work is running below it" guard keeps it from being reopened. It is marked as stuck (the mark is about
-    silence alone) and that is reported, not judged. The command itself wakes the CLI when it ends."""
+    silence alone) and that is reported, not judged. The CLI is woken as soon as its command has ended."""
     H = ["h1", "h2", "h3", "h4", "h5"]; on = ROOT / "s9.on"; k = secrets.token_hex(3); cmd_s = DV.KEEP_WATCH_S + 120
     begun, done = pathlib.Path(ws) / f"h3-{k}.begun", pathlib.Path(ws) / f"h3-{k}.done"
-    begun5, done5, frozen5 = (pathlib.Path(ws) / f"h5-{k}.{x}" for x in ("begun", "done", "pid"))
-    nap = f"python3 -c 'import time; time.sleep({cmd_s})'"
+    begun5, done5 = (pathlib.Path(ws) / f"h5-{k}.{x}" for x in ("begun", "done"))
+    # A script file, not `python3 -c`: Navide Guard asks before inline code it cannot read, and the pane would wait there.
+    nap_py = pathlib.Path(ws) / "nap.py"; nap_py.write_text(f"import time\ntime.sleep({cmd_s})\n"); nap = f"python3 {nap_py}"
     for x in [*dst["accounts"].values(), "__default__"]: usage(x, 8, 8)
     B().call("usage.refresh"); on.write_text("1"); pid0 = {}
     quiet = {"match": SUGGEST, "text": "run the tests now"}
     rest = [quiet, {"match": f"cmd-{k}", "cmd": f"touch {begun} && {nap} && touch {done}"},
-            {"match": f"under-{k}", "cmd": f"touch {begun5} && {nap} && touch {done5}; kill -CONT $(cat {frozen5})"},
+            {"match": f"under-{k}", "cmd": f"touch {begun5} && {nap} && touch {done5}"},
             {"match": f"ask-{k}", "ask": ASK}]
     try:
         rules(rest); off = stub_off()
@@ -417,7 +418,7 @@ def s9():
         if not (parked and running and asked and all(pid0.get(n) for n in H)):
             t0, boff = begin(); finish("s9", t0, [], boff, f"五格沒有擺好：選單={bool(parked)}、指令={bool(running)}、h1 送出={bool(asked)}、PID={pid0}"); return
         rules(rest)  # the reopened h1 must get an answer, not the same silence
-        frozen5.write_text(str(pid0["h5"])); os.kill(pid0["h5"], signal.SIGSTOP)
+        os.kill(pid0["h5"], signal.SIGSTOP)
         os.kill(pid0["h1"], signal.SIGSTOP); t0, boff = begin(); say("frozen h1", pid0["h1"])
         stuck, last_mark, watched, reopened, h1_pids = {}, {}, {n: 0.0 for n in H}, {}, []
         back = None; h1_text = ""; h3_done_s = None; h5_done_s = None; guard = None; spans = {}; prev = t0; reopen_s = None; end_at = None
@@ -443,7 +444,9 @@ def s9():
                 hit = next(((a, t) for a, t in stub_reqs(dst["watch_off"]) if a > t0 and tok("h1") in t and SUGGEST not in t), None)
                 if hit: back, h1_text = round(hit[0] - t0, 1), hit[1]; say("back h1", back, "s")
             if h3_done_s is None and done.exists(): h3_done_s = round(el, 1); say("h3's command ended", h3_done_s, "s")
-            if h5_done_s is None and done5.exists(): h5_done_s = round(el, 1); say("h5's command ended", h5_done_s, "s")
+            if h5_done_s is None and done5.exists():
+                h5_done_s = round(el, 1); say("h5's command ended", h5_done_s, "s")
+                if cli_pid_of(ids0["h5"]) == pid0["h5"]: os.kill(pid0["h5"], signal.SIGCONT)
             if guard is None and h5_done_s is None and "h5" in stuck and el - stuck["h5"] >= 120:
                 pr = B().call("pane.reclaim_probe", pane_id=ids0["h5"]).get("payload") or {}
                 seen = {x: pr.get(x) for x in ("work_count", "cpu_quiet", "output_idle_s")}; say("h5 probe", json.dumps(seen))
