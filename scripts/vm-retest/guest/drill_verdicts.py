@@ -65,10 +65,10 @@ def hung(ob):
 
 def kept(ob):
     """S9, a pane that must be left alone. ob: reopened, stuck_s, watched_s (how long its stuck mark was readable),
-    account_ok, problem (what else went wrong with it, or None)."""
+    account_ok, mark_ok (being marked is expected of it), problem (what else went wrong with it, or None)."""
     if ob.get("reopened"):
         return FAIL, "不該重開卻被重開了"
-    if ob.get("stuck_s") is not None:
+    if ob.get("stuck_s") is not None and not ob.get("mark_ok"):
         return FAIL, f"不該標成卡住卻標了（{round(ob['stuck_s'])} 秒）"
     if ob.get("account_ok") is not True:
         return FAIL, f"帳號變了：{ob.get('account')}（應為 {ob.get('want_account')}）"
@@ -77,6 +77,23 @@ def kept(ob):
     if ob.get("problem"):
         return FAIL, ob["problem"]
     return PASS, ""
+
+
+def held_up(guard_s, stuck_s, done_s, turn_done, stuck_at_end):
+    """S9, the pane with a command running below a silent CLI: what went wrong besides a reopen, or None. guard_s: when
+    everything but the running command allowed a reopen. The watch acts within 270 s of the mark (one 180 s old
+    reading, a 30 s round, 60 s of standing), so the command must outlast that or nothing was held back."""
+    if stuck_s is None or guard_s is None:
+        return "沒有確認到只剩「底下有程序」這道保護在擋，等於沒驗到"
+    if done_s is None:
+        return "底下的指令沒有跑完"
+    if done_s - stuck_s < 300:
+        return f"標成卡住後指令只再跑了 {round(done_s - stuck_s)} 秒，不足 300 秒，等於沒驗到"
+    if not turn_done:
+        return "指令跑完後回合沒有結束"
+    if stuck_at_end:
+        return "指令跑完後仍標成卡住"
+    return None
 
 
 def complete(rows, expected):

@@ -1,6 +1,7 @@
 #!/bin/bash
 # macos-drill.sh <artifact dir with one .dmg> <local out dir>: one continuity-drill round in a throwaway macOS clone.
 #   DRILL_PHASES=setup,s1,s3a,s3b runs only those scenarios (default: all).
+#   DRILL_NAMES_ONLY=1 only lists the VMs on the host and names the one it would delete, then stops.
 #   DRILL_DEADLINE=09:45 (today, local time) stops waiting for the drill then and goes on to the clean-up.
 #   revert (fresh clone of MACOS_BASE) -> start -> install the dmg step by step, timed (S7's install half) -> start the
 #   stub and the app -> guest/drill.py firstrun (S7's wizard + first pane) -> guest/drill.py all, detached in the guest
@@ -32,13 +33,24 @@ clone_state() {  # running, stopped, missing, or unknown when the VM host does n
   tartr list --format json 2>/dev/null | python3 -c 'import json,sys
 v=[x for x in json.load(sys.stdin) if x["Name"]==sys.argv[1]]; print(v[0]["State"] if v else "missing")' "$MACOS_VM" 2>/dev/null || echo unknown
 }
-echo "macos-drill pid $$"; created=0
+vm_names() { tartr list --format json 2>/dev/null | python3 -c 'import json,sys; print("\n".join(sorted(x["Name"] for x in json.load(sys.stdin))))' 2>/dev/null; }
+gone() { comm -23 <(printf '%s\n' "$before") <(vm_names | LC_ALL=C sort); }  # VMs of the first list that are no longer there
+others() { vm_names | LC_ALL=C sort | grep -vFx -- "$MACOS_VM"; }  # every VM on the host this script must never touch
+echo "macos-drill pid $$"; created=0; before=""
 trap finish_round EXIT; trap 'echo "stopped by a signal"; exit 130' INT TERM HUP
+
+# Which VM would be deleted: exactly one name, compared whole. Shown before anything is created.
+step "names"; before="$(others)"; [ -n "$before" ] || die "could not list the VMs on the host"
+printf '%s\n' "$before" | sed 's/^/  left alone: /'; echo "  to be deleted at the end: $MACOS_VM"
+printf '%s\n' "$before" | grep -qFx -- "$MACOS_BASE" || die "$MACOS_BASE is not on the host"
+if [ "${DRILL_NAMES_ONLY:-}" = 1 ]; then trap - EXIT; exit 0; fi
 
 step revert; st="$("$HERE/vm.sh" macos state)"; [ "$st" = off ] || [ "$st" = missing ] || [ "$st" = stopped ] || die "$MACOS_VM is $st"
 created=1
 "$HERE/vm.sh" macos revert || die "revert failed"
 step start; "$HERE/vm.sh" macos start || die "start failed"
+[ "$(vm_names | grep -cFx -- "$MACOS_VM")" = 1 ] && [ -z "$(gone)" ] || die "the VM list is not the one before plus $MACOS_VM"
+echo "names checked: $MACOS_VM is there once, every other VM too"
 for _ in $(seq 1 60); do "$HERE/gsh.sh" macos true 2>/dev/null && break; sleep 5; done
 "$HERE/gsh.sh" macos 'mkdir -p ~/wh' || die "guest ssh not up"
 "$HERE/gcp.sh" macos put "$GUEST_DIR"/*.* || die "copying the scripts failed"
@@ -111,6 +123,8 @@ finish_round() {  # EXIT trap: evidence, report card, shut down, delete the clon
     if [ "$st" = stopped ]; then tartr delete "$MACOS_VM"; st="$(clone_state)"; fi
     if [ "$st" = missing ]; then echo "deleted $MACOS_VM"
     else echo "CLONE LEFT BEHIND: $MACOS_VM is $st, remove it by hand"; [ "$rc" != 0 ] || rc=1; fi
+    if [ -z "$(gone)" ]; then echo "every other VM is still there"
+    else echo "GONE FROM THE HOST: $(gone | tr '\n' ' ')"; [ "$rc" != 0 ] || rc=1; fi
     cat "$out/scorecard.out"
   fi
   step "done: exit $rc, round $(( $(date +%s) - t0 )) s"

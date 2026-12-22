@@ -90,6 +90,20 @@ class Kept(unittest.TestCase):
             self.assertEqual(V.pane(ob(**{**self.OK, **bad}))[0], V.FAIL, bad)
 
 
+class HeldUp(unittest.TestCase):
+    def test_guard_proven_and_back_to_normal_passes(self):
+        self.assertIsNone(V.held_up(1330, 1205, 1640, True, False))
+        self.assertEqual(V.pane(ob(**{**Kept.OK, "stuck_s": 1205, "mark_ok": True}))[0], V.PASS)
+
+    def test_reopened_fails_whatever_the_mark(self):
+        self.assertEqual(V.pane(ob(**{**Kept.OK, "reopened": True, "mark_ok": True}))[0], V.FAIL)
+
+    def test_unproven_or_not_back_is_a_problem(self):
+        for a in ((None, 1205, 1640, True, False), (1330, None, 1640, True, False), (1330, 1205, None, False, False),
+                  (1330, 1205, 1400, True, False), (1330, 1205, 1640, False, False), (1330, 1205, 1640, True, True)):
+            self.assertTrue(V.held_up(*a), a)
+
+
 class ExitCode(unittest.TestCase):
     def rows(self, **st):
         return [{"scenario": k, "status": st.get(k, V.PASS)} for k in V.ALL]

@@ -23,9 +23,11 @@
 #     s8 waiting   d1 parks on an AskUserQuestion menu while d2..d4 hit the limit: they must move and come back; once
 #                  d1 is answered it must move to the same account and come back (timed from the answer). Runs last:
 #                  it waits out the 10 min between automatic switches.
-#     s9 hung      panes of its own, h1..h4, about 28 min: h1's CLI is frozen mid-turn (SIGSTOP on its recorded pid) and
+#     s9 hung      panes of its own, h1..h5, about 30 min: h1's CLI is frozen mid-turn (SIGSTOP on its recorded pid) and
 #                  must be marked as stuck, reopened on the same conversation and account, and answer; h2 (finished),
-#                  h3 (a command that prints nothing) and h4 (waiting on a menu) must be neither marked nor reopened
+#                  h3 (a command that prints nothing) and h4 (waiting on a menu) must be neither marked nor reopened.
+#                  h5's CLI is frozen too, but a command still runs below it: it must not be reopened, and it must finish
+#                  its turn once the command ends
 # "Back" = the stub received a request from the pane (its DRILL-<name> token) after the disruption, or a turn of the
 # pane ended after it (a held-up turn that got its answer); a pane that has
 # not come back by itself after AUTO_WAIT s gets one probe message through cli_send. Rows go to drill.jsonl
@@ -378,15 +380,21 @@ def stuck_marks():
         "const i=e.getAttribute('data-pane-id');o[i]=!!o[i]||!!e.querySelector('.stuck-inline')}return JSON.stringify(o)})()") or "{}")
 SUGGEST = "SUGGESTION MODE"  # in Claude Code's own request for the grey prompt suggestion
 def s9():
-    """Four panes of its own, quiet past the product's 20 minutes together. h1's CLI is frozen mid-turn (SIGSTOP on the pid
+    """Five panes of its own, quiet past the product's 20 minutes together. h1's CLI is frozen mid-turn (SIGSTOP on the pid
     drillclaude.sh recorded) and must be reopened on the same conversation and account. h2 finished its turn, h3 runs a
-    command that prints nothing, h4 waits on a menu: none may be reopened or marked as stuck."""
-    H = ["h1", "h2", "h3", "h4"]; on = ROOT / "s9.on"; k = secrets.token_hex(3); cmd_s = DV.KEEP_WATCH_S + 60
+    command that prints nothing, h4 waits on a menu: none may be reopened or marked as stuck.
+    h5 is h1 with one difference: a command its CLI started still runs. Its screen is dead still and nothing uses CPU, so
+    only the "work is running below it" guard keeps it from being reopened. It is marked as stuck (the mark is about
+    silence alone) and that is reported, not judged. The command itself wakes the CLI when it ends."""
+    H = ["h1", "h2", "h3", "h4", "h5"]; on = ROOT / "s9.on"; k = secrets.token_hex(3); cmd_s = DV.KEEP_WATCH_S + 120
     begun, done = pathlib.Path(ws) / f"h3-{k}.begun", pathlib.Path(ws) / f"h3-{k}.done"
+    begun5, done5, frozen5 = (pathlib.Path(ws) / f"h5-{k}.{x}" for x in ("begun", "done", "pid"))
+    nap = f"python3 -c 'import time; time.sleep({cmd_s})'"
     for x in [*dst["accounts"].values(), "__default__"]: usage(x, 8, 8)
     B().call("usage.refresh"); on.write_text("1"); pid0 = {}
     quiet = {"match": SUGGEST, "text": "run the tests now"}
-    rest = [quiet, {"match": f"cmd-{k}", "cmd": f"touch {begun} && python3 -c 'import time; time.sleep({cmd_s})' && touch {done}"},
+    rest = [quiet, {"match": f"cmd-{k}", "cmd": f"touch {begun} && {nap} && touch {done}"},
+            {"match": f"under-{k}", "cmd": f"touch {begun5} && {nap} && touch {done5}; kill -CONT $(cat {frozen5})"},
             {"match": f"ask-{k}", "ask": ASK}]
     try:
         rules(rest); off = stub_off()
@@ -394,11 +402,12 @@ def s9():
             r = ext("cli_open_agent", {"agent": "claude", "name": n, "task": f"{tok(n)} start: reply with the word ready.", "workspace_path": ws})
             say("open", n, json.dumps(r, ensure_ascii=False)[:200]); time.sleep(3)
         if not first_turns(H, off):
-            t0, boff = begin(); finish("s9", t0, [], boff, "h1～h4 沒有全部完成第一個回合，情境沒有跑到"); return
+            t0, boff = begin(); finish("s9", t0, [], boff, "h1～h5 沒有全部完成第一個回合，情境沒有跑到"); return
         rules([quiet, {"match": f"hang-{k}", "sleep": 3600, "text": "too late"}] + rest[1:])
         send("h3", f"{tok('h3')} cmd-{k}: run the long command"); send("h4", f"{tok('h4')} ask-{k}: ask me before going on")
+        send("h5", f"{tok('h5')} under-{k}: run the long command")
         parked = wait_for(lambda: (lambda u: u.get("awaitingPrompt") or u.get("awaitingKind"))(status("h4").get("ui") or {}), 90, 3)
-        running = wait_for(begun.exists, 90, 2)
+        running = wait_for(lambda: begun.exists() and begun5.exists(), 90, 2)
         send("h1", f"{tok('h1')} hang-{k}: keep working on the task")
         asked = wait_for(lambda: any(f"hang-{k}" in last_user(t) for _, t in stub_reqs(off)), 90, 2)
         time.sleep(20)  # well into the turn, its spinner has moved
@@ -406,11 +415,12 @@ def s9():
         pid0 = {n: cli_pid_of(p) for n, p in ids0.items()}; acct0 = {n: acct_of(status(n)) for n in H}
         say("s9 start", json.dumps({"parked": bool(parked), "command": bool(running), "asked": bool(asked), "pids": pid0, "accounts": acct0}))
         if not (parked and running and asked and all(pid0.get(n) for n in H)):
-            t0, boff = begin(); finish("s9", t0, [], boff, f"四格沒有擺好：選單={bool(parked)}、指令={bool(running)}、h1 送出={bool(asked)}、PID={pid0}"); return
+            t0, boff = begin(); finish("s9", t0, [], boff, f"五格沒有擺好：選單={bool(parked)}、指令={bool(running)}、h1 送出={bool(asked)}、PID={pid0}"); return
         rules(rest)  # the reopened h1 must get an answer, not the same silence
+        frozen5.write_text(str(pid0["h5"])); os.kill(pid0["h5"], signal.SIGSTOP)
         os.kill(pid0["h1"], signal.SIGSTOP); t0, boff = begin(); say("frozen h1", pid0["h1"])
         stuck, last_mark, watched, reopened, h1_pids = {}, {}, {n: 0.0 for n in H}, {}, []
-        back = None; h1_text = ""; h3_done_s = None; prev = t0; reopen_s = None; end_at = None
+        back = None; h1_text = ""; h3_done_s = None; h5_done_s = None; guard = None; prev = t0; reopen_s = None; end_at = None
         while True:
             time.sleep(10); now = time.time(); el = now - t0; recs = pane_recs()
             try: marks = stuck_marks()
@@ -431,7 +441,12 @@ def s9():
                 hit = next(((a, t) for a, t in stub_reqs(dst["watch_off"]) if a > t0 and tok("h1") in t and SUGGEST not in t), None)
                 if hit: back, h1_text = round(hit[0] - t0, 1), hit[1]; say("back h1", back, "s")
             if h3_done_s is None and done.exists(): h3_done_s = round(el, 1); say("h3's command ended", h3_done_s, "s")
-            ready = el >= DV.KEEP_WATCH_S and h3_done_s is not None and back is not None
+            if h5_done_s is None and done5.exists(): h5_done_s = round(el, 1); say("h5's command ended", h5_done_s, "s")
+            if guard is None and h5_done_s is None and "h5" in stuck and el - stuck["h5"] >= 120:
+                pr = B().call("pane.reclaim_probe", pane_id=ids0["h5"]).get("payload") or {}
+                seen = {x: pr.get(x) for x in ("work_count", "cpu_quiet", "output_idle_s")}; say("h5 probe", json.dumps(seen))
+                if (pr.get("work_count") or 0) > 0 and pr.get("cpu_quiet") is True and (pr.get("output_idle_s") or 0) >= DV.QUIET_S: guard = round(el, 1)
+            ready = el >= DV.KEEP_WATCH_S and h3_done_s is not None and h5_done_s is not None and back is not None
             if end_at is None and (ready or el > DV.HUNG_LIMIT_S): end_at = now + 60  # a minute more: a second reopen, the mark going away
             if end_at and now >= end_at: break
         shot("s9-end", ws); recs = pane_recs(); panes = []
@@ -440,7 +455,7 @@ def s9():
             panes.append({"pane": n, "missing": n not in recs, "alive": bool(st.get("ok")), "state": ui.get("status") or ("ok" if st.get("ok") else "unreachable"),
                           "account": a, "want_account": acct0[n], "account_ok": a == acct0[n], "stuck_s": stuck.get(n), "watched_s": round(watched[n]),
                           "last_activity": (st.get("last_activity") or {}).get("type"), "awaiting": bool(ui.get("awaitingPrompt") or ui.get("awaitingKind"))})
-        o1, o2, o3, o4 = panes
+        o1, o2, o3, o4, o5 = panes
         s0, s1_ = recs0["h1"].get("session_id"), (recs.get("h1") or {}).get("session_id")
         o1.update(rule="hung", role="CLI 真的卡死", reopen_s=reopen_s, reopens=len(h1_pids), back_s=back, old_alive=alive(pid0["h1"]),
                   same_session=bool(s0) and s0 == s1_, history_ok=f"hang-{k}" in h1_text, stuck_at_end=last_mark.get("h1", False),
@@ -449,14 +464,18 @@ def s9():
             o.update(rule="kept", role=role, reopened=o["pane"] in reopened, note=f"看了 {o['watched_s']} 秒，沒有重開也沒有標成卡住")
         o3["problem"] = None if h3_done_s is not None and o3["last_activity"] == "turn_complete" else "指令沒有跑完，或跑完後回合沒有結束"
         o4["problem"] = None if o4["awaiting"] else "確認選單不見了"
+        o5.update(rule="kept", role="畫面不動、底下有指令在跑", mark_ok=True, reopened="h5" in reopened, guard_s=guard, done_s=h5_done_s,
+                  note=f"沒有重開；{stuck.get('h5')} 秒標成卡住；{guard} 秒確認只剩「底下有程序」這道保護在擋；{h5_done_s} 秒指令跑完後恢復正常")
+        o5["problem"] = DV.held_up(guard, stuck.get("h5"), h5_done_s, o5["last_activity"] == "turn_complete", last_mark.get("h5", False))
         grey = any(tok("h2") in t and SUGGEST in t for _, t in stub_reqs(off))
         o2["note"] += "，灰字建議有出現" if grey else "，灰字建議沒有出現"
         bad = any(DV.pane(o)[0] == DV.FAIL for o in panes)
         finish("s9", t0, panes, boff, None if grey or bad else "Claude Code 沒有產生灰字建議，做完放著的格沒有驗到那個情況",
-               note=f"h1 的 CLI 以 SIGSTOP 暫停；h3 的指令跑 {cmd_s} 秒；秒數都從 h1 暫停起算")
+               note=f"h1、h5 的 CLI 以 SIGSTOP 暫停；h3、h5 的指令跑 {cmd_s} 秒；秒數都從 h1 暫停起算")
     finally:
         on.unlink(missing_ok=True); RULES.unlink(missing_ok=True)
-        if pid0.get("h1") and cli_pid_of(ids0["h1"]) == pid0["h1"]: os.kill(pid0["h1"], signal.SIGCONT)
+        for n in ("h1", "h5"):
+            if pid0.get(n) and cli_pid_of(ids0[n]) == pid0[n]: os.kill(pid0[n], signal.SIGCONT)
         for n in H: ext("cli_close_agent", {"target": f"wm/{n}", "workspace_path": ws})
 
 # ---- S7: first install to the first usable pane (measure only) ----

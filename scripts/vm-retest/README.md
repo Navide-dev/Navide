@@ -351,7 +351,7 @@ throwaway macOS clone (`navide-drill-macos`, cloned from `MACOS_BASE` and delete
 | S5 crash | `kill -9` each pane's CLI, by the pid `drillclaude.sh` recorded for it |
 | S6 default | `cli_profiles.set_default` back to Default |
 | S8 waiting pane | d1 parks on an `AskUserQuestion` menu (stub rule `ask`) while d2..d4 hit the limit. They must move and come back within the limit. Once d1 is answered (`cli_answer_prompt`), it must move to the same account and come back, timed from the answer. Runs last, because automatic switches are 10 minutes apart |
-| S9 hung pane | four panes of its own, about 28 min. h1's CLI is frozen mid-turn (SIGSTOP on its recorded pid): it must be marked as stuck, reopened once on the same conversation and account, and answer within 30 min. h2 finished its turn (with Claude Code's grey suggestion on), h3 runs a command that prints nothing, h4 waits on a menu: none may be reopened or marked as stuck |
+| S9 hung pane | five panes of its own, about 30 min. h1's CLI is frozen mid-turn (SIGSTOP on its recorded pid): it must be marked as stuck, reopened once on the same conversation and account, and answer within 30 min. h2 finished its turn (with Claude Code's grey suggestion on), h3 runs a command that prints nothing, h4 waits on a menu: none may be reopened or marked as stuck. h5's CLI is frozen like h1's while a command it started still runs: it must not be reopened, and must finish its turn once the command ends |
 | S7 first run | dmg copy, mount, copy to Applications, Gatekeeper, first launch, every wizard step, first pane until its first turn ends. Steps a person has to do and ssh cannot (the Gatekeeper prompt, installing and signing in to the CLI) are listed, not timed |
 
 - **No real account and no real quota.** `guest/drillclaude.sh` replaces `~/.local/bin/claude` in the clone (the real
@@ -374,8 +374,11 @@ throwaway macOS clone (`navide-drill-macos`, cloned from `MACOS_BASE` and delete
   `drill-scorecard.py` and `macos-drill.sh` then exit 1. The result of each scenario is printed at the end.
 - **Clean-up.** Once the clone exists, `macos-drill.sh` collects the evidence, shuts the guest down and deletes
   `navide-drill-macos` however the round ends. `DRILL_DEADLINE=09:45` stops the drill at that time and cleans up.
-- **What S9 does not cover.** Claude Code keeps its elapsed time moving while h3's command runs, so h3 shows what a user
-  sees, not the process-tree guard on its own (unit tests cover that one).
+- **h3 and h5.** Claude Code keeps its elapsed time moving while h3's command runs, so h3 shows what a user sees. h5's
+  screen is dead still and nothing uses CPU, so only the process-tree guard holds it back; the drill reads
+  `pane.reclaim_probe` to prove that. h5 does get the stuck mark, which is about silence alone.
+- **Not an install check.** The dmg is copied in without a quarantine attribute, so opening it proves nothing about how
+  a downloaded build installs.
 
 ## Results: PASS, FAIL, SKIP
 
