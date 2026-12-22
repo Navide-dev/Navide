@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isTurnInFlight } from '../agentMessaging'
-import { PANE_STUCK_AFTER_MS, paneStuckSince, turnOpen } from '../paneStuck'
+import { PANE_STUCK_AFTER_MS, paneStuckSince, turnOpen, TURN_FIRST_SIGNS_MS } from '../paneStuck'
 
 const MIN = 60_000
 const NOW = 100 * MIN
@@ -50,6 +50,35 @@ describe('a hung turn can be flagged at all', () => {
     const turnInFlight = turnOpen({ trustsTurnEnd: true, lastActiveAt, lastTurnEndAt })
     expect(paneStuckSince({ turnInFlight, lastLogActivityAt: lastActiveAt, lastOutputAt: NOW - 21 * MIN, now: NOW }))
       .toBe(NOW - 21 * MIN)
+  })
+})
+
+// 12-22: Claude Code's prompt suggestion fires SubagentStop after the Stop of a
+// finished turn. One late event must not make a finished pane read as stuck.
+describe('a finished pane is not stuck, however long it stays quiet', () => {
+  const lastTurnEndAt = NOW - 25 * MIN
+  const strayAt = lastTurnEndAt + 1_000
+  const stuck = (t: { lastActiveAt: number; turnStartedAt: number; lastOutputAt: number; lastTurnEndAt?: number }): number | null =>
+    paneStuckSince({
+      turnInFlight: turnOpen({ trustsTurnEnd: true, lastTurnEndAt, ...t }),
+      lastLogActivityAt: t.lastActiveAt, lastOutputAt: t.lastOutputAt, now: NOW,
+    })
+
+  it('ignores one activity after the turn end with nothing after it', () => {
+    expect(stuck({ lastActiveAt: strayAt, turnStartedAt: strayAt, lastOutputAt: lastTurnEndAt })).toBeNull()
+    // The suggestion itself is painted right after.
+    expect(stuck({ lastActiveAt: strayAt, turnStartedAt: strayAt, lastOutputAt: strayAt + 500 })).toBeNull()
+  })
+
+  it('ignores it after a window reload too, which keeps no turn end', () => {
+    expect(stuck({ lastActiveAt: strayAt, turnStartedAt: strayAt, lastOutputAt: strayAt, lastTurnEndAt: 0 })).toBeNull()
+  })
+
+  it('still flags a turn that worked and then went quiet', () => {
+    // Its log moved on, or only its screen did (one prompt, then a spinner).
+    const quietAt = strayAt + TURN_FIRST_SIGNS_MS + 1
+    expect(stuck({ lastActiveAt: quietAt, turnStartedAt: strayAt, lastOutputAt: strayAt })).toBe(quietAt)
+    expect(stuck({ lastActiveAt: strayAt, turnStartedAt: strayAt, lastOutputAt: quietAt })).toBe(quietAt)
   })
 })
 

@@ -5413,7 +5413,10 @@ function pollStuckPanes(): void {
           // before one could read as stuck.
           turnInFlight: turnOpen({
             trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey),
-            lastActiveAt: lastActive,
+            // Without subagent stops: one can follow the end of a finished turn.
+            lastActiveAt: paneLastWorkingAt.get(pane.id) ?? lastActive,
+            turnStartedAt: paneTurnStartedAt.get(pane.id) ?? 0,
+            lastOutputAt: Number(ref?.lastActivityAt ?? 0),
             lastTurnEndAt: Math.max(paneTurnCompleteAt.get(pane.id) ?? 0, paneTurnInterruptedAt.get(pane.id) ?? 0),
           }),
           lastLogActivityAt: lastActive,

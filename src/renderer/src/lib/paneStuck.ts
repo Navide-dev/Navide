@@ -1,6 +1,10 @@
 /** How long a turn in flight may show no sign of life before it is flagged. */
 export const PANE_STUCK_AFTER_MS = 20 * 60_000
 
+/** A turn that showed nothing past this long after its first activity is no
+ *  turn: a CLI at work keeps its log or its spinner moving. */
+export const TURN_FIRST_SIGNS_MS = 10_000
+
 export interface PaneStuckInput {
   /** The pane's turn has started and not ended (see turnOpen). */
   turnInFlight: boolean
@@ -39,7 +43,22 @@ export function paneStuckSince(input: PaneStuckInput): number | null {
  * what paneStuckSince measures. A CLI whose turn end is only inferred from
  * silence (VENDORS_WITHOUT_TURN_END) has no record to stay open, so it is
  * never in a turn by this reading.
+ *
+ * One event can also land after a finished turn's end with no turn behind it:
+ * Claude Code writes its grey prompt suggestion with an agent of its own,
+ * whose SubagentStop follows Stop (12-22). Nothing ends such a "turn", so a
+ * finished pane would read as stuck 20 minutes later. The turn counts as open
+ * only once its log or its screen moved on from the first activity.
  */
-export function turnOpen(t: { trustsTurnEnd: boolean; lastActiveAt: number; lastTurnEndAt: number }): boolean {
-  return t.trustsTurnEnd && t.lastActiveAt > t.lastTurnEndAt
+export function turnOpen(t: {
+  trustsTurnEnd: boolean
+  lastActiveAt: number
+  lastTurnEndAt: number
+  /** The turn's first activity (0 = unknown, not checked). */
+  turnStartedAt?: number
+  lastOutputAt?: number
+}): boolean {
+  if (!t.trustsTurnEnd || t.lastActiveAt <= t.lastTurnEndAt) return false
+  const startedAt = t.turnStartedAt ?? 0
+  return startedAt <= 0 || Math.max(t.lastActiveAt, t.lastOutputAt ?? 0) - startedAt > TURN_FIRST_SIGNS_MS
 }

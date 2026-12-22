@@ -30,6 +30,14 @@ describe('App.vue — stuck panes are flagged and recorded', () => {
     expect(body).toMatch(/lastTurnEndAt: Math\.max\(paneTurnCompleteAt\.get\(pane\.id\) \?\? 0, paneTurnInterruptedAt\.get\(pane\.id\) \?\? 0\)/)
   })
 
+  it('lets no subagent stop, nor one activity with nothing after it, open a turn', () => {
+    // paneLastWorkingAt is stamped by everything but a subagent stop.
+    expect(app).toContain("if (activityMeansWorking(ev.detail ?? '')) paneLastWorkingAt.set(ev.pane_id, Date.now())")
+    expect(body).toContain('lastActiveAt: paneLastWorkingAt.get(pane.id) ?? lastActive,')
+    expect(body).toContain('turnStartedAt: paneTurnStartedAt.get(pane.id) ?? 0,')
+    expect(body.split('lastOutputAt: Number(ref?.lastActivityAt ?? 0),').length - 1).toBe(2)
+  })
+
   it('hands the rescue the CPU, typing and failure readings that hold a reopen back', () => {
     const at = app.indexOf('function paneRescueInput(')
     const input = app.slice(at, app.indexOf('\n}\n', at))
