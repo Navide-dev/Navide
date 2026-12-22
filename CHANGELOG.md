@@ -2,6 +2,12 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Navide plugin developers: the public packages are now `plugin-packages-1.0.5`, which makes public what Navide 0.2.59 runs (plugin API 1.6.0): the `agentConfirm` permission, the **Group chats** permission (`groupChat`), the instruction's origin on an agent tool call, and `aiCli.openAgents`. The Developer page's command, the guides, the examples, the bundled `plugin-authoring` skill and the Navide Marketplace website's commands name 1.0.5 and its SHA-256 sums. The Python SDK stays at 1.0.0.
+
 ## [0.2.59] — 2026-12-22
 
 ### Added
