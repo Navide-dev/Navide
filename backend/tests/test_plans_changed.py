@@ -110,6 +110,7 @@ def test_atomic_replace_dest_path_counts_as_plan_event(tmp_path: Path) -> None:
     assert plans_hits == [str(tmp_path)]
 
 
+@pytest.mark.serial
 @pytest.mark.asyncio
 async def test_watcher_plan_write_fires_plans_sink_debounced(tmp_path: Path, arming_delay: float) -> None:
     git_fired: list[str] = []
