@@ -26,6 +26,8 @@ def rejudge(row):
         st, why = V.pane(p, row.get("limit", V.LIMIT_S))
         panes.append({**p, "status": st, "reason": why})
     st, why, slow = V.scenario(panes, row.get("precondition"), row.get("limit", V.LIMIT_S))
+    if row.get("fail") and not row.get("precondition"):
+        st, why = V.FAIL, row["fail"]
     if row.get("driver_error"):
         st, why = V.FAIL, row.get("reason", "driver error")
     return {**row, "panes": panes, "status": st, "reason": why, "slowest_s": slow}
@@ -65,7 +67,7 @@ def failed_detail(r):
             continue
         out.append(f"{label(p)}：{p['reason']}" + (f"（{p['note']}）" if p.get("note") else ""))
         out += [f"  {V.redact(l)}" for l in p.get("log", [])]
-    if r["status"] in (V.SKIP, V.MISSING) or (r["status"] == V.FAIL and not r.get("panes")):
+    if r["status"] in (V.SKIP, V.MISSING) or r.get("fail") or (r["status"] == V.FAIL and not r.get("panes")):
         out.append(r.get("reason", ""))
     return out
 

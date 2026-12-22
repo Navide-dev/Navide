@@ -31,6 +31,10 @@ class Pane(unittest.TestCase):
     def test_missing_record_fails(self):
         self.assertEqual(V.pane(ob(missing=True))[0], V.FAIL)
 
+    def test_a_turn_that_ended_in_login_expired_is_not_back(self):
+        self.assertEqual(V.pane(ob(login_errors=1))[0], V.FAIL)
+        self.assertEqual(V.pane(ob(login_errors=0))[0], V.PASS)
+
 
 class Scenario(unittest.TestCase):
     def judged(self, *obs):

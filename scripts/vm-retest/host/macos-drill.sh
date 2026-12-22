@@ -20,7 +20,7 @@ MACOS_VM="${MACOS_VM:-navide-drill-macos}"; export MACOS_VM
 case "$MACOS_VM" in navide-drill-*) ;; *) die "MACOS_VM must be a navide-drill-* clone, got $MACOS_VM" ;; esac
 A="${1:-}"; out="${2:-}"; [ -d "$A" ] && [ -n "$out" ] || die "usage: macos-drill.sh <artifact dir> <local out dir>"
 dmg=("$A"/*.dmg); [ -f "${dmg[0]}" ] || die "need one .dmg in $A"; b="$(basename "${dmg[0]}")"
-OFFLINE_HOSTS="api.anthropic.com platform.claude.com console.anthropic.com claude.ai claude.com downloads.claude.ai statsig.anthropic.com mcp-proxy.anthropic.com http-intake.logs.us5.datadoghq.com"
+OFFLINE_HOSTS="api.anthropic.com platform.claude.com console.anthropic.com claude.ai claude.com downloads.claude.ai statsig.anthropic.com mcp-proxy.anthropic.com http-intake.logs.us5.datadoghq.com browser-intake-us5-datadoghq.com bridge.claudeusercontent.com code.claude.com server.navide.dev"
 deadline=0
 if [ -n "${DRILL_DEADLINE:-}" ]; then
   deadline="$(date -j -f '%Y-%m-%d %H:%M' "$(date +%Y-%m-%d) $DRILL_DEADLINE" +%s)" || die "DRILL_DEADLINE must be HH:MM"
@@ -56,7 +56,7 @@ for _ in $(seq 1 60); do "$HERE/gsh.sh" macos true 2>/dev/null && break; sleep 5
 "$HERE/gsh.sh" macos 'mkdir -p ~/wh' || die "guest ssh not up"
 "$HERE/gcp.sh" macos put "$GUEST_DIR"/*.* || die "copying the scripts failed"
 
-# The guest must not reach the real login and quota services: since 0.2.60 the app asks for quota through a real Claude
+# The guest must not reach the real login and quota services, nor Navide's own server: since 0.2.60 the app asks for quota through a real Claude
 # Code on the account's own login, and a fake login that the real service refuses is emptied by the CLI. Blocked by name
 # in the guest's /etc/hosts, then checked from inside; nothing is installed until every name fails.
 step offline
@@ -65,7 +65,8 @@ step offline
   sudo -n dscacheutil -flushcache; sleep 3; bad=0
   for n in \$names; do c=\$(curl -s -o /dev/null -m 8 -w '%{http_code}' https://\$n/); rc=\$?
     echo \"  \$n curl rc=\$rc http=\$c\"; [ \$rc != 0 ] && [ \"\$c\" = 000 ] || bad=1; done
-  [ \$bad = 0 ] && echo 'offline: every name above is out of reach'" || die "the guest can still reach a real login or quota service"
+  [ \$bad = 0 ] && echo 'offline: every name above is out of reach' || exit 1
+  (nohup sudo -n tcpdump -i en0 -n -l port 53 > dns.txt 2> dns.err < /dev/null &)" || die "the guest can still reach a real login or quota service"
 
 # S7, install half: each step as a person would do it (download = the copy into the guest), timed in seconds.
 step install
@@ -123,7 +124,7 @@ finish_round() {  # EXIT trap: evidence, report card, shut down, delete the clon
       [ "$(clone_state)" = running ] || break
       "$HERE/gsh.sh" macos 'd=~/Library/"Application Support"/agent-team
         cp "$d/logs/backend.log" backend.log 2>/dev/null; cp "$d/pane-rescue.jsonl" pane-rescue.jsonl 2>/dev/null
-        tar czf evidence.tgz macup.out drill-*.out drill.jsonl drill.json drill-logs firstrun-host.json results.jsonl stub.log clipids.jsonl backend.log pane-rescue.jsonl shots 2>/dev/null; ls -la evidence.tgz' \
+        tar czf evidence.tgz macup.out drill-*.out drill.jsonl drill.json drill-logs firstrun-host.json results.jsonl stub.log clipids.jsonl backend.log pane-rescue.jsonl dns.txt shots 2>/dev/null; ls -la evidence.tgz' \
         && "$HERE/gcp.sh" macos get evidence.tgz "$out" && break
       [ "$i" = 3 ] || sleep 40
     done

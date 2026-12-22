@@ -46,7 +46,7 @@ def save(): SF.write_text(json.dumps(dst, indent=1))
 STUB = ROOT / "stub.log"; RULES = ROOT / "stub.log.rules.json"; CLIPIDS = ROOT / "clipids.jsonl"
 LIMIT_LINE = "You've hit your session limit · resets 4:30am (Asia/Taipei)"
 TITLES = {"s1": "額度用完自動換號", "s2": "手動換帳號", "s3a": "重開 App（訊息剛送進分格）", "s3b": "重開 App（回合中途）", "s4": "API 沒有回應 90 秒", "s5": "CLI 程序當掉",
-          "s6": "原始登入（Default）切換", "s8": "換號時有 1 格停在等確認", "s9": "卡死的格自動重開、其他安靜的格不動", "S7": "新使用者首次安裝到第一個能用的分格"}
+          "s6": "原始登入（Default）切換", "s8": "換號時有 1 格停在等確認", "s9": "卡死的格自動重開、其他安靜的格不動", "s10": "換回正常帳號後，不會被舊的登入過期文字誤報", "S7": "新使用者首次安裝到第一個能用的分格"}
 
 def tok(n): return f"DRILL-{n}"
 def ext(tool, args):
@@ -137,11 +137,26 @@ def watch(t0, after, want=None, limit=LIMIT, auto_wait=AUTO_WAIT, names=None, tu
         o["probed"] = n in probed
     return list(obs.values())
 
-def finish(key, t0, panes, boff, precondition=None, note=""):
+def login_errors(t0):
+    """{pane: how many times Claude Code answered it with a dead-login error since t0}, from the conversations."""
+    out = {}; since = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t0))
+    for f in (HOME / ".claude/projects").glob("*/*.jsonl"):
+        pane = None
+        for l in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = re.search(r"DRILL-([dh]\d+)", l) if pane is None else None; pane = m.group(1) if m else pane
+            if not re.search(r"please run\s+/login", l, re.I): continue
+            try: d = json.loads(l)
+            except ValueError: continue
+            if pane and d.get("type") == "assistant" and str(d.get("timestamp", "")) >= since: out[pane] = out.get(pane, 0) + 1
+    return out
+
+def finish(key, t0, panes, boff, precondition=None, note="", fail=None):
     """Judge, attach log excerpts for failed panes (full text in drill-logs/), write the drill.jsonl row."""
+    dead = login_errors(t0)
     for p in panes:
-        p["status"], p["reason"] = DV.pane(p)
+        p["login_errors"] = dead.get(p["pane"], 0); p["status"], p["reason"] = DV.pane(p)
     st, why, slow = DV.scenario(panes, precondition)
+    if fail and not precondition: st, why = DV.FAIL, fail
     logs = ROOT / "drill-logs"; logs.mkdir(exist_ok=True); bl = blog_since(boff)
     (logs / f"{key}-backend.log").write_text("\n".join(DV.redact(l) for l in bl), "utf-8")
     for p in panes:
@@ -151,7 +166,7 @@ def finish(key, t0, panes, boff, precondition=None, note=""):
         (logs / f"{key}-{p['pane']}.txt").write_text(DV.redact(tail), "utf-8")
         p["log"] = DV.excerpt(bl + tail.splitlines(), 5, p["pane"])
     row = {"scenario": key.upper(), "title": TITLES[key], "status": st, "reason": why, "slowest_s": slow, "panes": panes,
-           "precondition": precondition, "note": note, "limit": LIMIT, "t0": t0, "at": time.strftime("%H:%M:%S")}
+           "precondition": precondition, "fail": fail, "note": note, "limit": LIMIT, "t0": t0, "at": time.strftime("%H:%M:%S")}
     with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
     rec(f"{key.upper()} {TITLES[key]}", None if st == DV.SKIP else st == DV.PASS, json.dumps([(p["pane"], p["status"], p.get("back_s")) for p in panes]), why)
     RULES.unlink(missing_ok=True)
@@ -369,6 +384,27 @@ def s8():
         w.update(o); w["switch_after_answer_s"] = round(t_sw - t_ans, 1) if moved else None
     finish("s8", t0, panes + [w], boff, note=f"{waiter} 停在確認選單時其他格用完額度；{waiter} 的接回秒數從回答確認起算")
 
+def s10():
+    """VM-C's login is dead, every pane prints Claude Code's dead-login error on it, then all go back to Default, whose
+    login is fine. The old text is still in the conversations: nobody may be told that Default's sign-in has expired."""
+    ids = dst["accounts"]; dead = cred(); dead["claudeAiOauth"].update(accessToken="", refreshToken=""); KC_JOBS.clear()
+    write_account_dir(ids["C"], dead, acct("drill-c@example.invalid", "Drill C")); seed_keychain()
+    gap_since_switch(); t_c = time.time(); boff_c = blog_off(); set_default(ids["C"]); time.sleep(10); k = secrets.token_hex(3)
+    for n in NAMES: send(n, f"{tok(n)} dead-{k}: continue the task")
+    printed = wait_for(lambda: (lambda d: d if all(n in d for n in NAMES) else None)(login_errors(t_c)), 90, 3)
+    say("login errors on VM-C", login_errors(t_c)); shot("s10-on-c", ws); notices_c = [l for l in blog_since(boff_c) if "sign-in of CLI account" in l]
+    if not printed:
+        t0, boff = begin(); finish("s10", t0, [], boff, f"四格沒有都印出登入過期：{login_errors(t_c)}"); return
+    gap_since_switch(); t0, boff = begin(); set_default(None); panes = watch(t0, {}, want="__default__")
+    for n in NAMES: send(n, f"{tok(n)} after-{k}: reply ok"); time.sleep(20)
+    time.sleep(40); shot("s10-end", ws)
+    told = [l for l in blog_since(boff) if "sign-in of CLI account" in l]; wrong = [l for l in told if "VM-C" not in l]
+    st = {n: status(n) for n in NAMES}; (ROOT / "drill-logs").mkdir(exist_ok=True)
+    (ROOT / "drill-logs/s10-status.json").write_text(DV.redact(json.dumps({"on_c": notices_c, "back_on_default": told, "status": st}, ensure_ascii=False, indent=1)), "utf-8")
+    for l in notices_c + told: say("notice", l[:220])
+    finish("s10", t0, panes, boff, note=f"換回後通知 {len(told)} 行，其中說到正常帳號 {len(wrong)} 行",
+           fail=f"正常帳號被通知登入過期（{len(wrong)} 行）" if wrong else None)
+
 def pane_recs():
     return {(r.get("custom_name") or r.get("auto_name")): r for r in records() if r.get("spawn_status") != "removed"}
 def alive(pid):
@@ -522,7 +558,7 @@ def firstrun():
     with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
     rec("S7 first install to the first usable pane", None if st == DV.SKIP else st == DV.PASS, json.dumps(steps, ensure_ascii=False)[:800], why)
 
-PH = {"firstrun": firstrun, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s1": s1, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
+PH = {"firstrun": firstrun, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s10": s10, "s1": s1, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
 order = ["setup", "s9", "s1", "s2", "s3a", "s3b", "s4", "s5", "s6", "s8"] if phase == "all" else phase.split(",")
 if "," in phase: phase = "all"  # a chosen list still ends with drill-all.done
 # The host polls for drill-<phase>.done, so it is written however the run ends.

@@ -28,6 +28,8 @@ def pane(ob, limit=LIMIT_S):
         return (hung if ob["rule"] == "hung" else kept)(ob)
     if ob.get("account_ok") is False:
         return FAIL, f"帳號不對：{ob.get('account')}（應為 {ob.get('want_account')}）"
+    if ob.get("login_errors"):  # the turn ended, in "Login expired": finished, but not back
+        return FAIL, f"回答是「登入過期」（{ob['login_errors']} 次），沒有真的接回"
     s = ob.get("back_s")
     if s is None:
         return FAIL, f"{limit} 秒內沒有再送出請求"
