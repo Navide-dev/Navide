@@ -296,7 +296,7 @@ def test_failed_attempts_leave_no_address_in_the_registrys_memory(client, key, a
         headers={"x-forwarded-for": address},
     )
     rejected(resp, "ASSERTION_INVALID")
-    assert len(limiter._hits) == 1
+    assert len(limiter._own) == 1
     assert address not in repr(vars(limiter))
 
 

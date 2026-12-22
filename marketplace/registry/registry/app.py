@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import tempfile
 import time
@@ -129,6 +131,25 @@ class RegistryState:
 
 
 GRANDFATHER_SWEEP_SECONDS = 600
+LIMITER_SWEEP_SECONDS = 60
+
+
+@contextlib.asynccontextmanager
+async def _limiter_sweep(app: FastAPI) -> AsyncIterator[None]:
+    """While the app runs, drop expired rate-limit entries once a minute."""
+
+    async def sweep() -> None:
+        while True:
+            await asyncio.sleep(LIMITER_SWEEP_SECONDS)
+            state = app.state.registry
+            for limiter in (state.rating_limiter, state.report_limiter, state.cloud_exchange_limiter):
+                await run_in_threadpool(limiter.forget_expired, time.time())
+
+    task = asyncio.create_task(sweep())
+    try:
+        yield
+    finally:
+        task.cancel()
 
 
 def sweep_grandfather(state: RegistryState) -> None:
@@ -225,6 +246,7 @@ def create_app(
         title="Navide Registry API",
         version="0.1.0",
         root_path=settings.root_path,
+        lifespan=_limiter_sweep,
     )
     app.state.registry = state
     # Innermost: sees the router's scope (access_log.py).
