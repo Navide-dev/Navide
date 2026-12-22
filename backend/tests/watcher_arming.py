@@ -6,6 +6,10 @@ records changes only from that first call on. On a loaded runner that thread
 can start well after `watch()` returns, so a write made straight away is never
 reported. Tests therefore arm the watcher (write probes until one is seen)
 before the writes they assert on, and wait on conditions, not fixed sleeps.
+
+Every test that waits on real file-system events is marked `serial`: beside
+parallel workers a busy fseventsd delays or drops events, so they run in the
+serial pass after the -n pass.
 """
 
 from __future__ import annotations

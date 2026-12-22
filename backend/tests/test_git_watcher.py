@@ -112,6 +112,7 @@ def test_git_internal_churn_is_ignored(tmp_path: Path) -> None:
         assert h._is_relevant(str(tmp_path / churn)) is False, churn
 
 
+@pytest.mark.serial
 @pytest.mark.asyncio
 async def test_on_change_fires_debounced_on_file_write(tmp_path: Path, arming_delay: float) -> None:
     fired: list[tuple[str, set[str]]] = []
@@ -137,6 +138,7 @@ async def test_on_change_fires_debounced_on_file_write(tmp_path: Path, arming_de
         watcher.stop()
 
 
+@pytest.mark.serial
 @pytest.mark.asyncio
 async def test_noise_write_does_not_fire(tmp_path: Path, arming_delay: float) -> None:
     fired: list[set[str]] = []
@@ -380,6 +382,7 @@ def test_every_change_event_still_marks_the_workspace_dirty(tmp_path: Path, even
     assert len(dirty) == 1
 
 
+@pytest.mark.serial
 @pytest.mark.asyncio
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="inotify reports reads")
 async def test_reading_files_in_the_repo_fires_nothing_on_inotify(tmp_path: Path) -> None:
@@ -691,6 +694,7 @@ def test_dot_dirs_inside_a_repo_still_report(tmp_path: Path) -> None:
     assert repo._is_relevant(str(tmp_path / "proj" / "AppData" / "x")) is True
 
 
+@pytest.mark.serial
 @pytest.mark.asyncio
 async def test_home_dot_file_writes_fire_nothing_but_a_repo_gitignore_does(
     tmp_path: Path, arming_delay: float

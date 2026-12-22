@@ -20,7 +20,10 @@ import pytest
 
 from tests.fsevents_probe import require_prompt_fsevents
 
-pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="FSEvents is macOS-only")
+pytestmark = [
+    pytest.mark.skipif(sys.platform != "darwin", reason="FSEvents is macOS-only"),
+    pytest.mark.serial,
+]
 
 
 def _churn(watched: Path, seen: list[str], ops: int, tag: str) -> None:
