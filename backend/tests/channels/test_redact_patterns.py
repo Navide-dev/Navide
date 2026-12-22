@@ -232,3 +232,21 @@ def test_guard_itself_still_masks_what_the_chat_path_keeps() -> None:
 
     assert guard_redact("pwd: /tmp/x") == "pwd: <redacted>"
     assert guard_redact("token=ok") == "token=<redacted>"
+
+
+def test_outgoing_reads_full_width_separators_as_half_width() -> None:
+    short = "hun" + "ter2"
+    for text, value in {
+        f"password：{short}": short, f"密碼 password：{short}": short, "token＝abc" + "def": "abc" + "def",
+        f"password ＝ {short}": short, f"Authorization：Basic {short}": short,
+    }.items():
+        assert redact.redact_outgoing(text) == text.replace(value, R), text
+
+
+def test_outgoing_keeps_full_width_prose_as_written() -> None:
+    for text in ["token：等使用者登入後再試", "password：已更新", "pwd：/tmp/x", "input_token：1200", "token＝ok",
+                 "結論：測試通過", "時間：13:20", "分支：fix/a，結束碼：rc＝0", "網址：https://example.com/a?b=1"]:
+        assert redact.redact_outgoing(text) == text, text
+    # Around a masked value, the full-width characters stay too.
+    value = "hun" + "ter2"
+    assert redact.redact_outgoing(f"結論：好。password：{value} 時間：13:20") == f"結論：好。password：{R} 時間：13:20"
