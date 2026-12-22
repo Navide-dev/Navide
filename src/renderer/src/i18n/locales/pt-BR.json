@@ -14573,6 +14573,11 @@
     "problem-wrong-account": "não está na conta atual",
     "problem-queue-stuck": "as mensagens na fila não entram"
   },
+  "networkRecovery": {
+    "setting": {
+      "auto": "Continuar automaticamente quando a rede voltar"
+    }
+  },
   "rescue": {
     "menu": {
       "open": "Verificação de painéis"

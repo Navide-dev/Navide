@@ -4010,6 +4010,15 @@ async def _start_log_watcher() -> None:
     except Exception as err:  # noqa: BLE001
         log.warning("stuck-child watch startup failed: %s", err)
 
+    # Network recovery: a pane whose CLI gave up on a dropped network is sent
+    # one message to continue once the network is back.
+    from . import network_recovery
+
+    try:
+        await network_recovery.startup()
+    except Exception as err:  # noqa: BLE001
+        log.warning("network recovery startup failed: %s", err)
+
     # Name a frozen backend the moment it freezes: a daemon thread logs the
     # loop thread's stack when the loop stops turning (issue #24), instead of
     # the freeze being reproducible only under sample(1).
@@ -4210,6 +4219,14 @@ async def _stop_telemetry() -> None:
     from . import telemetry
 
     await telemetry.get().stop()
+
+
+@app.on_event("shutdown")
+async def _stop_network_recovery() -> None:
+    # Registered before _stop_log_watcher so it stops before the PTYs go.
+    from . import network_recovery
+
+    await network_recovery.shutdown()
 
 
 @app.on_event("shutdown")

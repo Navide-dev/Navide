@@ -2184,6 +2184,14 @@ _EXTENSIONS = ExtensionsSpec(sources=(
 SPEC = VendorSpec(
     extensions=_EXTENSIONS,
     key="codex",
+    # Network recovery: the line printed once this CLI gave up on a dropped
+    # network. Initial patterns from the CLI's own strings; refine with live output.
+    network_error_patterns=(
+        # Final errors only; "Reconnecting..." is the CLI still retrying.
+        r"stream disconnected before completion",
+        r"exceeded retry limit",
+    ),
+    network_recovery="continue",
     # Built-in OpenAI API and ChatGPT service defaults (verified 2026-09-21):
     # https://learn.chatgpt.com/docs/config-file/config-sample
     # https://github.com/openai/codex/blob/main/codex-rs/model-provider-info/src/lib.rs

@@ -344,6 +344,13 @@ _EXTENSIONS = ExtensionsSpec(sources=(
 SPEC = VendorSpec(
     extensions=_EXTENSIONS,
     key="mcode",
+    # Network recovery: the line printed once this CLI gave up on a dropped
+    # network. Initial patterns from the CLI's own strings; refine with live output.
+    network_error_patterns=(
+        # Only a retry that ran out on a network cause.
+        r"(?i)Aborted after \d+ retry attempts.*(?:fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|socket hang up|network|connection)",
+    ),
+    network_recovery="continue",
     # Region/environment auth routing is known; service hosts are not verified.
     expected_hosts=(),
     # Relocation and legacy fallback verified against mcode 0.4.12 above.

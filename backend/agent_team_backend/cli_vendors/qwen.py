@@ -1076,6 +1076,13 @@ _EXTENSIONS = ExtensionsSpec(sources=(
 SPEC = VendorSpec(
     extensions=_EXTENSIONS,
     key="qwen",
+    # Network recovery: the line printed once this CLI gave up on a dropped
+    # network. Initial patterns from the CLI's own strings; refine with live output.
+    network_error_patterns=(
+        # Gemini CLI fork: "[API Error: ...]" with a network cause.
+        r"\[API Error: (?:fetch failed|.*(?:ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|socket hang up))",
+    ),
+    network_recovery="continue",
     # OpenAI-compatible/custom providers; quota hosts cover another interface.
     expected_hosts=(),
     data_dirs=_risk_data_dirs,

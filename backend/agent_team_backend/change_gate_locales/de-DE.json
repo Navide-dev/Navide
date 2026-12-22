@@ -1824,6 +1824,7 @@
    "agentTeam.resumeConcurrency": "Limit für gleichzeitiges Fortsetzen",
    "agentTeam.quotaResetResume": "Weitermachen, wenn das Kontingent zurück ist",
    "agentTeam.paneRescue.auto": "Angehaltene Bereiche automatisch zurückholen",
+   "agentTeam.networkRecovery.auto": "Automatisch weitermachen, wenn das Netzwerk zurück ist",
    "channels.share_open_notify": "Hinweise beim Öffnen von Freigabelinks",
    "quota_failover.policy": "Kontowechsel, wenn das Kontingent aufgebraucht ist",
    "agentTeam.loopFailoverResume": "Loop direkt nach dem Wechsel fortsetzen, wenn das Kontingent aufgebraucht ist",

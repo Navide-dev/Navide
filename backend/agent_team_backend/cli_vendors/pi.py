@@ -937,6 +937,13 @@ _EXTENSIONS = ExtensionsSpec(sources=(
 SPEC = VendorSpec(
     extensions=_EXTENSIONS,
     key="pi",
+    # Network recovery: the line printed once this CLI gave up on a dropped
+    # network. Initial patterns from the CLI's own strings; refine with live output.
+    network_error_patterns=(
+        # Only a retry that ran out on a network cause.
+        r"(?i)Retry failed after \d+ attempts:.*(?:fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|socket hang up|network|connection)",
+    ),
+    network_recovery="continue",
     # Open-ended provider/model config; OpenRouter quota is not a CLI host set.
     expected_hosts=(),
     data_dirs=_risk_data_dirs,

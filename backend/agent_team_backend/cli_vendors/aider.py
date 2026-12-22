@@ -688,6 +688,13 @@ def identity_from_secret(secret):
 
 SPEC = VendorSpec(
     key="aider",
+    # Network recovery: the line printed once this CLI gave up on a dropped
+    # network. Initial patterns from the CLI's own strings; refine with live output.
+    network_error_patterns=(
+        # litellm's error, printed before aider returns to its prompt.
+        r"APIConnectionError",
+    ),
+    network_recovery="continue",
     # Provider/model selection is open-ended; no verified default host set.
     expected_hosts=(),
     # History is a configurable workspace FILE, not a dedicated data root.

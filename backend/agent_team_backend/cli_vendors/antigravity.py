@@ -826,6 +826,13 @@ _EXTENSIONS = ExtensionsSpec(
 SPEC = VendorSpec(
     extensions=_EXTENSIONS,
     key="antigravity",
+    # Network recovery: the line printed once this CLI gave up on a dropped
+    # network. Live-tested on agy 1.6.1 (isolated HOME, a local Gemini
+    # endpoint, --print): with the stream cut, or no connection at all, it
+    # retried for 2-2.5 minutes, then printed this and stopped; an endpoint
+    # that came back within its retries had the turn picked up on its own.
+    network_error_patterns=(r"There was a network issue connecting to the server",),
+    network_recovery="continue",
     # Quota/OAuth constants above do not establish CLI service expectations.
     expected_hosts=(),
     # Conversation root from AntigravityLogReader; honor the pane HOME shim.

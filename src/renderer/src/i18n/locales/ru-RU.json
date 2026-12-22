@@ -14573,6 +14573,11 @@
     "problem-wrong-account": "не на текущем аккаунте",
     "problem-queue-stuck": "сообщения в очереди не проходят"
   },
+  "networkRecovery": {
+    "setting": {
+      "auto": "Автоматически продолжать, когда сеть вернётся"
+    }
+  },
   "rescue": {
     "menu": {
       "open": "Проверка панелей"

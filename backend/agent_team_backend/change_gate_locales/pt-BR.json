@@ -1824,6 +1824,7 @@
    "agentTeam.resumeConcurrency": "Limite de retomadas simultâneas",
    "agentTeam.quotaResetResume": "Continuar quando a cota voltar",
    "agentTeam.paneRescue.auto": "Trazer de volta painéis parados automaticamente",
+   "agentTeam.networkRecovery.auto": "Continuar automaticamente quando a rede voltar",
    "channels.share_open_notify": "Avisos de link de compartilhamento aberto",
    "quota_failover.policy": "Troca de conta quando a cota acaba",
    "agentTeam.loopFailoverResume": "Retomar um loop logo após a troca quando a cota acaba",

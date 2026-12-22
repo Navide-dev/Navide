@@ -14573,6 +14573,11 @@
     "problem-wrong-account": "沒有換到目前的帳號",
     "problem-queue-stuck": "排隊的訊息送不進去"
   },
+  "networkRecovery": {
+    "setting": {
+      "auto": "網路恢復後自動接續"
+    }
+  },
   "rescue": {
     "menu": {
       "open": "分格健檢"

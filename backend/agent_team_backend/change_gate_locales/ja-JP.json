@@ -1356,6 +1356,7 @@
    "agentTeam.resumeConcurrency": "同時に再開する数の上限",
    "agentTeam.quotaResetResume": "クォータが戻ったら続行",
    "agentTeam.paneRescue.auto": "停止したペインを自動で復帰",
+   "agentTeam.networkRecovery.auto": "ネットワーク復旧後に自動で続ける",
    "channels.share_open_notify": "共有リンクが開かれたときの通知",
    "quota_failover.policy": "利用枠を使い切ったときのアカウント切り替え",
    "agentTeam.loopFailoverResume": "ループ中に利用枠を使い切ったら、切り替え後すぐに再開する",

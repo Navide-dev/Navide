@@ -14573,6 +14573,11 @@
     "problem-wrong-account": "pas sur le compte actuel",
     "problem-queue-stuck": "les messages en attente ne passent pas"
   },
+  "networkRecovery": {
+    "setting": {
+      "auto": "Reprendre automatiquement quand le réseau revient"
+    }
+  },
   "rescue": {
     "menu": {
       "open": "Bilan des panneaux"
