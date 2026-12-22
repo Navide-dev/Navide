@@ -375,7 +375,8 @@ def check_key_grant_fields(*, ke: Any, device_id: Any, phone_id: Any, req_id: An
     ``[A-Za-z0-9_-]{1,64}`` (``req_id`` may also be ``rotate:<ke>``, the
     computer's own grant made ahead of a rotation), the keys strict base64url,
     ``ke`` an int of at least 1, ``removed`` as :func:`check_removed` and
-    without the granting computer (a phone drops such a grant)."""
+    without the granting computer (a phone drops such a grant), or None for a
+    v1 grant, which has no ``removed``."""
     if type(ke) is not int or ke < 1:
         raise ValueError("ke is not a positive integer")
     for name, value in (("device_id", device_id), ("phone_id", phone_id)):
@@ -385,26 +386,33 @@ def check_key_grant_fields(*, ke: Any, device_id: Any, phone_id: Any, req_id: An
         raise ValueError("req_id is not an id")
     _check_grant_key("xpub", xpub)
     _check_grant_key("account_sign_pub", account_sign_pub)
+    if removed is None:
+        return
     check_removed(removed)
     if device_id in removed:
         raise ValueError("removed names the granting computer")
 
 
 def key_grant_message(device_id: str, phone_id: str, req_id: str, xpub: str, epk: str, ke: int, digest: str,
-                      account_sign_pub: str, removed: list[str]) -> bytes:
+                      account_sign_pub: str, removed: list[str] | None) -> bytes:
     """``digest`` is ``sha256hex(nonce + ct)``; ``removed`` is signed sorted by
-    its bytes (ASCII: upper case first), joined by commas (empty when none)."""
+    its bytes (ASCII: upper case first), joined by commas (empty when none).
+    ``removed`` None is the v1 text, for a relay that does not carry it."""
+    if removed is None:
+        return (f"navide/mobile-widget-key-grant/v1\n{device_id}\n{phone_id}\n{req_id}\n{xpub}\n{epk}\n{ke}\n"
+                f"{digest}\n{account_sign_pub}").encode("utf-8")
     return (f"navide/mobile-widget-key-grant/v2\n{device_id}\n{phone_id}\n{req_id}\n{xpub}\n{epk}\n{ke}\n"
             f"{digest}\n{account_sign_pub}\n{','.join(sorted(removed))}").encode("utf-8")
 
 
 def key_grant(*, k: bytes, ke: int, device_id: str, phone_id: str, req_id: str, xpub: str,
-              account_sign_pub: str, removed: list[str], signer: Ed25519PrivateKey) -> dict[str, Any]:
+              account_sign_pub: str, removed: list[str] | None, signer: Ed25519PrivateKey) -> dict[str, Any]:
     """``{reqId, ke, epk, nonce, ct, sig, accountSignPub, removed}``: ``K``
     sealed to the phone's widget key-exchange key ``xpub``, signed with this
     computer's pairing key. ``removed`` is the keyring's list of removed
     computers, signed with the rest so a phone can refuse them without
-    trusting the relay."""
+    trusting the relay (v2). None makes a v1 grant, without ``removed``, for a
+    relay that does not say it carries it (:meth:`WidgetRelay.grant_removed`)."""
     check_key_grant_fields(ke=ke, device_id=device_id, phone_id=phone_id, req_id=req_id, xpub=xpub,
                            account_sign_pub=account_sign_pub, removed=removed)
     info = f"navide/widget-key/v1\n{phone_id}\n{req_id}\n{ke}"
@@ -415,5 +423,8 @@ def key_grant(*, k: bytes, ke: int, device_id: str, phone_id: str, req_id: str, 
     _check_grant_key("epk", epk)
     digest = sha256hex(from_b64url(nonce) + from_b64url(ct))
     message = key_grant_message(device_id, phone_id, req_id, xpub, epk, ke, digest, account_sign_pub, removed)
-    return {"reqId": req_id, "ke": ke, "epk": epk, "nonce": nonce, "ct": ct,
-            "sig": b64url(signer.sign(message)), "accountSignPub": account_sign_pub, "removed": sorted(removed)}
+    grant = {"reqId": req_id, "ke": ke, "epk": epk, "nonce": nonce, "ct": ct,
+             "sig": b64url(signer.sign(message)), "accountSignPub": account_sign_pub}
+    if removed is not None:
+        grant["removed"] = sorted(removed)
+    return grant

@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from agent_team_backend.agent_widgets import crypto
+from agent_team_backend.agent_widgets.relay import MemoryRelay
 
 # The vector the phones test against too: public test values, not keys anyone holds.
 VECTOR = {
@@ -99,6 +100,24 @@ def test_valid_fields_sign_the_v2_string(change: dict) -> None:
     assert grant["removed"] == sorted(fields["removed"])
 
 
+def test_without_removed_a_grant_is_v1_and_carries_no_removed() -> None:
+    fields = _fields(removed=None)
+    signer = Ed25519PrivateKey.generate()
+    grant = crypto.key_grant(k=crypto.random_key(), signer=signer, **fields)
+    assert "removed" not in grant
+    digest = crypto.sha256hex(crypto.from_b64url(grant["nonce"]) + crypto.from_b64url(grant["ct"]))
+    signed = (f"navide/mobile-widget-key-grant/v1\n{fields['device_id']}\n{fields['phone_id']}\n{fields['req_id']}\n"
+              f"{fields['xpub']}\n{grant['epk']}\n{fields['ke']}\n{digest}\n{fields['account_sign_pub']}")
+    signer.public_key().verify(crypto.from_b64url(grant["sig"]), signed.encode("utf-8"))
+
+
+def test_a_memory_relay_carries_removed_unless_told_otherwise() -> None:
+    relay = MemoryRelay(device_id="computer-a")
+    assert relay.grant_removed() is True
+    relay.carries_grant_removed = False
+    assert relay.grant_removed() is False
+
+
 NOT_CANONICAL = VECTOR["xpub"][:-1] + "B"  # stray bits in the last character
 
 
@@ -117,7 +136,7 @@ NOT_CANONICAL = VECTOR["xpub"][:-1] + "B"  # stray bits in the last character
     {"account_sign_pub": "+" * 43}, {"phone_id": None}, {"xpub": None},
     {"ke": 0}, {"ke": -1}, {"ke": True}, {"ke": 1.0}, {"ke": "1"},
     # removed
-    {"removed": None}, {"removed": "a1b2c3d4,e5"}, {"removed": ["a1b2c3d4,e5f6"]}, {"removed": ["a1b2c3d4\ne5"]},
+    {"removed": "a1b2c3d4,e5"}, {"removed": ["a1b2c3d4,e5f6"]}, {"removed": ["a1b2c3d4\ne5"]},
     {"removed": [""]}, {"removed": ["short"]}, {"removed": ["a" * 129]}, {"removed": ["a1b2c3d4 e5"]},
     {"removed": ["a1b2c3d4/e5"]}, {"removed": [1]}, {"removed": ["a1b2c3d4", "a1b2c3d4"]},
     {"removed": [f"device-{i:03}" for i in range(65)]},
