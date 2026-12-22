@@ -133,7 +133,9 @@ def watch(t0, after, want=None, limit=LIMIT, auto_wait=AUTO_WAIT, names=None, tu
         o["state"] = ui.get("status") or ("ok" if st.get("ok") else "unreachable")
         o["alive"] = bool(st.get("ok"))
         o["account"] = acct_of(st) if st.get("ok") else None
-        if want is not None: o["want_account"] = want; o["account_ok"] = o["account"] == want
+        if want is not None:  # one account, or any of several
+            any_of = want if isinstance(want, list) else [want]
+            o["want_account"] = "／".join(any_of); o["account_ok"] = o["account"] in any_of
         o["probed"] = n in probed
     return list(obs.values())
 
@@ -244,29 +246,39 @@ def s1():
     # The active account must not read as spent before the panes are told: the usage poll alone then switches at once.
     ids = dst["accounts"]; usage("__default__", 60, 40); usage(ids["B"], 8, 8); usage(ids["C"], 70, 70)
     B().call("usage.refresh"); time.sleep(40)
-    k = secrets.token_hex(3); rules([{"match": f"lim-{k}", "text": LIMIT_LINE}])
+    busy, told = NAMES[:2], NAMES[2:]; k = secrets.token_hex(3)
+    rules([{"match": f"work-{k}", "sleep": 45, "text": "work done"}, {"match": f"lim-{k}", "text": LIMIT_LINE}])
     if any(acct_of(status(n)) != "__default__" or not status(n).get("ok") for n in NAMES):
         t0, boff = begin(); finish("s1", t0, [], boff, f"開始前分格不在原帳號上：{[acct_of(status(n)) for n in NAMES]}"); return
+    off = stub_off()
+    for n in busy: send(n, f"{tok(n)} work-{k}: keep working on the task")
+    working = wait_for(lambda: all(any(f"work-{k}" in last_user(t) and tok(n) in t for _, t in stub_reqs(off)) for n in busy), 60, 1)
     usage("__default__", 100, 40); t0, boff = begin()
-    for n in NAMES: send(n, f"{tok(n)} lim-{k}: continue the task")
-    seen = wait_for(lambda: (lambda r: r if all(n in r for n in NAMES) else None)(
-        {n: a for a, t in stub_reqs(dst["watch_off"]) for n in NAMES if f"lim-{k}" in last_user(t) and tok(n) in t}), 90, 2) or {}
+    for n in told: send(n, f"{tok(n)} lim-{k}: continue the task")
+    seen = wait_for(lambda: (lambda r: r if all(n in r for n in told) else None)(
+        {n: a for a, t in stub_reqs(dst["watch_off"]) for n in told if f"lim-{k}" in last_user(t) and tok(n) in t}), 90, 1) or {}
+    say("at the limit", {n: [(status(n).get("ui") or {}).get("status"), acct_of(status(n))] for n in NAMES})
     RULES.unlink(missing_ok=True)
     after = {n: seen.get(n, t0) + 0.5 for n in NAMES}
     # Only new requests count here: the turn that printed the limit line ends right after the trigger.
-    panes = watch(t0, after, want=ids["B"], turns=False)
+    panes = watch(t0, after, want=[ids["B"], ids["C"]], turns=False)
+    if len({p["account"] for p in panes}) > 1:
+        for p in panes: p["account_ok"] = False
     fs = ext("cli_failover_state", {}); (ROOT / "drill-logs").mkdir(exist_ok=True)
     (ROOT / "drill-logs/s1-failover-state.json").write_text(json.dumps(fs, ensure_ascii=False, indent=1))
     dst["last_switch"] = dst["last_auto"] = time.time(); save()
     usage("__default__", 8, 8)
-    finish("s1", t0, panes, boff, None if seen else "沒有分格把觸發額度用完的訊息送到 stub，情境沒有跑到")
+    finish("s1", t0, panes, boff, None if seen and working else f"沒有擺好：正在工作={bool(working)}、收到用完={sorted(seen)}",
+           note=f"用完當下 {'、'.join(busy)} 正在跑 45 秒的回合，{'、'.join(told)} 收到額度用完；換到任一個可用的備用帳號、四格同一個，就算對")
 
 def s2():
-    ids = dst["accounts"]; gap_since_switch()
-    if all(acct_of(status(n)) == ids["C"] for n in NAMES):
+    ids = dst["accounts"]; gap_since_switch(); now_on = {acct_of(status(n)) for n in NAMES}
+    to = ids["B"] if now_on == {ids["C"]} else ids["C"]
+    if to in now_on: to = "__none__"
+    if all(acct_of(status(n)) == to for n in NAMES) or to == "__none__":
         t0, boff = begin(); finish("s2", t0, [], boff, "開始前分格已經在要換去的帳號上，沒有真的換"); return
-    make_busy(NAMES[:2], 45); t0, boff = begin(); set_default(ids["C"])
-    finish("s2", t0, watch(t0, {}, want=ids["C"]), boff, note="切換時 d1、d2 正在跑 45 秒的回合")
+    make_busy(NAMES[:2], 45); t0, boff = begin(); set_default(to)
+    finish("s2", t0, watch(t0, {}, want=to), boff, note="切換時 d1、d2 正在跑 45 秒的回合")
 
 def app_pids():
     out = subprocess.run(["pgrep", "-x", "Navide"], capture_output=True, text=True).stdout.split()
@@ -514,6 +526,8 @@ def s9():
         o5.update(rule="kept", role="畫面不動、底下有指令在跑", mark_ok=True, reopened="h5" in reopened, guard_s=guard, done_s=h5_done_s,
                   note=f"沒有重開；標成卡住 {len(spans.get('h5', []))} 次（起訖秒數 {spans.get('h5', [])}）；{guard} 秒確認只剩「底下有程序」這道保護在擋；{h5_done_s} 秒指令跑完後恢復正常")
         o5["problem"] = DV.held_up(guard, stuck.get("h5"), h5_done_s, o5["last_activity"] == "turn_complete", last_mark.get("h5", False))
+        diag = ext("ui_diagnostics", {"workspace_path": ws}); (ROOT / "drill-logs").mkdir(exist_ok=True)
+        (ROOT / "drill-logs/s9-diagnostics.json").write_text(DV.redact(json.dumps(diag, ensure_ascii=False, indent=1)), "utf-8")
         grey = any(tok("h2") in t and SUGGEST in t for _, t in stub_reqs(off))
         o2["note"] += "，灰字建議有出現" if grey else "，灰字建議沒有出現"
         bad = any(DV.pane(o)[0] == DV.FAIL for o in panes)
