@@ -11261,14 +11261,15 @@ const rebuildableAllPaneCount = computed(
  *  One window-wide count left every heading's button enabled or disabled by
  *  whichever workspace was on screen — a project with nothing to rebuild
  *  offering the button, and one with panes to rebuild refusing it. */
-const rebuildableByWorkspace = computed<Record<string, number>>(() => {
+const rebuildableByWorkspace = computed<Record<string, number>>((last) => {
   const out: Record<string, number> = {}
   for (const p of panes.value) {
     if (!p.realized || !paneCanRebuild(p)) continue
     const key = normWs(p.workspacePath)
     out[key] = (out[key] ?? 0) + 1
   }
-  return out
+  // Same reuse as reclaimableByWorkspace.
+  return last && sameRenderedPaneViews([last], [out]) ? last : out
 })
 
 // Panes report a lost PTY one at a time, as each one's reattach probe answers.
@@ -26842,7 +26843,7 @@ async function autoReclaimPanes(
  *  Window-wide counts would be wrong on a heading: this window can hold several
  *  projects, and the menu opens on one of them — the same reason the rebuild
  *  count is keyed by path. */
-const reclaimableByWorkspace = computed<Record<string, number>>(() => {
+const reclaimableByWorkspace = computed<Record<string, number>>((last) => {
   const out: Record<string, number> = {}
   const ids = new Set(reclaimableNowIds.value)
   for (const p of panes.value) {
@@ -26850,7 +26851,9 @@ const reclaimableByWorkspace = computed<Record<string, number>>(() => {
     const key = normWs(p.workspacePath)
     out[key] = (out[key] ?? 0) + 1
   }
-  return out
+  // Worked out again for every piece of output any pane prints. The template
+  // hands it to the sidebar, so an equal copy would render the whole window.
+  return last && sameRenderedPaneViews([last], [out]) ? last : out
 })
 
 /** "Reclaim this project's CLIs": every reclaimable pane in one workspace.
