@@ -68,3 +68,14 @@ def test_a_synced_server_read_in_a_chat_carries_no_value(monkeypatch) -> None:
     text, _ = sync_approval_cards.detail_text("mcp", "files", "d", {"channel": "telegram", "chat_id": "7"}, "en")
     assert "npx" in text and "-y tool" in text and [i for i, key in enumerate(keys) if key in text] == []
     assert "3 " in text.split("https://mcp.example.com")[1]  # it says how many it hid
+
+
+@pytest.mark.parametrize("ref", [{"channel": "telegram", "chat_id": "7"}, {"channel": "telegram", "chat_id": "-100"}],
+                         ids=["direct", "group"])
+async def test_a_change_card_in_a_chat_says_no_user_folder(env: Env, ref: dict[str, Any]) -> None:  # noqa: F811
+    await env.inbound("hi", chat="7", thread="", direct=True)
+    before = len(env.tg.sent)
+    await env.m.post_change_request(ref, {"kind": "share.create", "request_id": "r", "buttons": {}, "workspace": "/Users/someone/site",
+                                          "items": [{"id": "x", "label": "Plan", "detail": {"location": "/Users/someone/site/docs/a.html"}}]})
+    [card] = [text for _, text in env.tg.sent[before:]]
+    assert "docs/a.html" in card and "someone" not in card

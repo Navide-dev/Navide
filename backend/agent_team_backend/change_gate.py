@@ -843,10 +843,10 @@ async def flush_summary(key: str) -> None:
     to_chat = bool(ref.get("channel")) and post_summary_to_chat is not None
     if to_chat:
         try:
-            from . import card_values
+            from . import card_paths, card_values
             from .change_gate_text import summary_text
 
-            text = summary_text(card_values.for_sending(payload), ref.get("lang", ""))
+            text = summary_text(card_paths.short(card_values.for_sending(payload)), ref.get("lang", ""))
             await post_summary_to_chat(ref, text, entry["items"])
         except Exception as err:  # noqa: BLE001 — the change is done; only the notice failed
             log.warning("change_gate: chat summary failed: %s", err)

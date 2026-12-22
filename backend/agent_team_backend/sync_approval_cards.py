@@ -25,7 +25,7 @@ import unicodedata
 from types import SimpleNamespace
 from typing import Any
 
-from . import card_values, sync_approvals, sync_engine
+from . import card_paths, card_values, sync_approvals, sync_engine
 from .change_gate_text import SYNC_KIND, SYNC_PREVIEW_LINES, scrub
 
 log = logging.getLogger(__name__)
@@ -207,7 +207,7 @@ def detail_text(scope: str, item_id: str, digest: str, chat_ref: dict[str, Any] 
         return None
     target, attach = _target(scope, item_id, sync_approvals.entry(scope, item_id) or {}, chat_ref)
     # Read in a chat only: what it runs, without the values a key could be in.
-    return card_text(card_values.for_sending({"kind": KIND, "items": [target]}), lang), attach
+    return card_text(card_paths.short(card_values.for_sending({"kind": KIND, "items": [target]})), lang), attach
 
 
 async def decide(scope: str, item_id: str, digest: str, approve: bool) -> str:
