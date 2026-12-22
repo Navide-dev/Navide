@@ -152,6 +152,18 @@ def read_cpu(pid: int) -> tuple[float, float] | None:
         return None
 
 
+def has_ended(pid: int) -> bool:
+    """Whether the process has ended and only waits for its parent to collect
+    it (a zombie). It uses no CPU, and ``read_cpu`` cannot read it. False for
+    one that is running, gone or cannot be looked at."""
+    import psutil
+
+    try:
+        return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+    except (psutil.Error, OSError):
+        return False
+
+
 def read_io(pid: int) -> tuple[float, int] | None:
     """A process's start time and the bytes it has read and written.
 
@@ -268,7 +280,8 @@ class TreeCpu:
 
     A process is quiet when it used under ``ACTIVE_CPU_SHARE`` of a core
     between two readings ``MIN_SAMPLE_GAP_S`` to ``STALE_READING_S`` apart.
-    First seen, unreadable or a gap too old to judge by: not quiet. A reading
+    First seen, unreadable or a gap too old to judge by: not quiet. One that
+    has ended is at rest: a hung CLI never collects its children. A reading
     asked again too soon repeats the last answer, so a rescue's fresh probe
     right after the watch's does not read as busy."""
 
@@ -280,7 +293,7 @@ class TreeCpu:
     def quiet(self, pid: int, cpu_of: CpuOf) -> bool:
         reading = cpu_of(pid)
         if reading is None:
-            return False
+            return has_ended(pid)
         created, cpu = reading
         now = self._clock()
         with self._lock:

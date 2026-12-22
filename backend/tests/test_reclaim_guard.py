@@ -7,8 +7,13 @@ process table is faked, so every platform's tree runs on any host.
 from __future__ import annotations
 
 import asyncio
+import os
+import subprocess
+import sys
+import time
 from typing import Any
 
+import psutil
 import pytest
 
 from agent_team_backend import auto_reclaim as ar
@@ -960,6 +965,32 @@ def test_probe_pane_says_how_long_the_pty_has_been_quiet() -> None:
 
     assert rg.probe_pane("p-mac", Timed({"p-mac": 100}), process_tree=FakeTree(MAC))["output_idle_s"] == 12.5
     assert rg.probe_pane("p-mac", FakeTerminals({"p-mac": 100}), process_tree=FakeTree(MAC))["output_idle_s"] is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="an ended process is never left behind there")
+def test_an_ended_child_a_hung_cli_never_collected_is_at_rest():
+    """A hung Claude cannot collect the `caffeinate` it started, which ends by itself. psutil cannot read the CPU of
+    such a process; taken for a busy one, it kept the hung pane from ever being reopened."""
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        deadline = time.monotonic() + 20
+        while psutil.Process(child.pid).status() != psutil.STATUS_ZOMBIE and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert psutil.Process(child.pid).status() == psutil.STATUS_ZOMBIE
+        assert rg.TreeCpu(clock=FakeClock()).quiet(child.pid, rg.read_cpu) is True
+    finally:
+        child.wait()
+    # Collected: the pid is gone, and what cannot be read is still not called quiet.
+    assert rg.TreeCpu(clock=FakeClock()).quiet(child.pid, rg.read_cpu) is False
+
+
+def test_a_running_process_whose_cpu_cannot_be_read_still_counts_as_busy():
+    tree = FakeTree({os.getpid(): (1, "claude")})
+    tree_cpu, history = rg.TreeCpu(clock=(clock := FakeClock())), rg.ShellCpuHistory(clock=clock)
+    for _ in range(3):
+        got = rg.probe([os.getpid()], process_tree=tree, cpu_of=lambda _pid: None, history=history, tree_cpu=tree_cpu)
+        assert got["cpu_quiet"] is False
+        clock.now += 60
 
 
 def cpu_quiet_rounds(cpu: FakeCpu, clock: FakeClock, steps: list[float]) -> list[bool]:
