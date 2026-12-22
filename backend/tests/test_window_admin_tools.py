@@ -271,6 +271,16 @@ async def test_the_install_answers_and_sums_up_before_the_restart(env, gate, mon
 
     monkeypatch.setattr(change_gate, "post_summary_to_chat", summary)
     monkeypatch.setattr(change_gate, "notify_window", notify)
+    # The restart waits for the answer below instead of racing it: a slow runner took
+    # longer than INSTALL_DELAY_S to come back from change_gate.decide.
+    answered = asyncio.Event()
+    real_flush = change_gate.flush_all_summaries
+
+    async def flush_after_the_answer() -> None:
+        await asyncio.wait_for(answered.wait(), 5)
+        await real_flush()
+
+    monkeypatch.setattr(change_gate, "flush_all_summaries", flush_after_the_answer)
     real = env.main.unicast_host
 
     async def host(event: dict[str, Any]) -> bool:
@@ -290,6 +300,7 @@ async def test_the_install_answers_and_sums_up_before_the_restart(env, gate, mon
     else:
         assert out["status"] == "executed" and out["version"] == "0.2.59"
     order.append("answer")
+    answered.set()
     assert "install" not in order[:-1]
     await asyncio.sleep(0.2)
     assert order[0] == "answer" and order[-1] == "install", order
