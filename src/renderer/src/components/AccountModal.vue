@@ -271,10 +271,40 @@ async function confirmRecovery(last4: string): Promise<void> {
 }
 
 /** Set when replacing the code answers `recovery_changed`: another computer
- *  had just replaced it. The removal's last step sets it once it is wired. */
+ *  had just replaced it. */
 const recoveryRaced = ref(false)
 
-/** Entering the saved code (the phones page's entry). The error is an i18n key. */
+/** Making a new code here (the security page's button). The new code is the
+ *  pending one the backend keeps until it is confirmed, so the next read shows
+ *  it too. The error is an i18n key. */
+const replaceBusy = ref(false)
+const replaceError = ref('')
+async function replaceRecovery(): Promise<void> {
+  replaceBusy.value = true
+  replaceError.value = ''
+  try {
+    const resp = await props.backend.send('agent_widgets.recovery.replace', {})
+    const code = (resp?.payload as { code?: unknown } | undefined)?.code
+    if (resp?.ok && typeof code === 'string' && code) {
+      recovery.value = { code }
+      recoveryRaced.value = false
+      return
+    }
+    const why = (resp?.error as { code?: unknown } | undefined)?.code
+    if (why === 'recovery_changed') {
+      recoveryRaced.value = true
+      await loadRecovery()
+      return
+    }
+    replaceError.value = why === 'needs_recovery_code'
+      ? 'account.recovery.replace-needs-code'
+      : 'account.recovery.replace-failed'
+  } finally {
+    replaceBusy.value = false
+  }
+}
+
+/** Entering the saved code (the security page's entry). The error is an i18n key. */
 const recoveryDialog = ref<{ open: boolean; error: string; busy: boolean }>({ open: false, error: '', busy: false })
 const RECOVERY_ERRORS: Record<string, string> = {
   wrong_code: 'account.recovery.dialog-wrong',
@@ -1257,7 +1287,6 @@ onUnmounted(() => {
               :widget-count="widgetCount"
               :needs-recovery-code="false"
               :limits="limits"
-              @enter-recovery="openRecoveryDialog"
             >
               <MobileAppSection v-if="signedIn" :backend="backend" />
             </AccountPhones>
@@ -1274,9 +1303,13 @@ onUnmounted(() => {
               :recovery="recovery"
               :recovery-elsewhere="recoveryElsewhere"
               :recovery-raced="recoveryRaced"
+              :replace-busy="replaceBusy"
+              :replace-error="replaceError"
               @copy-fingerprint="copyFingerprint"
               @dismiss-raced="recoveryRaced = false"
               @confirm-recovery="confirmRecovery"
+              @enter-recovery="openRecoveryDialog"
+              @replace-recovery="replaceRecovery"
             />
 
             <!-- Only when the sidebar has become a bar across the top: then

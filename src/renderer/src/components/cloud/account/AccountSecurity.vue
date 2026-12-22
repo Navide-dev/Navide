@@ -5,7 +5,7 @@
 //
 // Copying the fingerprint is the parent's act (it owns the clipboard timer);
 // this page only shows the result.
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { relativeTime } from '../../../lib/relativeTime'
 import RecoveryCodeCard from './RecoveryCodeCard.vue'
@@ -28,17 +28,30 @@ const props = withDefaults(defineProps<{
   /** This computer tried to replace the code and another one had just done
    *  it: the new code is that one's, and nothing here needs redoing. */
   recoveryRaced?: boolean
-}>(), { recoveryElsewhere: null, recoveryRaced: false })
+  /** A new code is being made here. */
+  replaceBusy?: boolean
+  /** Why making a new code failed, as an i18n key; '' when it did not. */
+  replaceError?: string
+}>(), { recoveryElsewhere: null, recoveryRaced: false, replaceBusy: false, replaceError: '' })
 
 const emit = defineEmits<{
   (e: 'copy-fingerprint'): void
   (e: 'confirm-recovery', last4: string): void
   (e: 'dismiss-raced'): void
+  (e: 'enter-recovery'): void
+  (e: 'replace-recovery'): void
 }>()
 
 const { t } = useI18n()
 
 const copyFingerprint = (): void => emit('copy-fingerprint')
+
+/** Making a new code asks once first: the saved one stops working. */
+const confirmingReplace = ref(false)
+function replace(): void {
+  confirmingReplace.value = false
+  emit('replace-recovery')
+}
 
 /** "Online · made 10 minutes ago" for the computer holding the waiting code. */
 const elsewhereWhen = computed(() => {
@@ -81,6 +94,48 @@ const elsewhereWhen = computed(() => {
           <div class="rc-else-name">{{ recoveryElsewhere.name }}</div>
           <div class="rc-else-when">{{ elsewhereWhen }}</div>
         </div>
+      </div>
+    </section>
+    <!-- Always here while signed in, not only when something is wrong:
+         someone who has just reinstalled comes looking for it before
+         anything has failed. -->
+    <section v-if="signedIn" class="card rc-tools" data-recovery-entry>
+      <div class="rc-tool">
+        <div class="rc-grow">
+          <div class="rc-t">{{ t('account.recovery.entry-title') }}</div>
+          <div class="rc-d">{{ t('account.recovery.entry-body') }}</div>
+        </div>
+        <button type="button" class="btn ghost small" data-act="enter-recovery" @click="emit('enter-recovery')">
+          {{ t('account.recovery.entry-button') }}
+        </button>
+      </div>
+      <!-- Hidden while a new code waits to be saved here: that one comes first. -->
+      <div v-if="!recovery" class="rc-tool" data-recovery-replace>
+        <div class="rc-grow">
+          <div class="rc-t">{{ t('account.recovery.replace-title') }}</div>
+          <div class="rc-d">
+            {{ confirmingReplace ? t('account.recovery.replace-confirm') : t('account.recovery.replace-body') }}
+          </div>
+          <p v-if="replaceError" class="rc-err" role="alert" data-replace-error>{{ t(replaceError) }}</p>
+        </div>
+        <template v-if="confirmingReplace">
+          <button type="button" class="btn ghost small" data-act="replace-cancel" @click="confirmingReplace = false">
+            {{ t('account.recovery.replace-cancel') }}
+          </button>
+          <button type="button" class="btn primary small" data-act="replace-go" @click="replace">
+            {{ t('account.recovery.replace-go') }}
+          </button>
+        </template>
+        <button
+          v-else
+          type="button"
+          class="btn ghost small"
+          data-act="replace-recovery"
+          :disabled="replaceBusy"
+          @click="confirmingReplace = true"
+        >
+          {{ t('account.recovery.replace-button') }}
+        </button>
       </div>
     </section>
     <div class="card">
@@ -195,6 +250,13 @@ const elsewhereWhen = computed(() => {
   width: 28px; height: 28px; flex: none; display: grid; place-items: center;
   border: 1px solid var(--border-default); border-radius: var(--radius-sm); color: var(--accent-fg);
 }
+.card.rc-tools { padding: 0; }
+.rc-tool { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-top: 1px solid var(--border-muted); }
+.rc-tool:first-child { border-top: none; }
+.rc-grow { flex: 1; min-width: 0; }
+.rc-t { font-size: 13px; font-weight: 600; color: var(--text-bright); }
+.rc-d { margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.rc-err { margin: 4px 0 0; font-size: 12px; color: var(--danger-fg); }
 .rc-else-name { font-size: 13px; font-weight: 600; color: var(--text-bright); }
 .rc-else-when { margin-top: 2px; font-size: 11.5px; color: var(--text-secondary); }
 </style>

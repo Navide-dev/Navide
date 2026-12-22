@@ -11085,7 +11085,15 @@
       "dialog-failed": "现在无法找回，请稍后再试。",
       "raced-title": "已经有新的恢复码",
       "raced-body": "{device} 刚刚换过了，这台电脑不用再换。",
-      "raced-ok": "知道了"
+      "raced-ok": "知道了",
+      "replace-title": "生成新的恢复码",
+      "replace-body": "手上的恢复码丢了，可以换一组新的。",
+      "replace-confirm": "旧的恢复码会失效，其他电脑要用新的才能接回手机小组件。",
+      "replace-cancel": "取消",
+      "replace-go": "生成",
+      "replace-button": "生成新的恢复码",
+      "replace-needs-code": "请先输入保存的恢复码，才能生成新的。",
+      "replace-failed": "没有生成新的恢复码，请稍后再试。"
     },
     "remove": {
       "row": "移除",

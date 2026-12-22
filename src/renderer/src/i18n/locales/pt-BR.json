@@ -11085,7 +11085,15 @@
       "dialog-failed": "Não foi possível recuperar agora. Tente de novo mais tarde.",
       "raced-title": "Já existe um novo código de recuperação",
       "raced-body": "{device} acabou de trocá-lo, então este computador não precisa trocar.",
-      "raced-ok": "Entendi"
+      "raced-ok": "Entendi",
+      "replace-title": "Criar um novo código de recuperação",
+      "replace-body": "Perdeu o código salvo? Troque por um novo.",
+      "replace-confirm": "O código salvo vai parar de funcionar. Os outros computadores vão precisar do novo para reconectar os widgets do celular.",
+      "replace-cancel": "Cancelar",
+      "replace-go": "Criar",
+      "replace-button": "Criar novo código",
+      "replace-needs-code": "Digite primeiro o código de recuperação salvo para criar um novo.",
+      "replace-failed": "Não foi possível criar um novo código de recuperação. Tente novamente mais tarde."
     },
     "remove": {
       "row": "Remover",

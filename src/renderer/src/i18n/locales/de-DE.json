@@ -11085,7 +11085,15 @@
       "dialog-failed": "Das Zurückholen klappt gerade nicht. Bitte versuche es später noch einmal.",
       "raced-title": "Es gibt schon einen neuen Wiederherstellungscode",
       "raced-body": "{device} hat ihn gerade ersetzt, dieser Computer muss das nicht noch einmal tun.",
-      "raced-ok": "Verstanden"
+      "raced-ok": "Verstanden",
+      "replace-title": "Neuen Wiederherstellungscode erstellen",
+      "replace-body": "Gespeicherten Code verloren? Ersetzen Sie ihn durch einen neuen.",
+      "replace-confirm": "Der gespeicherte Code funktioniert dann nicht mehr. Andere Computer brauchen den neuen, um Handy-Widgets wieder zu verbinden.",
+      "replace-cancel": "Abbrechen",
+      "replace-go": "Erstellen",
+      "replace-button": "Neuen Code erstellen",
+      "replace-needs-code": "Geben Sie zuerst Ihren gespeicherten Wiederherstellungscode ein, dann können Sie einen neuen erstellen.",
+      "replace-failed": "Es konnte kein neuer Wiederherstellungscode erstellt werden. Versuchen Sie es später erneut."
     },
     "remove": {
       "row": "Entfernen",

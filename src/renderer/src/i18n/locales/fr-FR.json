@@ -11085,7 +11085,15 @@
       "dialog-failed": "Impossible de les récupérer pour l’instant. Réessayez plus tard.",
       "raced-title": "Il y a déjà un nouveau code de récupération",
       "raced-body": "{device} vient de le remplacer, cet ordinateur n’a donc pas besoin de le faire.",
-      "raced-ok": "Compris"
+      "raced-ok": "Compris",
+      "replace-title": "Créer un nouveau code de récupération",
+      "replace-body": "Vous avez perdu le code enregistré ? Remplacez-le par un nouveau.",
+      "replace-confirm": "Le code enregistré ne fonctionnera plus. Les autres ordinateurs auront besoin du nouveau pour reconnecter les widgets du téléphone.",
+      "replace-cancel": "Annuler",
+      "replace-go": "Créer",
+      "replace-button": "Créer un nouveau code",
+      "replace-needs-code": "Saisissez d’abord votre code de récupération enregistré, puis vous pourrez en créer un nouveau.",
+      "replace-failed": "Impossible de créer un nouveau code de récupération. Réessayez plus tard."
     },
     "remove": {
       "row": "Retirer",

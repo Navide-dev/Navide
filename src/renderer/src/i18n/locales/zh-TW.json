@@ -11085,7 +11085,15 @@
       "dialog-failed": "現在無法找回，請稍後再試。",
       "raced-title": "已經有新的復原碼",
       "raced-body": "{device} 剛剛換過了，這台電腦不用再換。",
-      "raced-ok": "知道了"
+      "raced-ok": "知道了",
+      "replace-title": "產生新的復原碼",
+      "replace-body": "手上的復原碼不見了，可以換一組新的。",
+      "replace-confirm": "舊的復原碼會失效，其他電腦要用新的才能接回手機小工具。",
+      "replace-cancel": "取消",
+      "replace-go": "產生",
+      "replace-button": "產生新的復原碼",
+      "replace-needs-code": "請先輸入保存的復原碼，才能產生新的。",
+      "replace-failed": "沒有產生新的復原碼，請稍後再試。"
     },
     "remove": {
       "row": "移除",

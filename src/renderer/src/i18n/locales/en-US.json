@@ -11085,7 +11085,15 @@
       "dialog-failed": "Could not get them back right now. Please try again later.",
       "raced-title": "There is already a new recovery code",
       "raced-body": "{device} just replaced it, so this computer does not need to.",
-      "raced-ok": "Got it"
+      "raced-ok": "Got it",
+      "replace-title": "Make a new recovery code",
+      "replace-body": "Lost the code you saved? Replace it with a new one.",
+      "replace-confirm": "The saved code will stop working. Other computers will need the new one to reconnect phone widgets.",
+      "replace-cancel": "Cancel",
+      "replace-go": "Make code",
+      "replace-button": "Make a new code",
+      "replace-needs-code": "Enter your saved recovery code first, then you can make a new one.",
+      "replace-failed": "Couldn't make a new recovery code. Try again later."
     },
     "remove": {
       "row": "Remove",

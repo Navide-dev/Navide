@@ -11085,7 +11085,15 @@
       "dialog-failed": "Hiện không lấy lại được. Vui lòng thử lại sau.",
       "raced-title": "Đã có mã khôi phục mới",
       "raced-body": "{device} vừa thay mã, máy tính này không cần thay nữa.",
-      "raced-ok": "Đã hiểu"
+      "raced-ok": "Đã hiểu",
+      "replace-title": "Tạo mã khôi phục mới",
+      "replace-body": "Mất mã đã lưu? Hãy thay bằng một mã mới.",
+      "replace-confirm": "Mã đã lưu sẽ không dùng được nữa. Các máy tính khác cần mã mới để kết nối lại tiện ích trên điện thoại.",
+      "replace-cancel": "Hủy",
+      "replace-go": "Tạo",
+      "replace-button": "Tạo mã mới",
+      "replace-needs-code": "Hãy nhập mã khôi phục đã lưu trước, sau đó mới tạo được mã mới.",
+      "replace-failed": "Không tạo được mã khôi phục mới. Vui lòng thử lại sau."
     },
     "remove": {
       "row": "Gỡ",

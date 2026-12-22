@@ -123,3 +123,42 @@ describe('after another computer replaced the code first', () => {
     expect(wrapper!.find('[data-recovery-elsewhere]').classes()).not.toContain('lit')
   })
 })
+
+describe('the recovery code entry and a new code', () => {
+  it('is always there while signed in and asks the window to open the code dialog', async () => {
+    mountPage()
+    const entry = wrapper!.find('[data-recovery-entry]')
+    expect(entry.text()).toContain(t('account.recovery.entry-title'))
+    await entry.find('[data-act="enter-recovery"]').trigger('click')
+    expect(wrapper!.emitted('enter-recovery')).toHaveLength(1)
+  })
+
+  it('is not there when signed out', () => {
+    mountPage({ signedIn: false })
+    expect(wrapper!.find('[data-recovery-entry]').exists()).toBe(false)
+  })
+
+  it('asks once before making a new code, and can be called off', async () => {
+    mountPage()
+    await wrapper!.find('[data-act="replace-recovery"]').trigger('click')
+    expect(wrapper!.find('[data-recovery-replace]').text()).toContain(t('account.recovery.replace-confirm'))
+    expect(wrapper!.emitted('replace-recovery')).toBeUndefined()
+    await wrapper!.find('[data-act="replace-cancel"]').trigger('click')
+    expect(wrapper!.find('[data-act="replace-recovery"]').exists()).toBe(true)
+    await wrapper!.find('[data-act="replace-recovery"]').trigger('click')
+    await wrapper!.find('[data-act="replace-go"]').trigger('click')
+    expect(wrapper!.emitted('replace-recovery')).toHaveLength(1)
+  })
+
+  it('leaves the new-code button out while a new code waits to be saved here', () => {
+    mountPage({ recovery: { code: fakeCode() } })
+    expect(wrapper!.find('[data-recovery-replace]').exists()).toBe(false)
+    expect(wrapper!.find('[data-recovery-entry]').exists()).toBe(true)
+  })
+
+  it('says why a new code was not made, and waits while one is being made', () => {
+    mountPage({ replaceError: 'account.recovery.replace-needs-code', replaceBusy: true })
+    expect(wrapper!.find('[data-replace-error]').text()).toBe(t('account.recovery.replace-needs-code'))
+    expect(wrapper!.find('[data-act="replace-recovery"]').attributes('disabled')).toBeDefined()
+  })
+})

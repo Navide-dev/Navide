@@ -11085,7 +11085,15 @@
       "dialog-failed": "Ahora no se pueden recuperar. Inténtalo más tarde.",
       "raced-title": "Ya hay un nuevo código de recuperación",
       "raced-body": "{device} acaba de cambiarlo, así que este ordenador no tiene que hacerlo.",
-      "raced-ok": "Entendido"
+      "raced-ok": "Entendido",
+      "replace-title": "Crear un código de recuperación nuevo",
+      "replace-body": "¿Perdiste el código que guardaste? Sustitúyelo por uno nuevo.",
+      "replace-confirm": "El código guardado dejará de funcionar. Los otros ordenadores necesitarán el nuevo para volver a conectar los widgets del móvil.",
+      "replace-cancel": "Cancelar",
+      "replace-go": "Crear",
+      "replace-button": "Crear código nuevo",
+      "replace-needs-code": "Introduce primero tu código de recuperación guardado y luego podrás crear uno nuevo.",
+      "replace-failed": "No se pudo crear un código de recuperación nuevo. Inténtalo más tarde."
     },
     "remove": {
       "row": "Quitar",
