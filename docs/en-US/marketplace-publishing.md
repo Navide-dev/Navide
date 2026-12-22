@@ -30,18 +30,18 @@ manifest rules the Registry enforces, see
 
 The packages are distributed only as GitHub Release files, not through npm or
 PyPI. Install them from the newest `plugin-packages-*` release,
-[`plugin-packages-1.0.4`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.4)
+[`plugin-packages-1.0.5`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.5)
 (its notes list each file's SHA-256), the same files Navide's own plugins
 build against:
 
 ```bash
-R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
-npm install --save-dev $R/navide-plugin-contracts-1.0.4.tgz $R/navide-plugin-sdk-1.0.4.tgz
+R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.5
+npm install --save-dev $R/navide-plugin-contracts-1.0.5.tgz $R/navide-plugin-sdk-1.0.5.tgz
 npx navide-plugin
 ```
 
 Before a project exists, run the CLI straight from the release:
-`npx --yes --package $R/navide-plugin-contracts-1.0.4.tgz --package $R/navide-plugin-sdk-1.0.4.tgz navide-plugin init …`
+`npx --yes --package $R/navide-plugin-contracts-1.0.5.tgz --package $R/navide-plugin-sdk-1.0.5.tgz navide-plugin init …`
 (see [Build for Navide](build-for-navide.md#1-five-minutes-to-a-running-plugin),
 which also lists the tarballs' SHA-256 sums to check before the first install).
 The packages keep one shared 1.x version with a

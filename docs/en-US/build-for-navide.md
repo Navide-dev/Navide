@@ -45,17 +45,17 @@ form.
 The public packages (`@navide/plugin-contracts`, `@navide/plugin-sdk`,
 `@navide/plugin-ui`) are distributed only as GitHub Release files, not through
 npm or PyPI. Install them from the newest
-[`plugin-packages-1.0.4`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.4)
+[`plugin-packages-1.0.5`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.5)
 release, the same files Navide's own plugins build against (every
 `plugin-packages-*` release is listed on the
 [Releases page](https://github.com/Navide-dev/Navide/releases?q=plugin-packages)):
 
 ```bash
-R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
-npx --yes --package $R/navide-plugin-contracts-1.0.4.tgz --package $R/navide-plugin-sdk-1.0.4.tgz \
+R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.5
+npx --yes --package $R/navide-plugin-contracts-1.0.5.tgz --package $R/navide-plugin-sdk-1.0.5.tgz \
   navide-plugin init acme-hello --id acme.hello --template vue
 cd acme-hello
-npm install $R/navide-plugin-contracts-1.0.4.tgz $R/navide-plugin-sdk-1.0.4.tgz
+npm install $R/navide-plugin-contracts-1.0.5.tgz $R/navide-plugin-sdk-1.0.5.tgz
 npm install
 npm run build        # writes dist/package, then npm run check validates it
 ```
@@ -76,9 +76,9 @@ peer of the next and npm installs a missing peer from the registry:
 
 ```json
 "dependencies": {
-  "@navide/plugin-contracts": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-contracts-1.0.4.tgz",
-  "@navide/plugin-sdk": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-sdk-1.0.4.tgz",
-  "@navide/plugin-ui": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-ui-1.0.4.tgz"
+  "@navide/plugin-contracts": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.5/navide-plugin-contracts-1.0.5.tgz",
+  "@navide/plugin-sdk": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.5/navide-plugin-sdk-1.0.5.tgz",
+  "@navide/plugin-ui": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.5/navide-plugin-ui-1.0.5.tgz"
 }
 ```
 
@@ -86,20 +86,20 @@ Before the first install, download the tarballs and compare their SHA-256
 with the sums below:
 
 ```bash
-R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
-curl -fL -O $R/navide-plugin-contracts-1.0.4.tgz -O $R/navide-plugin-sdk-1.0.4.tgz -O $R/navide-plugin-ui-1.0.4.tgz
-shasum -a 256 navide-plugin-*-1.0.4.tgz
+R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.5
+curl -fL -O $R/navide-plugin-contracts-1.0.5.tgz -O $R/navide-plugin-sdk-1.0.5.tgz -O $R/navide-plugin-ui-1.0.5.tgz
+shasum -a 256 navide-plugin-*-1.0.5.tgz
 ```
 
-On Windows: `certutil -hashfile navide-plugin-sdk-1.0.4.tgz SHA256`, once per
+On Windows: `certutil -hashfile navide-plugin-sdk-1.0.5.tgz SHA256`, once per
 file. Stop if any sum differs. The lockfile (`package-lock.json`,
 `pnpm-lock.yaml`) then records each tarball's integrity, and later installs
 refuse different bytes; commit it. The release's SHA-256 sums:
 
 ```text
-9de827779f2f1723355108394abd2c7d6871d0f87e74c6871df7812b3b6547cf  navide-plugin-contracts-1.0.4.tgz
-1c9761b383acb7d396b9e717d13b1fb3ccce528b4d731292fa71ae6e311eaff5  navide-plugin-sdk-1.0.4.tgz
-2b17aa639c585bbab014df4fa7e8048457582713c7cb2cb41ab57766ac2856c9  navide-plugin-ui-1.0.4.tgz
+fc83f8842bf09d30ff4e639b45c046a2c139918c561f8b2d0e0ff6d31dd19f65  navide-plugin-contracts-1.0.5.tgz
+b38dc371ce42ee8e852857db794cabebaeb1e15c437293357dede25f7241f37c  navide-plugin-sdk-1.0.5.tgz
+535abfd2c703e9417db128152ce41d95fb3c001886678477115094415d29bc42  navide-plugin-ui-1.0.5.tgz
 ```
 
 A Python backend needs no package: the `vue` template's backend uses only the
@@ -256,8 +256,8 @@ process of [§4](#4-publishing-is-the-business-process).
    files with the CLI straight from the release:
 
    ```bash
-   R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
-   npx --yes --package $R/navide-plugin-contracts-1.0.4.tgz --package $R/navide-plugin-sdk-1.0.4.tgz \
+   R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.5
+   npx --yes --package $R/navide-plugin-contracts-1.0.5.tgz --package $R/navide-plugin-sdk-1.0.5.tgz \
      navide-plugin init acme-hello --id acme.hello
    cd acme-hello
    ```

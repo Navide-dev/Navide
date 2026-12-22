@@ -8,13 +8,13 @@ private Navide feature package.
 ## Install
 
 The packages are not on npm; install the tarballs from the
-[`plugin-packages-1.0.4`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.4)
+[`plugin-packages-1.0.5`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.5)
 GitHub Release, after comparing their SHA-256 with the sums in
 [Build for Navide](https://github.com/Navide-dev/Navide/blob/main/docs/en-US/build-for-navide.md#1-five-minutes-to-a-running-plugin):
 
 ```bash
-R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
-npm install $R/navide-plugin-ui-1.0.4.tgz $R/navide-plugin-sdk-1.0.4.tgz $R/navide-plugin-contracts-1.0.4.tgz vue vue-i18n
+R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.5
+npm install $R/navide-plugin-ui-1.0.5.tgz $R/navide-plugin-sdk-1.0.5.tgz $R/navide-plugin-contracts-1.0.5.tgz vue vue-i18n
 ```
 
 `vue`, `vue-i18n` and `@navide/plugin-sdk` are peer dependencies; the optional
