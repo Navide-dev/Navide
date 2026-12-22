@@ -9231,7 +9231,9 @@
       },
       "impact": {
         "relogin-claude": "Sign in to Claude again",
-        "finished-schedules-may-rerun": "Ended schedules may run again"
+        "finished-schedules-may-rerun": "Ended schedules may run again",
+        "relogin-other-clis": "Sign in again to non-Claude CLI accounts",
+        "unbind-group-channels": "Disconnect group chats first"
       },
       "show-all": "Show all {count} versions",
       "show-recent": "Show the latest {count}",
@@ -9295,7 +9297,9 @@
         "red-reattach": "When you update back to a newer version, you can reattach your original data in one click. Data added in {version} is kept separately, not merged.",
         "impact": {
           "relogin-claude": "This version needs you to sign in to Claude again.",
-          "finished-schedules-may-rerun": "Ended schedules may run again. Turn off the ones you don't need first."
+          "finished-schedules-may-rerun": "Ended schedules may run again. Turn off the ones you don't need first.",
+          "relogin-other-clis": "This version needs you to sign in again to Codex, Gemini and other non-Claude accounts.",
+          "unbind-group-channels": "Before switching, disconnect your group chats in Channels. This version cannot use those connections."
         },
         "manual-backup": "Your current data is fully backed up first.",
         "manual-current-data": "You install this version yourself, and it then uses your current data directly.",

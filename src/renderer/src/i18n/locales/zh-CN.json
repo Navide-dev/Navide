@@ -9231,7 +9231,9 @@
       },
       "impact": {
         "relogin-claude": "需要重新登录 Claude",
-        "finished-schedules-may-rerun": "已结束的计划任务可能再次执行"
+        "finished-schedules-may-rerun": "已结束的计划任务可能再次执行",
+        "relogin-other-clis": "需要重新登录 Claude 以外的 CLI 账号",
+        "unbind-group-channels": "需先解除群组频道连接"
       },
       "show-all": "显示全部 {count} 个版本",
       "show-recent": "只显示最近 {count} 个版本",
@@ -9295,7 +9297,9 @@
         "red-reattach": "之后更新回新版时，可以一键接回原来的数据；在 {version} 期间新增的数据会另外保存，不会合并。",
         "impact": {
           "relogin-claude": "这个版本需要重新登录 Claude 账号。",
-          "finished-schedules-may-rerun": "已结束的计划任务可能再次执行，建议先停用不需要的任务。"
+          "finished-schedules-may-rerun": "已结束的计划任务可能再次执行，建议先停用不需要的任务。",
+          "relogin-other-clis": "这个版本需要重新登录 Codex、Gemini 等 Claude 以外的账号。",
+          "unbind-group-channels": "切换前请先在「聊天室」解除群组频道的连接，这个版本无法使用这些连接。"
         },
         "manual-backup": "会先完整备份当前数据。",
         "manual-current-data": "这个版本需要自行安装，安装后会直接使用当前数据。",

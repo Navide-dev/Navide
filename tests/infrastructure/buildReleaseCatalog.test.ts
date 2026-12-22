@@ -67,11 +67,16 @@ describe('parseLatestYml', () => {
 
 describe('boundaries', () => {
   it('grades the proposal boundaries', () => {
-    expect(gradeFor('0.2.54', boundaries)).toEqual({ grade: 'green', impacts: [] })
-    expect(gradeFor('0.2.53', boundaries)).toEqual({ grade: 'yellow', impacts: ['finished-schedules-may-rerun'] })
+    expect(gradeFor('0.2.58', boundaries)).toEqual({ grade: 'green', impacts: [] })
+    expect(gradeFor('0.2.57', boundaries)).toEqual({ grade: 'yellow', impacts: ['relogin-other-clis', 'unbind-group-channels'] })
+    expect(gradeFor('0.2.54', boundaries)).toEqual({ grade: 'yellow', impacts: ['relogin-other-clis', 'unbind-group-channels'] })
+    expect(gradeFor('0.2.53', boundaries)).toEqual({
+      grade: 'yellow',
+      impacts: ['finished-schedules-may-rerun', 'relogin-other-clis', 'unbind-group-channels'],
+    })
     expect(gradeFor('0.2.50', boundaries)).toEqual({
       grade: 'yellow',
-      impacts: ['relogin-claude', 'finished-schedules-may-rerun'],
+      impacts: ['relogin-claude', 'finished-schedules-may-rerun', 'relogin-other-clis', 'unbind-group-channels'],
     })
     // Red runs on separate data, so the warnings about current data are left out.
     expect(gradeFor('0.2.13', boundaries)).toEqual({ grade: 'red', impacts: ['separate-data'] })

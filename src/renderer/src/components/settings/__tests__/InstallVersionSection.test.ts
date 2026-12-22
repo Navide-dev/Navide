@@ -129,6 +129,20 @@ describe('Install another version', () => {
     expect(bridge.install).toHaveBeenCalledWith({ version: '0.2.50' })
   })
 
+  it('lists the 0.2.58 boundary impacts: non-Claude sign-ins and group chat connections', async () => {
+    const { bridge } = makeBridge()
+    const rows = (await bridge.list()).catalog!.releases
+    rows.splice(1, 0, release('0.2.53', 'yellow', ['finished-schedules-may-rerun', 'relogin-other-clis', 'unbind-group-channels'], mac('0.2.53')))
+    const w = await mountSection(bridge)
+    expect(w.get('[data-testid="iv-row-0.2.53"]').text()).toContain('Ended schedules may run again')
+    await w.get('[data-testid="iv-install-0.2.53"]').trigger('click')
+    expect(w.findAll('[data-testid="iv-dialog-impact"]').map((li) => li.text())).toEqual([
+      "Ended schedules may run again. Turn off the ones you don't need first.",
+      'This version needs you to sign in again to Codex, Gemini and other non-Claude accounts.',
+      'Before switching, disconnect your group chats in Channels. This version cannot use those connections.',
+    ])
+  })
+
   it('holds a red version until "I understand" is ticked, then sends acknowledgedRisk', async () => {
     const { bridge } = makeBridge()
     const w = await mountSection(bridge)

@@ -9231,7 +9231,9 @@
       },
       "impact": {
         "relogin-claude": "Claude 다시 로그인 필요",
-        "finished-schedules-may-rerun": "종료된 일정이 다시 실행될 수 있음"
+        "finished-schedules-may-rerun": "종료된 일정이 다시 실행될 수 있음",
+        "relogin-other-clis": "Claude 외 CLI 계정 다시 로그인 필요",
+        "unbind-group-channels": "그룹 채팅 연결 먼저 해제"
       },
       "show-all": "전체 {count}개 버전 보기",
       "show-recent": "최근 {count}개만 보기",
@@ -9295,7 +9297,9 @@
         "red-reattach": "새 버전으로 다시 업데이트하면 원래 데이터를 한 번에 다시 연결할 수 있습니다. {version} 사용 중 추가된 데이터는 따로 보관되며 합쳐지지 않습니다.",
         "impact": {
           "relogin-claude": "이 버전은 Claude 계정에 다시 로그인해야 합니다.",
-          "finished-schedules-may-rerun": "종료된 일정이 다시 실행될 수 있으니 필요 없는 일정은 먼저 꺼 두세요."
+          "finished-schedules-may-rerun": "종료된 일정이 다시 실행될 수 있으니 필요 없는 일정은 먼저 꺼 두세요.",
+          "relogin-other-clis": "이 버전은 Codex, Gemini 등 Claude 외 계정에 다시 로그인해야 합니다.",
+          "unbind-group-channels": "전환하기 전에 '채널'에서 그룹 채팅 연결을 해제하세요. 이 버전에서는 이 연결을 사용할 수 없습니다."
         },
         "manual-backup": "먼저 현재 데이터를 모두 백업합니다.",
         "manual-current-data": "이 버전은 직접 설치해야 하며, 설치 후 현재 데이터를 그대로 사용합니다.",

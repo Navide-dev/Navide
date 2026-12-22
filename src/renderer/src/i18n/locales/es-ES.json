@@ -9231,7 +9231,9 @@
       },
       "impact": {
         "relogin-claude": "Volver a iniciar sesión en Claude",
-        "finished-schedules-may-rerun": "Las programaciones finalizadas pueden volver a ejecutarse"
+        "finished-schedules-may-rerun": "Las programaciones finalizadas pueden volver a ejecutarse",
+        "relogin-other-clis": "Volver a iniciar sesión en las CLI que no son Claude",
+        "unbind-group-channels": "Desconectar antes los chats de grupo"
       },
       "show-all": "Mostrar las {count} versiones",
       "show-recent": "Mostrar solo las {count} más recientes",
@@ -9295,7 +9297,9 @@
         "red-reattach": "Cuando vuelvas a actualizar a una versión más reciente, podrás recuperar tus datos originales con un clic. Los datos añadidos en {version} se guardan aparte y no se combinan.",
         "impact": {
           "relogin-claude": "Esta versión requiere volver a iniciar sesión en Claude.",
-          "finished-schedules-may-rerun": "Las programaciones finalizadas pueden volver a ejecutarse. Desactiva antes las que no necesites."
+          "finished-schedules-may-rerun": "Las programaciones finalizadas pueden volver a ejecutarse. Desactiva antes las que no necesites.",
+          "relogin-other-clis": "Esta versión requiere volver a iniciar sesión en Codex, Gemini y otras cuentas que no son de Claude.",
+          "unbind-group-channels": "Antes de cambiar, desconecta tus chats de grupo en Channels. Esta versión no puede usar esas conexiones."
         },
         "manual-backup": "Primero se hace una copia completa de tus datos actuales.",
         "manual-current-data": "Esta versión la instalas tú, y después usa directamente tus datos actuales.",

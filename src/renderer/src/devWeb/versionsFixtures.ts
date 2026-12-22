@@ -66,10 +66,10 @@ function release(
 }
 
 const RELEASES: CatalogRelease[] = [
-  release('0.2.55', '2026-12-10T08:00:00Z', 'green'),
-  release('0.2.54', '2026-12-07T00:54:00Z', 'green'),
-  release('0.2.53', '2026-12-04T12:35:00Z', 'yellow', ['finished-schedules-may-rerun']),
-  release('0.2.50', '2026-11-28T09:43:00Z', 'yellow', ['relogin-claude', 'finished-schedules-may-rerun']),
+  release('0.2.55', '2026-12-10T08:00:00Z', 'yellow', ['relogin-other-clis', 'unbind-group-channels']),
+  release('0.2.54', '2026-12-07T00:54:00Z', 'yellow', ['relogin-other-clis', 'unbind-group-channels']),
+  release('0.2.53', '2026-12-04T12:35:00Z', 'yellow', ['finished-schedules-may-rerun', 'relogin-other-clis', 'unbind-group-channels']),
+  release('0.2.50', '2026-11-28T09:43:00Z', 'yellow', ['relogin-claude', 'finished-schedules-may-rerun', 'relogin-other-clis', 'unbind-group-channels']),
   release('0.2.40', '2026-11-12T01:28:00Z', 'red', ['separate-data', 'relogin-claude']),
   release('0.2.31', '2026-10-24T10:00:00Z', 'red', ['separate-data'], 'none'),
   release('0.2.13', '2026-09-30T10:00:00Z', 'red', ['separate-data']),

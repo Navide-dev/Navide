@@ -98,7 +98,7 @@ function isCurrent(release: CatalogRelease): boolean {
 
 /** The impacts the confirm dialog lists; separate data and manual install have their own lines. */
 function listedImpacts(release: CatalogRelease): ImpactCode[] {
-  return release.impacts.filter((code) => code === 'relogin-claude' || code === 'finished-schedules-may-rerun')
+  return release.impacts.filter((code) => code !== 'separate-data' && code !== 'manual-install')
 }
 
 function summary(release: CatalogRelease): string {

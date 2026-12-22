@@ -28,6 +28,12 @@
       "reason": "Boundary 4: 0.2.54 schedule data v6 dropped automatic expiry and end dates; older versions may run schedules that already ended and re-add a 7-day expiry."
     },
     {
+      "below": "0.2.58",
+      "grade": "yellow",
+      "impacts": ["relogin-other-clis", "unbind-group-channels"],
+      "reason": "Boundary 5: 0.2.58 moved the saved CLI sign-ins into the system credential store and gave Codex and Kimi one folder per account, so older versions cannot read the non-Claude accounts; it also stores group chat connections in a new field that older versions take for pane connections."
+    },
+    {
       "below": "0.1.50",
       "impacts": ["manual-install"],
       "reason": "macOS builds before 0.1.50 are not signed or notarized and cannot go through the system update flow."

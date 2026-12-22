@@ -9231,7 +9231,9 @@
       },
       "impact": {
         "relogin-claude": "Cần đăng nhập lại Claude",
-        "finished-schedules-may-rerun": "Lịch đã kết thúc có thể chạy lại"
+        "finished-schedules-may-rerun": "Lịch đã kết thúc có thể chạy lại",
+        "relogin-other-clis": "Cần đăng nhập lại CLI ngoài Claude",
+        "unbind-group-channels": "Ngắt kết nối trò chuyện nhóm trước"
       },
       "show-all": "Hiện tất cả {count} phiên bản",
       "show-recent": "Chỉ hiện {count} bản mới nhất",
@@ -9295,7 +9297,9 @@
         "red-reattach": "Khi cập nhật lại lên bản mới, bạn có thể nối lại dữ liệu gốc chỉ bằng một lần bấm. Dữ liệu tạo trong {version} được lưu riêng, không gộp.",
         "impact": {
           "relogin-claude": "Phiên bản này cần đăng nhập lại tài khoản Claude.",
-          "finished-schedules-may-rerun": "Lịch đã kết thúc có thể chạy lại. Hãy tắt trước những lịch không cần."
+          "finished-schedules-may-rerun": "Lịch đã kết thúc có thể chạy lại. Hãy tắt trước những lịch không cần.",
+          "relogin-other-clis": "Phiên bản này cần đăng nhập lại Codex, Gemini và các tài khoản khác ngoài Claude.",
+          "unbind-group-channels": "Trước khi chuyển, hãy ngắt kết nối trò chuyện nhóm trong Kênh. Phiên bản này không dùng được các kết nối đó."
         },
         "manual-backup": "Dữ liệu hiện tại được sao lưu đầy đủ trước.",
         "manual-current-data": "Bạn tự cài phiên bản này, và sau khi cài nó dùng trực tiếp dữ liệu hiện tại.",
