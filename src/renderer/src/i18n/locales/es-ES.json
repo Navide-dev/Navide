@@ -7887,7 +7887,7 @@
         "plaintext-sent": "Los mensajes a {device} no están cifrados",
         "plaintext-sent-body": "Actualiza Navide en {device} a la última versión y los siguientes mensajes se cifrarán.",
         "plaintext-received": "Se recibió un mensaje sin cifrar de {device}",
-        "plaintext-received-body": "Actualiza Navide en {device} a la última versión.",
+        "plaintext-received-body": "Actualiza Navide en {device} a la última versión y sus siguientes mensajes se cifrarán.",
         "member-changed": "{device} responde ahora a otra cuenta",
         "member-changed-body": "La misma clave fijada, así que es el mismo dispositivo, pero el servidor dice ahora que pertenece a otra cuenta.",
         "unknown-notice": "Aviso de seguridad que esta versión no puede mostrar ({kind})",

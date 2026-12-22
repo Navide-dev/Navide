@@ -7887,7 +7887,7 @@
         "plaintext-sent": "Messages to {device} are not encrypted",
         "plaintext-sent-body": "Update Navide on {device} to the latest version, and later messages will be encrypted.",
         "plaintext-received": "Received an unencrypted message from {device}",
-        "plaintext-received-body": "Update Navide on {device} to the latest version.",
+        "plaintext-received-body": "Update Navide on {device} to the latest version, and its later messages will be encrypted.",
         "member-changed": "{device} now answers to a different account",
         "member-changed-body": "Same pinned key, so the same device — but the server now says it belongs to a different account.",
         "unknown-notice": "Security notice this version cannot display ({kind})",

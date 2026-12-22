@@ -7887,7 +7887,7 @@
         "plaintext-sent": "{device} へのメッセージは暗号化されていません",
         "plaintext-sent-body": "{device} の Navide を最新版に更新すると、以降のメッセージは暗号化されます。",
         "plaintext-received": "{device} から暗号化されていないメッセージを受信しました",
-        "plaintext-received-body": "{device} の Navide を最新版に更新してください。",
+        "plaintext-received-body": "{device} の Navide を最新版に更新すると、以降そこから届くメッセージは暗号化されます。",
         "member-changed": "{device} が別のアカウントに属するようになりました",
         "member-changed-body": "固定されたキーは同じなので同一のデバイスですが、サーバーは現在、別のアカウントに属すると報告しています。",
         "unknown-notice": "このバージョンでは表示できないセキュリティ通知（{kind}）",

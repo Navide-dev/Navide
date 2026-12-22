@@ -7887,7 +7887,7 @@
         "plaintext-sent": "Nachrichten an {device} sind nicht verschlüsselt",
         "plaintext-sent-body": "Aktualisiere Navide auf {device} auf die neueste Version, dann werden spätere Nachrichten verschlüsselt.",
         "plaintext-received": "Unverschlüsselte Nachricht von {device} erhalten",
-        "plaintext-received-body": "Aktualisiere Navide auf {device} auf die neueste Version.",
+        "plaintext-received-body": "Aktualisiere Navide auf {device} auf die neueste Version, dann werden seine späteren Nachrichten verschlüsselt.",
         "member-changed": "{device} gehört jetzt zu einem anderen Konto",
         "member-changed-body": "Derselbe fixierte Schlüssel, also dasselbe Gerät – aber laut Server gehört es jetzt zu einem anderen Konto.",
         "unknown-notice": "Sicherheitshinweis, den diese Version nicht anzeigen kann ({kind})",

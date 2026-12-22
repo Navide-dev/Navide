@@ -7887,7 +7887,7 @@
         "plaintext-sent": "As mensagens para {device} não estão criptografadas",
         "plaintext-sent-body": "Atualize o Navide em {device} para a versão mais recente, e as próximas mensagens serão criptografadas.",
         "plaintext-received": "Mensagem não criptografada recebida de {device}",
-        "plaintext-received-body": "Atualize o Navide em {device} para a versão mais recente.",
+        "plaintext-received-body": "Atualize o Navide em {device} para a versão mais recente, e as próximas mensagens dele serão criptografadas.",
         "member-changed": "{device} agora pertence a outra conta",
         "member-changed-body": "A mesma chave fixada, então é o mesmo dispositivo, mas o servidor agora diz que ele pertence a outra conta.",
         "unknown-notice": "Aviso de segurança que esta versão não consegue exibir ({kind})",

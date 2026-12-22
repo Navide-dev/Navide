@@ -7887,7 +7887,7 @@
         "plaintext-sent": "Tin nhắn gửi đến {device} không được mã hóa",
         "plaintext-sent-body": "Hãy cập nhật Navide trên {device} lên phiên bản mới nhất, các tin nhắn sau sẽ được mã hóa.",
         "plaintext-received": "Đã nhận tin nhắn không mã hóa từ {device}",
-        "plaintext-received-body": "Hãy cập nhật Navide trên {device} lên phiên bản mới nhất.",
+        "plaintext-received-body": "Hãy cập nhật Navide trên {device} lên phiên bản mới nhất, các tin nhắn sau từ thiết bị đó sẽ được mã hóa.",
         "member-changed": "{device} giờ thuộc về một tài khoản khác",
         "member-changed-body": "Cùng khóa đã ghim, nên là cùng thiết bị — nhưng máy chủ giờ cho biết nó thuộc về một tài khoản khác.",
         "unknown-notice": "Thông báo bảo mật mà phiên bản này không hiển thị được ({kind})",

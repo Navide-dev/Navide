@@ -7887,7 +7887,7 @@
         "plaintext-sent": "傳給 {device} 的訊息沒有加密",
         "plaintext-sent-body": "請把 {device} 的 Navide 更新到最新版，之後的訊息就會加密。",
         "plaintext-received": "收到 {device} 的未加密訊息",
-        "plaintext-received-body": "請把 {device} 的 Navide 更新到最新版。",
+        "plaintext-received-body": "請把 {device} 的 Navide 更新到最新版，之後它傳來的訊息就會加密。",
         "member-changed": "{device} 現在掛在另一個帳號下",
         "member-changed-body": "釘選的金鑰沒變，所以還是那台裝置，但伺服器說它屬於另一個帳號。",
         "unknown-notice": "這個版本無法顯示的安全通知（{kind}）",
