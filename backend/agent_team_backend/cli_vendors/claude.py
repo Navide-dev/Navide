@@ -1492,9 +1492,9 @@ async def read_usage_panel(binary: str, config_dir: str | None = None) -> str:
 # ---- usage quota: the light query ------------------------------------------
 # ``/usage`` also reports what the usage went on, and for that it reads every
 # transcript touched in the last seven days: gigabytes on a busy machine,
-# once per account (measured 2026-12-22: 45-139s and ~32 CPU seconds a read).
+# once per account (measured 2026-12-22: 45-139s and 32-35 CPU seconds a read).
 # The CLI answers the same plan figures to a ``get_usage`` control request, and
-# ``skip_behaviors`` leaves the transcripts alone (1-3s). The request is marked
+# ``skip_behaviors`` leaves the transcripts alone (1.5s and 0.6 CPU seconds). The request is marked
 # experimental, so an answer is used only when it is complete and recognised;
 # anything else falls back to ``/usage``, and the log says why.
 LIGHT_USAGE_ARGS = (
@@ -1577,8 +1577,10 @@ def parse_light_usage(reply: Any) -> tuple[list[dict], list[str]]:
     limits = reply.get("rate_limits") if isinstance(reply, dict) else None
     if not isinstance(limits, dict) or reply.get("rate_limits_available") is not True:
         raise LightUsageError("no plan limits in the answer")
-    # The server's own rows. The CLI leaves the per-model list out of an answer
-    # it gives from its cache, so both present means the figures are current.
+    # The server's own rows. When the server cannot be asked, the CLI answers
+    # from figures up to an hour old and leaves these rows out (the per-model
+    # list may stay), so their presence is what says the figures are current:
+    # just asked for, or by another session within the last minute (2.1.337).
     rows, scoped = limits.get("limits"), limits.get("model_scoped")
     if not isinstance(rows, list) or not rows:
         raise LightUsageError("no limit rows in the answer")

@@ -116,10 +116,10 @@ def _limits(change):
 INCOMPLETE = {
     "signed out": lambda r: r.update(rate_limits_available=False, rate_limits=None),
     "limits not applicable": lambda r: r.update(rate_limits_available=False),
-    "no rows": _limits(lambda l: l.pop("limits")),
+    "older figures, the server not asked": _limits(lambda l: l.pop("limits")),
     "empty rows": _limits(lambda l: l.update(limits=[])),
     "a row that is not an object": _limits(lambda l: l["limits"].append("x")),
-    "answered from the cache": _limits(lambda l: l.pop("model_scoped")),
+    "no per-model list": _limits(lambda l: l.pop("model_scoped")),
     "percent missing": _limits(lambda l: l["limits"][1].pop("percent")),
     "percent null": _limits(lambda l: l["limits"][0].update(percent=None)),
     "percent as text": _limits(lambda l: l["limits"][0].update(percent="61")),
