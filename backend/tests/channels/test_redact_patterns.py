@@ -267,5 +267,30 @@ def test_cjk_punctuation_ends_a_named_value() -> None:
             # The key is what the punctuation opens, or what the words lead up to.
             f"password{sep}「{v}」": f"password{sep}「{R}」",
             f"password{sep}改成「{v}」": f"password{sep}{R}",
+            # A password that holds such a mark is masked up to it only.
+            f"password{sep}ab，cd12": f"password{sep}{R}，cd12",
+        }.items():
+            assert redact.redact_outgoing(text) == want, text
+
+
+def test_a_named_value_is_kept_only_when_nothing_like_a_key_follows_it() -> None:
+    v = "hun" + "ter2"
+    var = "$" + "GH_" + "TOKEN"
+    for sep, eq in ((":", "="), ("：", "＝")):
+        for text in [f"password{sep}已更新。", f"password{sep}已更新，結束碼 rc=0", f"token{sep}ok，正常",
+                     f"pwd{sep}/tmp/x，正常", f"token{sep}{var}。",
+                     f"password{sep}none，token{sep}ok，input_token{sep}3"]:
+            assert redact.redact_outgoing(text) == text, text
+        for text, want in {
+            f"password{sep}none，改成{v}": f"password{sep}{R}",
+            f"token{sep}1200，abc123": f"token{sep}{R}",
+            f"token{sep}ok，rc{eq}0": f"token{sep}{R}",
+            f"password{sep}已更新，rc=0": f"password{sep}{R}",
+            f"pwd{sep}/tmp/x，改成{v}": f"pwd{sep}{R}",
+            f"token{sep}{var}，改成{v}": f"token{sep}{R}",
+            f"password{sep}none，改成\"{v}\" 好": f"password{sep}{R} 好",
+            f"password{sep}none，改成{v}，token{sep}1200": f"password{sep}{R}",
+            f"password{sep}none，改成{v}token{sep}1200": f"password{sep}{R}",
+            f"password{sep}none，token{sep}{v}": f"password{sep}none，token{sep}{R}",
         }.items():
             assert redact.redact_outgoing(text) == want, text

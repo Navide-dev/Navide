@@ -137,18 +137,28 @@ def _sub_half_width(pattern: re.Pattern[str], repl: Callable[[re.Match[str]], tu
     return "".join(out) + text[last:]
 
 
+#: The next named value in the same run, which is judged on its own.
+_NEXT_NAMED = re.compile(
+    f"(?<=[{_CJK_PUNCT}&'\",;])[A-Za-z0-9_\\-]*(?:{_NAMED_SECRET.pattern.removeprefix('(?i)')})\\s*[=:＝：]", re.I)
+_TO_SPACE = re.compile(r"\S*")
+
+
 def _named_value_end(name: str, text: str, start: int, end: int) -> tuple[bool, int, int]:
-    """Whether to mask the value in ``text[start:end]`` (a run with no space),
-    and from where to where: up to the first CJK punctuation mark."""
+    """Whether to mask the value in ``text[start:end]``, and from where to
+    where. It ends at the first CJK punctuation mark. It is kept only when it
+    is certainly no secret and no ASCII letter or digit follows it up to the
+    next space or the next named value; else what follows may be the secret
+    (改成「<key>」) and is masked with it."""
     first = _LEADING_PUNCT.match(text, start, end).end()
     if first == end:
         return True, start, end
     stop = _FIRST_PIECE.match(text, first, end).end()
-    value = text[first:stop]
-    if not _named_value_is_not_a_secret(name, value):
+    if not _named_value_is_not_a_secret(name, text[first:stop]):
         return True, first, stop
-    if _CJK.search(value) and re.search(r"[A-Za-z0-9]", text[stop:end]):
-        return True, first, end  # words that lead up to a key: 改成「<key>」
+    space = _TO_SPACE.match(text, stop).end()
+    following = _NEXT_NAMED.search(text, stop, space)
+    if re.search(r"[A-Za-z0-9]", text[stop:following.start() if following else space]):
+        return True, first, space
     return False, first, stop
 
 
