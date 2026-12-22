@@ -201,3 +201,34 @@ def test_outgoing_masks_every_secret_shape() -> None:
     for name, line in lines.items():
         out = redact.redact_outgoing(line)
         assert secrets[name] not in out and R in out, (name, out)
+
+
+def test_outgoing_keeps_named_values_that_are_certainly_no_secret() -> None:
+    """Guard's name=value shape is narrowed on the chat path only: a pwd path, a
+    token count, a shell variable, words, and ok/none/null/true/false."""
+    var = "$" + "GH_" + "TOKEN"
+    for text in ["pwd: /Users/x/worktrees", "pwd=/tmp/x", "pwd: ~/x", "input_token: 1200", "token: 3 個",
+                 "password: 已更新", "access_key=none", "token=ok", "TOKEN=NULL", f"--token {var}"]:
+        assert redact.redact_outgoing(text) == text, text
+
+
+def test_outgoing_still_masks_every_other_named_value() -> None:
+    short = "hun" + "ter2"
+    digits = "".join(str((i * 7 + 3) % 10) for i in range(6))
+    cases = {
+        f"password={short}": short, f"password: {digits}": digits, f"secret=abc{digits[:3]}": "abc" + digits[:3],
+        f"token={short[:3]}def": short[:3] + "def", f"pwd={short}": short, f"api_key={short[:5]}": short[:5],
+        "secret: 3 findings": "3", f"secret_token: {digits}": digits, f"api_key={digits}": digits,
+        f"access_key: {digits}": digits, "xpwd: /tmp/x": "/tmp/x", "password=/etc/x": "/etc/x",
+        f"--password {short}": short, f"password={short}已更新": short,
+    }
+    for text, value in cases.items():
+        out = redact.redact_outgoing(text)
+        assert R in out and value not in out.replace(R, ""), (text, out)
+
+
+def test_guard_itself_still_masks_what_the_chat_path_keeps() -> None:
+    from agent_team_backend.guard.engine import redact as guard_redact
+
+    assert guard_redact("pwd: /tmp/x") == "pwd: <redacted>"
+    assert guard_redact("token=ok") == "token=<redacted>"

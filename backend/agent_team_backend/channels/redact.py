@@ -105,14 +105,50 @@ def redact_text(text: str) -> str:
     return _SECRET_QUERY.sub(r"\1" + REDACTED, text)
 
 
+#: The words Guard's ``name=value`` and ``--flag value`` shapes key on.
+_NAMED_SECRET = re.compile(r"(?i)password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key")
+_NAME_TAIL = re.compile(r"[A-Za-z0-9_\-]*$")
+_SHELL_VAR = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?")
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff66-\uff9f]")
+_PLAIN_WORDS = frozenset({"ok", "none", "null", "true", "false"})
+
+
+def _named_value_is_not_a_secret(name: str, value: str) -> bool:
+    """Only values that are certainly no secret; anything else stays masked."""
+    name = name.lower().strip("-")
+    if name == "pwd" and value[:1] in ("/", "~"):
+        return True  # a working directory
+    if "token" in name and value.isdigit() and not re.search(r"password|passwd|secret|api[_-]?key|access[_-]?key", name):
+        return True  # a usage count
+    if _CJK.search(value) and not re.search(r"[A-Za-z0-9]", value):
+        return True  # words, not a key: "已更新" (a key followed by words is not this)
+    return bool(_SHELL_VAR.fullmatch(value) or value.lower() in _PLAIN_WORDS)
+
 
 def redact_outgoing(text: str) -> str:
     """Pane text on its way to a chat platform: ``redact_text`` plus Guard's
     secret shapes (bare token prefixes, JWTs, ``KEY=value``, bearer values,
-    URL passwords), as the copy kept in navide.db is masked."""
-    from ..guard.engine import redact
+    URL passwords), as the copy kept in navide.db is masked. Guard's
+    ``name=value`` and ``--flag value`` shapes keep a value that is certainly
+    no secret (``_named_value_is_not_a_secret``), so a report stays readable;
+    Guard itself is unchanged."""
+    from ..guard.engine import _SECRET_PATTERNS
 
-    return redact_text(redact(text))
+    for pattern, repl in _SECRET_PATTERNS:
+        if "passwd" not in pattern.pattern:
+            text = pattern.sub(repl, text)
+            continue
+
+        def keep_plain(m: re.Match[str], repl: str = repl, source: str = text) -> str:
+            masked = m.expand(repl)
+            head, _, tail = masked.partition("<redacted>")
+            value = m.group(0)[len(head):len(m.group(0)) - len(tail)]
+            word = _NAMED_SECRET.search(head)
+            name = _NAME_TAIL.search(source[:m.start()]).group(0) + head[: word.end()] if word else head
+            return m.group(0) if _named_value_is_not_a_secret(name, value) else masked
+
+        text = pattern.sub(keep_plain, text)
+    return redact_text(text)
 
 #: ``-k <value>``: not when what follows is a flag, a path or a URL (curl's -k
 #: takes none); masked only when the value looks like a key (``_keylike``).
