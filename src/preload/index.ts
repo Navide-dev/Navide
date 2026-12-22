@@ -1465,7 +1465,7 @@ contextBridge.exposeInMainWorld('agentTeam', {
     },
   } satisfies VersionsBridge,
   gitAccounts: {
-    isAvailable: (): Promise<{ ok: boolean; available?: boolean; error?: string }> =>
+    isAvailable: (): Promise<{ ok: boolean; available?: boolean; weakEncryption?: boolean; error?: string }> =>
       ipcRenderer.invoke('git-accounts:available'),
     list: (): Promise<{ ok: boolean; accounts?: GitAccountPublic[]; error?: string }> =>
       ipcRenderer.invoke('git-accounts:list'),

@@ -8257,6 +8257,7 @@
       "title": "Comptes Git",
       "encrypted-note": "Les tokens sont chiffrés avec le trousseau de votre système et stockés uniquement sur cette machine.",
       "unavailable": "Le chiffrement n’est pas disponible sur ce système ; il est donc impossible d’ajouter des comptes. Cela signifie généralement que le trousseau du système est inaccessible.",
+      "weak-encryption": "Le trousseau du système est verrouillé ou indisponible : les jetons Git sont enregistrés sans chiffrement fort. Déverrouillez le trousseau et redémarrez Navide.",
       "empty": "Aucun compte pour l’instant.",
       "new-account": "+ Nouveau compte",
       "edit": "Modifier",

@@ -6671,7 +6671,9 @@ ipcMain.handle('settings:cdp-debug-write', (event, config: CdpDebugConfig) => {
 ipcMain.handle('git-accounts:available', async (event) => {
   if (!isAppWindowSender(event)) return UNTRUSTED_SENDER
   try {
-    return { ok: true, available: await getGitAccountsStore().available() }
+    // Under a downgraded Linux keyring tokens are kept with Chromium's
+    // basic_text obfuscation, not real encryption: the window says so.
+    return { ok: true, available: await getGitAccountsStore().available(), weakEncryption: linuxKeyringDowngraded }
   } catch (e) {
     return { ok: false, error: String(e) }
   }

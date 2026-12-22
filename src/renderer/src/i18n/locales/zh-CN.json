@@ -8257,6 +8257,7 @@
       "title": "Git 账号",
       "encrypted-note": "Token 会通过操作系统密钥链加密，只保存在本机。",
       "unavailable": "此系统无法使用加密功能，因此无法添加账号。通常代表操作系统密钥链无法访问。",
+      "weak-encryption": "系统密钥环已锁定或不可用，Git 令牌目前没有用高强度加密保存。请解锁密钥环后重新打开 Navide。",
       "empty": "尚未添加任何账号。",
       "new-account": "＋ 添加账号",
       "edit": "编辑",

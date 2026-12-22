@@ -418,7 +418,7 @@ declare global {
         isUpdateRestart?: () => Promise<boolean>
       }
       gitAccounts?: {
-        isAvailable: () => Promise<{ ok: boolean; available?: boolean; error?: string }>
+        isAvailable: () => Promise<{ ok: boolean; available?: boolean; weakEncryption?: boolean; error?: string }>
         list: () => Promise<{ ok: boolean; accounts?: GitAccountPublic[]; error?: string }>
         add: (input: GitAccountInput) => Promise<{ ok: boolean; account?: GitAccountPublic; error?: string }>
         update: (id: string, patch: Partial<GitAccountInput>) => Promise<{ ok: boolean; error?: string }>

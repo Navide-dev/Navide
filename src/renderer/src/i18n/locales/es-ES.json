@@ -8257,6 +8257,7 @@
       "title": "Cuentas de Git",
       "encrypted-note": "Los tokens se cifran con el llavero del sistema y solo se guardan en este equipo.",
       "unavailable": "El cifrado no está disponible en este sistema, así que no se pueden añadir cuentas. Normalmente significa que no se puede acceder al llavero del sistema operativo.",
+      "weak-encryption": "El llavero del sistema está bloqueado o no disponible, así que los tokens de Git se guardan sin cifrado fuerte. Desbloquea el llavero y reinicia Navide.",
       "empty": "Aún no hay cuentas.",
       "new-account": "+ Nueva cuenta",
       "edit": "Editar",

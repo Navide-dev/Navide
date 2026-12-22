@@ -8257,6 +8257,7 @@
       "title": "Git 帳號",
       "encrypted-note": "Token 會透過作業系統金鑰鏈加密，只儲存在本機。",
       "unavailable": "此系統無法使用加密功能，因此無法新增帳號。通常代表作業系統金鑰鏈無法存取。",
+      "weak-encryption": "系統鑰匙圈已鎖定或無法使用，Git 權杖目前沒有用高強度加密保存。請解鎖鑰匙圈後重新開啟 Navide。",
       "empty": "尚未新增任何帳號。",
       "new-account": "＋ 新增帳號",
       "edit": "編輯",
