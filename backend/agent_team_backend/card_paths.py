@@ -3,8 +3,8 @@
 A full path names the user and often a client or a project. A card sent away
 says a file by its path inside the workspace; outside it, by its last folder
 and its name (``…/Downloads/report.pdf``), so two files of one name still read
-apart. The user's own folder is ``~`` wherever it comes up. The window keeps
-the full path.
+apart. In a command or a value only the user's own folder is replaced, by
+``~``: what is approved has to read in full. The window keeps the full path.
 """
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ from typing import Any
 #: Detail fields that hold one path.
 PATH_FIELDS = frozenset({"location", "folder", "path", "workspace", "cwd"})
 #: Fields a path can be inside of, among other words.
-_WORDS_WITH_PATHS = frozenset({"command", "args", "new_value", "from", "to"})
+_WORDS_WITH_PATHS = frozenset({"command", "args", "new_value", "from", "to", "text_lines"})
 #: A user's own folder on macOS, Linux or Windows.
 _HOME = r"(?:/Users/[^/\\\s'\":]+|/home/[^/\\\s'\":]+|/root|[A-Za-z]:[\\/]Users[\\/][^/\\\s'\":]+)"
-_UNDER_HOME = re.compile(rf"(?<![\w.~/\\]){_HOME}(?=[/\\\s'\":,;)]|$)([^\s'\":,;)]*)")
+_UNDER_HOME = re.compile(rf"(?<![\w.~/\\]){_HOME}(?=[/\\\s'\":,;)]|$)")
 _ABSOLUTE = re.compile(r"(?:/|~[/\\]|[A-Za-z]:[\\/]|\\\\).*", re.S)
 
 
@@ -35,11 +35,11 @@ def _tail(parts: list[str], root: str) -> str:
 
 
 def _home_out(text: str) -> str:
-    """Every path under a user's folder in ``text``, shortened from ``~``."""
-    text = re.sub(rf"(?<![\w.~/\\]){re.escape(str(Path.home()))}(?=[/\\]|\W|$)", "~", text) \
-        if len(_parts(str(Path.home()))) > 1 else text
-    text = _UNDER_HOME.sub(lambda m: "~" + m.group(1), text)
-    return re.sub(r"(?<![\w.~/\\])~([/\\][^\s'\":,;)]*)", lambda m: _tail(_parts(m.group(1)), "~"), text)
+    """``text`` with every user's own folder in it said as ``~``, and nothing else changed."""
+    home = str(Path.home())
+    if len(_parts(home)) > 1:
+        text = re.sub(rf"(?<![\w.~/\\]){re.escape(home)}(?=[/\\]|[^\w.-]|$)", "~", text)
+    return _UNDER_HOME.sub("~", text)
 
 
 def short_path(path: str, workspace: str = "") -> str:
@@ -47,8 +47,10 @@ def short_path(path: str, workspace: str = "") -> str:
     if not _ABSOLUTE.fullmatch(path):
         return path
     parts, root = _parts(path), _parts(workspace)
-    if root and parts[:len(root)] == root:
-        return "/".join(parts[len(root):]) or root[-1]
+    if ".." in parts:
+        return _home_out(path)  # where it leads is not where it reads
+    if root and len(parts) > len(root) and parts[:len(root)] == root:
+        return "/".join(parts[len(root):])
     home = _parts(str(Path.home()))
     if parts[:1] == ["~"]:
         return _tail(parts[1:], "~")

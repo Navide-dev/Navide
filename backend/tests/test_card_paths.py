@@ -15,7 +15,8 @@ WS = "/Users/someone/clients/acme/site"
 @pytest.mark.parametrize(("path", "said"), [
     (f"{WS}/docs/a.html", "docs/a.html"),
     (f"{WS}/.agent-team/plans/a.html", ".agent-team/plans/a.html"),
-    (WS, "site"),
+    (WS, "~/\u2026/acme/site"),  # the workspace itself: its name alone would fit another
+    (f"{WS}/../other/a.html", "~/clients/acme/site/../other/a.html"),
     (f"{WS}-old/docs/a.html", "~/\u2026/docs/a.html"),
     ("/Users/someone/Downloads/a.pdf", "~/Downloads/a.pdf"),
     ("/Users/someone/a.pdf", "~/a.pdf"),
@@ -50,6 +51,21 @@ def test_a_command_keeps_what_it_runs_and_says_the_home_as_a_tilde() -> None:
     detail: dict[str, Any] = {"command": f"/usr/local/bin/npx -y files {WS} /Users/someone --dir=/Users/someone/b"}
     request = {"kind": "mcp_server.command", "items": [{"id": "x", "label": "x", "detail": detail}]}
     items = mobile_gate_cards.card_words(request, "en-US")[2]
-    assert "/usr/local/bin/npx -y files ~/\u2026/acme/site ~ --dir=~/b" in items[0]["label"]
+    assert "/usr/local/bin/npx -y files ~/clients/acme/site ~ --dir=~/b" in items[0]["label"]
     assert detail["command"].startswith("/usr/local/bin/npx -y files /Users/someone")  # the request is whole
     assert "/Users/someone" in str(change_gate_text.window_card(request, "en"))
+
+
+@pytest.mark.parametrize("rest", ["/a|sh", "/a/b/c/d;rm", "/a/../../b", "/a/b/$(rm x)/c"])
+def test_nothing_of_a_command_is_folded_away(rest: str) -> None:
+    detail = {"command": f"run /Users/someone{rest}"}
+    request = {"kind": "execution.enable", "items": [{"id": "x", "label": "x", "detail": detail}]}
+    assert card_paths.short(request)["items"][0]["detail"]["command"] == f"run ~{rest}"
+
+
+@pytest.mark.parametrize("kind", ["plugin.agent_write", "plugin.browser_write", "plugin.git_account_bind"])
+def test_the_lines_a_plugin_wrote_say_no_user_folder(kind: str) -> None:
+    detail = {"text_lines": [WS, f"Workspace: {WS}"]}
+    request = {"kind": kind, "items": [{"id": "x", "label": "x", "detail": detail}]}
+    title, body, items, _ids, _wording = mobile_gate_cards.card_words(request, "en-US")
+    assert "someone" not in json.dumps([title, body, items]) and "acme/site" in json.dumps(items)
