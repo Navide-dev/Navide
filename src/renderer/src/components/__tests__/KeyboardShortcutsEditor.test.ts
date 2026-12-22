@@ -119,7 +119,7 @@ describe('rendering', () => {
   })
 
   it('assigning a key to such a command writes a plain addition, no removal', async () => {
-    wrapper = mountEditor()
+    wrapper = mountEditor('editor.action.sortLinesAscending')
     await rowFor(wrapper, 'editor.action.sortLinesAscending').find('.kse-add').trigger('click')
     press({ key: '1', metaKey: true, altKey: true, code: 'Digit1' })
     await wrapper.vm.$nextTick()
@@ -132,7 +132,7 @@ describe('rendering', () => {
   })
 
   it('moves the badge through modified → unbound → default as the row is edited', async () => {
-    wrapper = mountEditor()
+    wrapper = mountEditor('editor.action.save')
 
     await rowFor(wrapper, 'editor.action.save').find('.kse-add').trigger('click')
     press({ key: 's', metaKey: true, altKey: true })
