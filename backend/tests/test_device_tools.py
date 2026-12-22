@@ -27,6 +27,7 @@ def env(tmp_path, monkeypatch):
     db = Database(tmp_path / "navide.db")
     agent_messaging._reset_for_test()
     change_gate._reset_for_test()
+    user_commands._reset_for_test()
     change_gate._set_audit_for_test(change_gate.ChangeAudit(db))
     agent_messaging.register("pa", "builder", "/ws/alpha", agent_key="claude")
     ran: list[tuple[str, Any]] = []
@@ -50,6 +51,8 @@ def env(tmp_path, monkeypatch):
     change_gate._reset_for_test()
     change_gate._set_audit_for_test(None)
     agent_messaging._reset_for_test()
+    # The receipts issued for "pa" live 30 minutes: a later test's pane "pa" must not inherit them.
+    user_commands._reset_for_test()
     db.close()
 
 
