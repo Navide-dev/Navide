@@ -50,10 +50,14 @@ fi
 # Uvicorn's own access log writes the client address on every request. The
 # registry keeps no visitor IPs, so it is off; registry/access_log.py writes
 # the request line without any client address instead.
+# It also writes the address when it answers a WebSocket upgrade, which
+# --no-access-log does not cover; the registry has no WebSocket route, so the
+# protocol is off (an upgrade request is answered as plain HTTP).
 exec uvicorn registry.app:app \
   --host "${REGISTRY_HOST:-0.0.0.0}" \
   --port "${REGISTRY_PORT:-8787}" \
   --no-access-log \
+  --ws none \
   --proxy-headers \
   --forwarded-allow-ips "${REGISTRY_FORWARDED_ALLOW_IPS:-*}" \
   "$@"

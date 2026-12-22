@@ -287,6 +287,19 @@ def test_rate_limit_keys_on_the_balancer_address_not_a_forged_one(client, key):
     rejected(attempt("198.51.100.3, 203.0.113.8"), "ASSERTION_INVALID")
 
 
+@pytest.mark.parametrize("address", ["203.0.113.7", "2001:db8::7"])
+def test_failed_attempts_leave_no_address_in_the_registrys_memory(client, key, address):
+    limiter = client.app.state.registry.cloud_exchange_limiter
+    resp = client.post(
+        "/api/cli/cloud-exchange",
+        json={"assertion": make_assertion(Ed25519PrivateKey.generate()), "code_verifier": VERIFIER, "scope": "account", "namespace": None},
+        headers={"x-forwarded-for": address},
+    )
+    rejected(resp, "ASSERTION_INVALID")
+    assert len(limiter._hits) == 1
+    assert address not in repr(vars(limiter))
+
+
 # -- namespaces for the App's picker ---------------------------------------------
 def test_namespaces_lists_only_publishable_vetted_namespaces(client, key):
     owner_with_namespace(client)

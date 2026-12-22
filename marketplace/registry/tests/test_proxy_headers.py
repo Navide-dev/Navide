@@ -5,9 +5,14 @@ run the app through uvicorn's own proxy handling with the entrypoint's value."""
 
 from __future__ import annotations
 
+import base64
 import logging
+import os
 import re
 import shlex
+import socket
+import threading
+import time
 from pathlib import Path
 
 import uvicorn
@@ -130,3 +135,52 @@ def test_entrypoint_turns_off_uvicorns_access_log_but_keeps_the_registrys(tmp_pa
 
     assert any(line.startswith("method=GET route=") for line in lines), lines
     assert not any("203.0.113.9" in line or "testclient" in line for line in lines), lines
+
+
+def test_a_websocket_attempt_leaves_no_address_in_the_log(tmp_path) -> None:
+    # --no-access-log does not cover the line uvicorn writes, address first,
+    # when it answers a WebSocket upgrade. The registry has no WebSocket route,
+    # so the entrypoint turns the protocol off.
+    args = _entrypoint_uvicorn_args()
+    app = create_app(
+        Settings(data_dir=tmp_path, verifier_kind=VERIFIER_ACCEPTING, require_signature=False, require_auth=False)
+    )
+    config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=0,
+        proxy_headers=True,
+        forwarded_allow_ips=_forwarded_allow_ips_default(args),
+        access_log=False,
+        ws=args[args.index("--ws") + 1] if "--ws" in args else "auto",
+    )
+    lines: list[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: lines.append(record.getMessage())  # type: ignore[method-assign]
+    error_log = logging.getLogger("uvicorn.error")
+    error_log.addHandler(handler)
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 30
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert server.started
+        port = server.servers[0].sockets[0].getsockname()[1]
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
+            conn.sendall(
+                b"GET /api/health HTTP/1.1\r\nHost: testserver\r\nX-Forwarded-For: 203.0.113.9\r\n"
+                b"Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+                b"Sec-WebSocket-Key: " + base64.b64encode(os.urandom(16)) + b"\r\n\r\n"
+            )
+            reply = conn.recv(1024)
+        assert reply.startswith(b"HTTP/1.1 ") and not reply.startswith(b"HTTP/1.1 101")
+    finally:
+        server.should_exit = True
+        thread.join(30)
+        error_log.removeHandler(handler)
+
+    assert not thread.is_alive()
+    assert lines
+    assert not any("203.0.113.9" in line for line in lines), lines
