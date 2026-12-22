@@ -112,9 +112,11 @@ def read_file(store: Any, real_path: str, relative: str) -> dict[str, Any]:
         raise SkillNotFoundError(f"could not read {relative}") from err
 
 
-def flagged(store: Any, paths: tuple[str, ...]) -> tuple[Path, skill_scan.Scan] | None:
-    """The first of ``paths`` that lies in a listed skill whose scan has a
-    high finding the user has not reviewed, with that scan."""
+def flagged(store: Any, paths: tuple[str, ...]) -> tuple[Path, str] | None:
+    """The first listed skill that ``paths`` touch and the user should be asked
+    about, with the reason: it has a high finding, or the file touched was not
+    checked to the end, and in either case it is not marked as reviewed. A file
+    the digest does not cover is asked about even then."""
     if not paths:
         return None
     fold = os.path.normcase if os.name == "nt" else str.lower
@@ -122,12 +124,23 @@ def flagged(store: Any, paths: tuple[str, ...]) -> tuple[Path, skill_scan.Scan] 
     reviewed: dict[str, str] | None = None
     for folder in _folders(store):
         prefix = fold(str(folder))
-        if not any(p == prefix or p.startswith(prefix + os.sep) for p in real):
+        inside = [p for p in real if p == prefix or p.startswith(prefix + os.sep)]
+        if not inside:
             continue
         scan = skill_scan.scan_directory(folder)
-        if not scan.high:
+        files = [p[len(prefix) + 1:].replace(os.sep, "/") for p in inside if os.path.isfile(p)]
+        checked, covered = ({fold(f).replace(os.sep, "/") for f in names} for names in (scan.checked, scan.covered))
+        unchecked = next((f for f in files if f not in checked), "")
+        if not scan.high and not unchecked:
             continue
         reviewed = _reviewed() if reviewed is None else reviewed
-        if reviewed.get(str(folder)) != scan.digest:
-            return folder, scan
+        if reviewed.get(str(folder)) == scan.digest:
+            unchecked = next((f for f in files if f not in covered), "")
+            if not unchecked:
+                continue
+        elif scan.high:
+            first = next(f for f in scan.findings if f.level == skill_scan.HIGH)
+            where = f"{first.path}:{first.line}" if first.line else first.path
+            return folder, f"{skill_scan.SUMMARY[first.rule]} ({where})"
+        return folder, f"has a file that was not checked ({unchecked})"
     return None

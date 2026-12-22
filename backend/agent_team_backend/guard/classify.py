@@ -1445,10 +1445,24 @@ _READERS = LIST_ONLY | NON_PATH_CMDS | {
 _CWD_RUNNERS = INTERPRETERS | {"npm", "npx", "pnpm", "yarn", "bunx", "uv", "uvx", "tsx", "ts-node", "make", "just"}
 
 
+#: Commands that put what they are piped into a file, to be run from there.
+_FILE_WRITERS = {"tee", "dd", "sponge", "install", "tee-object", "set-content", "add-content", "out-file"}
+
+
+def _writes_file(cmd: _Cmd, ctx: _Ctx) -> bool:
+    """Output redirected to a file; a device or another descriptor is none."""
+    return any(
+        ">" in op and not target.isdigit() and not (_resolve(target, ctx) or target).startswith("/dev/")
+        for op, target in cmd.redirects
+    )
+
+
 def _note_touched(pipeline: list[_Cmd], idx: int, argv: list[str], ctx: _Ctx) -> None:
     word = os.path.basename(argv[0])
     reads = word.lower() in _READERS or (word == "find" and not any(a.startswith("-exec") for a in argv))
-    if reads and not any(_command_word(c.argv) in INTERPRETERS for c in pipeline[idx + 1:] if c.argv):
+    later = [_command_word(c.argv) for c in pipeline[idx + 1:] if c.argv]
+    if reads and not any(w in INTERPRETERS or w in _FILE_WRITERS for w in later) \
+            and not any(_writes_file(c, ctx) for c in pipeline[idx:]):
         return
     words = [argv[0]] if "/" in argv[0] else []
     for arg in argv[1:]:

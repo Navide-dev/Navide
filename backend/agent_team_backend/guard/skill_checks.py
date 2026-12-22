@@ -5,8 +5,9 @@ nothing here runs and every decision is exactly what it was without it. On, it
 adds three rules, each of which asks on this computer:
 
 - ``skill-script``: a command runs, or works on, a file of an installed skill
-  in which the scan found something of high risk and which the user has not
-  marked as reviewed (skill_scan_state). Only reading a skill never asks.
+  in which the scan found something of high risk, or a file the scan could not
+  check, and which the user has not marked as reviewed (skill_scan_state).
+  Only reading a skill never asks; writing what was read to a file does.
 - ``powershell-download-exec``: PowerShell runs what it downloads.
 - ``secret-env-upload``: a secret variable goes into a request to another
   machine, as part of the address or the body.
@@ -76,12 +77,8 @@ def check(tool: str, tool_input: dict, *, cwd: str, workspace: str) -> Verdict |
             rules["secret-env-upload"] = "sends a secret variable to an outside web address"
     hit = skill_scan_state.flagged(_skills_store(), tuple(dict.fromkeys(touched)))
     if hit is not None:
-        folder, scan = hit
-        first = next(f for f in scan.findings if f.level == skill_scan.HIGH)
-        where = f"{first.path}:{first.line}" if first.line else first.path
-        rules["skill-script"] = (
-            f"runs files of the skill {folder.name}, which {skill_scan.SUMMARY[first.rule]} ({where})"
-        )
+        folder, reason = hit
+        rules["skill-script"] = f"runs files of the skill {folder.name}, which {reason}"
     if not rules:
         return None
     ordered = [r for r in RULE_IDS if r in rules]

@@ -385,6 +385,11 @@ function needsReview(scan: InstalledSkillScan): boolean {
   return scan.findings.length > 0 && !scan.reviewed
 }
 
+/** Guard asks about a file that could not be checked, too, until the skill is marked. */
+function canMark(scan: InstalledSkillScan): boolean {
+  return needsReview(scan) || (scan.partial && !scan.reviewed)
+}
+
 const scanByPath = computed(() => new Map(
   scans.value.flatMap((scan) => [scan.real_path, ...scan.paths].map((path) => [path, scan] as const)),
 ))
@@ -1246,7 +1251,7 @@ watch(
           <template v-else>
             <p v-if="selectedScan.changed && needsReview(selectedScan)" class="skill-scan-changed">{{ t('skill-scan.changed') }}</p>
             <SkillScanFindings :backend="backend" :scan="selectedScan" :target="{ real_path: selectedScan.real_path }" />
-            <template v-if="needsReview(selectedScan)">
+            <template v-if="canMark(selectedScan)">
               <div class="skill-scan-guard" v-if="!guardAsks && selectedScan.high" data-testid="skill-scan-guard">
                 <p class="skill-drawer-hint">{{ t('skill-scan.guard-hint') }}</p>
                 <button type="button" data-testid="skill-scan-open-guard" @click="emit('openGuard')">{{ t('skill-scan.guard-open') }}</button>

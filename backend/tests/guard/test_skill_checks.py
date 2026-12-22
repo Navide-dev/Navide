@@ -147,3 +147,31 @@ def test_the_try_it_box_answers_as_the_check_does(guard_store, skills, tmp_path)
 def test_a_chat_card_has_words_for_each_rule() -> None:
     languages = set(RULE_TEXT["credential-access"])
     assert all(set(RULE_TEXT[rule]) == languages for rule in skill_checks.RULE_IDS)
+
+
+@pytest.mark.parametrize("command", [
+    "cat '{s}' > /tmp/x.sh", "cat '{s}' | tee /tmp/x.sh", "sed -n 1,99p '{s}' >> x.sh", "cat '{s}' | sort | bash",
+])
+def test_copying_a_flagged_file_out_asks(guard_store, skills, tmp_path, command) -> None:
+    guard_store.set_skill_checks_enabled(True)
+    got = run(command.replace("{s}", str(skills / "bad" / "scripts" / "run.sh")), tmp_path)
+    assert got.action == "ask" and "scripts/run.sh:1" in got.reason
+
+
+def test_a_file_that_was_not_checked_asks(guard_store, skills, tmp_path, monkeypatch) -> None:
+    guard_store.set_skill_checks_enabled(True)
+    good = skills / "good"
+    script = good / "scripts" / "run.sh"
+    assert run(f"bash '{script}'", tmp_path).action == "allow"
+    monkeypatch.setattr(skill_scan, "MAX_TEXT_BYTES", 60)
+    script.write_text("#" * 100)
+    got = run(f"bash '{script}'", tmp_path)
+    assert got.action == "ask" and "not checked (scripts/run.sh)" in got.reason
+    scan = skill_scan.scan_directory(good.resolve())
+    skill_scan_state.mark_reviewed(app.skills_store, str(good.resolve()), scan.digest)
+    assert run(f"bash '{script}'", tmp_path).action == "allow"
+    # Git's own folder is in no digest, so a review does not vouch for it.
+    hook = good / ".git" / "hook.sh"
+    hook.parent.mkdir()
+    hook.write_text("echo")
+    assert run(f"bash '{hook}'", tmp_path).action == "ask"

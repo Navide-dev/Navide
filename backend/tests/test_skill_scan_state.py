@@ -131,7 +131,8 @@ async def test_flagged_finds_only_an_unreviewed_high_risk_skill(env) -> None:
     hit = skill_scan_state.flagged(env.store, (script,))
     assert hit is not None and hit[0] == env.bad
     assert skill_scan_state.flagged(env.store, (str(env.clean / "SKILL.md"), str(env.tmp / "native" / "bad2"))) is None
-    await _mark(env.bad, hit[1].digest)
+    assert "run.sh:" in hit[1]
+    await _mark(env.bad, skill_scan_state.skill_scan.scan_directory(env.bad).digest)
     assert skill_scan_state.flagged(env.store, (script,)) is None
 
 

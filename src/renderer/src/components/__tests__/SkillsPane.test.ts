@@ -179,6 +179,14 @@ describe('SkillsPane', () => {
       expect(wrapper!.get('.skill-scan-changed').text()).toBe('Changed since you reviewed it')
     })
 
+    it('can mark a skill with a file that was not checked, without a badge', async () => {
+      await pane({ findings: [], high: 0, partial: true })
+      expect(wrapper!.find('[data-testid="skill-scan-badge"]').exists()).toBe(false)
+      await openCard(wrapper!, 'review-code')
+      expect(wrapper!.find('[data-testid="skill-scan-mark"]').exists()).toBe(true)
+      expect(wrapper!.find('[data-testid="skill-scan-guard"]').exists()).toBe(false)
+    })
+
     it('shows no badge without findings', async () => {
       await pane({ findings: [], high: 0 })
       expect(wrapper!.find('[data-testid="skill-scan-badge"]').exists()).toBe(false)

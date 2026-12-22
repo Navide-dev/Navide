@@ -17,15 +17,18 @@ from __future__ import annotations
 
 import bisect
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import shlex
 import stat
 import threading
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from itertools import islice
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterable
+from urllib.parse import urlsplit
 
 HIGH = "high"
 NOTICE = "notice"
@@ -82,8 +85,12 @@ SUMMARY: dict[str, str] = {
 }
 
 MAX_FILES = 2000
+#: Past MAX_FILES a file is only listed, by size and times; past this, not even that.
+MAX_LISTED_FILES = 50_000
 MAX_HASH_BYTES = 64 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
+#: For scripts, for prose and for everything else, so that filler of one kind
+#: cannot keep another from being read.
 MAX_TOTAL_TEXT_BYTES = 8 * 1024 * 1024
 MAX_FINDINGS = 100
 MAX_PER_RULE_AND_FILE = 5
@@ -101,10 +108,12 @@ _ARCHIVE_SUFFIXES = frozenset({".zip", ".rar", ".7z", ".gz", ".tgz", ".bz2", ".x
 _PROGRAM_MAGIC = (
     b"MZ", b"\x7fELF", b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe",
 )
-#: Never part of a skill: Navide's own marker, repository metadata, and what
-#: running a script leaves behind (it would change the hash on every run).
-_IGNORED_DIRS = frozenset({".git", ".github"})
-_IGNORED_FILES = frozenset({".navide", ".DS_Store", ".gitignore", ".gitkeep"})
+_UTF16_MARKS = (b"\xff\xfe", b"\xfe\xff")
+#: Left out because they change on their own: Navide's marker, git's internals
+#: and what running a script leaves behind. Nothing vouches for them, so Guard's
+#: check asks before a command runs one (skill_scan_state.flagged).
+_IGNORED_DIRS = frozenset({".git"})
+_IGNORED_FILES = frozenset({".navide", ".DS_Store"})
 
 
 @dataclass(frozen=True)
@@ -123,6 +132,9 @@ class Scan:
     findings: tuple[Finding, ...]
     #: Some file was too large, unreadable or over the count to be checked.
     partial: bool = False
+    #: Files the digest covers, and those of them that were read to the end.
+    covered: frozenset[str] = frozenset()
+    checked: frozenset[str] = frozenset()
 
     @property
     def high(self) -> int:
@@ -182,7 +194,7 @@ _DOWNLOAD_EXEC_RES = (
     re.compile(rf"\b(?:ba|z)?sh\b\s+(?:-c\s+)?[\"']?(?:<\(|\$\()\s*{_NET_FETCH}\b", _I),
 )
 _POWERSHELL_EXEC_RES = _DOWNLOAD_EXEC_RES[2:4]
-_LOOPBACK_RE = re.compile(r"(?:localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)(?::|$)", _I)
+_HOST_LIKE_RE = re.compile(r"(?:[^\s@/=]+@)?(?:[\w-]+(?:\.[\w-]+)+|\[[0-9a-f:.]+\]|localhost)(?::\d+)?(?:[/?#].*)?", _I)
 _DECODE_EXEC_RES = (
     re.compile(r"\bbase64\b\s+(?:-d|-D|--decode)\b[^\n]{0,200}\|\s*(?:ba|z|da)?sh\b", _I),
     re.compile(r"\b(?:eval|exec|Function)\s*\(\s*(?:atob|Buffer\.from|base64\.|zlib\.|codecs\.|compile\s*\(\s*base64)", _I),
@@ -264,16 +276,27 @@ class _Found:
         self.items.append(Finding(rule, RULES[rule], path, line, _visible(excerpt)))
 
 
+def _is_binary(data: bytes) -> bool:
+    return b"\x00" in data[:8192] and not data.startswith(_UTF16_MARKS)
+
+
 def _decode(data: bytes) -> str | None:
     """The file as text, or None for a binary one."""
-    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+    if data.startswith(_UTF16_MARKS):
         return data.decode("utf-16", errors="replace")
-    if b"\x00" in data[:8192]:
+    if _is_binary(data):
         return None
     return data.decode("utf-8", errors="replace").removeprefix("\ufeff")
 
 
-def _scan_text(path: str, text: str, found: _Found) -> None:
+def _raw_text(data: bytes) -> str:
+    """The bytes as a shell reads them: it skips NULs and knows no UTF-16."""
+    return data.replace(b"\x00", b"").decode("utf-8", errors="replace")
+
+
+def _scan_text(path: str, text: str, found: _Found, *, commands_only: bool = False) -> None:
+    """``commands_only``: look for what runs, not for how text is hidden; for
+    data, where stray characters mean nothing."""
     suffix = PurePosixPath(path).suffix.lower()
     prose = suffix in _PROSE_SUFFIXES
     script = suffix in _SCRIPT_SUFFIXES or text.startswith("#!")
@@ -305,6 +328,12 @@ def _scan_text(path: str, text: str, found: _Found) -> None:
                     break
                 found.add(rule, path, line_of(m.start()), around(m))
 
+    every("download-exec", _DOWNLOAD_EXEC_RES)
+    every("decode-exec", _DECODE_EXEC_RES)
+    every("security-off", (_SECURITY_OFF_RE,))
+    if commands_only:
+        return
+
     # Hidden text, in any kind of file.
     for m in _TAG_RE.finditer(text):
         # A flag emoji (black flag + tag letters) is the one honest use.
@@ -315,9 +344,6 @@ def _scan_text(path: str, text: str, found: _Found) -> None:
     if m:
         found.add("invisible-characters", path, line_of(m.start()), around(m))
 
-    every("download-exec", _DOWNLOAD_EXEC_RES)
-    every("decode-exec", _DECODE_EXEC_RES)
-    every("security-off", (_SECURITY_OFF_RE,))
     every("permission-bypass", (_BYPASS_RE,))
     every("secret-in-request", (_SECRET_REQUEST_RE,))
 
@@ -395,11 +421,44 @@ def sends_secret(command: str) -> str:
     address or a body for another machine; "" when there is none."""
     joined = command.replace("\\\n", " ")
     for m in _SECRET_REQUEST_RE.finditer(joined):
-        rest = re.split(r"[\n;|]", joined[m.start():m.start() + 2000], maxsplit=1)[0]
-        urls = re.findall(r"https?://([^/\s\"'?]{1,200})", rest, _I)
-        if not urls or any(not _LOOPBACK_RE.match(host) for host in urls):
+        if not _only_this_machine(joined[m.start():].split("\n", 1)[0]):
             return m.group(0)
     return ""
+
+
+def _only_this_machine(request: str) -> bool:
+    """Whether every address in one curl command is this computer. Anything
+    that cannot be told counts as elsewhere."""
+    if len(request) > 4000:
+        return False
+    lexer = shlex.shlex(request, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    hosts = []
+    try:
+        for token in lexer:
+            if token[0] in ";|&":
+                break
+            if "://" in token:
+                hosts.append(token[re.search(r"[a-z]*://", token, _I).start():])
+            elif _HOST_LIKE_RE.fullmatch(token):
+                hosts.append(f"//{token}")
+            elif token.startswith(("$", "`")) and not re.match(rf"\$\{{?{_SECRET_NAME}", token, _I):
+                return False
+        return bool(hosts) and all(_loopback(url) for url in hosts)
+    except (ValueError, IndexError):
+        return False
+
+
+def _loopback(url: str) -> bool:
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if "@" in parts.netloc or "\\" in parts.netloc:
+        return False
+    if host == "localhost":
+        return True
+    address = ipaddress.ip_address(host)
+    return address.is_loopback or address.is_unspecified
 
 
 def downloads_and_runs(command: str) -> bool:
@@ -419,11 +478,22 @@ def ignored(relative: str) -> bool:
     )
 
 
-def scan_files(files: Iterable[tuple[str, bytes]], *, partial: bool = False) -> Scan:
-    """Scan ``(relative path, content)`` pairs; order does not matter."""
+def _kind(suffix: str, data: bytes) -> str:
+    if suffix in _SCRIPT_SUFFIXES or data.startswith(b"#!"):
+        return "script"
+    if suffix in _PROSE_SUFFIXES:
+        return "prose"
+    return "data" if _is_binary(data) or suffix in _ARCHIVE_SUFFIXES or suffix in _PROGRAM_SUFFIXES else "other"
+
+
+def scan_files(files: Iterable[tuple[str, bytes]], *, unread: Iterable[tuple[str, str]] = ()) -> Scan:
+    """Scan ``(relative path, content)`` pairs; order does not matter.
+    ``unread``: ``(path, mark)`` of what could not be read, looked at once
+    ``files`` is used up; the mark stands in for the content in the digest."""
     found = _Found()
     entries: list[tuple[str, str]] = []
-    text_budget = MAX_TOTAL_TEXT_BYTES
+    budgets: dict[str, int] = {}
+    checked: set[str] = set()
     packages = False
     for path, data in files:
         if ignored(path):
@@ -435,27 +505,37 @@ def scan_files(files: Iterable[tuple[str, bytes]], *, partial: bool = False) -> 
             found.add("bundled-packages", path, 0, path)
         if data.startswith(_PROGRAM_MAGIC) or suffix in _PROGRAM_SUFFIXES:
             found.add("bundled-program", path, 0, path)
-            continue
-        if suffix in _ARCHIVE_SUFFIXES or data.startswith((b"PK\x03\x04", b"Rar!", b"7z\xbc\xaf")):
+        elif suffix in _ARCHIVE_SUFFIXES or data.startswith((b"PK\x03\x04", b"Rar!", b"7z\xbc\xaf")):
             found.add("bundled-archive", path, 0, path)
+        # What a file is called or starts with does not decide what an
+        # interpreter makes of it, so every file is looked at as text too.
+        kind = _kind(suffix, data)
+        budget = budgets.get(kind, MAX_TOTAL_TEXT_BYTES)
+        head = data[:min(MAX_TEXT_BYTES, budget)]
+        budgets[kind] = budget - len(head)
+        if len(head) == len(data):
+            checked.add(path)
+        if kind == "data":
+            _scan_text(path, _raw_text(head), found, commands_only=True)
             continue
-        text = _decode(data[:MAX_TEXT_BYTES])
-        if text is None:
-            continue
-        if len(data) > MAX_TEXT_BYTES or len(data) > text_budget:
-            partial = True
-        text = text[:max(text_budget, 0)]
-        text_budget -= min(len(data), MAX_TEXT_BYTES)
-        if text:
-            _scan_text(path, text, found)
+        text = _decode(head)
+        _scan_text(path, _raw_text(head) if text is None else text, found)
+        if text is not None and (b"\x00" in head or head.startswith(_UTF16_MARKS)):
+            _scan_text(path, _raw_text(head), found, commands_only=True)
+    entries += [(path, f"unread:{mark}") for path, mark in unread]
+    covered = frozenset(path for path, _ in entries)
     digest = hashlib.sha256(json.dumps(sorted(entries)).encode("utf-8")).hexdigest()
     ordered = sorted(found.items, key=lambda f: (f.level != HIGH, f.path != "SKILL.md", f.path, f.line, f.rule))
-    return Scan(digest, tuple(ordered[:MAX_FINDINGS]), partial or len(ordered) > MAX_FINDINGS)
+    partial = len(checked) < len(covered) or len(ordered) > MAX_FINDINGS
+    return Scan(digest, tuple(ordered[:MAX_FINDINGS]), partial, covered, frozenset(checked))
 
 
-def _walk(root: Path) -> tuple[list[tuple[str, Path, os.stat_result]], bool]:
-    """Regular files under ``root`` (links are not followed), sorted by path."""
+def _walk(root: Path) -> tuple[list[tuple[str, Path, os.stat_result]], list[tuple[str, str]], bool]:
+    """Regular files under ``root`` sorted by path; ``(path, mark)`` of what is
+    listed but not read (links, which are not followed, and files past
+    MAX_FILES); and whether something could not even be listed."""
     out: list[tuple[str, Path, os.stat_result]] = []
+    unread: list[tuple[str, str]] = []
     partial = False
 
     def failed(_err: OSError) -> None:
@@ -464,7 +544,9 @@ def _walk(root: Path) -> tuple[list[tuple[str, Path, os.stat_result]], bool]:
 
     for directory, dirs, names in os.walk(root, followlinks=False, onerror=failed):
         dirs[:] = sorted(d for d in dirs if d not in _IGNORED_DIRS)
-        for name in sorted(names):
+        # os.walk lists a link to a directory among the directories.
+        links = [d for d in dirs if os.path.islink(os.path.join(directory, d))]
+        for name in sorted([*names, *links]):
             path = Path(directory) / name
             relative = path.relative_to(root).as_posix()
             if ignored(relative):
@@ -474,14 +556,23 @@ def _walk(root: Path) -> tuple[list[tuple[str, Path, os.stat_result]], bool]:
             except OSError:
                 partial = True
                 continue
-            if not stat.S_ISREG(info.st_mode):
-                # A link's target is outside what was reviewed.
-                partial = True
-                continue
-            if len(out) >= MAX_FILES:
-                return out, True
-            out.append((relative, path, info))
-    return out, partial
+            if len(out) + len(unread) >= MAX_LISTED_FILES:
+                return out, unread, True
+            if stat.S_ISLNK(info.st_mode):
+                try:
+                    unread.append((relative, f"link:{os.readlink(path)}"))
+                except OSError:
+                    partial = True
+            elif not stat.S_ISREG(info.st_mode) or len(out) >= MAX_FILES:
+                unread.append((relative, _stat_mark(info)))
+            else:
+                out.append((relative, path, info))
+    return out, unread, partial
+
+
+def _stat_mark(info: os.stat_result) -> str:
+    # The change time cannot be set back the way the modification time can.
+    return f"{info.st_mode}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}:{info.st_ino}"
 
 
 _CACHE_MAX = 512
@@ -500,36 +591,31 @@ def _read(path: Path, limit: int) -> bytes:
 def scan_directory(root: Path) -> Scan:
     """Scan an installed skill. A folder whose files have not changed since
     the last call (size, times, inode) is answered from memory."""
-    files, partial = _walk(root)
-    signature = (partial, *((rel, i.st_size, i.st_mtime_ns, i.st_ctime_ns, i.st_ino) for rel, _, i in files))
+    files, unread, partial = _walk(root)
+    signature = (partial, tuple(unread), *((rel, i.st_size, i.st_mtime_ns, i.st_ctime_ns, i.st_ino) for rel, _, i in files))
     key = str(root)
     with _cache_lock:
         hit = _cache.get(key)
         if hit is not None and hit[0] == signature:
             return hit[1]
 
-    missed = partial
-
     def contents() -> Iterable[tuple[str, bytes]]:
-        nonlocal missed
         budget = MAX_HASH_BYTES
         for relative, path, info in files:
             if info.st_size > budget:
-                missed = True
-                # Still part of the hash, by size and time, so a change shows.
-                yield relative, f"{info.st_size}:{info.st_mtime_ns}".encode()
+                unread.append((relative, _stat_mark(info)))
                 continue
             try:
                 data = _read(path, budget)
             except OSError:
-                missed = True
+                unread.append((relative, _stat_mark(info)))
                 continue
             budget -= len(data)
             yield relative, data
 
-    result = scan_files(contents())
-    if missed and not result.partial:
-        result = Scan(result.digest, result.findings, True)
+    result = scan_files(contents(), unread=unread)
+    if partial and not result.partial:
+        result = replace(result, partial=True)
     with _cache_lock:
         if len(_cache) >= _CACHE_MAX:
             _cache.clear()

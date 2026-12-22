@@ -276,7 +276,7 @@ Each finding shows the file, the line, the text and the reason, and **View File*
 
 "No known suspicious patterns found" does not mean a skill is safe: an instruction written as ordinary text, code downloaded while a script runs, and what a package does are not detected.
 
-**Settings → Security → Check skills before they run** (off by default) makes Guard ask before an agent runs files of a skill marked **High risk** that you have not reviewed, runs a PowerShell download at once, or sends a key to an outside web address. It works in the CLIs Guard can block, and only while Guard and **Check dangerous commands** are on. Reading a skill never asks.
+**Settings → Security → Check skills before they run** (off by default) makes Guard ask before an agent runs files of a skill marked **High risk** that you have not reviewed, runs a PowerShell download at once, or sends a key to an outside web address. It works in the CLIs Guard can block, and only while Guard and **Check dangerous commands** are on. It also asks about a file the check could not read to the end. Only reading a skill does not ask; copying its files elsewhere does.
 
 ## Settings and portability
 
