@@ -5,6 +5,7 @@ run the app through uvicorn's own proxy handling with the entrypoint's value."""
 
 from __future__ import annotations
 
+import logging
 import re
 import shlex
 from pathlib import Path
@@ -89,3 +90,43 @@ def test_uvicorn_default_would_ignore_the_forwarded_scheme(tmp_path) -> None:
     client = _client_through_uvicorn(tmp_path, "127.0.0.1")
     html = client.get(f"{PREFIX}/extensions/acme/hello", headers={"X-Forwarded-Proto": "https"}).text
     assert _og(html, "image").startswith("http://")
+
+
+def test_entrypoint_turns_off_uvicorns_access_log_but_keeps_the_registrys(tmp_path) -> None:
+    # Uvicorn's access line carries the visitor's address; the registry keeps
+    # no IPs, so the entrypoint turns it off. The registry's own access line
+    # (registry/access_log.py, no client address) must still be written.
+    args = _entrypoint_uvicorn_args()
+    assert "--no-access-log" in args
+
+    from registry.access_log import access_logger
+
+    lines: list[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: lines.append(record.getMessage())  # type: ignore[method-assign]
+    logger = access_logger()
+    logger.addHandler(handler)
+    try:
+        app = create_app(
+            Settings(
+                data_dir=tmp_path,
+                verifier_kind=VERIFIER_ACCEPTING,
+                require_signature=False,
+                require_auth=False,
+                root_path=PREFIX,
+            )
+        )
+        config = uvicorn.Config(
+            app,
+            proxy_headers=True,
+            forwarded_allow_ips=_forwarded_allow_ips_default(args),
+            access_log=False,
+        )
+        config.load()
+        client = TestClient(config.loaded_app)
+        assert client.get(f"{PREFIX}/api/health", headers={"X-Forwarded-For": "203.0.113.9"}).status_code == 200
+    finally:
+        logger.removeHandler(handler)
+
+    assert any(line.startswith("method=GET route=") for line in lines), lines
+    assert not any("203.0.113.9" in line or "testclient" in line for line in lines), lines

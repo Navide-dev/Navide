@@ -46,9 +46,14 @@ fi
 # registry URL) came out as http://. Trust it from the proxy: the container
 # port is reachable only through the load balancer. Set
 # REGISTRY_FORWARDED_ALLOW_IPS to the proxy's addresses to narrow it.
+#
+# Uvicorn's own access log writes the client address on every request. The
+# registry keeps no visitor IPs, so it is off; registry/access_log.py writes
+# the request line without any client address instead.
 exec uvicorn registry.app:app \
   --host "${REGISTRY_HOST:-0.0.0.0}" \
   --port "${REGISTRY_PORT:-8787}" \
+  --no-access-log \
   --proxy-headers \
   --forwarded-allow-ips "${REGISTRY_FORWARDED_ALLOW_IPS:-*}" \
   "$@"
