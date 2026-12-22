@@ -9233,7 +9233,9 @@
       },
       "impact": {
         "relogin-claude": "Erneut bei Claude anmelden",
-        "finished-schedules-may-rerun": "Beendete Zeitpläne laufen evtl. erneut"
+        "finished-schedules-may-rerun": "Beendete Zeitpläne laufen evtl. erneut",
+        "relogin-other-clis": "Erneut bei Nicht-Claude-CLI-Konten anmelden",
+        "unbind-group-channels": "Gruppenchats zuerst trennen"
       },
       "show-all": "Alle {count} Versionen anzeigen",
       "show-recent": "Nur die neuesten {count} anzeigen",
@@ -9297,7 +9299,9 @@
         "red-reattach": "Wenn du wieder auf eine neuere Version aktualisierst, kannst du deine ursprünglichen Daten mit einem Klick wieder einbinden. Daten aus {version} werden getrennt aufbewahrt und nicht zusammengeführt.",
         "impact": {
           "relogin-claude": "Diese Version erfordert eine erneute Anmeldung bei Claude.",
-          "finished-schedules-may-rerun": "Beendete Zeitpläne können erneut laufen. Deaktiviere vorher die, die du nicht brauchst."
+          "finished-schedules-may-rerun": "Beendete Zeitpläne können erneut laufen. Deaktiviere vorher die, die du nicht brauchst.",
+          "relogin-other-clis": "Diese Version erfordert eine erneute Anmeldung bei Codex, Gemini und anderen Konten außer Claude.",
+          "unbind-group-channels": "Trennen Sie vor dem Wechsel Ihre Gruppenchats unter „Kanäle“. Diese Version kann diese Verbindungen nicht verwenden."
         },
         "manual-backup": "Deine aktuellen Daten werden zuerst vollständig gesichert.",
         "manual-current-data": "Diese Version installierst du selbst; sie verwendet danach direkt deine aktuellen Daten.",

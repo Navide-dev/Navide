@@ -9233,7 +9233,9 @@
       },
       "impact": {
         "relogin-claude": "Reconnexion à Claude nécessaire",
-        "finished-schedules-may-rerun": "Les planifications terminées peuvent se relancer"
+        "finished-schedules-may-rerun": "Les planifications terminées peuvent se relancer",
+        "relogin-other-clis": "Reconnexion nécessaire aux CLI autres que Claude",
+        "unbind-group-channels": "Déconnecter d’abord les discussions de groupe"
       },
       "show-all": "Afficher les {count} versions",
       "show-recent": "Afficher seulement les {count} dernières",
@@ -9297,7 +9299,9 @@
         "red-reattach": "Quand vous reviendrez à une version plus récente, vous pourrez rattacher vos données d’origine en un clic. Les données ajoutées sous {version} sont conservées à part, sans fusion.",
         "impact": {
           "relogin-claude": "Cette version demande de vous reconnecter à Claude.",
-          "finished-schedules-may-rerun": "Les planifications terminées peuvent se relancer. Désactivez d’abord celles dont vous n’avez pas besoin."
+          "finished-schedules-may-rerun": "Les planifications terminées peuvent se relancer. Désactivez d’abord celles dont vous n’avez pas besoin.",
+          "relogin-other-clis": "Cette version demande de vous reconnecter à Codex, Gemini et aux autres comptes que Claude.",
+          "unbind-group-channels": "Avant de changer, déconnectez vos discussions de groupe dans Canaux. Cette version ne peut pas utiliser ces connexions."
         },
         "manual-backup": "Vos données actuelles sont d’abord entièrement sauvegardées.",
         "manual-current-data": "Vous installez cette version vous-même, et elle utilise ensuite directement vos données actuelles.",

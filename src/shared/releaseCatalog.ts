@@ -36,6 +36,10 @@ export type ImpactCode =
   | 'relogin-claude'
   /** Schedules that already ended may run again. */
   | 'finished-schedules-may-rerun'
+  /** Codex, Gemini and other non-Claude CLI accounts need a new sign-in. */
+  | 'relogin-other-clis'
+  /** Group chat connections must be disconnected before switching. */
+  | 'unbind-group-channels'
   /** Runs on a separate data folder; current data is kept untouched. */
   | 'separate-data'
   /** Cannot be installed in one click; the installer is downloaded instead. */
@@ -43,6 +47,8 @@ export type ImpactCode =
 export const IMPACT_CODES: readonly ImpactCode[] = [
   'relogin-claude',
   'finished-schedules-may-rerun',
+  'relogin-other-clis',
+  'unbind-group-channels',
   'separate-data',
   'manual-install',
 ]
