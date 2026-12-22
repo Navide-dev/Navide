@@ -120,8 +120,8 @@ _HALF_WIDTH = str.maketrans("＝：", "=:")
 
 #: Ends a named value as a space does.
 _CJK_PUNCT = "，。、；！？（）［］｛｝【】《》〈〉「」『』“”‘’"
-_LEADING_PUNCT = re.compile(f"[{_CJK_PUNCT}]*")
-_FIRST_PIECE = re.compile(f"[^{_CJK_PUNCT}]*")
+_LEADING_PUNCT = re.compile(f"[{_CJK_PUNCT},;]*")
+_FIRST_PIECE = re.compile(f"[^{_CJK_PUNCT},;]*")
 
 
 def _sub_half_width(pattern: re.Pattern[str], repl: Callable[[re.Match[str]], tuple[str, int]], text: str) -> str:
@@ -145,21 +145,21 @@ _TO_SPACE = re.compile(r"\S*")
 
 def _named_value_end(name: str, text: str, start: int, end: int) -> tuple[bool, int, int]:
     """Whether to mask the value in ``text[start:end]``, and from where to
-    where. It ends at the first CJK punctuation mark. It is kept only when it
-    is certainly no secret and no ASCII letter or digit follows it up to the
-    next space or the next named value; else what follows may be the secret
-    (改成「<key>」) and is masked with it."""
+    where. It ends at the first comma, semicolon or CJK punctuation mark.
+    What follows it, up to the next named value, may still be the secret
+    (改成「<key>」) or the rest of it (ab，cd12): with an ASCII letter or digit
+    there, all of it is masked. A value that is certainly no secret is kept
+    only when nothing up to the next space has one."""
     first = _LEADING_PUNCT.match(text, start, end).end()
     if first == end:
         return True, start, end
     stop = _FIRST_PIECE.match(text, first, end).end()
-    if not _named_value_is_not_a_secret(name, text[first:stop]):
-        return True, first, stop
-    space = _TO_SPACE.match(text, stop).end()
-    following = _NEXT_NAMED.search(text, stop, space)
-    if re.search(r"[A-Za-z0-9]", text[stop:following.start() if following else space]):
-        return True, first, space
-    return False, first, stop
+    plain = _named_value_is_not_a_secret(name, text[first:stop])
+    limit = _TO_SPACE.match(text, stop).end() if plain else end
+    following = _NEXT_NAMED.search(text, stop, limit)
+    if re.search(r"[A-Za-z0-9]", text[stop:following.start() if following else limit]):
+        return True, first, limit
+    return not plain, first, stop
 
 
 def _named_value_is_not_a_secret(name: str, value: str) -> bool:
@@ -180,8 +180,8 @@ def redact_outgoing(text: str) -> str:
     URL passwords), as the copy kept in navide.db is masked. Guard's
     ``name=value`` and ``--flag value`` shapes keep a value that is certainly
     no secret (``_named_value_is_not_a_secret``), so a report stays readable.
-    A full-width ``＝`` or ``：`` counts as ``=`` or ``:``, and CJK punctuation
-    ends a named value. Guard itself is unchanged."""
+    A full-width ``＝`` or ``：`` counts as ``=`` or ``:``, and a comma,
+    semicolon or CJK punctuation mark ends a named value. Guard itself is unchanged."""
     from ..guard.engine import _SECRET_PATTERNS
 
     for pattern, repl in _SECRET_PATTERNS:

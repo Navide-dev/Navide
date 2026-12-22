@@ -267,8 +267,8 @@ def test_cjk_punctuation_ends_a_named_value() -> None:
             # The key is what the punctuation opens, or what the words lead up to.
             f"password{sep}「{v}」": f"password{sep}「{R}」",
             f"password{sep}改成「{v}」": f"password{sep}{R}",
-            # A password that holds such a mark is masked up to it only.
-            f"password{sep}ab，cd12": f"password{sep}{R}，cd12",
+            # A password that holds such a mark is masked whole.
+            f"password{sep}ab，cd12": f"password{sep}{R}",
         }.items():
             assert redact.redact_outgoing(text) == want, text
 
@@ -294,3 +294,27 @@ def test_a_named_value_is_kept_only_when_nothing_like_a_key_follows_it() -> None
             f"password{sep}none，token{sep}{v}": f"password{sep}none，token{sep}{R}",
         }.items():
             assert redact.redact_outgoing(text) == want, text
+
+
+def test_a_comma_or_semicolon_ends_a_named_value() -> None:
+    v = "hun" + "ter2"
+    for sep in (":", "："):
+        for text in [f"input_token{sep} 1200, output_token{sep} 300", f"input_token{sep}1200,output_token{sep}300",
+                     f"input_token{sep}1200;output_token{sep}300", f"token{sep} ok; rc=0"]:
+            assert redact.redact_outgoing(text) == text, text
+        for text, want in {
+            f"password{sep} ab,cd12": f"password{sep} {R}",
+            f"password{sep} ab;cd12 好": f"password{sep} {R} 好",
+            f"password{sep} {v}, rc=0": f"password{sep} {R}, rc=0",
+            f"token{sep}1200,{v}": f"token{sep}{R}",
+            f"token{sep}1200,password{sep}{v}": f"token{sep}1200,password{sep}{R}",
+            f"password{sep}ab，cd12，token{sep}1200": f"password{sep}{R}",
+        }.items():
+            assert redact.redact_outgoing(text) == want, text
+
+
+def test_url_parameters_after_a_named_value() -> None:
+    assert redact.redact_outgoing("https://a.example/?token=ok&lang=zh") == f"https://a.example/?token={R}"
+    # A masked value ends where Guard ends it, so the parameters after it stay.
+    assert redact.redact_outgoing("https://a.example/?api_key=abc&lang=zh") == \
+        f"https://a.example/?api_key={R}&lang=zh"
