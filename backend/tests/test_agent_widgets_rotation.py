@@ -479,6 +479,21 @@ async def test_retries_stop_after_the_last_wait_until_the_next_connection(accoun
     assert rotation._retry["attempt"] == 2 and account.relay.blobs["keyring"]["ke"] == 1
 
 
+async def test_a_waiting_retry_sends_nothing_once_the_relay_is_gone(account: _Account,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    await _published(account)
+    account.relay.mark_leaving("phone-gone")
+    monkeypatch.setattr(rotation, "RETRY_DELAYS_S", (0.0, 0.0))
+    kept = dict(account.relay.envelopes)
+    account.relay.envelopes.clear()
+    await rotation.on_rotate_needed({"leaving": ["phone-gone"], "leavingComputers": []})
+    account.relay.envelopes.update(kept)
+    account.clock.now += 601
+    set_relay(None)  # the link came back to a server without the widgets' flag
+    await rotation._retry["task"]
+    assert account.relay.blobs["keyring"]["ke"] == 1
+
+
 async def test_a_commit_naming_a_removed_computer_fails_and_is_tried_again(account: _Account,
                                                                          monkeypatch: pytest.MonkeyPatch) -> None:
     await _published(account)
@@ -619,33 +634,6 @@ async def test_a_computer_removed_then_joined_again_leaves_the_removed_list(acco
         == "committed"
     assert crypto.open_keyring(keys.load().r, account.relay.blobs["keyring"])["removed"] == []
     assert account.relay.grants["phone-two"]["removed"] == []
-
-
-@pytest.mark.parametrize("carries", [True, False])
-async def test_a_grant_is_v2_with_removed_only_when_the_relay_carries_it(account: _Account, carries: bool) -> None:
-    await _published(account)
-    await _join(account, "computer-b")
-    phone = _Phone("phone-stay")
-    await _add_phones(account, phone)
-    account.relay.carries_grant_removed = carries
-    account.relay.mark_leaving_computer("computer-b")
-
-    assert (await rotation.request(leaving_computers=["computer-b"]))["status"] == "committed"
-
-    new = keys.load()
-    # The keyring keeps the list either way; only the grant changes.
-    assert crypto.open_keyring(new.r, account.relay.blobs["keyring"])["removed"] == ["computer-b"]
-    grant = account.relay.grants["phone-stay"]
-    assert phone.open_grant(grant) == new.k
-    removed = ["computer-b"] if carries else None
-    assert grant.get("removed") == removed
-    digest = crypto.sha256hex(crypto.from_b64url(grant["nonce"]) + crypto.from_b64url(grant["ct"]))
-    message = crypto.key_grant_message("computer-a", "phone-stay", grant["reqId"], phone.entry()["xpub"],
-                                       grant["epk"], grant["ke"], digest, grant["accountSignPub"], removed)
-    assert message.startswith(b"navide/mobile-widget-key-grant/v2\n" if carries
-                              else b"navide/mobile-widget-key-grant/v1\n")
-    Ed25519PublicKey.from_public_bytes(crypto.from_b64url(keys.pairing_public_key())).verify(
-        crypto.from_b64url(grant["sig"]), message)
 
 
 async def test_a_forced_rotation_commits_with_nothing_leaving(account: _Account) -> None:

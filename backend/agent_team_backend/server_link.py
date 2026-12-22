@@ -1272,8 +1272,8 @@ class ServerLink:
         #: drops them, which would break every carded prompt's digest.
         self._prompt_card = False
         #: The relay said ``widgetGrantRemoved: 1`` in this connection's
-        #: auth.hello reply: it carries a widget key grant's ``removed`` to the
-        #: phone, so grants are v2. An older relay drops it; grants stay v1.
+        #: auth.hello reply: it takes the agent widgets' v2 formats. Without it
+        #: no widget relay is set and no widget frame is sent on this connection.
         self._widget_grant_removed = False
         # The channel relay's seams (delivery, interrupt, prompt reading and
         # answering), built on first use; tests put a fake here.
@@ -5122,7 +5122,12 @@ class ServerLink:
 
     def _set_widget_relay(self) -> None:
         """This authenticated connection becomes the agent widgets' relay; its
-        deviceId is read from it at each use (the hello's, never a candidate)."""
+        deviceId is read from it at each use (the hello's, never a candidate).
+        Only with ``widgetGrantRemoved: 1`` in its hello reply: an older server
+        refuses this computer's v2 certs, so widgets wait here as they do with
+        no link, and go out on the first connection that says it."""
+        if not self._widget_grant_removed:
+            return
         from .agent_widgets import link_relay, relay as widget_relay
 
         self._widget_relay = link_relay.ServerLinkRelay(self)

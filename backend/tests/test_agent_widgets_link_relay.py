@@ -193,6 +193,10 @@ class WidgetServer:
         self.refuse_listed = 0
         self.grant_attempts = 0
         self.acks: list[str] = []
+        #: Every widget frame computers sent, by type.
+        self.frames: list[str] = []
+        #: Frame types answered UNKNOWN_TYPE, as a server without them does.
+        self.unknown: set[str] = set()
         self.server = FakeServer(responder=self._respond)
 
     def _respond(self, conn, message):
@@ -206,6 +210,7 @@ class WidgetServer:
         if kind == "mobile.devices.revoke":
             return _ok(message, {})
         if kind.startswith("widget.") or kind == "mobile.widgetKey":
+            self.frames.append(kind)
             asyncio.get_running_loop().create_task(self._answer(conn, message))
             return None
         return default_responder(conn, message)
@@ -243,6 +248,8 @@ class WidgetServer:
             elif kind == "widget.removed.ack":
                 self.acks.append(payload["reqId"])
                 body = {}
+            elif kind in self.unknown:
+                raise RelayError("UNKNOWN_TYPE")
             else:
                 raise RelayError("BAD_REQUEST")
             reply = _ok(message, body)
@@ -353,32 +360,80 @@ async def test_a_key_grant_signs_the_keyrings_removed_computers() -> None:
         await link.stop()
 
 
-async def test_without_the_relays_flag_a_key_grant_is_v1_without_removed() -> None:
+async def _reconnected(ws: WidgetServer, link) -> None:
+    n = len(ws.server.opened)
+    await ws.server.opened[-1].close()
+    await _until(lambda: len(ws.server.opened) > n and bool(ws.server.opened[-1].syncs) and link._authenticated)
+
+
+async def test_without_the_servers_flag_widgets_wait_here_and_nothing_is_sent() -> None:
     ws = WidgetServer()
-    ws.grant_removed = False  # a Navide-Server before Q2 drops a grant's removed
+    ws.grant_removed = False
     link = await _connected(ws.server)
     try:
-        assert link._widget_grant_removed is False
-        await service.publish(_small(), "a · claude")
-        held = keys.load()
-        keyring = ws.memory.blobs["keyring"]
-        contents = crypto.open_keyring(held.r, keyring)
-        contents["removed"] = ["computer-old-1"]
-        await ws.memory.keys_put({"ke": keyring["ke"], "base": keyring["nonce"],
-                                  "keyring": crypto.seal_keyring(held.r, keyring["ke"], contents)})
+        assert current_relay() is None
+        assert (await service.publish(_small(), "a · claude"))["delivery"] == "waiting"
+        assert (await service.update_data("build-status", {"name": "x"}, "a · claude"))["delivery"] == "waiting"
         _public, key = _phone()
         xpub = crypto.data_key_public(X25519PrivateKey.generate())
-        await ws.push({"type": "mobile.widgetKey.request",
-                       "payload": _key_request(key, link._device_id, xpub, req_id="rq-v1")})
-        await _until(lambda: bool(ws.grants))
-        (grant,) = ws.grants
-        assert "removed" not in grant
-        digest = crypto.sha256hex(crypto.from_b64url(grant["nonce"]) + crypto.from_b64url(grant["ct"]))
-        signed = crypto.key_grant_message(link._device_id, "ph-1", "rq-v1", xpub, grant["epk"], grant["ke"], digest,
-                                          grant["accountSignPub"], None)
-        assert signed.startswith(b"navide/mobile-widget-key-grant/v1\n")
-        Ed25519PublicKey.from_public_bytes(
-            crypto.from_b64url(link_relay.keys.pairing_public_key())).verify(crypto.from_b64url(grant["sig"]), signed)
+        await ws.push({"type": "mobile.widgetKey.request", "payload": _key_request(key, link._device_id, xpub)})
+        await ws.push({"type": "widget.rotate.needed", "payload": {"leaving": ["ph-1"], "leavingComputers": []}})
+        await link_relay.leaving(phones=["ph-1"])
+        await _reconnected(ws, link)
+        await asyncio.sleep(0.2)
+        assert ws.frames == [] and keys.load() is None and not keys.pending_path().exists()
+    finally:
+        await link.stop()
+
+
+async def test_the_flag_on_a_later_connection_sends_what_waited_without_a_restart() -> None:
+    ws = WidgetServer()
+    ws.grant_removed = False
+    link = await _connected(ws.server)
+    try:
+        await service.publish(_small(), "a · claude")
+        ws.grant_removed = True
+        await _reconnected(ws, link)
+        await _until(lambda: bool(ws.memory.envelopes))
+        assert keys.load() is not None
+        assert (await service.list_widgets())["widgets"][0]["delivery"] == "sent"
+    finally:
+        await link.stop()
+
+
+async def test_a_server_that_loses_the_flag_pauses_widgets_until_it_is_back() -> None:
+    ws = WidgetServer()
+    link = await _connected(ws.server)
+    try:
+        await service.publish(_small(), "a · claude")
+        held, sent = keys.load(), dict(ws.memory.envelopes)
+        ws.grant_removed = False  # the server went back to an older version
+        await _reconnected(ws, link)
+        ws.frames.clear()
+        paused = await service.publish(_small("second"), "a · claude")
+        assert paused["ok"] is True and paused["delivery"] == "waiting"
+        await asyncio.sleep(0.2)
+        assert ws.frames == [] and ws.memory.envelopes == sent and keys.load().k == held.k
+        ws.grant_removed = True
+        await _reconnected(ws, link)
+        await _until(lambda: len(ws.memory.envelopes) == 2)
+        assert keys.load().k == held.k  # the same keys go on
+        assert {w["delivery"] for w in (await service.list_widgets())["widgets"]} == {"sent"}
+    finally:
+        await link.stop()
+
+
+async def test_a_server_that_does_not_know_recovery_pending_is_asked_once_and_logs_no_warning(caplog) -> None:
+    ws = WidgetServer()
+    ws.unknown = {"widget.recovery.pending"}
+    link = await _connected(ws.server)
+    try:
+        with caplog.at_level("INFO", logger="agent_team_backend.agent_widgets"):
+            assert (await service.publish(_small(), "a · claude"))["delivery"] == "sent"
+            await _reconnected(ws, link)
+            await asyncio.sleep(0.2)
+        assert ws.frames.count("widget.recovery.pending") == 1
+        assert [r for r in caplog.records if "recovery pending" in r.getMessage()] == []
     finally:
         await link.stop()
 

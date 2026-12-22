@@ -42,11 +42,6 @@ class WidgetRelay(Protocol):
     def device_id(self) -> str:
         """This computer's ``deviceId`` as the relay knows it (the envelope's ``by``)."""
 
-    def grant_removed(self) -> bool:
-        """Whether the relay carries a key grant's ``removed`` to the phone
-        (``widgetGrantRemoved: 1`` in its hello reply): a grant is v2 then,
-        and v1 otherwise."""
-
     async def keys_get(self) -> dict[str, Any]:
         """``widget.keys.get`` → ``{keyring?, dataKey?, dataKeyNotice?, recovery?}``."""
 
@@ -201,8 +196,6 @@ class MemoryRelay:
         #: ``recoveryPending``: null, or {deviceId, name, at} of the computer whose new code waits.
         self.recovery_mark: dict[str, Any] | None = None
         self._writes: deque[float] = deque()
-        #: Whether this relay says ``widgetGrantRemoved: 1`` (the Navide-Server from Q2 on).
-        self.carries_grant_removed = True
         #: The rotation as the Navide-Server keeps it (widget_account rot* and lock columns).
         self.needed = False
         self.leaving: list[str] = []
@@ -237,9 +230,6 @@ class MemoryRelay:
 
     def device_id(self) -> str:
         return self._device_id
-
-    def grant_removed(self) -> bool:
-        return self.carries_grant_removed
 
     def _live(self) -> None:
         """Before every widget frame: a removed computer is refused, signed or not."""

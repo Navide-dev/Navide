@@ -618,13 +618,19 @@ async def _mark_recovery_pending(relay: WidgetRelay, state: str) -> None:
     """``widget.recovery.pending`` {state}: "set" once a new code is stored
     and waits to be written down here, "clear" once the user confirmed it.
     Best effort: a relay that cannot answer is read again on the next
-    ``keys.get``."""
+    ``keys.get``; one that does not know the frame is not asked again."""
     global _pending_mark, _mark_owed
     mark = getattr(relay, "recovery_pending", None)
     if mark is None:
         return
     try:
         answer = await mark(state)
+    except RelayError as exc:
+        unknown = exc.code == "UNKNOWN_TYPE"
+        log.log(logging.DEBUG if unknown else logging.WARNING,
+                "agent widgets: recovery pending not marked %s (%s)", state, exc.code)
+        _mark_owed = state == "set" and not unknown
+        return
     except Exception as exc:  # noqa: BLE001 - the code itself is settled either way
         log.warning("agent widgets: recovery pending not marked %s (%s)", state, type(exc).__name__)
         _mark_owed = state == "set"

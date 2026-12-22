@@ -438,7 +438,7 @@ def _commit_frame(*, relay: WidgetRelay, held: keys.AccountKeys, contents: dict[
             grant = crypto.key_grant(k=pending.k, ke=pending.ke, device_id=me, phone_id=p["phoneId"],
                                      req_id=f"rotate:{pending.ke}", xpub=p.get("xpub"),
                                      account_sign_pub=account_pub,
-                                     removed=removed if relay.grant_removed() else None, signer=signer)
+                                     removed=removed, signer=signer)
         except (ValueError, TypeError):
             log.warning("agent widgets: a phone on the keyring has no usable exchange key; it asks for K again")
             continue
@@ -723,7 +723,7 @@ def _schedule_retry(relay: WidgetRelay, scheduled: bool) -> None:
 
     async def later() -> None:
         await asyncio.sleep(RETRY_DELAYS_S[attempt])
-        await _try(relay, scheduled=True)
+        await _try(current_relay(), scheduled=True)  # the link may have changed, or be gone, since
 
     _retry["task"] = asyncio.get_running_loop().create_task(later())
 

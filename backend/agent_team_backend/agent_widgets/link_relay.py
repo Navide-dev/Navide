@@ -38,7 +38,6 @@ class Link(Protocol):
     _device_id: str
     _authenticated: bool
     _legacy_token: bool
-    _widget_grant_removed: bool
 
     async def _carry(self, msg_type: str, payload: dict[str, Any]) -> dict[str, Any]: ...
 
@@ -69,10 +68,6 @@ class ServerLinkRelay:
         if not self._link._authenticated or not self._link._device_id:
             raise RelayError("UNAVAILABLE", "the Navide-Server link is not signed in")
         return self._link._device_id
-
-    def grant_removed(self) -> bool:
-        """Whether this connection's hello reply said ``widgetGrantRemoved: 1``."""
-        return bool(getattr(self._link, "_widget_grant_removed", False))
 
     async def _call(self, msg_type: str, payload: dict[str, Any], *, write: bool = False) -> dict[str, Any]:
         if write and self._link._legacy_token:
@@ -316,15 +311,15 @@ async def answer_key_request(relay: ServerLinkRelay, data: dict[str, Any]) -> No
 
 async def _send_grant(relay: ServerLinkRelay, held: keys.AccountKeys, device_id: str, phone_id: str, req_id: str,
                       signing_key: str, xpub: str) -> None:
-    """``K`` to the phone, once it is on the keyring's phone list: v2 with the
-    keyring's ``removed`` when the relay carries it, v1 otherwise."""
+    """``K`` to the phone, once it is on the keyring's phone list, with the
+    keyring's ``removed``."""
     ke, removed = await _keep_phone(relay, held.r, phone_id, signing_key, xpub)
     if ke != held.ke:
         held = await keys.refresh(relay, held)
     account_pub = crypto.ed25519_public(crypto.account_signing_key(held.r))
     grant = crypto.key_grant(k=held.k, ke=held.ke, device_id=device_id, phone_id=phone_id, req_id=req_id,
                              xpub=xpub, account_sign_pub=account_pub,
-                             removed=[d for d in removed if d != device_id] if relay.grant_removed() else None,
+                             removed=[d for d in removed if d != device_id],
                              signer=device_signing.private_key())
     await relay.grant_key(phone_id, grant)
 
