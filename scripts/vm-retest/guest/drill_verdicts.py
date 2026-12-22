@@ -4,8 +4,12 @@
 # and the stub has received a request from it again (its probe, or its own continuation of the interrupted task).
 import re
 
-PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
+PASS, FAIL, SKIP, MISSING = "PASS", "FAIL", "SKIP", "MISSING"
 LIMIT_S = 300
+QUIET_S = 1200        # the product's own threshold (PANE_STUCK_AFTER_MS): no pane may be reopened before it
+HUNG_LIMIT_S = 1800   # S9: a hung CLI is reopened and answering this long after it hung
+KEEP_WATCH_S = 1560   # S9: how long the panes that must be left alone are watched (threshold + every wait of the watch)
+ALL = ["S1", "S2", "S3A", "S3B", "S4", "S5", "S6", "S7", "S8", "S9"]
 DEAD = {"dead", "error", "exited", "crashed", "removed"}
 # Anything shaped like a credential is cut from log excerpts, fake or not.
 SECRET_RE = re.compile(r"(fake-(?:at|rt)-[0-9a-f]+|sk-[A-Za-z0-9_-]{8,}|" + re.escape("stub-" + "key-for-local-test") + r"|bearer\s+\S+|token=[^&\s\"']+)", re.I)
@@ -20,6 +24,8 @@ def pane(ob, limit=LIMIT_S):
         return FAIL, "中斷後分格紀錄不見了"
     if not ob.get("alive") or (ob.get("state") or "") in DEAD:
         return FAIL, f"分格沒有在執行（狀態 {ob.get('state')}）"
+    if ob.get("rule"):
+        return (hung if ob["rule"] == "hung" else kept)(ob)
     if ob.get("account_ok") is False:
         return FAIL, f"帳號不對：{ob.get('account')}（應為 {ob.get('want_account')}）"
     s = ob.get("back_s")
@@ -28,6 +34,61 @@ def pane(ob, limit=LIMIT_S):
     if s > limit:
         return FAIL, f"{round(s)} 秒才接回（超過 {limit} 秒）"
     return PASS, ""
+
+
+def hung(ob):
+    """S9, the pane whose CLI froze mid-turn. ob: stuck_s (first seen flagged as stuck), reopen_s (first seen with a new
+    CLI), reopens, back_s (first request after it), all in seconds from the freeze; old_alive, same_session, history_ok,
+    account_ok, stuck_at_end."""
+    if ob.get("stuck_s") is None:
+        return FAIL, "卡死後一直沒有被標成卡住"
+    if ob.get("reopen_s") is None:
+        return FAIL, "卡死後沒有自動重開"
+    if min(ob["stuck_s"], ob["reopen_s"]) < QUIET_S:
+        return FAIL, f"安靜不到 {QUIET_S // 60} 分鐘就動作（標記 {round(ob['stuck_s'])} 秒、重開 {round(ob['reopen_s'])} 秒）"
+    if ob.get("reopens", 1) != 1:
+        return FAIL, f"重開了 {ob['reopens']} 次"
+    if ob.get("old_alive"):
+        return FAIL, "重開後舊的 CLI 程序還在"
+    if not ob.get("same_session"):
+        return FAIL, "重開後不是原本的對話"
+    if ob.get("account_ok") is not True:
+        return FAIL, f"重開後帳號變了：{ob.get('account')}（應為 {ob.get('want_account')}）"
+    if ob.get("back_s") is None or ob["back_s"] > HUNG_LIMIT_S:
+        return FAIL, f"重開後沒有在 {HUNG_LIMIT_S} 秒內回應"
+    if not ob.get("history_ok"):
+        return FAIL, "重開後的請求沒有帶原本的對話內容"
+    if ob.get("stuck_at_end"):
+        return FAIL, "重開並回應後仍標成卡住"
+    return PASS, ""
+
+
+def kept(ob):
+    """S9, a pane that must be left alone. ob: reopened, stuck_s, watched_s (how long its stuck mark was readable),
+    account_ok, problem (what else went wrong with it, or None)."""
+    if ob.get("reopened"):
+        return FAIL, "不該重開卻被重開了"
+    if ob.get("stuck_s") is not None:
+        return FAIL, f"不該標成卡住卻標了（{round(ob['stuck_s'])} 秒）"
+    if ob.get("account_ok") is not True:
+        return FAIL, f"帳號變了：{ob.get('account')}（應為 {ob.get('want_account')}）"
+    if (ob.get("watched_s") or 0) < KEEP_WATCH_S:
+        return FAIL, f"只觀察到 {round(ob.get('watched_s') or 0)} 秒，不足 {KEEP_WATCH_S} 秒"
+    if ob.get("problem"):
+        return FAIL, ob["problem"]
+    return PASS, ""
+
+
+def complete(rows, expected):
+    """rows plus a MISSING row for every expected scenario that left none."""
+    have = {r.get("scenario") for r in rows}
+    return rows + [{"scenario": k, "title": "", "status": MISSING, "reason": "沒有這一項的結果", "panes": []}
+                   for k in expected if k not in have]
+
+
+def exit_code(rows):
+    """0 only when there are results and every one passed: skipped and missing count as not passed."""
+    return 0 if rows and all(r.get("status") == PASS for r in rows) else 1
 
 
 def scenario(panes, precondition=None, limit=LIMIT_S):
@@ -40,9 +101,10 @@ def scenario(panes, precondition=None, limit=LIMIT_S):
     bad = [p for p in panes if p.get("status") == FAIL]
     times = [p["back_s"] for p in panes if p.get("back_s") is not None]
     slow = round(max(times), 1) if times else None
+    ruled = any(p.get("rule") for p in panes)
     if bad:
-        return FAIL, f"{len(bad)}/{len(panes)} 格沒接回：" + "、".join(p["pane"] for p in bad), slow
-    return PASS, f"{len(panes)}/{len(panes)} 格接回", slow
+        return FAIL, f"{len(bad)}/{len(panes)} 格{'不符預期' if ruled else '沒接回'}：" + "、".join(p["pane"] for p in bad), slow
+    return PASS, f"{len(panes)}/{len(panes)} 格{'符合預期' if ruled else '接回'}", slow
 
 
 def first_run(steps, usable, limit=LIMIT_S):

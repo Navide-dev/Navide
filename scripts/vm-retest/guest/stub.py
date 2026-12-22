@@ -5,6 +5,7 @@ import hashlib, json, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT, CMD, LOG = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 BG_IDS = set()  # ids of the background tool calls this stub answered with (rule "bg")
+RULE_IDS = set()  # ids of the tool calls it answered with for rules "ask" and "cmd"
 def sse(w, name, data):
     w.write(f"event: {name}\ndata: {json.dumps(data)}\n\n".encode()); w.flush()
 def branch(msgs):
@@ -35,7 +36,7 @@ class H(BaseHTTPRequestHandler):
         with open(LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": __import__("time").time(), "auth": auth_fp(self.headers), "tools": has_tools, "done": done, "n": len(msgs), "messages": msgs}, ensure_ascii=False) + "\n")
         tool = has_tools and not done and not __import__("os").path.exists(LOG + ".notool")
-        rule_text = None; bg = None; askq = None
+        rule_text = None; bg = None; askq = None; cmd = None
         # rule "bg": answer with a Bash call that runs in the background; when it finishes Claude starts a turn of its own
         # stub.log.tailsleep (seconds): the first request that carries the result of a background call this stub made
         # waits that long (one shot). Not "done", nor "the last message is a tool result": Claude Code merges the
@@ -44,6 +45,7 @@ class H(BaseHTTPRequestHandler):
         blocks = [b for m in msgs if isinstance(m.get("content"), list) for b in m["content"] if isinstance(b, dict)]
         bg_tr = any(b.get("type") == "tool_result" and b.get("tool_use_id") in BG_IDS for b in blocks)
         bg_asked = any(b.get("type") == "tool_use" and b.get("id") in BG_IDS for b in blocks)
+        rule_asked = any(b.get("type") == "tool_use" and b.get("id") in RULE_IDS for b in blocks)
         if has_tools and bg_tr and os_.path.exists(LOG + ".tailsleep"):
             sl = int(open(LOG + ".tailsleep").read() or 0); os_.remove(LOG + ".tailsleep"); __import__("time").sleep(sl)
         if has_tools and msgs and os_.path.exists(LOG + ".rules.json"):
@@ -52,8 +54,9 @@ class H(BaseHTTPRequestHandler):
             if "tool_result" not in last:
                 for r in json.load(open(LOG + ".rules.json", encoding="utf-8")):
                     if r.get("bg") and bg_asked: continue  # one background call per conversation, not one per turn
+                    if (r.get("ask") or r.get("cmd")) and rule_asked: continue  # the same for a menu or a long command
                     if r["match"] in last:
-                        __import__("time").sleep(r.get("sleep", 0)); rule_text = r.get("text"); bg = r.get("bg"); askq = r.get("ask"); break
+                        __import__("time").sleep(r.get("sleep", 0)); rule_text = r.get("text"); bg = r.get("bg"); askq = r.get("ask"); cmd = r.get("cmd"); break
         # Manager-mode pipeline (kickoffs carry ROLEMGR / ROLEWK): the Manager prints
         # MANAGER-READY and then parks on a Bash permission box; the worker reports late.
         t_all = json.dumps(msgs, ensure_ascii=False); role = "MGR" if "ROLEMGR" in t_all else "WK" if "ROLEWK" in t_all else ""
@@ -87,17 +90,20 @@ class H(BaseHTTPRequestHandler):
         # rule "ask": answer with an AskUserQuestion call (its input is the rule's value), so the pane parks on the
         # CLI's option menu until someone answers it; the next turn (with the tool_result) ends normally.
         if askq and any(t.get("name") == "AskUserQuestion" for t in body.get("tools", [])):
+            tid = "toolu_" + __import__("secrets").token_hex(6); RULE_IDS.add(tid)
             sse(w,"message_start",{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":model,"stop_reason":None,"stop_sequence":None,"usage":{"input_tokens":1,"output_tokens":1}}})
-            sse(w,"content_block_start",{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_"+__import__("secrets").token_hex(6),"name":"AskUserQuestion","input":{}}})
+            sse(w,"content_block_start",{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":tid,"name":"AskUserQuestion","input":{}}})
             sse(w,"content_block_delta",{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":json.dumps(askq)}})
             sse(w,"content_block_stop",{"type":"content_block_stop","index":0})
             sse(w,"message_delta",{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":None},"usage":{"output_tokens":1}})
             sse(w,"message_stop",{"type":"message_stop"}); return
-        if bg:
+        # rule "cmd": answer with a foreground shell call that may run up to an hour, so the turn stays open while it runs
+        if bg or cmd:
             sse(w,"message_start",{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":model,"stop_reason":None,"stop_sequence":None,"usage":{"input_tokens":1,"output_tokens":1}}})
-            tid = "toolu_" + __import__("secrets").token_hex(6); BG_IDS.add(tid)
+            tid = "toolu_" + __import__("secrets").token_hex(6); (BG_IDS if bg else RULE_IDS).add(tid)
+            call = {"command":bg,"description":"t","run_in_background":True} if bg else {"command":cmd,"description":"t","timeout":3600000}
             sse(w,"content_block_start",{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":tid,"name":shell,"input":{}}})
-            sse(w,"content_block_delta",{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":json.dumps({"command":bg,"description":"t","run_in_background":True})}})
+            sse(w,"content_block_delta",{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":json.dumps(call)}})
             sse(w,"content_block_stop",{"type":"content_block_stop","index":0})
             sse(w,"message_delta",{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":None},"usage":{"output_tokens":1}})
             sse(w,"message_stop",{"type":"message_stop"}); return

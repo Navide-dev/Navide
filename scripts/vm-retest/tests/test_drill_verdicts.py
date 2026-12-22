@@ -67,6 +67,49 @@ class FirstRun(unittest.TestCase):
         self.assertEqual(V.first_run(self.STEPS, False)[0], V.FAIL)
 
 
+class Hung(unittest.TestCase):
+    OK = dict(rule="hung", stuck_s=1205, reopen_s=1330, reopens=1, back_s=1350, old_alive=False, same_session=True, history_ok=True, stuck_at_end=False)
+
+    def test_reopened_on_its_own_conversation_passes(self):
+        self.assertEqual(V.pane(ob(**self.OK))[0], V.PASS)
+
+    def test_anything_else_fails(self):
+        for bad in (dict(stuck_s=None), dict(reopen_s=None), dict(reopen_s=900), dict(stuck_s=900), dict(reopens=2), dict(old_alive=True), dict(same_session=False),
+                    dict(account_ok=False), dict(account_ok=None), dict(back_s=None), dict(back_s=1801), dict(history_ok=False), dict(stuck_at_end=True), dict(alive=False)):
+            self.assertEqual(V.pane(ob(**{**self.OK, **bad}))[0], V.FAIL, bad)
+
+
+class Kept(unittest.TestCase):
+    OK = dict(rule="kept", reopened=False, stuck_s=None, watched_s=1600, problem=None, back_s=None)
+
+    def test_left_alone_passes(self):
+        self.assertEqual(V.pane(ob(**self.OK))[0], V.PASS)
+
+    def test_anything_else_fails(self):
+        for bad in (dict(reopened=True), dict(stuck_s=1210), dict(watched_s=600), dict(watched_s=None), dict(problem="menu gone"), dict(account_ok=False), dict(state="exited")):
+            self.assertEqual(V.pane(ob(**{**self.OK, **bad}))[0], V.FAIL, bad)
+
+
+class ExitCode(unittest.TestCase):
+    def rows(self, **st):
+        return [{"scenario": k, "status": st.get(k, V.PASS)} for k in V.ALL]
+
+    def test_all_passed(self):
+        self.assertEqual(V.exit_code(V.complete(self.rows(), V.ALL)), 0)
+
+    def test_failed_or_skipped_is_not_zero(self):
+        for s in (V.FAIL, V.SKIP):
+            self.assertEqual(V.exit_code(V.complete(self.rows(S4=s), V.ALL)), 1)
+
+    def test_missing_is_listed_and_not_zero(self):
+        rows = V.complete(self.rows()[:-1], V.ALL)
+        self.assertEqual((rows[-1]["scenario"], rows[-1]["status"]), ("S9", V.MISSING))
+        self.assertEqual(V.exit_code(rows), 1)
+
+    def test_no_results_is_not_zero(self):
+        self.assertEqual(V.exit_code([]), 1)
+
+
 class Excerpt(unittest.TestCase):
     def test_credentials_are_cut(self):
         fake = "fake-at-" + "0123abcd"; tok = "abc" + "123"

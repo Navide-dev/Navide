@@ -1,22 +1,42 @@
 #!/bin/bash
 # macos-drill.sh <artifact dir with one .dmg> <local out dir>: one continuity-drill round in a throwaway macOS clone.
 #   DRILL_PHASES=setup,s1,s3a,s3b runs only those scenarios (default: all).
+#   DRILL_DEADLINE=09:45 (today, local time) stops waiting for the drill then and goes on to the clean-up.
 #   revert (fresh clone of MACOS_BASE) -> start -> install the dmg step by step, timed (S7's install half) -> start the
 #   stub and the app -> guest/drill.py firstrun (S7's wizard + first pane) -> guest/drill.py all, detached in the guest
 #   (s4 takes the guest's network down, so the host only polls for drill-all.done) -> collect -> report card
 #   (drill-scorecard.py) -> shut the guest down from inside -> delete the clone.
+# The last four steps run however the round ends (an error, ctrl-c, kill <pid>), once the clone exists. The result of
+# every scenario is printed at the very end. Exit 0 only when all of them passed (skipped or missing = 1), the
+# evidence is here and the clone is gone.
 # Run the pre-VM environment check first (release spec s03b) and keep at most two clones on the VM host.
 # The clone is always named navide-drill-*, and nothing else is ever deleted. Fake logins and the stub only.
 set -u
+# Everything is inside main, so bash has read the whole file before the round starts.
+main() {
 MACOS_VM="${MACOS_VM:-navide-drill-macos}"; export MACOS_VM
 . "$(dirname "$0")/env.sh"
 case "$MACOS_VM" in navide-drill-*) ;; *) die "MACOS_VM must be a navide-drill-* clone, got $MACOS_VM" ;; esac
 A="${1:-}"; out="${2:-}"; [ -d "$A" ] && [ -n "$out" ] || die "usage: macos-drill.sh <artifact dir> <local out dir>"
 dmg=("$A"/*.dmg); [ -f "${dmg[0]}" ] || die "need one .dmg in $A"; b="$(basename "${dmg[0]}")"
+deadline=0
+if [ -n "${DRILL_DEADLINE:-}" ]; then
+  deadline="$(date -j -f '%Y-%m-%d %H:%M' "$(date +%Y-%m-%d) $DRILL_DEADLINE" +%s)" || die "DRILL_DEADLINE must be HH:MM"
+  [ "$deadline" -gt "$(date +%s)" ] || die "DRILL_DEADLINE $DRILL_DEADLINE has passed"
+fi
+expect=""; [ -n "${DRILL_PHASES:-}" ] && [ "$DRILL_PHASES" != all ] && expect="S7,$(echo "$DRILL_PHASES" | sed 's/setup,*//' | tr a-z A-Z)"
+[ -f "$out/drill.jsonl" ] && die "$out already holds a round"
 mkdir -p "$out"; t0=$(date +%s); step() { echo "== $(date +%H:%M:%S) +$(( $(date +%s) - t0 ))s $*"; }
 now() { python3 -c 'import time; print(f"{time.time():.1f}")'; }
+clone_state() {  # running, stopped, missing, or unknown when the VM host does not answer
+  tartr list --format json 2>/dev/null | python3 -c 'import json,sys
+v=[x for x in json.load(sys.stdin) if x["Name"]==sys.argv[1]]; print(v[0]["State"] if v else "missing")' "$MACOS_VM" 2>/dev/null || echo unknown
+}
+echo "macos-drill pid $$"; created=0
+trap finish_round EXIT; trap 'echo "stopped by a signal"; exit 130' INT TERM HUP
 
 step revert; st="$("$HERE/vm.sh" macos state)"; [ "$st" = off ] || [ "$st" = missing ] || [ "$st" = stopped ] || die "$MACOS_VM is $st"
+created=1
 "$HERE/vm.sh" macos revert || die "revert failed"
 step start; "$HERE/vm.sh" macos start || die "start failed"
 for _ in $(seq 1 60); do "$HERE/gsh.sh" macos true 2>/dev/null && break; sleep 5; done
@@ -33,6 +53,7 @@ c0=$(now); "$HERE/gcp.sh" macos put "${dmg[0]}" || die "copying the dmg failed";
   a=\$(n); m=\$(hdiutil attach -nobrowse -noautoopen '$b' | awk -F'\t' '/\\/Volumes\\//{print \$NF}' | tail -1); b1=\$(n); echo \"mounted \$m\"
   ditto \"\$m/Navide.app\" /Applications/Navide.app && hdiutil detach -quiet \"\$m\" && echo 'installed /Applications/Navide.app'; b2=\$(n)
   spctl -a -vv -t exec /Applications/Navide.app 2>&1; b3=\$(n)
+  codesign --verify --deep --strict /Applications/Navide.app 2>&1; echo \"codesign rc=\$?\"; xattr -l /Applications/Navide.app
   claude --version; python3 guest-setup.py ~/wh
   d=~/Library/'Application Support'/agent-team; mkdir -p \"\$d\"; echo '{\"enabled\":true,\"port\":9223}' > \"\$d/cdp-debug.json\"
   (nohup python3 stub.py 8951 'touch RAN.txt' \$HOME/wh/stub.log > stub.out 2>&1 < /dev/null & echo \$! > stub.pid)
@@ -50,25 +71,50 @@ print(\"firstrun-host\", steps)
 PY
 } 2>&1 | tee macup.out" || die "install failed"
 
+# The app has to open before anything else is worth running.
+"$HERE/gsh.sh" macos 'curl -s -m5 http://127.0.0.1:9223/json | grep -q webSocketDebuggerUrl' || die "the app did not open: see macup.out"
+echo "the app opened"
+
 step firstrun; "$HERE/gsh.sh" macos 'export PATH=$HOME/.local/bin:/usr/local/bin:$PATH; python3 drill.py ~/wh firstrun > drill-firstrun.out 2>&1; tail -20 drill-firstrun.out'
 
 step drill; "$HERE/gsh.sh" macos 'export PATH=$HOME/.local/bin:/usr/local/bin:$PATH; (nohup python3 drill.py ~/wh '"${DRILL_PHASES:-all}"' > drill-all.out 2>&1 < /dev/null & echo $! > drill.pid); cat drill.pid'
-# s4 drops the guest's network for ~90 s: ssh failures while polling are expected. Upper bound 2 h.
-for _ in $(seq 1 240); do
+# s4 drops the guest's network for ~90 s: ssh failures while polling are expected. Upper bound 2.5 h.
+ended=0
+for _ in $(seq 1 300); do
+  if [ "$deadline" -gt 0 ] && [ "$(date +%s)" -ge "$deadline" ]; then echo "deadline $DRILL_DEADLINE reached: stopping here"; break; fi
   sleep 30
   r="$("$HERE/gsh.sh" macos 'test -f drill-all.done && echo done; tail -1 drill-all.out' 2>/dev/null)" || { echo "(guest unreachable)"; continue; }
   echo "$r" | tail -1
-  case "$r" in done*) break ;; esac
+  case "$r" in done*) ended=1; break ;; esac
 done
+[ "$ended" = 1 ] || die "the drill did not finish"
+}
 
-step collect
-"$HERE/gsh.sh" macos 'cp ~/Library/"Application Support"/agent-team/logs/backend.log backend.log 2>/dev/null
-  tar czf evidence.tgz macup.out drill-*.out drill.jsonl drill.json drill-logs firstrun-host.json results.jsonl stub.log clipids.jsonl backend.log shots 2>/dev/null; ls -la evidence.tgz'
-"$HERE/gcp.sh" macos get evidence.tgz "$out"
-(cd "$out" && tar xzf evidence.tgz) && python3 "$HERE/drill-scorecard.py" "$out" "${DRILL_VERSION:-}"; rc=$?
+finish_round() {  # EXIT trap: evidence, report card, shut down, delete the clone; then every result once more
+  local rc=$? i st
+  trap - EXIT; trap '' INT TERM HUP
+  if [ "$created" = 1 ]; then
+    step collect
+    for i in 1 2 3; do  # s4 may have the guest's network down for a while
+      [ "$(clone_state)" = running ] || break
+      "$HERE/gsh.sh" macos 'd=~/Library/"Application Support"/agent-team
+        cp "$d/logs/backend.log" backend.log 2>/dev/null; cp "$d/pane-rescue.jsonl" pane-rescue.jsonl 2>/dev/null
+        tar czf evidence.tgz macup.out drill-*.out drill.jsonl drill.json drill-logs firstrun-host.json results.jsonl stub.log clipids.jsonl backend.log pane-rescue.jsonl shots 2>/dev/null; ls -la evidence.tgz' \
+        && "$HERE/gcp.sh" macos get evidence.tgz "$out" && break
+      [ "$i" = 3 ] || sleep 40
+    done
+    if [ -s "$out/evidence.tgz" ] && (cd "$out" && tar xzf evidence.tgz); then :; else echo "NO EVIDENCE collected"; [ "$rc" != 0 ] || rc=1; fi
+    python3 "$HERE/drill-scorecard.py" "$out" "${DRILL_VERSION:-}" "" "$expect" > "$out/scorecard.out" 2>&1 || { [ "$rc" != 0 ] || rc=1; }
 
-step stop; "$HERE/vm.sh" macos stop
-step delete; [ "$("$HERE/vm.sh" macos state)" = running ] && die "$MACOS_VM still running: not deleting it"
-tartr delete "$MACOS_VM" && echo "deleted $MACOS_VM"
-step "done: scorecard exit $rc, round $(( $(date +%s) - t0 )) s"
-exit "$rc"
+    step stop; "$HERE/vm.sh" macos stop
+    step delete; st="$(clone_state)"
+    if [ "$st" = stopped ]; then tartr delete "$MACOS_VM"; st="$(clone_state)"; fi
+    if [ "$st" = missing ]; then echo "deleted $MACOS_VM"
+    else echo "CLONE LEFT BEHIND: $MACOS_VM is $st, remove it by hand"; [ "$rc" != 0 ] || rc=1; fi
+    cat "$out/scorecard.out"
+  fi
+  step "done: exit $rc, round $(( $(date +%s) - t0 )) s"
+  exit "$rc"
+}
+
+main "$@"

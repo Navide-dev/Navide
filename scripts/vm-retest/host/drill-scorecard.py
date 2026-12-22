@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-# drill-scorecard.py <evidence dir> [version] [note]: the continuity drill's report card from <dir>/drill.jsonl (written by
+# drill-scorecard.py <evidence dir> [version] [note] [expected]: the continuity drill's report card from <dir>/drill.jsonl (written by
 # guest/drill.py). Re-judges every row with the current guest/drill_verdicts.py rules, then writes beside it:
 #   scorecard.html  a fragment for the release report's Validation section: one status line per scenario, then a
 #                   <details> table (scenario / result / slowest pane back / failed panes / log excerpt)
 #   scorecard.md    the same as Markdown, for Telegram or a branch report
 #   scorecard.json  the rows, plus "blocks": a kpi and a bars block ready for plan_set_block
+# expected: comma list of the scenarios this round had to run (default: all of drill_verdicts.ALL). One that left no
+# result is listed as missing. Exit 0 only when every scenario passed: failed, skipped and missing all exit 1.
 # Runs anywhere (no VM). Names, seconds and redacted log lines only.
 import html, json, pathlib, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "guest"))
 import drill_verdicts as V
 
-ICON = {V.PASS: "✅", V.FAIL: "❌", V.SKIP: "⏭"}
-LABEL = {V.PASS: "通過", V.FAIL: "失敗", V.SKIP: "略過"}
+ICON = {V.PASS: "✅", V.FAIL: "❌", V.SKIP: "⏭", V.MISSING: "❓"}
+LABEL = {V.PASS: "通過", V.FAIL: "失敗", V.SKIP: "略過", V.MISSING: "缺項"}
 
 
 def rejudge(row):
@@ -38,8 +40,8 @@ def summary_line(r):
         return f"{ICON[r['status']]} {r['scenario']} {r['title']}：{LABEL[r['status']]}，自動量到 {secs(r.get('total_s'))}"
     ps = r.get("panes", []); failed = [p["pane"] for p in ps if p["status"] == V.FAIL]
     auto = sum(p.get("auto_s") is not None for p in ps)
-    tail = (f"，自己接回 {auto}/{len(ps)} 格" if ps else "") + (f"，失敗分格 {'、'.join(failed)}" if failed else "")
-    if r["status"] == V.SKIP:
+    tail = (f"，自己接回 {auto}/{len(ps)} 格" if ps and not any(p.get("rule") for p in ps) else "") + (f"，失敗分格 {'、'.join(failed)}" if failed else "")
+    if r["status"] in (V.SKIP, V.MISSING):
         return f"{ICON[r['status']]} {r['scenario']} {r['title']}：{LABEL[r['status']]}（{r.get('reason', '')}）"
     return f"{ICON[r['status']]} {r['scenario']} {r['title']}：{LABEL[r['status']]}，最慢接回 {secs(r.get('slowest_s'))}{tail}"
 
@@ -54,23 +56,28 @@ def failed_detail(r):
         return out
     out = [r["note"]] if r.get("note") else []
     for p in r.get("panes", []):
+        if p["status"] != V.FAIL and p.get("rule"):
+            out.append(f"{label(p)}：符合預期（{p.get('note', '')}）")
+            continue
         if p["status"] != V.FAIL:
             how = "自己接回" if p.get("auto_s") is not None else "送探測訊息後接回"
             out.append(f"{label(p)}：{secs(p.get('back_s'))}（{how}）")
             continue
         out.append(f"{label(p)}：{p['reason']}" + (f"（{p['note']}）" if p.get("note") else ""))
         out += [f"  {V.redact(l)}" for l in p.get("log", [])]
-    if r["status"] == V.SKIP or (r["status"] == V.FAIL and not r.get("panes")):
+    if r["status"] in (V.SKIP, V.MISSING) or (r["status"] == V.FAIL and not r.get("panes")):
         out.append(r.get("reason", ""))
     return out
 
 
 def main():
     d = pathlib.Path(sys.argv[1]); ver = sys.argv[2] if len(sys.argv) > 2 else ""; note = sys.argv[3] if len(sys.argv) > 3 else ""
-    rows = [rejudge(json.loads(l)) for l in (d / "drill.jsonl").read_text("utf-8").splitlines() if l.strip()]
+    expected = [x for x in sys.argv[4].upper().split(",") if x] if len(sys.argv) > 4 and sys.argv[4] else V.ALL
+    f = d / "drill.jsonl"
+    rows = V.complete([rejudge(json.loads(l)) for l in f.read_text("utf-8").splitlines() if l.strip()] if f.exists() else [], expected)
     rows.sort(key=lambda r: r["scenario"])
     n_pass = sum(r["status"] == V.PASS for r in rows)
-    head = f"斷線演習成績單{(' v' + ver) if ver else ''}：{n_pass}/{len(rows)} 在 {V.LIMIT_S // 60} 分鐘內接回"
+    head = f"斷線演習成績單{(' v' + ver) if ver else ''}：{n_pass}/{len(rows)} 通過（接回門檻 {V.LIMIT_S // 60} 分鐘，S9 為卡死後 {V.HUNG_LIMIT_S // 60} 分鐘）"
 
     h = [f'<div class="drill-scorecard"><p><strong>{html.escape(head)}</strong>' + (f"<br><small>{html.escape(note)}</small>" if note else "") + "</p><ul>"]
     h += [f"<li>{html.escape(summary_line(r))}</li>" for r in rows]
@@ -102,7 +109,7 @@ def main():
     print(head)
     for r in rows:
         print(" ", summary_line(r))
-    return 1 if any(r["status"] == V.FAIL for r in rows) else 0
+    return V.exit_code(rows)
 
 
 if __name__ == "__main__":

@@ -22,4 +22,9 @@ import json, sys, time
 print(json.dumps({"pid": int(sys.argv[1]), "at": time.time(), "config_dir": sys.argv[2], "slot": sys.argv[3], "args": sys.argv[4:]}))
 PY
 export ANTHROPIC_BASE_URL="http://127.0.0.1:8951"
+# S9's panes only (drill.py keeps ~/wh/s9.on while they are open): the grey prompt suggestion on, and room for a shell
+# command that runs longer than Claude Code's own 10-minute cap.
+if [ -f "$W/s9.on" ]; then
+  export CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true BASH_DEFAULT_TIMEOUT_MS=3600000 BASH_MAX_TIMEOUT_MS=3600000
+fi
 exec "$REAL" "$@"

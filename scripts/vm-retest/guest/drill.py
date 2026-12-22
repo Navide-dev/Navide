@@ -6,8 +6,9 @@
 #   firstrun : S7, after macos-up: the first-launch wizard and the first usable pane, step by step, joined with the
 #              host's install timings (firstrun-host.json). Only measures; changes nothing in the app.
 #   setup    : install drillclaude.sh as `claude`, fake logins for Default / VM-B / VM-C, open d1..d4 in workspace wm
-#   s1 .. s6 : one scenario each (below); `all` = setup, s1..s6, in the order the product's own timers need:
-#              s1 first (an automatic switch blocks the next one for 10 min), manual switches >= 60 s apart.
+#   s1 .. s9 : one scenario each (below); `all` = setup, s9, s1..s6, s8. s9 goes first: it is the longest, and a round cut
+#              short must have it. s1 before the manual switches (an automatic switch blocks the next one for 10 min),
+#              manual switches >= 60 s apart.
 #              A comma list (setup,s1,s3a,s3b) runs just those, in that order.
 #     s1 quota     every pane's CLI prints the session-limit line; Default's /usage says full, VM-B has room
 #                  (auto policy) -> each pane on VM-B and working
@@ -22,6 +23,9 @@
 #     s8 waiting   d1 parks on an AskUserQuestion menu while d2..d4 hit the limit: they must move and come back; once
 #                  d1 is answered it must move to the same account and come back (timed from the answer). Runs last:
 #                  it waits out the 10 min between automatic switches.
+#     s9 hung      panes of its own, h1..h4, about 28 min: h1's CLI is frozen mid-turn (SIGSTOP on its recorded pid) and
+#                  must be marked as stuck, reopened on the same conversation and account, and answer; h2 (finished),
+#                  h3 (a command that prints nothing) and h4 (waiting on a menu) must be neither marked nor reopened
 # "Back" = the stub received a request from the pane (its DRILL-<name> token) after the disruption, or a turn of the
 # pane ended after it (a held-up turn that got its answer); a pane that has
 # not come back by itself after AUTO_WAIT s gets one probe message through cli_send. Rows go to drill.jsonl
@@ -40,7 +44,7 @@ def save(): SF.write_text(json.dumps(dst, indent=1))
 STUB = ROOT / "stub.log"; RULES = ROOT / "stub.log.rules.json"; CLIPIDS = ROOT / "clipids.jsonl"
 LIMIT_LINE = "You've hit your session limit · resets 4:30am (Asia/Taipei)"
 TITLES = {"s1": "額度用完自動換號", "s2": "手動換帳號", "s3a": "重開 App（訊息剛送進分格）", "s3b": "重開 App（回合中途）", "s4": "API 沒有回應 90 秒", "s5": "CLI 程序當掉",
-          "s6": "原始登入（Default）切換", "s8": "換號時有 1 格停在等確認", "S7": "新使用者首次安裝到第一個能用的分格"}
+          "s6": "原始登入（Default）切換", "s8": "換號時有 1 格停在等確認", "s9": "卡死的格自動重開、其他安靜的格不動", "S7": "新使用者首次安裝到第一個能用的分格"}
 
 def tok(n): return f"DRILL-{n}"
 def ext(tool, args):
@@ -363,6 +367,98 @@ def s8():
         w.update(o); w["switch_after_answer_s"] = round(t_sw - t_ans, 1) if moved else None
     finish("s8", t0, panes + [w], boff, note=f"{waiter} 停在確認選單時其他格用完額度；{waiter} 的接回秒數從回答確認起算")
 
+def pane_recs():
+    return {(r.get("custom_name") or r.get("auto_name")): r for r in records() if r.get("spawn_status") != "removed"}
+def alive(pid):
+    try: os.kill(pid, 0); return True
+    except (OSError, TypeError): return False
+def stuck_marks():
+    """{pane id: is its header showing the stuck mark} for the panes the window has open."""
+    return json.loads(Cdp(main_page(ws)).ev("(()=>{const o={};for(const e of document.querySelectorAll('[data-pane-id]')){"
+        "const i=e.getAttribute('data-pane-id');o[i]=!!o[i]||!!e.querySelector('.stuck-inline')}return JSON.stringify(o)})()") or "{}")
+SUGGEST = "SUGGESTION MODE"  # in Claude Code's own request for the grey prompt suggestion
+def s9():
+    """Four panes of its own, quiet past the product's 20 minutes together. h1's CLI is frozen mid-turn (SIGSTOP on the pid
+    drillclaude.sh recorded) and must be reopened on the same conversation and account. h2 finished its turn, h3 runs a
+    command that prints nothing, h4 waits on a menu: none may be reopened or marked as stuck."""
+    H = ["h1", "h2", "h3", "h4"]; on = ROOT / "s9.on"; k = secrets.token_hex(3); cmd_s = DV.KEEP_WATCH_S + 60
+    begun, done = pathlib.Path(ws) / f"h3-{k}.begun", pathlib.Path(ws) / f"h3-{k}.done"
+    for x in [*dst["accounts"].values(), "__default__"]: usage(x, 8, 8)
+    B().call("usage.refresh"); on.write_text("1"); pid0 = {}
+    quiet = {"match": SUGGEST, "text": "run the tests now"}
+    rest = [quiet, {"match": f"cmd-{k}", "cmd": f"touch {begun} && python3 -c 'import time; time.sleep({cmd_s})' && touch {done}"},
+            {"match": f"ask-{k}", "ask": ASK}]
+    try:
+        rules(rest); off = stub_off()
+        for n in H:
+            r = ext("cli_open_agent", {"agent": "claude", "name": n, "task": f"{tok(n)} start: reply with the word ready.", "workspace_path": ws})
+            say("open", n, json.dumps(r, ensure_ascii=False)[:200]); time.sleep(3)
+        if not first_turns(H, off):
+            t0, boff = begin(); finish("s9", t0, [], boff, "h1～h4 沒有全部完成第一個回合，情境沒有跑到"); return
+        rules([quiet, {"match": f"hang-{k}", "sleep": 3600, "text": "too late"}] + rest[1:])
+        send("h3", f"{tok('h3')} cmd-{k}: run the long command"); send("h4", f"{tok('h4')} ask-{k}: ask me before going on")
+        parked = wait_for(lambda: (lambda u: u.get("awaitingPrompt") or u.get("awaitingKind"))(status("h4").get("ui") or {}), 90, 3)
+        running = wait_for(begun.exists, 90, 2)
+        send("h1", f"{tok('h1')} hang-{k}: keep working on the task")
+        asked = wait_for(lambda: any(f"hang-{k}" in last_user(t) for _, t in stub_reqs(off)), 90, 2)
+        time.sleep(20)  # well into the turn, its spinner has moved
+        recs0 = pane_recs(); ids0 = {n: recs0[n]["pane_id"] for n in H if n in recs0}
+        pid0 = {n: cli_pid_of(p) for n, p in ids0.items()}; acct0 = {n: acct_of(status(n)) for n in H}
+        say("s9 start", json.dumps({"parked": bool(parked), "command": bool(running), "asked": bool(asked), "pids": pid0, "accounts": acct0}))
+        if not (parked and running and asked and all(pid0.get(n) for n in H)):
+            t0, boff = begin(); finish("s9", t0, [], boff, f"四格沒有擺好：選單={bool(parked)}、指令={bool(running)}、h1 送出={bool(asked)}、PID={pid0}"); return
+        rules(rest)  # the reopened h1 must get an answer, not the same silence
+        os.kill(pid0["h1"], signal.SIGSTOP); t0, boff = begin(); say("frozen h1", pid0["h1"])
+        stuck, last_mark, watched, reopened, h1_pids = {}, {}, {n: 0.0 for n in H}, {}, []
+        back = None; h1_text = ""; h3_done_s = None; prev = t0; reopen_s = None; end_at = None
+        while True:
+            time.sleep(10); now = time.time(); el = now - t0; recs = pane_recs()
+            try: marks = stuck_marks()
+            except Exception as e: say("marks unreadable", type(e).__name__); marks = {}
+            for n in H:
+                pid_ = (recs.get(n) or {}).get("pane_id")
+                if pid_ in marks:
+                    watched[n] += now - prev; last_mark[n] = marks[pid_]
+                    if marks[pid_] and n not in stuck:
+                        stuck[n] = round(el, 1); say("marked as stuck", n, stuck[n], "s"); shot(f"s9-stuck-{n}", ws)
+                if n != "h1" and n not in reopened and (pid_ != ids0[n] or not alive(pid0[n])):
+                    reopened[n] = round(el, 1); say("REOPENED or ended", n, reopened[n], "s")
+            prev = now
+            p = cli_pid_of((recs.get("h1") or {}).get("pane_id"))
+            if p and p != pid0["h1"] and p not in h1_pids:
+                h1_pids.append(p); reopen_s = reopen_s or round(el, 1); say("h1 has a new CLI", p, round(el), "s")
+            if h1_pids and back is None:
+                hit = next(((a, t) for a, t in stub_reqs(dst["watch_off"]) if a > t0 and tok("h1") in t and SUGGEST not in t), None)
+                if hit: back, h1_text = round(hit[0] - t0, 1), hit[1]; say("back h1", back, "s")
+            if h3_done_s is None and done.exists(): h3_done_s = round(el, 1); say("h3's command ended", h3_done_s, "s")
+            ready = el >= DV.KEEP_WATCH_S and h3_done_s is not None and back is not None
+            if end_at is None and (ready or el > DV.HUNG_LIMIT_S): end_at = now + 60  # a minute more: a second reopen, the mark going away
+            if end_at and now >= end_at: break
+        shot("s9-end", ws); recs = pane_recs(); panes = []
+        for n in H:
+            st = status(n); ui = st.get("ui") or {}; a = acct_of(st) if st.get("ok") else None
+            panes.append({"pane": n, "missing": n not in recs, "alive": bool(st.get("ok")), "state": ui.get("status") or ("ok" if st.get("ok") else "unreachable"),
+                          "account": a, "want_account": acct0[n], "account_ok": a == acct0[n], "stuck_s": stuck.get(n), "watched_s": round(watched[n]),
+                          "last_activity": (st.get("last_activity") or {}).get("type"), "awaiting": bool(ui.get("awaitingPrompt") or ui.get("awaitingKind"))})
+        o1, o2, o3, o4 = panes
+        s0, s1_ = recs0["h1"].get("session_id"), (recs.get("h1") or {}).get("session_id")
+        o1.update(rule="hung", role="CLI 真的卡死", reopen_s=reopen_s, reopens=len(h1_pids), back_s=back, old_alive=alive(pid0["h1"]),
+                  same_session=bool(s0) and s0 == s1_, history_ok=f"hang-{k}" in h1_text, stuck_at_end=last_mark.get("h1", False),
+                  note=f"{stuck.get('h1')} 秒標成卡住、{reopen_s} 秒重開、{back} 秒回應，同一個對話")
+        for o, role in ((o2, "做完放著"), (o3, "跑沒有輸出的指令"), (o4, "等使用者回答")):
+            o.update(rule="kept", role=role, reopened=o["pane"] in reopened, note=f"看了 {o['watched_s']} 秒，沒有重開也沒有標成卡住")
+        o3["problem"] = None if h3_done_s is not None and o3["last_activity"] == "turn_complete" else "指令沒有跑完，或跑完後回合沒有結束"
+        o4["problem"] = None if o4["awaiting"] else "確認選單不見了"
+        grey = any(tok("h2") in t and SUGGEST in t for _, t in stub_reqs(off))
+        o2["note"] += "，灰字建議有出現" if grey else "，灰字建議沒有出現"
+        bad = any(DV.pane(o)[0] == DV.FAIL for o in panes)
+        finish("s9", t0, panes, boff, None if grey or bad else "Claude Code 沒有產生灰字建議，做完放著的格沒有驗到那個情況",
+               note=f"h1 的 CLI 以 SIGSTOP 暫停；h3 的指令跑 {cmd_s} 秒；秒數都從 h1 暫停起算")
+    finally:
+        on.unlink(missing_ok=True); RULES.unlink(missing_ok=True)
+        if pid0.get("h1") and cli_pid_of(ids0["h1"]) == pid0["h1"]: os.kill(pid0["h1"], signal.SIGCONT)
+        for n in H: ext("cli_close_agent", {"target": f"wm/{n}", "workspace_path": ws})
+
 # ---- S7: first install to the first usable pane (measure only) ----
 FORWARD = r"^(Next|Continue|Finish|Get Started|Done|Start|Start Using Navide|Open Navide|Let's Go|Go)"
 def view(c):
@@ -402,8 +498,8 @@ def firstrun():
     with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
     rec("S7 first install to the first usable pane", None if st == DV.SKIP else st == DV.PASS, json.dumps(steps, ensure_ascii=False)[:800], why)
 
-PH = {"firstrun": firstrun, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s1": s1, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
-order = ["setup", "s1", "s2", "s3a", "s3b", "s4", "s5", "s6", "s8"] if phase == "all" else phase.split(",")
+PH = {"firstrun": firstrun, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s1": s1, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
+order = ["setup", "s9", "s1", "s2", "s3a", "s3b", "s4", "s5", "s6", "s8"] if phase == "all" else phase.split(",")
 if "," in phase: phase = "all"  # a chosen list still ends with drill-all.done
 # The host polls for drill-<phase>.done, so it is written however the run ends.
 import atexit; atexit.register(lambda: (ROOT / f"drill-{phase}.done").write_text(time.strftime("%H:%M:%S")))

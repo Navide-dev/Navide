@@ -351,6 +351,7 @@ throwaway macOS clone (`navide-drill-macos`, cloned from `MACOS_BASE` and delete
 | S5 crash | `kill -9` each pane's CLI, by the pid `drillclaude.sh` recorded for it |
 | S6 default | `cli_profiles.set_default` back to Default |
 | S8 waiting pane | d1 parks on an `AskUserQuestion` menu (stub rule `ask`) while d2..d4 hit the limit. They must move and come back within the limit. Once d1 is answered (`cli_answer_prompt`), it must move to the same account and come back, timed from the answer. Runs last, because automatic switches are 10 minutes apart |
+| S9 hung pane | four panes of its own, about 28 min. h1's CLI is frozen mid-turn (SIGSTOP on its recorded pid): it must be marked as stuck, reopened once on the same conversation and account, and answer within 30 min. h2 finished its turn (with Claude Code's grey suggestion on), h3 runs a command that prints nothing, h4 waits on a menu: none may be reopened or marked as stuck |
 | S7 first run | dmg copy, mount, copy to Applications, Gatekeeper, first launch, every wizard step, first pane until its first turn ends. Steps a person has to do and ssh cannot (the Gatekeeper prompt, installing and signing in to the CLI) are listed, not timed |
 
 - **No real account and no real quota.** `guest/drillclaude.sh` replaces `~/.local/bin/claude` in the clone (the real
@@ -362,12 +363,19 @@ throwaway macOS clone (`navide-drill-macos`, cloned from `MACOS_BASE` and delete
   stalled API answers late). The stub runs on 127.0.0.1, so S4 really tests an API that stops answering. A pane that
   has not come back by itself after `DRILL_AUTO_WAIT` seconds (default 90; 180 for S5, giving the rescue watch its 60 to 90 s) gets one
   probe through `cli_send`. The report card counts the panes that came back by themselves.
-- **Order matters.** S1 runs first, because an automatic switch blocks the next one for 10 minutes. Manual switches
+- **Order matters.** S9 runs first, so a round cut short still has it. S1 runs before the manual switches, because an automatic switch blocks the next one for 10 minutes. Manual switches
   are kept at least 60 s apart, because `set_default` allows one switch a minute.
 - **Output:** `drill.jsonl` and `drill-logs/` (redacted backend log per scenario, and the log tail of each failed pane).
   Then `host/drill-scorecard.py <out dir>` writes `scorecard.html` (a fragment for the release report's Validation
   section), `scorecard.md` and `scorecard.json` (with `kpi`/`bars` blocks for `plan_set_block`). It also re-judges
   an old round with the current rules (`guest/drill_verdicts.py`, tests in `tests/test_drill_verdicts.py`).
+
+- **Passing.** Every scenario must pass. One that was skipped or left no result counts as not passed, and both
+  `drill-scorecard.py` and `macos-drill.sh` then exit 1. The result of each scenario is printed at the end.
+- **Clean-up.** Once the clone exists, `macos-drill.sh` collects the evidence, shuts the guest down and deletes
+  `navide-drill-macos` however the round ends. `DRILL_DEADLINE=09:45` stops the drill at that time and cleans up.
+- **What S9 does not cover.** Claude Code keeps its elapsed time moving while h3's command runs, so h3 shows what a user
+  sees, not the process-tree guard on its own (unit tests cover that one).
 
 ## Results: PASS, FAIL, SKIP
 
