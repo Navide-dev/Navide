@@ -281,11 +281,12 @@ async def test_skills_decide_cannot_reach_a_plugin_request(confirmable) -> None:
 
 def test_skill_records_keep_their_fields_with_kind_skill() -> None:
     preview = {"preview_id": "pv", "digest": "d", "name": "gated", "source": {"path": "/s"},
-               "files": [], "skill_md": "x", "warnings": [], "expires_at": time.time() + 60}
+               "files": [], "skill_md": "x", "warnings": [],
+               "scan": {"digest": "s", "high": 0, "partial": False, "findings": []}, "expires_at": time.time() + 60}
     record = skills_approvals.registry.request(owner="pane:pa", targets=None, preview=preview)
     assert set(record) == {
         "approval_id", "kind", "owner", "preview_id", "expected_digest", "targets", "name", "source",
-        "digest", "files", "skill_md", "warnings", "expires_at", "status", "result", "error", "created_at",
+        "digest", "files", "skill_md", "warnings", "scan", "expires_at", "status", "result", "error", "created_at",
     }
     assert record["kind"] == "skill" and record["status"] == "pending"
     assert [r["approval_id"] for r in skills_approvals.registry.pending()] == [record["approval_id"]]

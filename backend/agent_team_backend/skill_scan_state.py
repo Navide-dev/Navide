@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import skill_scan
+from . import osplat, skill_scan
 from .skills_store import SKILL_FILE, SkillConflictError, SkillNotFoundError, shipped_compiled
 
 log = logging.getLogger(__name__)
@@ -135,7 +135,7 @@ def flagged(store: Any, paths: tuple[str, ...], patterns: Iterable[str] = ()) ->
     globs = [_parts(p) for p in patterns]
     if not paths and not globs:
         return None
-    fold = os.path.normcase if os.name == "nt" else str.lower
+    fold = os.path.normcase if osplat.platform_id == "win32" else str.lower
     # As the path resolves, and as it is written once its folder is resolved:
     # a link in a skill leads out of it, and is still the skill's.
     places = {place for p in paths for place in _places(p)}

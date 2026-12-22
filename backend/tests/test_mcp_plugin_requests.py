@@ -352,7 +352,7 @@ async def test_status_is_minimal_waits_and_knows_only_plugin_requests(host, broa
     assert (await mcp.marketplace_request_status(None, "nope"))["error_code"] == "PLUGIN_APPROVAL_NOT_FOUND"
     skill = skills_approvals.registry.request(owner="pane:p-41", targets=None, preview={
         "preview_id": "pv", "digest": "d", "name": "s", "source": {}, "files": [], "skill_md": "",
-        "warnings": [], "expires_at": time.time() + 60,
+        "warnings": [], "scan": {"digest": "s", "high": 0, "partial": False, "findings": []}, "expires_at": time.time() + 60,
     })
     assert (await mcp.marketplace_request_status(None, skill["approval_id"]))["error_code"] == "PLUGIN_APPROVAL_NOT_FOUND"
 
