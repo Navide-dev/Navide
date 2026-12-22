@@ -360,6 +360,12 @@ class CostLedger:
             raise ValueError(f"cost ledger is disabled: {self.disabled_reason}")
         return cost_report(self._db, by, **filters)
 
+    def origins(self, **filters: Any) -> list[dict[str, Any]]:
+        """origin_report over this ledger's database; ValueError while disabled."""
+        if not self.enabled:
+            raise ValueError(f"cost ledger is disabled: {self.disabled_reason}")
+        return origin_report(self._db, **filters)
+
     def record_many(self, events: Iterable[TokenUsage]) -> tuple[int, int]:
         """Batch insert for the backfill. Returns (written, skipped). A call's
         account is read off its log path (profile_from_path), '' otherwise."""
@@ -434,6 +440,67 @@ def _blank_bucket(key: str) -> dict[str, Any]:
     return {"key": key, "calls": 0, **{f: 0 for f in _TOKEN_FIELDS}, "usd": 0.0, "unpriced_calls": 0}
 
 
+def _range_where(
+    ts: str, *, cwd: str, since: str, until: str, utc_offset_min: int
+) -> tuple[list[str], dict[str, Any]]:
+    """The folder and local-day conditions the reports share, on usage_calls ``u``
+    and the time column ``ts``."""
+    params: dict[str, Any] = {"off": int(utc_offset_min) * 60}
+    where = []
+    if cwd:
+        root = unicodedata.normalize("NFC", cwd.rstrip("/\\"))
+        where.append("(u.cwd = :root OR substr(u.cwd, 1, :rootlen) IN (:root_fwd, :root_back))")
+        params.update(root=root, rootlen=len(root) + 1, root_fwd=root + "/", root_back=root + "\\")
+    if since:
+        where.append(f"date({ts} + :off, 'unixepoch') >= :since")
+        params["since"] = since
+    if until:
+        where.append(f"date({ts} + :off, 'unixepoch') <= :until")
+        params["until"] = until
+    return where, params
+
+
+def origin_report(
+    db: Database, *, cwd: str = "", since: str = "", until: str = "", utc_offset_min: int = 0
+) -> list[dict[str, Any]]:
+    """Tokens and calls per origin × pane × vendor; the filters are cost_report's.
+    ``pane`` is '' when no pane is known. The part of a session-totals row that
+    its listed calls do not cover is unclassified and adds no call."""
+    span = {"cwd": cwd, "since": since, "until": until, "utc_offset_min": utc_offset_min}
+    row_where, params = _range_where("u.ts", **span)
+    call_where, _ = _range_where("c.ts", **span)
+    # The day conditions decide; these only let the time index skip the rest.
+    if since:
+        row_where.append("u.ts >= CAST(strftime('%s', :since) AS INTEGER) - :off")
+        call_where.append("c.ts >= CAST(strftime('%s', :since) AS INTEGER) - :off")
+    total = " + ".join(f"u.{f}" for f in _TOKEN_FIELDS)
+    listed = (
+        "SELECT SUM(c.tokens) FROM usage_session_calls c"
+        " WHERE c.vendor = u.vendor AND c.session_key = u.dedup_key"
+    )
+    rows = (
+        f"SELECT u.origin AS origin, {_EFFECTIVE_PANE} AS epane, u.vendor AS vendor,"
+        f" ({listed}) IS NULL AS calls, {total} - COALESCE(({listed}), 0) AS tokens"
+        " FROM usage_calls u" + (f" WHERE {' AND '.join(row_where)}" if row_where else "")
+    )
+    calls = (
+        f"SELECT c.origin, {_EFFECTIVE_PANE}, u.vendor, 1, c.tokens"
+        " FROM usage_session_calls c JOIN usage_calls u"
+        " ON u.vendor = c.vendor AND u.dedup_key = c.session_key"
+        + (f" WHERE {' AND '.join(call_where)}" if call_where else "")
+    )
+    with db.transaction() as cur:
+        found = cur.execute(
+            f"SELECT origin, epane, vendor, SUM(calls), SUM(tokens) FROM ({rows} UNION ALL {calls})"
+            " WHERE tokens > 0 GROUP BY origin, epane, vendor ORDER BY SUM(tokens) DESC",
+            params,
+        ).fetchall()
+    return [
+        {"origin": o, "pane": p, "vendor": v, "calls": int(c), "tokens": int(t)}
+        for o, p, v, c, t in found
+    ]
+
+
 def cost_report(
     db: Database,
     by: str,
@@ -461,18 +528,7 @@ def cost_report(
     if by not in _GROUP_KEYS:
         raise ValueError(f"by must be one of {', '.join(COST_REPORT_GROUPS)}")
     pricing = pricing if pricing is not None else load_pricing()
-    params: dict[str, Any] = {"off": int(utc_offset_min) * 60}
-    where = []
-    if cwd:
-        root = unicodedata.normalize("NFC", cwd.rstrip("/\\"))
-        where.append("(u.cwd = :root OR substr(u.cwd, 1, :rootlen) IN (:root_fwd, :root_back))")
-        params.update(root=root, rootlen=len(root) + 1, root_fwd=root + "/", root_back=root + "\\")
-    if since:
-        where.append("date(u.ts + :off, 'unixepoch') >= :since")
-        params["since"] = since
-    if until:
-        where.append("date(u.ts + :off, 'unixepoch') <= :until")
-        params["until"] = until
+    where, params = _range_where("u.ts", cwd=cwd, since=since, until=until, utc_offset_min=utc_offset_min)
     inner = (
         f"SELECT u.*, {_EFFECTIVE_PANE} AS epane FROM usage_calls u"
         + (f" WHERE {' AND '.join(where)}" if where else "")

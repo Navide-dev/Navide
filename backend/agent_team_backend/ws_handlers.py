@@ -9408,6 +9408,30 @@ async def tokens_cost_report(session: "Session", msg_id: str, msg_type: str, pay
     await session.send_json(make_response(msg_id, msg_type, result))
 
 
+@handler("tokens.origin_report")
+async def tokens_origin_report(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import app
+    from .spawn_history import pane_names
+
+    # What the workspace's calls were answering, per pane and CLI, with the
+    # names of the panes (many of them closed by now).
+    cwd = str(payload.get("cwd") or "")
+
+    def read() -> dict:
+        rows = app.cost_ledger.origins(
+            cwd=cwd, since=str(payload.get("since") or ""), until=str(payload.get("until") or ""),
+            utc_offset_min=int(payload.get("utc_offset_min") or 0),
+        )
+        names = pane_names(cwd, {r["pane"] for r in rows if r["pane"]}) if cwd else {}
+        return {"ok": True, "rows": rows, "pane_names": names}
+
+    try:
+        result = await asyncio.to_thread(read)
+    except ValueError as err:
+        result = {"ok": False, "error": str(err)}
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
 @handler("tokens.quota_history")
 async def tokens_quota_history(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import app

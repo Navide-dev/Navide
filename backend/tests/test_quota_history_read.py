@@ -118,3 +118,24 @@ async def test_ws_cost_report_and_quota_history(tmp_path: Path, monkeypatch: pyt
     history = await _call("tokens.quota_history", days=2)
     assert history["ok"] is True and len(history["days"]) == 2
     assert [a["profile_id"] for a in history["accounts"]] == ["acc-9"]
+
+
+@pytest.mark.asyncio
+async def test_ws_origin_report_names_the_panes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend import spawn_history
+
+    ledger = CostLedger(Database(tmp_path / "ledger.db"))
+    monkeypatch.setattr(app, "cost_ledger", ledger)
+    monkeypatch.setattr(spawn_history, "read_stored_entries",
+                        lambda _ws: [{"paneId": "p1", "customName": "Reviewer"}])
+    ledger.record(TokenUsage(vendor="claude", input_tokens=10, output_tokens=1, cwd="/w",
+                             session_id="s", file_path="/s.jsonl", dedup_key="k", origin="schedule",
+                             timestamp="2026-11-05T02:00:00Z", model="m"), "/w", "p1", "acc-9")
+
+    report = await _call("tokens.origin_report", cwd="/w", since="2026-11-05", until="2026-11-05")
+    assert report == {
+        "ok": True, "pane_names": {"p1": "Reviewer"},
+        "rows": [{"origin": "schedule", "pane": "p1", "vendor": "claude", "calls": 1, "tokens": 11}],
+    }
+    ledger.enabled = False
+    assert (await _call("tokens.origin_report", cwd="/w"))["ok"] is False

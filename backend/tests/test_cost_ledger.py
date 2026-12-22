@@ -555,3 +555,59 @@ def test_codex_session_older_than_the_split_starts_from_the_first_new_totals(tmp
     [event] = reader.parse_incremental(log, checkpoint).events
     # The first totals only set the baseline: part of them may be older calls.
     assert [(c["origin"], c["output"]) for c in event.raw["ledger_calls"]] == [("typed", 10)]
+
+
+def test_origin_report_sums_by_purpose_pane_and_cli(tmp_path: Path) -> None:
+    db = Database(tmp_path / "navide.db")
+    ledger = CostLedger(db)
+    for key, origin, pane, ts in (
+        ("a", "pane", "p1", "2026-11-05T02:00:00Z"),
+        ("b", "pane", "p1", "2026-11-05T03:00:00Z"),
+        ("c", "typed", "p2", "2026-11-05T03:00:00Z"),
+        ("d", "typed", "p2", "2026-11-01T03:00:00Z"),
+        ("e", "", "", "2026-11-05T03:00:00Z"),
+    ):
+        call = _call(key, f"s-{pane or key}", ts=ts)
+        call.origin = origin
+        ledger.record(call, "/w", pane)
+    elsewhere = _call("f", "s9", cwd="/elsewhere", ts="2026-11-05T03:00:00Z")
+    ledger.record(elsewhere, "/elsewhere", "p9")
+    rows = ledger.origins(cwd="/w", since="2026-11-05", until="2026-11-05")
+    got = {(r["origin"], r["pane"], r["vendor"]): r["calls"] for r in rows}
+    assert got == {("pane", "p1", "codex"): 2, ("typed", "p2", "codex"): 1, ("", "", "codex"): 1}
+    # Same calls, same tokens as the by-model view next to it.
+    report = ledger.report("day", cwd="/w", since="2026-11-05", until="2026-11-05")
+    [day] = report["groups"]
+    assert sum(r["tokens"] for r in rows) == sum(day[f] for f in cost_ledger._TOKEN_FIELDS)
+
+
+def test_origin_report_reads_a_codex_session_by_its_calls(tmp_path: Path) -> None:
+    """The part of the totals no listed call covers is unclassified, once."""
+    log = tmp_path / "rollout-x.jsonl"
+    log.write_text(_codex_tokens(5))
+    reader = CodexLogReader()
+    db = Database(tmp_path / "navide.db")
+    ledger = CostLedger(db)
+    before = reader.parse_incremental(log, {})
+    for ev in before.events:
+        ev.raw.pop("ledger_calls")  # as an earlier version recorded it
+        ledger.record(ev, "/w", "p1")
+    checkpoint = dict(before.checkpoint)
+    with log.open("a") as fh:
+        fh.write(_codex_line("user_message", message="go") + _codex_tokens(7))
+    for ev in reader.parse_incremental(log, checkpoint).events:
+        ledger.record(ev, "/w", "p1")
+    got = {r["origin"]: (r["calls"], r["tokens"]) for r in ledger.origins()}
+    assert got == {"typed": (1, 220), "": (0, 550)}
+
+
+def test_pane_names_cover_closed_panes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend import spawn_history
+
+    monkeypatch.setattr(spawn_history, "read_stored_entries", lambda _ws: [
+        {"paneId": "p1", "customName": "Reviewer", "agentLabel": "Claude Code"},
+        {"paneId": "p2", "customName": "", "agentLabel": "Codex"},
+        {"paneId": "p3", "customName": "Not asked for"},
+        {"agentLabel": "no id"},
+    ])
+    assert spawn_history.pane_names("/w", {"p1", "p2", "gone"}) == {"p1": "Reviewer", "p2": "Codex"}

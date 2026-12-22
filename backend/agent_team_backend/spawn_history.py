@@ -197,6 +197,18 @@ def read_stored_entries(workspace_path: str) -> list[dict[str, Any]]:
     return read_stored_entries_checked(workspace_path)[0]
 
 
+def pane_names(workspace_path: str, pane_ids: set[str]) -> dict[str, str]:
+    """The name each of these panes has or last had, closed ones included: the
+    user's own name for it, else the CLI's label. Unknown panes are absent."""
+    out: dict[str, str] = {}
+    for entry in read_stored_entries(workspace_path):
+        pane_id = entry.get("paneId")
+        name = str(entry.get("customName") or entry.get("agentLabel") or "").strip()
+        if pane_id in pane_ids and name:
+            out[pane_id] = name
+    return out
+
+
 def _collect_manual_logs(
     workspace_path: str, entries: list[dict[str, Any]]
 ) -> list[tuple[Path, int]]:
