@@ -89,6 +89,43 @@ describe('SkillInstallApprovalDialog', () => {
     expect(focusSelf).toHaveBeenCalledTimes(1)
   })
 
+  it('shows what the scan found, and never blocks the approval', async () => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('skills.install_approvals.list', { approvals: [] })
+    mock.setResponse('skills.scan.file', { path: 'run.sh', text: '<b>line</b>', binary: false, truncated: false })
+    wrapper = await open(mock)
+    mock.emit('skills.install_approval_request', approval({
+      scan: {
+        digest: 's', high: 1, partial: true,
+        findings: [
+          { rule: 'download-exec', level: 'high', path: 'run.sh', line: 3, excerpt: 'fetch and run' },
+          { rule: 'bundled-archive', level: 'notice', path: 'a.zip', line: 0, excerpt: 'a.zip' },
+        ],
+      },
+    }))
+    await flushPromises()
+    const text = wrapper.get('.sa-scan').text()
+    expect(text).toContain(i18n.global.t('skill-scan.rule.download-exec'))
+    expect(text).toContain('run.sh:3')
+    expect(text).toContain('fetch and run')
+    expect(text).toContain(i18n.global.t('skill-scan.partial'))
+    await wrapper.get('.sa-scan .sf-toggle').trigger('click')
+    await flushPromises()
+    expect(mock.sent.find((s) => s.type === 'skills.scan.file')?.payload).toEqual({ approval_id: 'a1', path: 'run.sh' })
+    expect(wrapper.get('.sf-file').text()).toBe('<b>line</b>')
+    expect(wrapper.find('.sf-file b').exists()).toBe(false)
+    expect(wrapper.get('.sa-approve').attributes('disabled')).toBeUndefined()
+  })
+
+  it('says only that nothing known was found when the scan is empty', async () => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('skills.install_approvals.list', { approvals: [] })
+    wrapper = await open(mock)
+    mock.emit('skills.install_approval_request', approval({ scan: { digest: 's', high: 0, partial: false, findings: [] } }))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="skill-scan-none"]').text()).toBe(i18n.global.t('skill-scan.none'))
+  })
+
   it('shows a request, sends the approval, and closes once resolved', async () => {
     const mock = createMockBackend('connected')
     mock.setResponse('skills.install_approvals.list', { approvals: [] })

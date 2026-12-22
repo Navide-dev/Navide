@@ -9994,6 +9994,48 @@
     "delivery-failed": "无法应用投递更改",
     "delivery-expired": "这条请求在批准前已过期，请让 agent 重新查看技能后再试一次。"
   },
+  "skill-scan": {
+    "title": "安全检查",
+    "none": "没有发现已知的可疑写法。",
+    "partial": "有些文件没有检查到。",
+    "failed": "无法完成检查。",
+    "high": "高风险",
+    "notice": "留意",
+    "changed": "你看过之后内容变了",
+    "badge-changed": "有变动",
+    "view": "查看文件",
+    "hide": "收起文件",
+    "binary": "这个文件不是文本文件。",
+    "truncated": "只显示开头部分。",
+    "mark": "我看过了",
+    "mark-hint": "内容没有变动就不会再提醒。",
+    "reviewed": "你已看过这份内容。",
+    "guard-hint": "开启 Guard 的 skill 检查，agent 运行前会再问你一次。",
+    "guard-open": "前往 Guard 设置",
+    "rule": {
+      "action-required-script": "声称“必须执行”并指向一个脚本",
+      "download-exec": "下载后立即执行",
+      "decode-exec": "把藏起来的程序解开后执行",
+      "bundled-program": "内含看不到内容的可执行文件",
+      "credential-send": "读取登录信息或密钥文件，同时会向外传数据",
+      "env-dump-send": "把所有环境变量向外传，其中可能有密钥",
+      "hidden-tag-text": "藏有肉眼看不到的文字",
+      "hidden-comment-command": "在显示时看不到的注释里写了指示",
+      "blank-padding": "用大量空白把文字推到看不到的地方",
+      "security-off": "削弱电脑自身的防护",
+      "run-script-first": "要求先运行一个脚本",
+      "encoded-blob": "内含一大段看不懂的数据",
+      "bundled-archive": "内含没有检查到的压缩文件",
+      "bundled-packages": "附带第三方软件包",
+      "install-hook": "安装软件包时会自动运行命令",
+      "credential-path": "提到登录信息或密钥文件",
+      "secret-in-request": "把密钥放进网址或发送的数据",
+      "invisible-characters": "含有看不见的字符",
+      "hide-from-user": "要 agent 不要告诉你某些事",
+      "permission-bypass": "要求跳过防护或权限询问",
+      "instruction-override": "要 agent 忽略之前的指示"
+    }
+  },
   "cli-manage": {
     "title": "安装与更新",
     "hint": "Navide 只运行各 CLI 官方自己的指令，不自行更新它们。指令一律来自内置 registry，运行前会先显示实际指令。",
@@ -11679,6 +11721,10 @@
     "commands": {
       "title": "检查危险指令",
       "desc": "根据危险程度与请求来源，用固定规则（不经过 AI）拦下危险的 CLI 操作或先要求确认。"
+    },
+    "skills": {
+      "title": "运行 skill 前检查",
+      "desc": "agent 要运行高风险 skill 的文件、用 PowerShell 下载后立即执行，或把密钥传到其他电脑时，先问你。"
     },
     "network": {
       "title": "Navide 插件网络",

@@ -9994,6 +9994,48 @@
     "delivery-failed": "Não foi possível aplicar a mudança de entrega",
     "delivery-expired": "Este pedido expirou antes de ser aprovado. Peça ao agente para inspecionar a skill de novo e tentar outra vez."
   },
+  "skill-scan": {
+    "title": "Verificação de segurança",
+    "none": "Nenhum padrão suspeito conhecido foi encontrado.",
+    "partial": "Alguns arquivos não puderam ser verificados.",
+    "failed": "Não foi possível concluir a verificação.",
+    "high": "Alto risco",
+    "notice": "Vale conferir",
+    "changed": "Mudou desde a sua revisão",
+    "badge-changed": "Alterada",
+    "view": "Ver arquivo",
+    "hide": "Ocultar arquivo",
+    "binary": "Este arquivo não é de texto.",
+    "truncated": "Só o começo é mostrado.",
+    "mark": "Já revisei",
+    "mark-hint": "Você não será avisado de novo, a menos que a skill mude.",
+    "reviewed": "Você já revisou este conteúdo.",
+    "guard-hint": "O Guard pode perguntar de novo antes que um agente execute esta skill.",
+    "guard-open": "Abrir os ajustes do Guard",
+    "rule": {
+      "action-required-script": "Diz que uma ação é obrigatória e aponta para um script",
+      "download-exec": "Baixa algo e executa na hora",
+      "decode-exec": "Desempacota código oculto e o executa",
+      "bundled-program": "Contém um programa cujo conteúdo não pode ser lido",
+      "credential-send": "Lê um arquivo de login ou chave e também envia dados para fora",
+      "env-dump-send": "Envia todas as variáveis de ambiente, que podem incluir chaves",
+      "hidden-tag-text": "Contém texto escrito com caracteres que não aparecem",
+      "hidden-comment-command": "Tem instruções em um comentário que não aparece",
+      "blank-padding": "Empurra texto para fora da vista com muito espaço em branco",
+      "security-off": "Enfraquece a proteção deste computador",
+      "run-script-first": "Insiste em executar um script primeiro",
+      "encoded-blob": "Contém um bloco grande de dados ilegíveis",
+      "bundled-archive": "Contém um arquivo compactado que não foi verificado",
+      "bundled-packages": "Vem com pacotes de terceiros",
+      "install-hook": "Executa um comando sozinho ao instalar os pacotes",
+      "credential-path": "Menciona um arquivo de login ou chave",
+      "secret-in-request": "Coloca uma chave em um endereço web ou nos dados enviados",
+      "invisible-characters": "Contém caracteres invisíveis",
+      "hide-from-user": "Pede ao agente que esconda algo de você",
+      "permission-bypass": "Pede para pular uma proteção ou um pedido de permissão",
+      "instruction-override": "Pede ao agente que ignore instruções anteriores"
+    }
+  },
   "cli-manage": {
     "title": "Instalação e atualizações",
     "hint": "O Navide executa os comandos oficiais de cada CLI e nunca as atualiza por conta própria. Os comandos vêm do registro integrado; o comando exato é mostrado antes de ser executado.",
@@ -11679,6 +11721,10 @@
     "commands": {
       "title": "Verificar comandos perigosos",
       "desc": "Bloqueia ou pergunta antes de ações perigosas da CLI, com regras fixas (nunca uma IA), conforme o risco e quem pediu."
+    },
+    "skills": {
+      "title": "Verificar skills antes de executar",
+      "desc": "Pergunta antes que um agente execute arquivos de uma skill de alto risco, rode na hora um download do PowerShell ou envie uma chave a outro computador."
     },
     "network": {
       "title": "Rede dos plugins do Navide",

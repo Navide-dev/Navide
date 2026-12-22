@@ -9994,6 +9994,48 @@
     "delivery-failed": "전달 변경을 적용하지 못했습니다",
     "delivery-expired": "이 요청은 승인 전에 만료되었습니다. 에이전트에게 스킬을 다시 확인한 뒤 재시도하도록 요청하세요."
   },
+  "skill-scan": {
+    "title": "안전 검사",
+    "none": "알려진 의심스러운 패턴이 발견되지 않았어요.",
+    "partial": "일부 파일은 검사하지 못했어요.",
+    "failed": "검사를 완료하지 못했어요.",
+    "high": "고위험",
+    "notice": "확인 필요",
+    "changed": "확인한 뒤 내용이 바뀌었어요",
+    "badge-changed": "변경됨",
+    "view": "파일 보기",
+    "hide": "파일 닫기",
+    "binary": "텍스트 파일이 아니에요.",
+    "truncated": "앞부분만 표시돼요.",
+    "mark": "확인했어요",
+    "mark-hint": "내용이 바뀌지 않으면 다시 알리지 않아요.",
+    "reviewed": "이 내용은 이미 확인했어요.",
+    "guard-hint": "Guard의 스킬 검사를 켜면 agent가 실행하기 전에 한 번 더 물어봐요.",
+    "guard-open": "Guard 설정 열기",
+    "rule": {
+      "action-required-script": "“필수 조치”라며 스크립트를 실행하게 해요",
+      "download-exec": "내려받은 뒤 바로 실행해요",
+      "decode-exec": "숨겨진 코드를 풀어서 실행해요",
+      "bundled-program": "내용을 볼 수 없는 실행 파일이 들어 있어요",
+      "credential-send": "로그인 정보나 키 파일을 읽고 외부로 데이터도 보내요",
+      "env-dump-send": "키가 포함될 수 있는 환경 변수를 모두 외부로 보내요",
+      "hidden-tag-text": "눈에 보이지 않는 글자로 쓴 내용이 있어요",
+      "hidden-comment-command": "화면에 보이지 않는 주석에 지시가 있어요",
+      "blank-padding": "많은 공백으로 글을 보이지 않는 곳에 밀어 놨어요",
+      "security-off": "컴퓨터 자체의 보호를 약하게 해요",
+      "run-script-first": "스크립트를 먼저 실행하라고 해요",
+      "encoded-blob": "읽을 수 없는 큰 데이터 덩어리가 있어요",
+      "bundled-archive": "검사하지 않은 압축 파일이 있어요",
+      "bundled-packages": "서드파티 패키지가 함께 들어 있어요",
+      "install-hook": "패키지를 설치할 때 명령이 자동으로 실행돼요",
+      "credential-path": "로그인 정보나 키 파일을 언급해요",
+      "secret-in-request": "키를 웹 주소나 보내는 데이터에 넣어요",
+      "invisible-characters": "보이지 않는 문자가 있어요",
+      "hide-from-user": "agent에게 사용자에게 알리지 말라고 해요",
+      "permission-bypass": "보호 기능이나 권한 확인을 건너뛰라고 해요",
+      "instruction-override": "agent에게 이전 지시를 무시하라고 해요"
+    }
+  },
   "cli-manage": {
     "title": "설치 및 업데이트",
     "hint": "Navide는 각 CLI의 공식 명령을 실행할 뿐 직접 업데이트하지 않아요. 명령은 내장 레지스트리에서 가져오며, 실행 전에 정확한 명령이 표시돼요.",
@@ -11679,6 +11721,10 @@
     "commands": {
       "title": "위험한 명령 검사",
       "desc": "위험도와 요청 출처를 기준으로 고정 규칙(AI 아님)에 따라 위험한 CLI 동작을 막거나 먼저 확인을 요청해요."
+    },
+    "skills": {
+      "title": "스킬 실행 전 검사",
+      "desc": "agent가 고위험 스킬의 파일을 실행하거나, PowerShell로 내려받아 바로 실행하거나, 키를 다른 컴퓨터로 보내기 전에 물어봐요."
     },
     "network": {
       "title": "Navide 플러그인 네트워크",

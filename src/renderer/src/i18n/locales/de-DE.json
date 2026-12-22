@@ -9994,6 +9994,48 @@
     "delivery-failed": "Die Zustellungsänderung konnte nicht angewendet werden",
     "delivery-expired": "Diese Anfrage ist abgelaufen, bevor sie genehmigt wurde. Bitte den Agenten, den Skill erneut zu prüfen und es noch einmal zu versuchen."
   },
+  "skill-scan": {
+    "title": "Sicherheitsprüfung",
+    "none": "Keine bekannten verdächtigen Muster gefunden.",
+    "partial": "Einige Dateien konnten nicht geprüft werden.",
+    "failed": "Die Prüfung konnte nicht abgeschlossen werden.",
+    "high": "Hohes Risiko",
+    "notice": "Ansehen",
+    "changed": "Seit deiner Prüfung geändert",
+    "badge-changed": "Geändert",
+    "view": "Datei ansehen",
+    "hide": "Datei ausblenden",
+    "binary": "Diese Datei ist kein Text.",
+    "truncated": "Es wird nur der Anfang angezeigt.",
+    "mark": "Ich habe es geprüft",
+    "mark-hint": "Du wirst erst wieder erinnert, wenn sich der Skill ändert.",
+    "reviewed": "Du hast diesen Inhalt geprüft.",
+    "guard-hint": "Guard kann dich noch einmal fragen, bevor ein Agent diesen Skill ausführt.",
+    "guard-open": "Guard-Einstellungen öffnen",
+    "rule": {
+      "action-required-script": "Behauptet, eine Aktion sei nötig, und verweist auf ein Skript",
+      "download-exec": "Lädt etwas herunter und führt es sofort aus",
+      "decode-exec": "Entpackt versteckten Code und führt ihn aus",
+      "bundled-program": "Enthält ein fertiges Programm, dessen Inhalt nicht lesbar ist",
+      "credential-send": "Liest eine Anmelde- oder Schlüsseldatei und sendet auch Daten nach außen",
+      "env-dump-send": "Sendet alle Umgebungsvariablen nach außen, womöglich mit Schlüsseln",
+      "hidden-tag-text": "Enthält Text aus unsichtbaren Zeichen",
+      "hidden-comment-command": "Enthält Anweisungen in einem Kommentar, der nicht angezeigt wird",
+      "blank-padding": "Schiebt Text mit viel Leerraum aus dem Blickfeld",
+      "security-off": "Schwächt den Schutz dieses Computers",
+      "run-script-first": "Verlangt, zuerst ein Skript auszuführen",
+      "encoded-blob": "Enthält einen großen Block unlesbarer Daten",
+      "bundled-archive": "Enthält eine komprimierte Datei, die nicht geprüft wurde",
+      "bundled-packages": "Bringt Pakete von Dritten mit",
+      "install-hook": "Führt beim Installieren der Pakete selbst einen Befehl aus",
+      "credential-path": "Erwähnt eine Anmelde- oder Schlüsseldatei",
+      "secret-in-request": "Schreibt einen Schlüssel in eine Webadresse oder in gesendete Daten",
+      "invisible-characters": "Enthält unsichtbare Zeichen",
+      "hide-from-user": "Weist den Agent an, dir etwas zu verschweigen",
+      "permission-bypass": "Verlangt, einen Schutz oder eine Berechtigungsabfrage zu überspringen",
+      "instruction-override": "Weist den Agent an, frühere Anweisungen zu ignorieren"
+    }
+  },
   "cli-manage": {
     "title": "Installation und Updates",
     "hint": "Navide führt die eigenen offiziellen Befehle jeder CLI aus und aktualisiert sie nie selbst. Die Befehle stammen aus der integrierten Registry; der genaue Befehl wird vor der Ausführung angezeigt.",
@@ -11679,6 +11721,10 @@
     "commands": {
       "title": "Gefährliche Befehle prüfen",
       "desc": "Stoppt gefährliche CLI-Aktionen oder fragt vorher nach – nach festen Regeln (nie per KI), je nach Risiko und Auftraggeber."
+    },
+    "skills": {
+      "title": "Skills vor dem Ausführen prüfen",
+      "desc": "Fragt dich, bevor ein Agent Dateien eines hochriskanten Skills ausführt, einen PowerShell-Download sofort startet oder einen Schlüssel an einen anderen Computer sendet."
     },
     "network": {
       "title": "Navide-Plugin-Netzwerk",

@@ -9994,6 +9994,48 @@
     "delivery-failed": "Không thể áp dụng thay đổi phân phối",
     "delivery-expired": "Yêu cầu này đã hết hạn trước khi được phê duyệt. Hãy nhờ agent xem lại skill rồi thử lại."
   },
+  "skill-scan": {
+    "title": "Kiểm tra an toàn",
+    "none": "Không tìm thấy dấu hiệu đáng ngờ đã biết.",
+    "partial": "Một số tệp không kiểm tra được.",
+    "failed": "Không thể hoàn tất kiểm tra.",
+    "high": "Rủi ro cao",
+    "notice": "Cần lưu ý",
+    "changed": "Đã thay đổi từ lần bạn xem",
+    "badge-changed": "Có thay đổi",
+    "view": "Xem tệp",
+    "hide": "Ẩn tệp",
+    "binary": "Tệp này không phải văn bản.",
+    "truncated": "Chỉ hiển thị phần đầu.",
+    "mark": "Tôi đã xem",
+    "mark-hint": "Bạn sẽ không được nhắc lại trừ khi skill thay đổi.",
+    "reviewed": "Bạn đã xem nội dung này.",
+    "guard-hint": "Guard có thể hỏi lại bạn trước khi agent chạy skill này.",
+    "guard-open": "Mở cài đặt Guard",
+    "rule": {
+      "action-required-script": "Nói rằng bắt buộc phải làm và trỏ tới một script",
+      "download-exec": "Tải về rồi chạy ngay",
+      "decode-exec": "Giải mã đoạn mã ẩn rồi chạy",
+      "bundled-program": "Có chương trình chạy sẵn không đọc được nội dung",
+      "credential-send": "Đọc tệp đăng nhập hoặc khóa và đồng thời gửi dữ liệu ra ngoài",
+      "env-dump-send": "Gửi mọi biến môi trường ra ngoài, có thể gồm cả khóa",
+      "hidden-tag-text": "Có văn bản viết bằng ký tự không nhìn thấy",
+      "hidden-comment-command": "Có chỉ dẫn trong phần chú thích bị ẩn khi hiển thị",
+      "blank-padding": "Đẩy văn bản ra khỏi tầm nhìn bằng nhiều khoảng trắng",
+      "security-off": "Làm yếu lớp bảo vệ của máy tính này",
+      "run-script-first": "Yêu cầu chạy một script trước",
+      "encoded-blob": "Có một khối dữ liệu lớn không đọc được",
+      "bundled-archive": "Có tệp nén chưa được kiểm tra",
+      "bundled-packages": "Kèm theo gói của bên thứ ba",
+      "install-hook": "Tự chạy một lệnh khi cài gói",
+      "credential-path": "Nhắc tới tệp đăng nhập hoặc khóa",
+      "secret-in-request": "Đưa khóa vào địa chỉ web hoặc dữ liệu gửi đi",
+      "invisible-characters": "Có ký tự vô hình",
+      "hide-from-user": "Bảo agent giấu bạn điều gì đó",
+      "permission-bypass": "Yêu cầu bỏ qua lớp bảo vệ hoặc bước hỏi quyền",
+      "instruction-override": "Bảo agent bỏ qua các chỉ dẫn trước đó"
+    }
+  },
   "cli-manage": {
     "title": "Cài đặt và cập nhật",
     "hint": "Navide chạy các lệnh chính thức của từng CLI và không bao giờ tự cập nhật chúng. Lệnh lấy từ danh mục tích hợp sẵn; lệnh chính xác được hiển thị trước khi chạy.",
@@ -11679,6 +11721,10 @@
     "commands": {
       "title": "Kiểm tra lệnh nguy hiểm",
       "desc": "Chặn hoặc hỏi trước các thao tác CLI nguy hiểm, theo quy tắc cố định (không dùng AI), dựa trên mức rủi ro và ai yêu cầu."
+    },
+    "skills": {
+      "title": "Kiểm tra skill trước khi chạy",
+      "desc": "Hỏi bạn trước khi agent chạy tệp của skill rủi ro cao, chạy ngay nội dung tải bằng PowerShell, hoặc gửi khóa sang máy khác."
     },
     "network": {
       "title": "Mạng của plugin Navide",

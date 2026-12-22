@@ -9994,6 +9994,48 @@
     "delivery-failed": "Impossible d’appliquer la modification de distribution",
     "delivery-expired": "Cette demande a expiré avant d’être approuvée. Demandez à l’agent de réexaminer la compétence et de réessayer."
   },
+  "skill-scan": {
+    "title": "Contrôle de sécurité",
+    "none": "Aucun élément suspect connu n’a été trouvé.",
+    "partial": "Certains fichiers n’ont pas pu être vérifiés.",
+    "failed": "Le contrôle n’a pas pu aboutir.",
+    "high": "Risque élevé",
+    "notice": "À vérifier",
+    "changed": "Modifié depuis votre vérification",
+    "badge-changed": "Modifié",
+    "view": "Voir le fichier",
+    "hide": "Masquer le fichier",
+    "binary": "Ce fichier n’est pas du texte.",
+    "truncated": "Seul le début est affiché.",
+    "mark": "J’ai vérifié",
+    "mark-hint": "Vous ne serez plus averti, sauf si le skill change.",
+    "reviewed": "Vous avez vérifié ce contenu.",
+    "guard-hint": "Guard peut vous redemander avant qu’un agent n’exécute ce skill.",
+    "guard-open": "Ouvrir les réglages de Guard",
+    "rule": {
+      "action-required-script": "Prétend qu’une action est requise et renvoie vers un script",
+      "download-exec": "Télécharge un contenu et l’exécute aussitôt",
+      "decode-exec": "Déballe du code caché et l’exécute",
+      "bundled-program": "Contient un programme dont le contenu est illisible",
+      "credential-send": "Lit un fichier d’identifiants ou de clé et envoie aussi des données",
+      "env-dump-send": "Envoie toutes les variables d’environnement, clés éventuelles comprises",
+      "hidden-tag-text": "Contient du texte écrit en caractères invisibles",
+      "hidden-comment-command": "Contient des instructions dans un commentaire masqué à l’affichage",
+      "blank-padding": "Repousse du texte hors de vue avec beaucoup d’espaces",
+      "security-off": "Affaiblit la protection de cet ordinateur",
+      "run-script-first": "Exige d’exécuter d’abord un script",
+      "encoded-blob": "Contient un gros bloc de données illisibles",
+      "bundled-archive": "Contient une archive qui n’a pas été vérifiée",
+      "bundled-packages": "Est livré avec des paquets tiers",
+      "install-hook": "Lance une commande tout seul à l’installation des paquets",
+      "credential-path": "Mentionne un fichier d’identifiants ou de clé",
+      "secret-in-request": "Place une clé dans une adresse web ou dans les données envoyées",
+      "invisible-characters": "Contient des caractères invisibles",
+      "hide-from-user": "Demande à l’agent de vous cacher quelque chose",
+      "permission-bypass": "Demande d’ignorer une protection ou une demande d’autorisation",
+      "instruction-override": "Demande à l’agent d’ignorer les instructions précédentes"
+    }
+  },
   "cli-manage": {
     "title": "Installation et mises à jour",
     "hint": "Navide exécute les commandes officielles de chaque CLI et ne les met jamais à jour lui-même. Les commandes proviennent du Registry intégré ; la commande exacte est affichée avant son exécution.",
@@ -11679,6 +11721,10 @@
     "commands": {
       "title": "Vérifier les commandes dangereuses",
       "desc": "Bloque ou demande confirmation avant les actions CLI dangereuses, selon des règles fixes (jamais une IA), d’après leur risque et leur origine."
+    },
+    "skills": {
+      "title": "Vérifier les skills avant leur exécution",
+      "desc": "Vous demande avant qu’un agent n’exécute les fichiers d’un skill à risque élevé, ne lance aussitôt un téléchargement PowerShell ou n’envoie une clé à un autre ordinateur."
     },
     "network": {
       "title": "Réseau des plugins Navide",

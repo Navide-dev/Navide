@@ -10,6 +10,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { useBackend } from '../composables/useBackend'
+import type { SkillScan } from '../lib/skillScan'
+import SkillScanFindings from './SkillScanFindings.vue'
 
 interface SkillSource {
   kind?: string
@@ -29,6 +31,7 @@ export interface SkillInstallApproval {
   files: { path: string; size: number; script?: boolean; executable?: boolean }[]
   skill_md: string
   warnings: string[]
+  scan?: SkillScan
   targets: string[] | null
   expires_at: number
   status: string
@@ -240,6 +243,17 @@ watch(() => props.backend.status.value, (status) => { if (status === 'connected'
           <li v-for="warning in install.warnings" :key="warning">{{ warning }}</li>
         </ul>
 
+        <template v-if="install.scan">
+          <div class="sa-card-label">{{ $t('skill-scan.title') }}</div>
+          <SkillScanFindings
+            class="sa-scan"
+            :class="{ high: install.scan.high > 0 }"
+            :backend="backend"
+            :scan="install.scan"
+            :target="{ approval_id: install.approval_id }"
+          />
+        </template>
+
         <div class="sa-card-label">{{ $t('skill-approval.files', { count: install.files.length }) }}</div>
         <ul class="sa-files">
           <li v-for="file in install.files" :key="file.path">
@@ -316,6 +330,8 @@ h1 { margin: 6px 0 0; color: var(--text-bright); font-size: 20px; overflow-wrap:
 .sa-mono { font-family: var(--font-mono, monospace); }
 .sa-warnings { margin: 0 0 14px; padding: 10px 14px 10px 28px; border: 1px solid var(--attention-fg); border-radius: 10px; color: var(--attention-fg); font-size: 12.5px; line-height: 1.5; }
 .sa-card-label { color: var(--text-muted); font-size: var(--font-2xs); letter-spacing: .06em; text-transform: uppercase; }
+.sa-scan { margin: 6px 0 14px; padding: 10px 12px; border: 1px solid var(--border-default); border-radius: 10px; }
+.sa-scan.high { border-color: var(--danger-fg); }
 .sa-files { list-style: none; margin: 6px 0 12px; padding: 8px 12px; max-height: 150px; overflow: auto; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-subtle); font-size: 12px; }
 .sa-files li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .sa-files .sa-mono { overflow-wrap: anywhere; }

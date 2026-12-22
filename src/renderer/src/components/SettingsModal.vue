@@ -3732,7 +3732,7 @@ watch(activeTab, (tab) => {
               </span>
             </span>
           </div>
-          <SkillsPane :backend="props.backend" />
+          <SkillsPane :backend="props.backend" @open-guard="activeTab = 'security'" />
         </div>
 
         <!-- ── CREDENTIALS TAB ──────────────────────────────────────────── -->

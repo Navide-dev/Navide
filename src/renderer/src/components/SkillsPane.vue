@@ -7,6 +7,8 @@ import type { useBackend } from '../composables/useBackend'
 import ToggleSwitch from './settings/ToggleSwitch.vue'
 import SettingsEmptyState from './settings/SettingsEmptyState.vue'
 import StaleConfigNotice from './StaleConfigNotice.vue'
+import SkillScanFindings from './SkillScanFindings.vue'
+import type { InstalledSkillScan } from '../lib/skillScan'
 
 type Backend = ReturnType<typeof useBackend>
 
@@ -105,6 +107,7 @@ interface ResponseLike {
 }
 
 const props = defineProps<{ backend: Backend }>()
+const emit = defineEmits<{ openGuard: [] }>()
 const { t } = useI18n()
 // window.confirm froze the whole window, a chat's key presses included (T26).
 const confirm = useLocalizedConfirm()
@@ -330,6 +333,7 @@ async function loadSkills(preferredName = selectedName.value, external = false):
       const skill = normalizeNative(item, nativeTargets)
       return skill ? [skill] : []
     })
+    void loadScans()
     rootPath.value = stringValue(resp.payload?.root)
     writeConsented.value = booleanValue(resp.payload?.write_consented, false)
     // A notification may arrive while the user edits or awaits a save. Keep
@@ -348,6 +352,75 @@ async function loadSkills(preferredName = selectedName.value, external = false):
     if (request === listRequest) error.value = err instanceof Error ? err.message : String(err)
   } finally {
     if (request === listRequest) loading.value = false
+  }
+}
+
+// ── Safety check: what the static scan found, per skill ───────────────────
+const scans = ref<InstalledSkillScan[]>([])
+const scansFailed = ref(false)
+/** Guard asks before a flagged skill runs; false while any of its switches is off. */
+const guardAsks = ref(true)
+const marking = ref(false)
+let scanRequest = 0
+
+async function loadScans(): Promise<void> {
+  const request = ++scanRequest
+  try {
+    const resp = await props.backend.send<{ scans?: InstalledSkillScan[] }>('skills.scan', {}, 60_000)
+    if (request !== scanRequest) return
+    scansFailed.value = !resp?.ok
+    scans.value = resp?.ok ? (resp.payload?.scans ?? []) : []
+    if (!scans.value.some(needsReview)) return
+    const guard = await props.backend.send<{
+      enabled?: boolean; commands_enabled?: boolean; skill_checks_enabled?: boolean
+    }>('guard.status', {})
+    if (request !== scanRequest || !guard?.ok || !guard.payload) return
+    guardAsks.value = !!(guard.payload.enabled && guard.payload.commands_enabled && guard.payload.skill_checks_enabled)
+  } catch {
+    if (request === scanRequest) scansFailed.value = true
+  }
+}
+
+function needsReview(scan: InstalledSkillScan): boolean {
+  return scan.findings.length > 0 && !scan.reviewed
+}
+
+const scanByPath = computed(() => new Map(
+  scans.value.flatMap((scan) => [scan.real_path, ...scan.paths].map((path) => [path, scan] as const)),
+))
+
+function scanOf(row: MatrixRow): InstalledSkillScan | undefined {
+  return scanByPath.value.get(row.kind === 'native' ? row.skill.realPath : (row.skill.path ?? ''))
+}
+
+/** The card's badge; none once the user reviewed this content. */
+function scanBadge(row: MatrixRow): { tone: string; text: string } | null {
+  const scan = scanOf(row)
+  if (!scan || !needsReview(scan)) return null
+  const level = scan.high ? 'high' : 'notice'
+  const text = t(`skill-scan.${level}`)
+  return {
+    tone: scan.high ? 'danger' : 'warning',
+    text: scan.changed ? `${t('skill-scan.badge-changed')} · ${text}` : text,
+  }
+}
+
+async function markReviewed(scan: InstalledSkillScan): Promise<void> {
+  marking.value = true
+  error.value = ''
+  try {
+    const confirmation = await window.agentTeam?.trustConfirm(
+      'skills.scan.mark_reviewed', '', `${scan.digest}:${scan.real_path}`,
+    )
+    const resp = await props.backend.send('skills.scan.mark_reviewed', {
+      real_path: scan.real_path, digest: scan.digest, confirm: confirmation,
+    })
+    if (!resp.ok) error.value = responseMessage(resp, t('skill-scan.failed'))
+    await loadScans()
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    marking.value = false
   }
 }
 
@@ -635,6 +708,8 @@ async function openRow(row: MatrixRow): Promise<void> {
     draft.value = null
   }
 }
+
+const selectedScan = computed(() => (selectedRow.value ? scanOf(selectedRow.value) : undefined))
 
 function closeDrawer(): void {
   selectedKey.value = ''
@@ -1022,6 +1097,12 @@ watch(
                 <span class="skill-card-delivery">
                   <span v-truncate class="skill-source-tag" :class="row.kind">{{ rowSourceLabel(row) }}</span>
                   <span
+                    v-if="scanBadge(row)"
+                    class="skill-badge"
+                    :class="scanBadge(row)?.tone"
+                    data-testid="skill-scan-badge"
+                  >{{ scanBadge(row)?.text }}</span>
+                  <span
                     v-if="row.kind === 'shared' && row.skill.syncTooLarge"
                     class="skill-badge warning"
                     data-testid="skill-sync-too-large"
@@ -1158,6 +1239,26 @@ watch(
           </div>
           <button type="button" class="skill-drawer-close" :aria-label="t('action.close')" @click="closeDrawer">✕</button>
         </header>
+
+        <section v-if="selectedScan || scansFailed" class="skill-drawer-section" data-testid="skill-scan-section">
+          <h4>{{ t('skill-scan.title') }}</h4>
+          <p v-if="!selectedScan" class="skill-drawer-hint">{{ t('skill-scan.failed') }}</p>
+          <template v-else>
+            <p v-if="selectedScan.changed && needsReview(selectedScan)" class="skill-scan-changed">{{ t('skill-scan.changed') }}</p>
+            <SkillScanFindings :backend="backend" :scan="selectedScan" :target="{ real_path: selectedScan.real_path }" />
+            <template v-if="needsReview(selectedScan)">
+              <div class="skill-scan-guard" v-if="!guardAsks && selectedScan.high" data-testid="skill-scan-guard">
+                <p class="skill-drawer-hint">{{ t('skill-scan.guard-hint') }}</p>
+                <button type="button" data-testid="skill-scan-open-guard" @click="emit('openGuard')">{{ t('skill-scan.guard-open') }}</button>
+              </div>
+              <div class="skill-scan-guard">
+                <p class="skill-drawer-hint">{{ t('skill-scan.mark-hint') }}</p>
+                <button type="button" :disabled="marking" data-testid="skill-scan-mark" @click="markReviewed(selectedScan)">{{ t('skill-scan.mark') }}</button>
+              </div>
+            </template>
+            <p v-else-if="selectedScan.findings.length" class="skill-drawer-hint" data-testid="skill-scan-reviewed">{{ t('skill-scan.reviewed') }}</p>
+          </template>
+        </section>
 
         <!-- Shared rows carry Navide's own on/off; a native skill has no such
              switch because it is not Navide's to switch. -->
@@ -1624,6 +1725,9 @@ button.dchip.on:hover:not(:disabled), button.dchip.off:hover:not(:disabled) { ba
 .skill-drawer-toggle small { display: block; font-size: var(--font-2xs); color: var(--text-secondary); }
 .skill-drawer-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .skill-drawer-hint { margin: 0; font-size: var(--font-2xs); color: var(--text-secondary); line-height: 1.4; }
+.skill-scan-changed { margin: 0; font-size: var(--font-xs); color: var(--attention-fg); }
+.skill-scan-guard { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.skill-scan-guard button { flex: none; }
 .skill-drawer-path { display: block; font-size: var(--font-2xs); padding: 5px 8px; border-radius: var(--radius-control); background: var(--bg-muted); word-break: break-all; }
 .skill-drawer-prose { margin: 0; font-size: var(--font-xs); line-height: var(--lh-base); color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
 .skill-drawer-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }

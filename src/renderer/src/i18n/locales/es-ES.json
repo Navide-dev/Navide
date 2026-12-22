@@ -9994,6 +9994,48 @@
     "delivery-failed": "No se pudo aplicar el cambio de entrega",
     "delivery-expired": "Esta solicitud caducó antes de aprobarse. Pide al agente que vuelva a revisar la skill e inténtalo de nuevo."
   },
+  "skill-scan": {
+    "title": "Control de seguridad",
+    "none": "No se encontraron patrones sospechosos conocidos.",
+    "partial": "Algunos archivos no se pudieron revisar.",
+    "failed": "No se pudo completar la revisión.",
+    "high": "Riesgo alto",
+    "notice": "Para revisar",
+    "changed": "Cambió desde que lo revisaste",
+    "badge-changed": "Con cambios",
+    "view": "Ver archivo",
+    "hide": "Ocultar archivo",
+    "binary": "Este archivo no es de texto.",
+    "truncated": "Solo se muestra el principio.",
+    "mark": "Ya lo revisé",
+    "mark-hint": "No se te volverá a avisar a menos que la skill cambie.",
+    "reviewed": "Ya revisaste este contenido.",
+    "guard-hint": "Guard puede preguntarte de nuevo antes de que un agente ejecute esta skill.",
+    "guard-open": "Abrir los ajustes de Guard",
+    "rule": {
+      "action-required-script": "Dice que hay que hacer algo y remite a un script",
+      "download-exec": "Descarga algo y lo ejecuta al momento",
+      "decode-exec": "Descomprime código oculto y lo ejecuta",
+      "bundled-program": "Contiene un programa cuyo contenido no se puede leer",
+      "credential-send": "Lee un archivo de acceso o clave y también envía datos fuera",
+      "env-dump-send": "Envía todas las variables de entorno, que pueden incluir claves",
+      "hidden-tag-text": "Contiene texto escrito con caracteres que no se ven",
+      "hidden-comment-command": "Tiene instrucciones en un comentario que no se muestra",
+      "blank-padding": "Aparta texto de la vista con mucho espacio en blanco",
+      "security-off": "Debilita la protección de este equipo",
+      "run-script-first": "Insiste en ejecutar primero un script",
+      "encoded-blob": "Contiene un bloque grande de datos ilegibles",
+      "bundled-archive": "Contiene un archivo comprimido que no se revisó",
+      "bundled-packages": "Incluye paquetes de terceros",
+      "install-hook": "Ejecuta un comando por su cuenta al instalar los paquetes",
+      "credential-path": "Menciona un archivo de acceso o clave",
+      "secret-in-request": "Pone una clave en una dirección web o en los datos que envía",
+      "invisible-characters": "Contiene caracteres invisibles",
+      "hide-from-user": "Le pide al agente que te oculte algo",
+      "permission-bypass": "Pide saltarse una protección o una solicitud de permiso",
+      "instruction-override": "Le pide al agente que ignore instrucciones anteriores"
+    }
+  },
   "cli-manage": {
     "title": "Instalación y actualizaciones",
     "hint": "Navide ejecuta los comandos oficiales de cada CLI y nunca las actualiza por su cuenta. Los comandos proceden del registro integrado; el comando exacto se muestra antes de ejecutarlo.",
@@ -11679,6 +11721,10 @@
     "commands": {
       "title": "Revisar comandos peligrosos",
       "desc": "Detiene o pregunta antes de acciones peligrosas de la CLI, con reglas fijas (nunca una IA) según su riesgo y quién las pidió."
+    },
+    "skills": {
+      "title": "Revisar las skills antes de ejecutarlas",
+      "desc": "Te pregunta antes de que un agente ejecute archivos de una skill de riesgo alto, ejecute al momento una descarga de PowerShell o envíe una clave a otro equipo."
     },
     "network": {
       "title": "Red de los plugins de Navide",

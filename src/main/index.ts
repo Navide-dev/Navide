@@ -6360,6 +6360,9 @@ const TRUST_CONFIRM_ACTIONS = new Set([
   'p2p.trust.rebuild',
   // Writes an agent-requested skill into the shared library.
   'skills.install_approval.decide',
+  // The user looked at what the scan found in a skill; that content is then
+  // not raised again, by the Skills page or by Guard.
+  'skills.scan.mark_reviewed',
   // Decides an agent's request to install, update, roll back or remove a
   // Navide plugin; the subject is the approval_id.
   'plugins.agent_request.decide',

@@ -5005,6 +5005,54 @@ async def skills_list(session: "Session", msg_id: str, msg_type: str, payload: d
         await session.send_json(make_response(msg_id, msg_type, result))
 
 
+@handler("skills.scan")
+async def skills_scan(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import app, skill_scan_state
+
+    result = await _run_skill_operation(session, msg_id, msg_type, skill_scan_state.scan_all, app.skills_store)
+    if result is not None:
+        await session.send_json(make_response(msg_id, msg_type, {"scans": result}))
+
+
+@handler("skills.scan.file")
+async def skills_scan_file(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """One file as the scan reads it: of a listed skill, or of a pending install."""
+    from . import app, skill_scan_state
+    from .skills.skills_tools import _installer
+    from .skills_approvals import registry
+
+    path = str(payload.get("path") or "")
+
+    def read() -> dict[str, Any]:
+        if approval_id := str(payload.get("approval_id") or ""):
+            record = registry.get(approval_id)
+            if record is None or "preview_id" not in record:
+                raise SkillNotFoundError("approval request not found")
+            return _installer().view_file(record["preview_id"], path)
+        return skill_scan_state.read_file(app.skills_store, str(payload.get("real_path") or ""), path)
+
+    result = await _run_skill_operation(session, msg_id, msg_type, read)
+    if result is not None:
+        await session.send_json(make_response(msg_id, msg_type, result))
+
+
+@handler("skills.scan.mark_reviewed")
+async def skills_scan_mark_reviewed(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """The user looked at a skill's findings. Only a window can confirm it: an
+    agent must not be able to vouch for a skill it installed."""
+    from . import app, skill_scan_state
+
+    real_path = str(payload.get("real_path") or "")
+    digest = str(payload.get("digest") or "")
+    if not await _confirmed(session, msg_id, msg_type, payload, subject=f"{digest}:{real_path}"):
+        return
+    result = await _run_skill_operation(
+        session, msg_id, msg_type, skill_scan_state.mark_reviewed, app.skills_store, real_path, digest,
+    )
+    if result is not None:
+        await session.send_json(make_response(msg_id, msg_type, {"scan": result}))
+
+
 @handler("skills.get")
 async def skills_get(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import app

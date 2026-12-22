@@ -23,7 +23,7 @@ from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 import uuid
 
-from . import osplat
+from . import osplat, skill_scan
 from .skills_store import SkillValidationError, SkillsStore, _safe_relative, _validate_bundle_paths
 
 MAX_FILES = SkillsStore.MAX_INSTALL_FILES
@@ -201,6 +201,7 @@ class SkillInstaller:
             warnings.append("Windows does not preserve POSIX executable permission bits.")
         if excluded:
             warnings.append(f"{len(excluded)} repository metadata item(s) will not be installed; see excluded.")
+        scan = skill_scan.scan_files((path, entry["data"]) for path, entry in files.items())
         with self._lock:
             # Recounted here: other previews may have landed during the fetch.
             self._expire()
@@ -211,7 +212,7 @@ class SkillInstaller:
             result = {"preview_id": preview_id, "digest": _digest(files), "name": fields["name"],
                       "source": origin, "files": _manifest(files), "excluded": excluded,
                       "skill_md": files["SKILL.md"]["data"].decode("utf-8"),
-                      "warnings": warnings, "expires_at": time.time() + PREVIEW_TTL,
+                      "warnings": warnings, "scan": scan.as_dict(), "expires_at": time.time() + PREVIEW_TTL,
                       "prepared_at": datetime.now(timezone.utc).isoformat()}
             self._previews[preview_id] = {**result, "owner": owner_key, "bundle": files, "size": total, "result": None}
             timer = threading.Timer(PREVIEW_TTL, self._drop_preview, args=(preview_id,))
@@ -240,8 +241,17 @@ class SkillInstaller:
                     raise SkillValidationError("preview already installed with different targets; use delivery settings")
                 return {"receipt": copy.deepcopy({**record["result"], "changed": False})}
             keys = ("preview_id", "digest", "name", "source", "files", "excluded", "skill_md",
-                    "warnings", "expires_at", "prepared_at")
+                    "warnings", "scan", "expires_at", "prepared_at")
             return {"preview": copy.deepcopy({key: record[key] for key in keys})}
+
+    def view_file(self, preview_id: str, path: str) -> dict:
+        """One file of a prepared preview, for the approval dialog."""
+        with self._lock:
+            self._expire()
+            entry = self._previews.get(preview_id, {}).get("bundle", {}).get(path)
+        if entry is None:
+            raise SkillValidationError("this file is no longer available; prepare the skill again")
+        return {"path": path, **skill_scan.view_text(entry["data"])}
 
     def install(self, preview_id: str, expected_digest: str, *, owner_key: str,
                 targets: list[str] | None, consent: bool = False) -> dict:

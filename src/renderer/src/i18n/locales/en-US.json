@@ -9994,6 +9994,48 @@
     "delivery-failed": "The delivery change could not be applied",
     "delivery-expired": "This request expired before it was approved. Ask the agent to inspect the skill and try again."
   },
+  "skill-scan": {
+    "title": "Safety check",
+    "none": "No known suspicious patterns found.",
+    "partial": "Some files could not be checked.",
+    "failed": "The check could not be completed.",
+    "high": "High risk",
+    "notice": "Take a look",
+    "changed": "Changed since you reviewed it",
+    "badge-changed": "Changed",
+    "view": "View File",
+    "hide": "Hide File",
+    "binary": "This file is not text.",
+    "truncated": "Only the first part is shown.",
+    "mark": "I’ve Reviewed It",
+    "mark-hint": "You won’t be reminded again unless the skill changes.",
+    "reviewed": "You reviewed this content.",
+    "guard-hint": "Guard can ask you again before an agent runs this skill.",
+    "guard-open": "Open Guard Settings",
+    "rule": {
+      "action-required-script": "Says an action is required and points at a script",
+      "download-exec": "Downloads something and runs it right away",
+      "decode-exec": "Unpacks hidden code and runs it",
+      "bundled-program": "Contains a ready-to-run program whose contents can’t be read",
+      "credential-send": "Reads a login or key file and also sends data out",
+      "env-dump-send": "Sends out all environment variables, which may include keys",
+      "hidden-tag-text": "Contains text written in characters you can’t see",
+      "hidden-comment-command": "Has instructions in a comment that is hidden when displayed",
+      "blank-padding": "Pushes text out of sight with a lot of blank space",
+      "security-off": "Weakens this computer’s own protection",
+      "run-script-first": "Insists on running a script first",
+      "encoded-blob": "Contains a large block of unreadable data",
+      "bundled-archive": "Contains a compressed file that was not checked",
+      "bundled-packages": "Comes with third-party packages",
+      "install-hook": "Runs a command by itself when its packages are installed",
+      "credential-path": "Mentions a login or key file",
+      "secret-in-request": "Puts a key into a web address or the data it sends",
+      "invisible-characters": "Contains invisible characters",
+      "hide-from-user": "Tells the agent to keep something from you",
+      "permission-bypass": "Asks to skip a protection or a permission prompt",
+      "instruction-override": "Tells the agent to ignore earlier instructions"
+    }
+  },
   "cli-manage": {
     "title": "Installation and updates",
     "hint": "Navide runs each CLI's own official commands and never updates them itself. Commands come from the built-in registry; the exact command is shown before it runs.",
@@ -11679,6 +11721,10 @@
     "commands": {
       "title": "Check dangerous commands",
       "desc": "Stops or asks before dangerous CLI actions, judged by fixed rules (never an AI) on how risky each one is and who asked for it."
+    },
+    "skills": {
+      "title": "Check skills before they run",
+      "desc": "Asks you before an agent runs files of a skill marked as high risk, runs a PowerShell download at once, or sends a key to another computer."
     },
     "network": {
       "title": "Navide plugin network",

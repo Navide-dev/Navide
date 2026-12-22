@@ -166,6 +166,7 @@ class ApprovalRegistry:
                 "files": copy.deepcopy(preview["files"]),
                 "skill_md": preview["skill_md"],
                 "warnings": list(preview["warnings"]),
+                "scan": copy.deepcopy(preview["scan"]),
                 "expires_at": preview["expires_at"],
                 "status": "pending",
                 "result": None,

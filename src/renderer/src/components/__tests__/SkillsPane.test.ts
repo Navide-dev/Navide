@@ -121,6 +121,72 @@ describe('SkillsPane', () => {
     expect(openPath).toHaveBeenCalledWith('/tmp/skills/review-code')
   })
 
+  describe('safety check', () => {
+    const scan = {
+      real_path: '/real/review-code', paths: ['/tmp/skills/review-code'], digest: 'd1', high: 1, partial: false,
+      reviewed: false, changed: false,
+      findings: [{ rule: 'download-exec', level: 'high', path: 'run.sh', line: 2, excerpt: 'x' }],
+    }
+    const guard = (on: boolean) => ({
+      ok: true, payload: { enabled: true, commands_enabled: true, skill_checks_enabled: on },
+    })
+    async function pane(over: object = {}, on = false) {
+      const m = mockBackend({
+        'skills.scan': { ok: true, payload: { scans: [{ ...scan, ...over }] } },
+        'guard.status': guard(on),
+        'skills.scan.mark_reviewed': { ok: true, payload: {} },
+      })
+      wrapper = mount(SkillsPane, { props: { backend: m.backend }, global: { plugins: [i18n] } })
+      await flushPromises()
+      return m
+    }
+
+    it('badges a flagged skill, points to Guard, and only opens its page', async () => {
+      const m = await pane()
+      expect(wrapper!.get('[data-testid="skill-scan-badge"]').text()).toBe('High risk')
+      await openCard(wrapper!, 'review-code')
+      await wrapper!.get('[data-testid="skill-scan-open-guard"]').trigger('click')
+      expect(wrapper!.emitted('openGuard')).toHaveLength(1)
+      expect(m.send.mock.calls.some(([type]) => String(type).startsWith('guard.set'))).toBe(false)
+    })
+
+    it('has no Guard hint while Guard already asks', async () => {
+      await pane({}, true)
+      await openCard(wrapper!, 'review-code')
+      expect(wrapper!.find('[data-testid="skill-scan-guard"]').exists()).toBe(false)
+    })
+
+    it('marks the shown content as reviewed through the window confirmation', async () => {
+      const trustConfirm = vi.fn(async () => ({ nonce: 'n', expires: '1', mac: 'm' }))
+      window.agentTeam = { openPath, trustConfirm } as unknown as typeof window.agentTeam
+      const m = await pane()
+      await openCard(wrapper!, 'review-code')
+      m.responses['skills.scan'] = { ok: true, payload: { scans: [{ ...scan, reviewed: true }] } }
+      await wrapper!.get('[data-testid="skill-scan-mark"]').trigger('click')
+      await flushPromises()
+      expect(trustConfirm).toHaveBeenCalledWith('skills.scan.mark_reviewed', '', 'd1:/real/review-code')
+      expect(m.send).toHaveBeenCalledWith('skills.scan.mark_reviewed', {
+        real_path: '/real/review-code', digest: 'd1', confirm: { nonce: 'n', expires: '1', mac: 'm' },
+      })
+      expect(wrapper!.find('[data-testid="skill-scan-badge"]').exists()).toBe(false)
+      expect(wrapper!.find('[data-testid="skill-scan-reviewed"]').exists()).toBe(true)
+    })
+
+    it('says so when a reviewed skill changed', async () => {
+      await pane({ changed: true })
+      expect(wrapper!.get('[data-testid="skill-scan-badge"]').text()).toBe('Changed · High risk')
+      await openCard(wrapper!, 'review-code')
+      expect(wrapper!.get('.skill-scan-changed').text()).toBe('Changed since you reviewed it')
+    })
+
+    it('shows no badge without findings', async () => {
+      await pane({ findings: [], high: 0 })
+      expect(wrapper!.find('[data-testid="skill-scan-badge"]').exists()).toBe(false)
+      await openCard(wrapper!, 'review-code')
+      expect(wrapper!.get('[data-testid="skill-scan-none"]').text()).toBe('No known suspicious patterns found.')
+    })
+  })
+
   it('marks a managed skill whose files are too large to sync', async () => {
     const { backend } = mockBackend({
       'skills.list': {

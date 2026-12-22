@@ -33,6 +33,10 @@ describe('trust:confirm action list', () => {
     ]))
   })
 
+  it('mints confirmations for marking a scanned skill as reviewed', () => {
+    expect(actions()).toContain('skills.scan.mark_reviewed')
+  })
+
   it('mints confirmations for deciding an agent plugin request', () => {
     expect(actions()).toContain('plugins.agent_request.decide')
     expect(actions()).toContain('plugins.agent_request.finish')
