@@ -45,12 +45,13 @@ def test_the_shared_vector_signs_this_exact_message(req_id: str, removed: list, 
     crypto.check_key_grant_fields(**{**fields, "req_id": req_id, "removed": removed})
 
 
-# protocol.md "Test vectors" for grant v2: the pairing Ed25519 seed is bytes 32..63.
+# protocol.md "Test vectors" for grant v2: the pairing Ed25519 seed is bytes 32..63; the key material
+# is built here at runtime from those byte ranges, only the expected signatures are written down.
 SPEC = {
     "device_id": "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35", "phone_id": "9b1d2c3e-4f5a-4b6c-8d7e-1f2a3b4c5d6e",
-    "req_id": "rotate:2", "xpub": "eaYx7t4b-cmPEgMs3q3Q56B5OY_HhriMyEbsia-FpRo",
-    "epk": "YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8", "ke": 2,
-    "digest": "a27bf81813ff062b039a15e0cfafe5233914b1a3964c32b73382a8905001a7b5",
+    "req_id": "rotate:2", "xpub": crypto.data_key_public(X25519PrivateKey.from_private_bytes(bytes(range(64, 96)))),
+    "epk": crypto.b64url(bytes(range(96, 128))), "ke": 2,
+    "digest": crypto.sha256hex(bytes(range(12)) + bytes(range(128, 176))),
     "account_sign_pub": "Pg14omFfwrzic21j3bsZ9sgzSEf8epu3kGk03PhRn9k",
 }
 
@@ -63,8 +64,6 @@ SPEC = {
      "oLu-XZhBBnaA97mws6pH72EeX4Jd2AWXZtGpiwcZaDtZz9Z0BHr7PRIGGZPADd9WE8uLzrppx0hUqY_s4_XaDg"),
 ])
 def test_the_protocol_vectors(removed: list, sig: str) -> None:
-    assert crypto.b64url(bytes(range(96, 128))) == SPEC["epk"]
-    assert crypto.sha256hex(bytes(range(12)) + bytes(range(128, 176))) == SPEC["digest"]
     signer = Ed25519PrivateKey.from_private_bytes(bytes(range(32, 64)))
     assert crypto.b64url(signer.sign(crypto.key_grant_message(**SPEC, removed=removed))) == sig
 
