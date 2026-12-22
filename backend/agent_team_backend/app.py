@@ -4806,6 +4806,18 @@ async def cli_hook(vendor: str, request: Request) -> Any:
             await _claim_session_by_token(vendor, request, session_id, payload)
         return {"ok": True}
 
+    if event_kind == "subagent_stop" and payload.get("agent_type") == "":
+        # Not a subagent the pane started: Claude Code writes its grey prompt
+        # suggestion with an agent of its own, whose stop lands around every
+        # Stop, usually just after it. Real ones name their type
+        # ("general-purpose", "fork", ...; checked on 2.1.339), and a version
+        # that sends no agent_type at all still counts below. Dropped whole:
+        # taken for a real one it reopened the finished turn (every reclaim
+        # refused as mid-turn for 30 minutes), re-armed the pane's done
+        # notification, and counted out a subagent still running.
+        log.debug("hook subagent_stop without an agent type ignored (session %s)", payload.get("session_id"))
+        return {"ok": True}
+
     # Map the CLI's lifecycle to our two event_type buckets. subagent_stop
     # joins agent_active rather than earning a third bucket: a subagent
     # finishing means the main agent is about to pick its work back up, which
