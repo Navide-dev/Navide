@@ -42,10 +42,22 @@ describe('held workspace restore', () => {
     expect(fn('advanceRestoreSession')).toContain('await restoreAfterUpdate(session)')
     const body = fn('restoreAfterUpdate')
     expect(body).not.toContain('liveOnly')
-    // The report is built from these rows, so a filtered-out placeholder is
-    // neither resumed nor counted as one that did not come back.
-    expect(body).toMatch(/const rows = new Map\(updateRestartPendingIds\(pendingRestorePaneIds\(panes\.value, workspacePath\), \{\s*liveAtLastLaunchIds:/)
+    // Only the live placeholders are rows to resume; the others are not
+    // started, and are reported as not open with "open all" (12-22, a Windows
+    // host's update left 4 of 11 panes out of the report with no word).
+    expect(body).toContain('const pendingIds = pendingRestorePaneIds(panes.value, workspacePath)')
+    expect(body).toMatch(/const liveIds = updateRestartPendingIds\(pendingIds, \{\s*liveAtLastLaunchIds:/)
+    expect(body).toContain('const rows = new Map(liveIds.map(')
     expect(body).toContain('wasLiveAtLastLaunch(')
+    expect(body).toMatch(/pendingIds\.filter\(\(id\) => !rows\.has\(id\)\)/)
+    expect(body).toMatch(/void resumeAfterUpdate\(workspacePath, rows, ids, onScreen, job, \{ skipped, openAll \}\)/)
+    const report = fn('resumeAfterUpdate')
+    expect(report).toContain('report.push({ name, manual: false, outcome: null, running: false, unopened: true })')
+    expect(report).toContain('...(extra.openAll ? { action: extra.openAll } : {})')
+    // "Open all" resumes through the same gated batch, once, without a second chat report.
+    const openAll = fn('openUpdateRestartSkipped')
+    expect(openAll).toContain('await resumeAfterUpdate(workspacePath, rows, ids, onScreen, job, { notifyBackend: false })')
+    expect(openAll).toContain('updateRestartOpenAllStarted.has(key)')
   })
 
   it('restores held workspaces one after another, so the ceilings stay per batch', () => {

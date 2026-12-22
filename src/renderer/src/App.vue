@@ -19107,35 +19107,46 @@ async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
   const workspacePath = session.workspacePath
   // For this launch only; the user's restore settings stay as they are.
   if (!session.decision || session.decision === 'cancelled') session.decision = 'resume'
-  // On screen or held, a reclaimed placeholder is not a row at all, so it is
-  // neither started nor reported as one that did not come back.
+  // On screen or held, a placeholder that was not live at the last close (put
+  // away, or never opened in that launch) is not started; it is listed in the
+  // report as not open, with "open all" to bring those back on request.
   const previousLaunchId = settingsGet<unknown>(PREVIOUS_LAUNCH_ID_SETTING_KEY, '')
-  const rows = new Map(updateRestartPendingIds(pendingRestorePaneIds(panes.value, workspacePath), {
+  const pendingIds = pendingRestorePaneIds(panes.value, workspacePath)
+  const liveIds = updateRestartPendingIds(pendingIds, {
     liveAtLastLaunchIds: new Set(panes.value
       .filter((pane) => pane.deferredRestore && wasLiveAtLastLaunch(pane.deferredRestore.saved, previousLaunchId))
       .map((pane) => pane.id)),
-  }).map((id) => {
+  })
+  const rows = new Map(liveIds.map((id) => {
     const pane = panes.value.find((p) => p.id === id)
     return [id, {
-      name: pane ? revealInvisibleText(pane.messagingName || pane.customName || pane.autoName || pane.agentLabel) : id,
+      name: updateRestartPaneName(id),
       manual: restoreOpensOnlyOnRequest(id),
       interrupted: !!pane?.interruptedAtLaunch,
     }]
   }))
   const ids = [...rows].filter(([, row]) => !row.manual).map(([id]) => id)
   const onScreen = normWs(workspacePath) === normWs(currentWorkspace.value)
-  diagLog(terminalPort, 'update-restart', `restore workspace=${workspacePath} on_screen=${onScreen} pending=${rows.size} resuming=${ids.length}`)
+  // A held workspace with no live pane is not reported, as before: listing
+  // every old placeholder of every held workspace is not what changed.
+  const skipped = new Map(rows.size > 0 || onScreen
+    ? pendingIds.filter((id) => !rows.has(id)).map((id) => [id, updateRestartPaneName(id)] as const)
+    : [])
+  diagLog(terminalPort, 'update-restart', `restore workspace=${workspacePath} on_screen=${onScreen} pending=${rows.size} resuming=${ids.length} not_open=${skipped.size}`)
   for (const id of ids) scheduledRestoreIds.add(id)
   // The chat's report waits for every workspace that has started (app_update.py).
   if (rows.size > 0) void sendQuiet('app.update_restart.outcome', { workspace_path: workspacePath, pending: true })
+  const openAll = skipped.size > 0
+    ? { label: i18n.global.t('update-restart.open-all'), run: () => { void openUpdateRestartSkipped(workspacePath, skipped) } }
+    : undefined
   // The status bar's progress island counts the panes as they come back.
-  const job = rows.size > 0
-    ? progress.start({ label: i18n.global.t('progressIsland.job.updateRestart', { workspace: wsDisplayName(workspacePath) }), total: ids.length })
+  const job = rows.size > 0 || skipped.size > 0
+    ? progress.start({ label: i18n.global.t('progressIsland.job.updateRestart', { workspace: wsDisplayName(workspacePath) }), total: ids.length, ...(openAll ? { action: openAll } : {}) })
     : null
   // Not awaited: the held workspaces are restored one after another, and
   // waiting here kept a later workspace's working panes behind an earlier
   // one's idle panes. The window's shared gate paces them all instead.
-  void resumeAfterUpdate(workspacePath, rows, ids, onScreen, job).catch((err: unknown) => {
+  void resumeAfterUpdate(workspacePath, rows, ids, onScreen, job, { skipped, openAll }).catch((err: unknown) => {
     job?.finish()
     diagLog(terminalPort, 'update-restart', `restore failed workspace=${workspacePath}: ${err instanceof Error ? err.message : String(err)}`)
   })
@@ -19147,15 +19158,52 @@ async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
 const updateRestartSlots = createPriorityGate(() =>
   updateRestartConcurrency(navigator.hardwareConcurrency, getResumeConcurrency()))
 
+/** The name an update-restart report shows for a pane. */
+function updateRestartPaneName(paneId: string): string {
+  const pane = panes.value.find((p) => p.id === paneId)
+  return pane ? revealInvisibleText(pane.messagingName || pane.customName || pane.autoName || pane.agentLabel) : paneId
+}
+
+/** Workspaces whose "open all" is running or has run in this launch. */
+const updateRestartOpenAllStarted = new Set<string>()
+
+/** "Open all" on an update-restart report: bring back the panes that were not
+ *  open when the app went down, still placeholders now, onto their saved
+ *  conversations through the same gate and report as the restore itself.
+ *  Once per workspace and launch; the chat is not told again. */
+async function openUpdateRestartSkipped(workspacePath: string, skipped: ReadonlyMap<string, string>): Promise<void> {
+  const key = normWs(workspacePath)
+  if (updateRestartOpenAllStarted.has(key)) return
+  updateRestartOpenAllStarted.add(key)
+  const still = [...skipped.keys()].filter((id) => panes.value.some((p) => p.id === id && !p.realized && p.deferredRestore))
+  if (!still.length) return
+  const rows = new Map(still.map((id) => [id, { name: updateRestartPaneName(id), manual: restoreOpensOnlyOnRequest(id), interrupted: false }]))
+  const ids = still.filter((id) => !rows.get(id)?.manual)
+  diagLog(terminalPort, 'update-restart', `open all workspace=${workspacePath} pending=${rows.size} resuming=${ids.length}`)
+  for (const id of ids) scheduledRestoreIds.add(id)
+  const onScreen = normWs(workspacePath) === normWs(currentWorkspace.value)
+  const job = progress.start({ label: i18n.global.t('progressIsland.job.updateRestart', { workspace: wsDisplayName(workspacePath) }), total: ids.length })
+  try {
+    await resumeAfterUpdate(workspacePath, rows, ids, onScreen, job, { notifyBackend: false })
+  } catch (err: unknown) {
+    job.finish()
+    diagLog(terminalPort, 'update-restart', `open all failed workspace=${workspacePath}: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
 /** restoreAfterUpdate's batch: resume `ids` through the window's gate — the
  *  panes that were working first, then the workspace on screen, then the rest —
- *  each holding its slot until its CLI is up, then report what came back. */
+ *  each holding its slot until its CLI is up, then report what came back.
+ *  `extra.skipped`: panes not open at the last close, reported as such, with
+ *  `extra.openAll` on the toast. `extra.notifyBackend: false` keeps the outcome
+ *  out of the chat's report ("open all" runs after it). */
 async function resumeAfterUpdate(
   workspacePath: string,
   rows: ReadonlyMap<string, { name: string; manual: boolean; interrupted: boolean }>,
   ids: readonly string[],
   onScreen: boolean,
   job: ProgressJob | null = null,
+  extra: { skipped?: ReadonlyMap<string, string>; openAll?: { label: string; run: () => void }; notifyBackend?: boolean } = {},
 ): Promise<void> {
   const results = new Map<string, { outcome: RealizeOutcome; newId: string | null }>()
   try {
@@ -19215,15 +19263,19 @@ async function resumeAfterUpdate(
     })
     if (row.interrupted && running && result?.newId) void continueAfterUpdate(result.newId)
   }
+  for (const name of extra.skipped?.values() ?? []) {
+    report.push({ name, manual: false, outcome: null, running: false, unopened: true })
+  }
   const outcome = updateRestartOutcome(report)
-  void sendQuiet('app.update_restart.outcome', { workspace_path: workspacePath, ...outcome })
+  if (extra.notifyBackend !== false) void sendQuiet('app.update_restart.outcome', { workspace_path: workspacePath, ...outcome })
   if (!report.length) return
   const t = i18n.global.t
   const reason = (f: (typeof outcome.failed)[number]): string =>
-    f.reason === 'manual' ? t('update-restart.reason-manual')
-      : f.reason === 'fresh' ? t('update-restart.reason-fresh')
-        : f.detail ? t('update-restart.reason-failed-detail', { detail: f.detail })
-          : t('update-restart.reason-failed')
+    f.reason === 'unopened' ? t('update-restart.reason-unopened')
+      : f.reason === 'manual' ? t('update-restart.reason-manual')
+        : f.reason === 'fresh' ? t('update-restart.reason-fresh')
+          : f.detail ? t('update-restart.reason-failed-detail', { detail: f.detail })
+            : t('update-restart.reason-failed')
   const summary = t('update-restart.panes-back', { back: outcome.resumed.length, total: report.length })
   const problems = outcome.failed.map((f) => t('update-restart.problem', { name: f.name, reason: reason(f) }))
   if (problems.length) job?.fail({ summary, details: problems })
@@ -19241,6 +19293,7 @@ async function resumeAfterUpdate(
       // Stays until dismissed when a pane did not come back.
       duration: outcome.failed.length ? 0 : undefined,
       key: `update-restart:${workspacePath}`,
+      ...(extra.openAll ? { action: extra.openAll } : {}),
     },
   )
 }

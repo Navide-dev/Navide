@@ -14662,7 +14662,9 @@
     "reason-manual": "需要手动打开",
     "reason-fresh": "原本的对话接不回来",
     "reason-failed-detail": "接回失败：{detail}",
-    "reason-failed": "接回失败"
+    "reason-failed": "接回失败",
+    "reason-unopened": "更新前没有打开，点一下即可接回",
+    "open-all": "全部接回"
   },
   "change-card": {
     "approve-count": "执行（{n} 项）",

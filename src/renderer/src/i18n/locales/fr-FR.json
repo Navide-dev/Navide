@@ -14662,7 +14662,9 @@
     "reason-manual": "à ouvrir manuellement",
     "reason-fresh": "sa conversation n’a pas pu être rouverte",
     "reason-failed-detail": "démarrage impossible : {detail}",
-    "reason-failed": "démarrage impossible"
+    "reason-failed": "démarrage impossible",
+    "reason-unopened": "n’était pas ouvert avant la mise à jour ; cliquez dessus pour le rouvrir",
+    "open-all": "Tout rouvrir"
   },
   "change-card": {
     "approve-count": "Exécuter ({n})",

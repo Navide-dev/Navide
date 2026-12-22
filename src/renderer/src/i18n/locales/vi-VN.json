@@ -14662,7 +14662,9 @@
     "reason-manual": "cần mở thủ công",
     "reason-fresh": "không mở lại được cuộc trò chuyện cũ",
     "reason-failed-detail": "không khởi động được: {detail}",
-    "reason-failed": "không khởi động được"
+    "reason-failed": "không khởi động được",
+    "reason-unopened": "chưa mở trước khi cập nhật; bấm vào để mở lại",
+    "open-all": "Mở tất cả"
   },
   "change-card": {
     "approve-count": "Thực hiện ({n})",

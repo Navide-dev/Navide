@@ -14662,7 +14662,9 @@
     "reason-manual": "needs to be opened by hand",
     "reason-fresh": "its conversation could not be reopened",
     "reason-failed-detail": "could not start: {detail}",
-    "reason-failed": "could not start"
+    "reason-failed": "could not start",
+    "reason-unopened": "was not open before the update; click it to bring it back",
+    "open-all": "Open all"
   },
   "change-card": {
     "approve-count": "Go ahead ({n})",

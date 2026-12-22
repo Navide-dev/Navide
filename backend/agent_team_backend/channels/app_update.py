@@ -158,7 +158,7 @@ def summarize(report: dict[str, Any]) -> tuple[int, int, list[tuple[str, str, st
         if failed is None:
             problems.append((name, "missing", ""))
         else:
-            reason = failed.get("reason") if failed.get("reason") in ("manual", "fresh") else "failed"
+            reason = failed.get("reason") if failed.get("reason") in ("manual", "fresh", "unopened") else "failed"
             problems.append((name, str(reason), str(failed.get("detail") or "")[:120]))
     return back, len(expected), problems
 
@@ -452,7 +452,7 @@ async def _finalize_auto() -> None:
     for outcome in auto["outcomes"].values():
         resumed.extend(outcome["resumed"])
         for f in outcome["failed"]:
-            reason = f["reason"] if f["reason"] in ("manual", "fresh") else "failed"
+            reason = f["reason"] if f["reason"] in ("manual", "fresh", "unopened") else "failed"
             problems.append((f["name"], reason, f["detail"][:120]))
     total = len(resumed) + len(problems)
     manager = get_manager()

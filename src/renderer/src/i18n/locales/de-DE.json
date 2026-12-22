@@ -14662,7 +14662,9 @@
     "reason-manual": "muss von Hand geöffnet werden",
     "reason-fresh": "das Gespräch ließ sich nicht wieder öffnen",
     "reason-failed-detail": "konnte nicht starten: {detail}",
-    "reason-failed": "konnte nicht starten"
+    "reason-failed": "konnte nicht starten",
+    "reason-unopened": "war vor dem Update nicht geöffnet; zum Zurückholen anklicken",
+    "open-all": "Alle öffnen"
   },
   "change-card": {
     "approve-count": "Ausführen ({n})",

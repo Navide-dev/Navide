@@ -14662,7 +14662,9 @@
     "reason-manual": "직접 열어야 합니다",
     "reason-fresh": "이전 대화를 다시 열 수 없습니다",
     "reason-failed-detail": "시작하지 못했습니다: {detail}",
-    "reason-failed": "시작하지 못했습니다"
+    "reason-failed": "시작하지 못했습니다",
+    "reason-unopened": "업데이트 전에 열려 있지 않았습니다. 클릭하면 다시 엽니다",
+    "open-all": "모두 다시 열기"
   },
   "change-card": {
     "approve-count": "실행 ({n}개)",

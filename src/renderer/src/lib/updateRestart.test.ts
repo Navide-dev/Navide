@@ -23,6 +23,17 @@ describe('updateRestartOutcome', () => {
       ],
     })
   })
+
+  it('reports a pane that was not open before the update as not open, not as a failure', () => {
+    expect(updateRestartOutcome([
+      { name: 'a', manual: false, outcome: 'opened', running: true },
+      { name: 'b', manual: false, outcome: null, running: false, unopened: true },
+      { name: 'c', manual: true, outcome: null, running: false, unopened: true },
+    ])).toEqual({
+      resumed: ['a'],
+      failed: [{ name: 'b', reason: 'unopened' }, { name: 'c', reason: 'unopened' }],
+    })
+  })
 })
 
 describe('updateRestartSettle', () => {

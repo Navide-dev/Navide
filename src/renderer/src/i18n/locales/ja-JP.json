@@ -14662,7 +14662,9 @@
     "reason-manual": "手動で開く必要があります",
     "reason-fresh": "元の会話を再開できませんでした",
     "reason-failed-detail": "起動できませんでした：{detail}",
-    "reason-failed": "起動できませんでした"
+    "reason-failed": "起動できませんでした",
+    "reason-unopened": "更新前は開いていませんでした。クリックすると再開します",
+    "open-all": "すべて再開"
   },
   "change-card": {
     "approve-count": "実行（{n} 件）",

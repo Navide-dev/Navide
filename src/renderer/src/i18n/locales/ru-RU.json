@@ -14662,7 +14662,9 @@
     "reason-manual": "нужно открыть вручную",
     "reason-fresh": "не удалось вернуться к прежнему диалогу",
     "reason-failed-detail": "не удалось запустить: {detail}",
-    "reason-failed": "не удалось запустить"
+    "reason-failed": "не удалось запустить",
+    "reason-unopened": "не был открыт до обновления; нажмите, чтобы вернуть",
+    "open-all": "Открыть все"
   },
   "change-card": {
     "approve-count": "Выполнить ({n})",

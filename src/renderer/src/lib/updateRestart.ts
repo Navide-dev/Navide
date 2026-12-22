@@ -56,7 +56,7 @@ export function updateRestartSettle(input: {
   return age >= RESUME_BOOT_MAX_MS ? 'up' : 'pending'
 }
 
-export type UpdateRestartFailure = 'fresh' | 'failed' | 'manual'
+export type UpdateRestartFailure = 'fresh' | 'failed' | 'manual' | 'unopened'
 
 export interface UpdateRestartPane {
   name: string
@@ -68,6 +68,9 @@ export interface UpdateRestartPane {
   running: boolean
   /** The pane's error text, when it has one. */
   error?: string | null
+  /** Not open when the app went down, so not started by this restore; one
+   *  click (or "open all") brings it back. */
+  unopened?: boolean
 }
 
 export interface UpdateRestartOutcome {
@@ -86,7 +89,8 @@ export function updateRestartOutcome(panes: readonly UpdateRestartPane[]): Updat
   const resumed: string[] = []
   const failed: UpdateRestartOutcome['failed'] = []
   for (const pane of panes) {
-    if (pane.manual) failed.push({ name: pane.name, reason: 'manual' })
+    if (pane.unopened) failed.push({ name: pane.name, reason: 'unopened' })
+    else if (pane.manual) failed.push({ name: pane.name, reason: 'manual' })
     else if (pane.outcome !== null && CONVERSATION_LOST.has(pane.outcome)) failed.push({ name: pane.name, reason: 'fresh' })
     else if ((pane.outcome === 'opened' || pane.outcome === 'already-open') && pane.running) resumed.push(pane.name)
     else failed.push({ name: pane.name, reason: 'failed', ...(pane.error ? { detail: pane.error } : {}) })

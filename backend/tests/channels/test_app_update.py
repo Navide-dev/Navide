@@ -250,6 +250,20 @@ async def test_an_update_no_chat_asked_for_names_the_panes_back_and_the_rest(
     assert app_update._read() == {}
 
 
+async def test_an_update_no_chat_asked_for_says_which_panes_were_not_open(
+        env: Env, host: list[str], monkeypatch) -> None:
+    # 12-22: 4 of 11 panes were placeholders before the update and were left out of
+    # the report with no word. A window now lists them as not open.
+    monkeypatch.setattr(app_update, "AUTO_REPORT_SETTLE_S", 0.01)
+    app_update._state = {"status": "not-available", "currentVersion": "0.2.56"}
+    await _restoring("/ws/a")
+    await _outcome("/ws/a", ["build"], [{"name": "research", "reason": "unopened"}])
+    report = await _report(env)
+    assert notices.text("zh-TW", "update_panes_back", back=1, total=2) in report
+    assert notices.text("zh-TW", "update_pane_problem", name="research",
+                        reason=notices.text("zh-TW", "update_reason_unopened")) in report
+
+
 async def test_an_update_no_chat_asked_for_names_only_panes_that_are_registered(
         env: Env, host: list[str], monkeypatch) -> None:
     # No remembered pane list to check against: a name no pane of that workspace has

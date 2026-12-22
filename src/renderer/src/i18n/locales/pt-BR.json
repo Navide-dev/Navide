@@ -14662,7 +14662,9 @@
     "reason-manual": "precisa ser aberto manualmente",
     "reason-fresh": "não foi possível reabrir a conversa",
     "reason-failed-detail": "não foi possível iniciar: {detail}",
-    "reason-failed": "não foi possível iniciar"
+    "reason-failed": "não foi possível iniciar",
+    "reason-unopened": "não estava aberto antes da atualização; clique para trazê-lo de volta",
+    "open-all": "Abrir todos"
   },
   "change-card": {
     "approve-count": "Executar ({n})",
