@@ -13,6 +13,13 @@ from .prewarm import PREWARM_FLAG, main as prewarm_main
 if len(sys.argv) > 1 and sys.argv[1] == PREWARM_FLAG:
     raise SystemExit(prewarm_main())
 
+from .console_ctrl import CONSOLE_CTRL_C_FLAG, main as console_ctrl_main  # noqa: E402
+
+# Started by osplat's Windows `request_exit` while CLIs are being stopped: their
+# grace is already running, so it must not wait for the backend's imports.
+if len(sys.argv) > 1 and sys.argv[1] == CONSOLE_CTRL_C_FLAG:
+    raise SystemExit(console_ctrl_main(sys.argv[2:]))
+
 from . import startup_timing  # noqa: E402
 from .git_askpass_helper import ASKPASS_FLAG, main as askpass_main
 from .credential_path_helper import HELPER_FLAG, main as credential_path_main

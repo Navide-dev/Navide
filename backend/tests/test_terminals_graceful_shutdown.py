@@ -36,21 +36,18 @@ from agent_team_backend.terminals import TerminalService
 #: before the grace begins, which CI measured as kill_all returning in 0.06s
 #: against the 3.0s claude declares.
 #:
-#: So these three describe behaviour Windows does not currently have. They are
-#: gated rather than weakened because the gap is REAL: ShutdownSpec is a no-op
-#: on Windows, claude's exit handler never runs there, and the stale
-#: fullscreenBootPending entry it exists to clear is still stranded on both
-#: Windows architectures we ship. Closing that needs a Windows mechanism the
-#: osplat seam does not have yet (console control events); this marker comes
-#: off when it does. Everything else in this file is portable and stays live
+#: So these three, which record that signal and use a `sh` that traps it, stay
+#: POSIX-only. Windows asks through `request_exit` instead (a console control
+#: event): test_terminals_exit_request covers how terminals uses it, and
+#: test_windows_conpty_real the event itself on a real console. Everything else
+#: in this file is portable and stays live
 #: on Windows, including the reap ceiling, the release-on-failure guards and
 #: the kill_all upper bounds.
 _needs_a_survivable_signal = pytest.mark.skipif(
     sys.platform == "win32",
     reason=(
-        "osplat's Windows kill_group ignores `force` and terminates outright, "
-        "so the SIGTERM-then-grace behaviour these assert does not exist "
-        "there — a product gap in ShutdownSpec, not a test artefact"
+        "osplat's Windows kill_group ignores `force` and terminates outright; "
+        "the grace there starts with request_exit, not with a signal"
     ),
 )
 

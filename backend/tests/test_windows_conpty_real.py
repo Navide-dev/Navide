@@ -186,3 +186,28 @@ async def test_resize_does_not_raise(spawn):
     handle.resize(40, 120)
     handle.resize(10, 40)
     handle.resize(24, 80)
+
+
+async def test_request_exit_lets_the_child_run_its_own_shutdown(spawn, tmp_path):
+    """CTRL_C_EVENT reaches a child on a pseudoconsole, which can still write
+    a file before it goes; a kill would have left no marker."""
+    marker = tmp_path / "shut-down"
+    handle = spawn(
+        "import signal, sys, time\n"
+        "def end(*_):\n"
+        f"    open({str(marker)!r}, 'w').write('ok')\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGINT, end)\n"
+        "print('ARMED', flush=True)\n"
+        f"for _ in range({_LONG_SLEEP} * 10): time.sleep(0.1)\n"
+    )
+    outcome, seen = await _drain_until(handle, lambda buf: b"ARMED" in buf, timeout_s=8.0)
+    assert outcome == "match", f"the child never armed ({outcome}): {seen!r}"
+
+    asked = await asyncio.to_thread(
+        osplat.process_tree.request_exit, [handle.pid], 8.0
+    )
+
+    assert asked == {handle.pid}
+    assert await _wait_gone([handle.pid], timeout_s=5.0) == []
+    assert marker.read_text() == "ok"

@@ -17,7 +17,7 @@ import signal
 import struct
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Callable
 
 from .. import frozen_env
@@ -115,6 +115,11 @@ def _signal_for(force: bool) -> int:
 
 class PosixProcessTree:
     """`ps` for enumeration and identity, `kill`/`killpg` for signalling."""
+
+    soft_kill_is_final: bool = False
+
+    def request_exit(self, pids: Sequence[int], timeout: float) -> set[int]:
+        return set()  # SIGTERM is the request here
 
     def snapshot(self) -> dict[int, ProcInfo]:
         return _ps_snapshot()

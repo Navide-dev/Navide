@@ -1752,6 +1752,26 @@ class TerminalService:
         spec = vendor(session.agent_key or "")
         return spec.shutdown if spec is not None else None
 
+    async def _request_exit(
+        self, sessions: list[TerminalSession], timeout: float
+    ) -> set[str]:
+        """Where the soft kill is final (Windows), ask these CLIs to shut
+        themselves down first; the ids of the sessions that were asked. Must
+        not be soft-killed then, only put down once their grace is over.
+        Empty everywhere else, without touching the loop."""
+        if not osplat.process_tree.soft_kill_is_final:
+            return set()
+        # Only a running child: its pid cannot be recycled while `proc` holds
+        # it open, and poll() lets go of it once it has exited.
+        by_pid = {s.proc.pid: s.id for s in sessions if s.proc.poll() is None}
+        if not by_pid or timeout <= 0:
+            return set()
+        asked = await asyncio.to_thread(
+            osplat.process_tree.request_exit, list(by_pid), timeout
+        )
+        log.info("terminal exit requested: asked=%d of %d", len(asked), len(by_pid))
+        return {by_pid[pid] for pid in asked}
+
     async def _kill_gracefully(
         self,
         session: TerminalSession,
@@ -1785,10 +1805,13 @@ class TerminalService:
                 # and its crash-recovery record dropped.
                 pgid = 0
             session.pending_close_reason = "killed"
+            asked: set[str] = set()
+            if not force and shutdown.defer_master_close:
+                asked = await self._request_exit([session], shutdown.grace_s)
             # Job control puts the CLI in a group the login shell's pgid does
             # not cover. Same guard as the direct path.
             for target in (pgid, fg_pgid if fg_pgid != pgid else 0):
-                if target <= 0:
+                if target <= 0 or session.id in asked:
                     continue
                 try:
                     osplat.process_tree.kill_group(target, force=False)
@@ -1796,7 +1819,8 @@ class TerminalService:
                     pass
             if not shutdown.defer_master_close:
                 self._close(session, reason="killed")
-            deadline = self._loop.time() + shutdown.grace_s
+            # Asking took part of the grace; signalling takes none.
+            deadline = (started if asked else self._loop.time()) + shutdown.grace_s
             # ASYNC110 suppressed: bounded poll (<= grace_s) with awaited
             # sleeps, as in _escalate_kill.
             while (  # noqa: ASYNC110
@@ -2042,6 +2066,7 @@ class TerminalService:
         start_new_session=True (own process group), so killing the backend
         never propagates to them — without this explicit sweep on shutdown
         they outlive the app as orphans."""
+        started = self._loop.time()
         if self._snapshot_task is not None:
             snapshot_task = self._snapshot_task
             snapshot_task.cancel()
@@ -2082,6 +2107,26 @@ class TerminalService:
                 fg_pgid, session.proc.pid
             )
 
+        asked: set[str] = set()
+        if osplat.process_tree.soft_kill_is_final:
+            # Windows: the wave below ends its targets outright, so a vendor
+            # that declared a grace has to be asked before it. That grace
+            # counts from the start of this sweep, the snapshot and the asking
+            # included: Electron ends the whole tree 5s after it asked for
+            # this shutdown, and a grace on top of a slow snapshot would cost
+            # the teardown that follows. No time left means no asking.
+            graceful = [
+                (session, spec.grace_s)
+                for session, _pgid, _fg in targets
+                if (spec := self._shutdown_spec(session)) is not None and spec.graceful
+            ]
+            for session, _grace_s in graceful:
+                # Before the asking: a CLI may be gone before it returns, and
+                # its EOF must not read as an exit of its own.
+                session.pending_close_reason = "shutdown"
+            left = started + max((g for _, g in graceful), default=0.0) - self._loop.time()
+            asked = await self._request_exit([s for s, _ in graceful], left)
+
         # SIGTERM in waves (see _SHUTDOWN_WAVE_SIZE): each wave's CLIs run
         # their exit hooks before the next wave starts, unless the wave is
         # slower than the gap. Sessions already signalled keep their grace
@@ -2100,7 +2145,7 @@ class TerminalService:
             for session, pgid, fg_pgid in wave:
                 session.pending_close_reason = "shutdown"
                 for target in (pgid, fg_pgid):
-                    if target <= 0:
+                    if target <= 0 or session.id in asked:
                         continue
                     try:
                         osplat.process_tree.kill_group(target, force=False)
@@ -2124,7 +2169,7 @@ class TerminalService:
                 "session(s) with a declared shutdown",
                 grace, effective, len(targets),
             )
-        deadline = self._loop.time() + effective
+        deadline = (started if asked else self._loop.time()) + effective
         # ASYNC110 suppressed: bounded poll with awaited sleeps, as above.
         while (  # noqa: ASYNC110
             any(_running(s, fg) for s, _, fg in targets)

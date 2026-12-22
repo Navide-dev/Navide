@@ -438,9 +438,14 @@ class ProcessTree(Protocol):
 
     `force` selects the signal on POSIX: False sends SIGTERM (the CLI gets to
     flush its transcript), True sends SIGKILL. Windows has no graceful signal
-    at all — both map to `TerminateProcess`/`TerminateJobObject`, so a Windows
-    CLI never sees a shutdown notice before it dies.
+    at all — both map to `TerminateProcess`/`TerminateJobObject`. The notice a
+    Windows CLI can get before that is `request_exit`.
     """
+
+    #: Whether `kill_group(force=False)` ends the target outright, so that a
+    #: CLI only gets to shut itself down if `request_exit` asked it first.
+    #: False on POSIX, where force=False already is that request.
+    soft_kill_is_final: bool
 
     def snapshot(self) -> dict[int, ProcInfo]:
         """Every visible process, from one table read. Empty when the probe failed."""
@@ -494,6 +499,16 @@ class ProcessTree(Protocol):
         already takes it down with the app, so it returns None and no thread
         is started. Also None when the variable is absent: a backend nobody
         spawned from the app (tests, a developer's terminal) follows nothing.
+        """
+        ...
+
+    def request_exit(self, pids: Sequence[int], timeout: float) -> set[int]:
+        """Ask terminal children to shut themselves down; returns those asked.
+
+        Blocks for at most about `timeout` and never raises: whatever could
+        not be asked is missing from the answer, for the caller to kill.
+        Being asked is not leaving, so the caller still has to follow up.
+        Always empty where `soft_kill_is_final` is False.
         """
         ...
 

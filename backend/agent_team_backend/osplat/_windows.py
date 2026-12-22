@@ -39,6 +39,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -49,6 +50,7 @@ from typing import Any, Callable
 import psutil
 
 from .. import frozen_env
+from ..console_ctrl import CONSOLE_CTRL_C_FLAG
 from .proctree import children_map, walk_descendants
 from .spec import ProcInfo, windows_refused_file_name, windows_short_name
 
@@ -623,6 +625,32 @@ class WindowsProcessTree:
         except ValueError:
             return None
         return pid if pid > 0 else None
+
+    soft_kill_is_final: bool = True
+
+    def request_exit(self, pids: Sequence[int], timeout: float) -> set[int]:
+        # In a process of its own; see console_ctrl for that and for the event.
+        if not pids or timeout <= 0:
+            return set()
+        argv = [sys.executable]
+        if not getattr(sys, "frozen", False):
+            argv += ["-m", "agent_team_backend"]
+        argv += [CONSOLE_CTRL_C_FLAG, *(str(pid) for pid in pids)]
+        try:
+            # run() kills the helper when the timeout passes.
+            done = subprocess.run(
+                argv,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            log.warning("asking %d terminal(s) to exit failed: %s", len(pids), exc)
+            return set()
+        asked = {int(line) for line in done.stdout.split() if line.isdigit()}
+        return asked & set(pids)
 
     def kill(self, pid: int, *, force: bool) -> None:
         # Both `force` values are TerminateProcess: Windows has no SIGTERM.
