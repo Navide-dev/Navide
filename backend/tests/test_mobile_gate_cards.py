@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 import time
 from typing import Any
 
@@ -590,3 +591,53 @@ def test_shown_text_masks_credentials_before_cutting() -> None:
     assert mobile_gate_cards._shown(f"use {key} now", 200) == f"use {mobile_mask.MASK} now"
     # Cut after masking, and never inside the mask.
     assert mobile_gate_cards._shown(f"use {key} now", 8) == "use …"
+
+
+async def test_a_commands_environment_goes_to_the_phone_by_name_only(gate, link, phone_key) -> None:
+    """The window shows a value whose name and shape look harmless; a key can
+    look like neither, so the phone gets the names."""
+    from agent_team_backend.mcp_server import gated_admin_tools
+
+    value = secrets.token_hex(6)
+    detail = gated_admin_tools._server_detail(
+        {"name": "x", "transport": "stdio", "command": "run-me", "args": [], "env": {"ACME_SEAT": value}},
+        env_values=True)
+    rid = await _request([], [{"id": "x", "label": "x", "detail": detail}], kind="mcp_server.command")
+    window = change_gate_text.window_card(change_gate.requests.get(rid).public(), "en-US")
+    assert value in json.dumps(window)
+    [card] = _gate_cards(link)
+    sent = json.dumps(card)
+    assert value not in sent
+    assert "ACME_SEAT" in sent and "values hidden" in sent and "run-me" in sent
+
+
+def _mcp_detail(**row: Any) -> dict[str, Any]:
+    from agent_team_backend.mcp_server import gated_admin_tools
+
+    return gated_admin_tools._server_detail({"name": "x", **row}, env_values=True)
+
+
+@pytest.mark.parametrize("make", [
+    lambda k: {"transport": "stdio", "command": "run-me", "args": ["serve", k]},
+    lambda k: {"transport": "stdio", "command": "run-me", "args": ["--seat=" + k]},
+    lambda k: {"transport": "stdio", "command": "run-me", "args": ["https://mcp.example/s/" + k + "/sse"]},
+    lambda k: {"transport": "stdio", "command": "run-me", "args": ["--proxy", "http://me:" + k + "@proxy.example:8080"]},
+    lambda k: {"transport": "http", "url": "https://mcp.example/s/" + k},
+    lambda k: {"transport": "http", "url": "https://mcp.example/s?seat=" + k},
+    lambda k: {"transport": "http", "url": "https://me:" + k + "@mcp.example/s"},
+], ids=["argument", "flag-value", "url-argument", "proxy-password", "url-path", "url-query", "url-password"])
+def test_a_key_in_a_command_or_an_address_stays_on_this_computer(make) -> None:
+    # No shape any pattern knows: letters and digits by turns.
+    key = "".join(secrets.choice("abcdefgh") + secrets.choice("23456789") for _ in range(12))
+    request = {"kind": "mcp_server.command", "items": [{"id": "x", "label": "x", "detail": _mcp_detail(**make(key))}]}
+    words = json.dumps(mobile_gate_cards.card_words(request, "en-US"), ensure_ascii=False)
+    assert key not in words
+    assert "run-me" in words or "https://mcp.example" in words
+
+
+def test_an_ordinary_command_still_reads_in_full() -> None:
+    args = ["-y", "@modelcontextprotocol/server-filesystem", "/Users/me/Projects/web-app-2026", "--port", "8080"]
+    request = {"kind": "mcp_server.command", "items": [
+        {"id": "x", "label": "x", "detail": _mcp_detail(transport="stdio", command="npx", args=args)}]}
+    _title, _body, items, _ids, _wording = mobile_gate_cards.card_words(request, "en-US")
+    assert " ".join(["npx", *args]) in items[0]["label"]

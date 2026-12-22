@@ -16,6 +16,7 @@ share links never reach the phone.
 
 from __future__ import annotations
 
+import re
 import secrets
 from typing import Any
 
@@ -57,8 +58,61 @@ def _shown(text: str, limit: int) -> str:
     from . import mobile_mask
     from .channels import redact, share_cmds
 
-    text = mobile_mask.mask_secrets(share_cmds.mask_links(redact.redact_text(str(text or ""))))
+    text = mobile_mask.mask_secrets(share_cmds.mask_links(redact.redact_secret_strict(str(text or ""))))
     return mobile_mask.cut_chars(text, limit)
+
+
+#: A URL in a command or on its own: scheme, host (and port), the rest.
+_URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)(?:[^\s/?#@]*@)?([^\s/?#'\"]+)([^\s'\"]*)")
+#: A run a key can be: long enough, with both letters and digits. A path is
+#: judged part by part.
+_RUN = re.compile(r"[A-Za-z0-9_+.~-]{16,}")
+_HIDDEN = "***"
+
+
+def _hide_run(match: re.Match[str]) -> str:
+    from .channels import redact
+
+    run = match.group(0)
+    if not (any(c.isdigit() for c in run) and any(c.isalpha() for c in run)):
+        return run
+    return run if redact._wordy(run) else _HIDDEN  # noqa: SLF001 - what tells a name from a key
+
+
+def _without_values(text: str) -> str:
+    """What a command runs or connects to, for a phone: a URL down to its
+    host (a path or a query can be the key), and any run that is not mostly
+    words hidden. A short value, or one made of words, still shows."""
+    kept: list[str] = []
+
+    def host(match: re.Match[str]) -> str:
+        rest = match.group(3)
+        kept.append(match.group(1) + match.group(2) + (rest if rest in ("", "/") else "/\u2026"))
+        return f"\x00{len(kept) - 1}\x00"
+
+    text = _RUN.sub(_hide_run, _URL.sub(host, text.replace("\x00", "")))
+    return re.sub("\x00(\\d+)\x00", lambda m: kept[int(m.group(1))], text)
+
+
+def _for_phone(request: dict[str, Any]) -> dict[str, Any]:
+    """``request`` without the values its items could carry a key in. The
+    window's card masks by name and shape, and a key can look like neither;
+    what is sent here can be read on the way. Environment variables go by
+    name only, a command, a URL and a plugin setting's text without what
+    looks like a key."""
+    items = []
+    for item in request.get("items") or []:
+        detail = item.get("detail") if isinstance(item, dict) else None
+        if isinstance(detail, dict):
+            detail = dict(detail)
+            if isinstance(detail.get("env_values"), dict):
+                detail["env"] = sorted(detail.pop("env_values"))
+            for key in ("command", "url", "new_value"):
+                if isinstance(detail.get(key), str):
+                    detail[key] = _without_values(detail[key])
+            item = {**item, "detail": detail}
+        items.append(item)
+    return {**request, "items": items}
 
 
 def card_words(request: dict[str, Any], lang: str
@@ -71,7 +125,7 @@ def card_words(request: dict[str, Any], lang: str
     masked like the rest; a field the window card has none of is left out."""
     from . import change_gate_text
 
-    card = change_gate_text.window_card(request, lang)
+    card = change_gate_text.window_card(_for_phone(request), lang)
     body = "\n".join(line for line in [*card.get("lead", []), *card.get("lines", []), *card.get("notes", [])] if line)
     items: list[dict[str, str]] = []
     ids: dict[str, str] = {}

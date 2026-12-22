@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -1706,3 +1707,127 @@ async def test_permission_bypass_reads_as_the_window_stores_it(link, phone_key) 
     app.ui_settings_store.set({"agentTeam.yolo": "0"})
     assert _find(await _catalog(link), "agentTeam.yolo")["value"] == "Off"
     assert _find(await _catalog(link), "agentTeam.cliPermission")["value"] == "Follow global"
+
+
+# ── no key leaves in a setting ────────────────────────────────────────────
+
+
+def _fake_key() -> str:
+    """Shaped like a key, made for one test and never written down."""
+    return "sk" + "-" + secrets.token_hex(24)
+
+
+def _leaves(link, key: str) -> bool:
+    """Whether ``key`` is in anything sent, signed bodies included."""
+    return any(key in json.dumps([f, _opened(verb, f)], ensure_ascii=False) for verb, f in link.sent)
+
+
+def test_every_setting_in_the_catalog_is_of_a_type_that_holds_no_key() -> None:
+    specs = [reg.lookup(i.key) for i in mobile_settings._all_items() if isinstance(i, mobile_settings.Setting)]
+    assert specs and {s.type for s in specs} <= set(mobile_settings.SENT_TYPES)
+
+
+def test_the_free_text_a_phone_sees_is_the_reviewed_list() -> None:
+    """A new text field is a decision, not a side effect: check it can hold no
+    credential, then add it here."""
+    assert {f"{i.id}.{f.id}" for i in mobile_settings._all_items() if isinstance(i, mobile_settings.ListItem)
+            for f in i.fields if f.type == "text"} == {
+        "statusBadges.name", "cli_profiles.label", "cliAgents.model", "cliAgents.effort", "agents.name",
+        "taskRouting.model", "chatBots.name"}
+
+
+async def test_a_setting_of_another_type_is_not_sent(link, phone_key, monkeypatch) -> None:
+    key = _fake_key()
+    lookup = reg.lookup
+
+    async def stored() -> str:
+        return key
+
+    def as_text(name: str) -> Any:
+        spec = lookup(name)
+        if name != "agentTeam.loopFailoverResume":
+            return spec
+        return SimpleNamespace(**{**vars(spec), "type": "text", "store": SimpleNamespace(read=stored)})
+
+    async def read(spec: Any) -> Any:
+        return await spec.store.read()
+
+    monkeypatch.setattr(reg, "lookup", as_text)
+    monkeypatch.setattr(reg, "read", read)
+    item = mobile_settings.item_by_id("agentTeam.loopFailoverResume")
+    assert await mobile_settings._describe(item, "en-US") is None
+
+
+async def test_a_row_sends_only_what_its_list_declares(monkeypatch) -> None:
+    key = _fake_key()
+
+    async def rows(_lang: str) -> list[dict[str, Any]]:
+        return [{"rowId": "r", "label": "L", "detail": "D", "url": key, "actions": [], "_x": key,
+                 "values": {"enabled": True, "token": key}}]
+
+    item = mobile_settings.ListItem("x", "webhooks.triggers", "b", rows, fields=(
+        mobile_settings.Field("enabled", "settings.cliAgents.filter-enabled", "bool", None),))
+    described = await mobile_settings._describe_list(item, "en-US")
+    assert described["rows"] == [{"rowId": "r", "label": "L", "detail": "D", "values": {"enabled": True},
+                                  "actions": []}]
+
+
+async def test_a_key_typed_as_a_name_is_masked_in_every_list(link, phone_key, routing, monkeypatch) -> None:
+    key = _fake_key()
+    profiles = [{"id": "p-claude", "agentKey": "claude", "name": key}]
+    monkeypatch.setattr(app, "cli_profiles_store", SimpleNamespace(list=lambda: {
+        "profiles": profiles, "defaults": {}, "defaultNames": {}, "paneDefaults": {}, "slotOrder": {},
+        "homeOwners": {}}), raising=False)
+    routing.save_global({"categories": [{"name": "Images", "hint": key, "picks": [{"cli": "claude", "model": key}]}]})
+    app.ui_settings_store.set({
+        "agentTeam.statusBadges": json.dumps({"running": {"labels": {"en-US": key}}}),
+        "agentTeam.cliModel.claude": {"model": key},
+        "agent-team:agent-identities": [{"id": "a-1", "agentKey": "claude", "name": key}]})
+    sections = await _catalog(link)
+    await link._mobile_settings.on_get({"phoneId": PHONE, "reqId": "g-1"})
+    assert not _leaves(link, key)
+    for item_id, row_id, field in (("cli_profiles", "claude/p-claude", "label"), ("agents", "a-1", "name"),
+                                   ("cliAgents", "claude", "model"), ("taskRouting", "0:0", "model"),
+                                   ("statusBadges", "running", "name")):
+        row = next(r for r in _find(sections, item_id)["rows"] if r["rowId"] == row_id)
+        assert mobile_settings.mobile_mask.MASK in row["values"][field], item_id
+    accounts = next(f for f in _find(sections, "taskRouting")["fields"] if f["id"] == "account")["options"]
+    assert accounts[1]["value"] == "p-claude" and mobile_settings.mobile_mask.MASK in accounts[1]["label"]
+
+
+async def test_a_masked_name_sent_back_is_no_change(link, phone_key) -> None:
+    key = _fake_key()
+    app.ui_settings_store.set({"agentTeam.cliModel.claude": {"model": key}})
+    row = next(r for r in _find(await _catalog(link), "cliAgents")["rows"] if r["rowId"] == "claude")
+    masked = row["values"]["model"]
+
+    async def put(value: str, req_id: str) -> dict:
+        await link._mobile_settings.on_set(_set_frame(phone_key, "cliAgents.model", json.dumps(value),
+                                                      row_id="claude", req_id=req_id))
+        return _results(link)[-1]
+
+    assert (await put(masked, "r-1"))["state"] == "unchanged"
+    # Edited around the mask: the key it stands for must not be overwritten by it.
+    assert (await put(masked + "x", "r-2"))["reason"] == "invalid_value"
+    assert app.ui_settings_store.get()["agentTeam.cliModel.claude"] == {"model": key}
+    assert (await put("opus", "r-3"))["state"] == "applied"
+    assert app.ui_settings_store.get()["agentTeam.cliModel.claude"] == {"model": "opus"}
+    assert not _leaves(link, key)
+
+
+async def test_the_phones_own_change_and_action_cards_show_no_key(link, phone_key, routing) -> None:
+    key = _fake_key()
+    routing.save_global({"categories": [{"name": key, "hint": "", "picks": [
+        {"cli": "claude", "model": key}, {"cli": "codex"}]}]})
+    await link._mobile_settings.on_set(_set_frame(phone_key, "taskRouting.model", "\"m2\"", row_id="0:0"))
+    assert _results(link)[-1]["state"] == "needs_confirm"
+    await link._mobile_settings.on_action(_action_frame(phone_key, "taskRouting.removePick", row_id="0:0"))
+    assert len(_sent(link, "mobile.confirm")) == 2
+    assert not _leaves(link, key)
+
+
+async def test_an_agents_settings_card_shows_no_key_in_the_askers_name(link, phone_key) -> None:
+    key = _fake_key()
+    await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": key}, reason="r")
+    assert len(_sent(link, "mobile.confirm")) == 1
+    assert not _leaves(link, key)

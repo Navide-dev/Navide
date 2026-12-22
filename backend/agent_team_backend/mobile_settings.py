@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import mobile_pairing, prompt_skills
+from . import mobile_mask, mobile_pairing, prompt_skills
 from . import mobile_settings_lists as L
 from . import settings_registry as reg
 
@@ -169,6 +169,14 @@ def text(key: str, lang: str, **params: Any) -> str:
         return key
     found = _plural(found, params.get("count", params.get("n")))
     return re.sub(r"\{(\w+)\}", lambda m: str(params.get(m.group(1), m.group(0))), found)
+
+
+def shown(words: Any) -> str:
+    """Words somebody typed (a name, a model, a title), as a phone may see
+    them: what looks like a credential masked, as a pane's reply is."""
+    from .channels import redact
+
+    return mobile_mask.mask_secrets(redact.redact_text(str(words or "")))
 
 
 def has_text(key: str) -> bool:
@@ -802,7 +810,7 @@ def _item_id(item: Any) -> str:
 
 async def _options_of(options: Any, lang: str) -> list[dict[str, Any]]:
     if callable(options):
-        return await options(lang)
+        return [{**o, "label": shown(o["label"])} for o in await options(lang)]
     out = []
     for option in options:
         value, key, params = option[0], option[1], option[2]
@@ -818,9 +826,16 @@ async def _describe_list(item: ListItem, lang: str) -> dict[str, Any]:
 
     rows = await item.rows(lang)
     actions = {a.id: a for a in mobile_settings_lists.row_actions()}
-    shown = []
+    sent = []
     for row in rows:
-        entry = {k: v for k, v in row.items() if k != "actions" and not k.startswith("_")}
+        # Only what is named here leaves: a key a row gains later, or a value
+        # no field declares, stays on this computer until it is added.
+        entry = {"rowId": row["rowId"], "label": shown(row.get("label")), "values": {
+            f.id: shown(row["values"][f.id]) if f.type == "text" else row["values"][f.id]
+            for f in item.fields if f.id in row.get("values", {})
+        }}
+        if "detail" in row:
+            entry["detail"] = shown(row["detail"])
         entry["actions"] = []
         for action_id in row.get("actions", []):
             action = actions[action_id]
@@ -830,7 +845,7 @@ async def _describe_list(item: ListItem, lang: str) -> dict[str, Any]:
             if action.destructive:
                 described["destructive"] = True
             entry["actions"].append(described)
-        shown.append(entry)
+        sent.append(entry)
     fields = []
     for f in item.fields:
         out: dict[str, Any] = {"id": f.id, "label": text(f.label, lang, **f.params), "type": f.type, "value": None,
@@ -841,7 +856,7 @@ async def _describe_list(item: ListItem, lang: str) -> dict[str, Any]:
             out["maxLength"] = f.max_length
         fields.append(out)
     described = {"id": item.id, "label": text(item.label, lang), "type": "list", "value": None,
-                 "writable": bool(item.fields or item.reorder), "tier": item.tier, "rows": shown,
+                 "writable": bool(item.fields or item.reorder), "tier": item.tier, "rows": sent,
                  "reorder": item.reorder is not None, "fields": fields}
     if item.help:
         described["help"] = text(item.help, lang)
@@ -903,6 +918,11 @@ def label_keys() -> list[str]:
     return [k for k in dict.fromkeys(keys) if not mobile_settings_lists.has_own_text(k)]
 
 
+#: The registry types whose value goes to a phone. None can hold a key: a
+#: switch, a listed choice or a number. Any other type is not sent.
+SENT_TYPES = ("bool", "enum", "limit", "int")
+
+
 def _phone_tier(spec: reg.Spec) -> str:
     return "c" if spec.key in PHONE_READ_ONLY else spec.tier
 
@@ -959,7 +979,7 @@ async def _describe(item: Any, lang: str) -> dict[str, Any] | None:
         if item.confirm:
             out["confirmText"] = text(item.confirm, lang)
         if item.choices is not None:
-            out["choices"] = await item.choices(lang)
+            out["choices"] = await _options_of(item.choices, lang)
         if item.destructive:
             out["destructive"] = True
         return out
@@ -971,6 +991,9 @@ async def _describe(item: Any, lang: str) -> dict[str, Any] | None:
                 "writable": False, "tier": "c"}
     spec = reg.lookup(item.key)
     if spec is None or spec.store is None:
+        return None
+    if spec.type not in SENT_TYPES:
+        log.warning("not sending %s to a phone: its type %s is not one that is sent", spec.key, spec.type)
         return None
     tier = _phone_tier(spec)
     out = {"id": spec.key, "label": text(_label_key(item), lang), "value": await reg.read(spec),
@@ -1053,7 +1076,7 @@ def value_words(item: Setting | None, key: str, value: Any, lang: str) -> str:
         return text("settings-agent.auto", lang)
     if spec is not None and spec.unit and isinstance(value, int):
         return f"{value} {spec.unit}"
-    return str(value)
+    return shown(value)
 
 
 def setting_label(key: str, lang: str) -> str:
@@ -1382,6 +1405,8 @@ class MobileSettings:
 
     async def _set_list(self, target: tuple[ListItem, Field | None], phone_id: str, lang: str, row_id: str,
                         value_json: str) -> dict[str, Any]:
+        from .channels import redact
+
         lst, fld = target
         try:
             value = json.loads(value_json)
@@ -1417,10 +1442,18 @@ class MobileSettings:
         if not await self._valid_field(fld, value, lang) or (fld.valid is not None and not fld.valid(row, value)):
             return {"state": "refused", "reason": "invalid_value"}
         old = row.get("values", {}).get(fld.id)
+        if fld.type == "text" and shown(old) != str(old or ""):
+            # The phone was shown this one masked: sent back as it was, it is
+            # no change, and a mask is never saved over what it stands for.
+            if value == shown(old):
+                return {"state": "unchanged", "value": value}
+            if mobile_mask.MASK in value or redact.REDACTED in value:
+                return {"state": "refused", "reason": "invalid_value"}
+        sent = shown(value) if fld.type == "text" else value
         if old == value and type(old) is type(value):
-            return {"state": "unchanged", "value": value}
+            return {"state": "unchanged", "value": sent}
         if fld.asks is not None and fld.asks(row, value):
-            line = (f"{row.get('label', '')} · {text(fld.label, lang)}: "
+            line = (f"{shown(row.get('label'))} · {text(fld.label, lang)}: "
                     f"{await self._field_words(fld, old, lang)} → {await self._field_words(fld, value, lang)}")
             card = await self._run_card(ctx, text("settings-agent.title", lang), text(lst.label, lang),
                                         [{"id": f"{lst.id}.{fld.id}", "label": line}],
@@ -1430,7 +1463,7 @@ class MobileSettings:
         if reason:
             return {"state": "refused", "reason": reason}
         self.mark_dirty()
-        return {"state": "applied", "value": value}
+        return {"state": "applied", "value": sent}
 
     async def _valid_field(self, fld: Field, value: Any, lang: str) -> bool:
         if fld.type == "bool":
@@ -1448,7 +1481,7 @@ class MobileSettings:
             for option in await _options_of(fld.options, lang):
                 if option["value"] == value:
                     return option["label"]
-        return str(value) if value not in (None, "") else "—"
+        return shown(value) if value not in (None, "") else "—"
 
     @staticmethod
     def _card_result(card: "Card | None") -> dict[str, Any]:
@@ -1540,7 +1573,8 @@ class MobileSettings:
 
     async def _run(self, action: Action, ctx: ActionContext) -> tuple[str, str, str]:
         try:
-            return await action.run(ctx)
+            state, reason, msg = await action.run(ctx)
+            return state, reason, shown(msg)
         except Exception:  # noqa: BLE001
             log.exception("phone action %s failed", action.id)
             return "refused", "failed", ""
@@ -1548,10 +1582,11 @@ class MobileSettings:
     async def _action_card(self, action: Action, ctx: ActionContext) -> Card | None:
         lang = ctx.lang
         title = text(action.confirm or action.label, lang)
-        body = str(ctx.row.get("label") or "")
+        body = shown(ctx.row.get("label"))
         items: list[dict[str, str]] = []
         if action.card is not None:
             title, body, items = await action.card(ctx)
+            items = [{**i, "label": shown(i["label"])} for i in items]
         elif action.id == "updates.install":
             from .channels import app_update
 
@@ -1674,11 +1709,11 @@ class MobileSettings:
         if requester.get("kind") == settings_changes.PHONE_ACTOR:
             phone_id = str(requester.get("phoneId") or "")
             lang = str(requester.get("lang") or "") or phone_language(phone_id)
-            caller = str(requester.get("name") or "") or text("settings-agent.an-agent", lang)
+            caller = shown(requester.get("name")) or text("settings-agent.an-agent", lang)
         else:
             phone_id = ""
             lang = prompt_language(trusted, desktop_language())
-            caller = str(requester.get("pane") or requester.get("name") or "") or text("settings-agent.an-agent", lang)
+            caller = shown(requester.get("pane") or requester.get("name")) or text("settings-agent.an-agent", lang)
         key = str(record.get("key") or "")
         item = item_by_id(key)
         item = item if isinstance(item, Setting) else None
