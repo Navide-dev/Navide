@@ -267,7 +267,7 @@ def _activity(pane_id: str = "pane-1", event_type: str = "turn_complete"):
         detail="assistant",
         text="what the agent said",
     )
-    attributed = SimpleNamespace(pane_id=pane_id, workspace_path="/ws/alpha", stage_id=None)
+    attributed = SimpleNamespace(pane_id=pane_id, workspace_path="/ws/alpha", stage_id=None, subagent=False)
     return event, attributed
 
 

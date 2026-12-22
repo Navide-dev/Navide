@@ -322,6 +322,7 @@ def log_activity(monkeypatch: pytest.MonkeyPatch) -> Any:
             pane_id=pane_id or None,
             workspace_path=workspace_path or None,
             stage_id=None,
+            subagent=False,
         )
 
     monkeypatch.setattr(app.attribution, "attribute", fake_attribute)

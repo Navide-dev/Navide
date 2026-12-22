@@ -84,7 +84,7 @@ def test_parse_incremental_result_matches_the_list_form(tmp_path: Path) -> None:
     previous_end = 0
     for n, ev in enumerate(result.events):
         cp = ev.checkpoint
-        assert list(cp) == ["kind", "offset", "identity", "anchor", "recent_keys"]
+        assert list(cp) == ["kind", "offset", "identity", "anchor", "recent_keys", "origin"]
         assert cp["kind"] == "jsonl" and cp["identity"] == final["identity"] and cp["anchor"] == final["anchor"]
         assert previous_end < cp["offset"] <= final["offset"]
         previous_end = cp["offset"]

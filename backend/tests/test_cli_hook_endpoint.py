@@ -993,7 +993,8 @@ def test_the_log_records_transcript_stamp_decides_whose_turn_it_is(
     )
     monkeypatch.setattr(
         app_module.attribution, "attribute",
-        lambda _usage: SimpleNamespace(pane_id="pw-e2e", workspace_path="/ws/alpha", stage_id=None),
+        lambda _usage: SimpleNamespace(
+            pane_id="pw-e2e", workspace_path="/ws/alpha", stage_id=None, subagent=False),
     )
     stop = {"headers": {"X-Agent-Team-Event": "stop"}, "json": {"session_id": "s-1", "cwd": "/ws/alpha"}}
 

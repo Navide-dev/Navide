@@ -81,7 +81,7 @@ def test_parse_incremental_result_and_resume(tmp_path: Path) -> None:
     }
     assert list(final) == [
         "kind", "offset", "identity", "anchor", "input_total", "output_total", "cwd", "model",
-        "session_id", "cli_version", "meta_seen", "ledger_model", "basis",
+        "session_id", "cli_version", "meta_seen", "ledger_model", "basis", "origin", "ledger_totals",
     ]
     assert (final["input_total"], final["output_total"], final["meta_seen"]) == (*first, True)
     assert event.checkpoint == {**final, "offset": last_token_end}
