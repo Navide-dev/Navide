@@ -1358,30 +1358,67 @@ def _panel_probe_env(config_dir: str | None = None) -> dict[str, str]:
     return env
 
 
-def _kill_group_now(pid: int) -> None:
-    """Force-kill a probe's process group without awaiting anything.
+# How long a probe we stop waiting for gets to leave by itself: first after its
+# stdin closes, then after a SIGTERM. It may be renewing its login, and a CLI
+# killed between the server's answer and its own save leaves the account with a
+# refresh token that no longer works.
+PROBE_STDIN_GRACE_S = 10.0
+PROBE_TERM_GRACE_S = 5.0
+# The most a new read waits for the same account's cancelled probe: both graces
+# and the last 3s, with a little to spare. After that it reads anyway.
+PROBE_LEFT_WAIT_S = 20.0
+# Probes on their way out -> the config dir they run on. Also what keeps the
+# tasks alive: the loop itself only holds them weakly.
+_probe_endings: dict[asyncio.Task, str | None] = {}
 
-    The async `_kill_group` sleeps between its SIGTERM and its SIGKILL, and a
-    cancellation handler is not a safe place to await — the handler may never
-    resume, which is exactly how a process gets abandoned. A probe being
-    cancelled is being thrown away, so it goes straight to SIGKILL."""
+
+async def _probe_left(proc: Any, seconds: float) -> bool:
+    """Whether the probe exits within ``seconds``. Its output is read
+    meanwhile, so a full pipe cannot hold it up."""
     try:
-        osplat.process_tree.kill_group(osplat.process_tree.group_of(pid), force=True)
+        await asyncio.wait_for(proc.communicate(), timeout=seconds)
+    except (asyncio.TimeoutError, OSError, ValueError):
+        pass
+    return proc.returncode is not None
+
+
+def _signal_probe(pid: int, *, force: bool) -> None:
+    try:
+        osplat.process_tree.kill_group(osplat.process_tree.group_of(pid), force=force)
     except (ProcessLookupError, PermissionError, OSError):
         pass
 
 
-async def _kill_group(pid: int) -> None:
-    # Async on purpose: this runs on the backend's only event loop, and a
-    # blocking sleep here freezes every WebSocket session for its duration.
-    for force in (False, True):
-        try:
-            osplat.process_tree.kill_group(
-                osplat.process_tree.group_of(pid), force=force
-            )
-        except (ProcessLookupError, PermissionError, OSError):
+async def _end_probe_steps(proc: Any) -> None:
+    if proc.stdin is not None:
+        proc.stdin.close()
+        if await _probe_left(proc, PROBE_STDIN_GRACE_S):
             return
-        await asyncio.sleep(0.2)
+    # On Windows this already ends it: there is no softer signal there.
+    _signal_probe(proc.pid, force=False)
+    if await _probe_left(proc, PROBE_TERM_GRACE_S):
+        return
+    log.info("claude usage: a CLI did not leave when asked and was killed")
+    _signal_probe(proc.pid, force=True)
+    await _probe_left(proc, 3)
+
+
+def _end_probe(proc: Any, config_dir: str | None) -> asyncio.Task:
+    """End a probe on a task of its own. A read that ran out of time awaits it
+    (shielded); a cancelled one does not, so an account switch never waits."""
+    task = asyncio.create_task(_end_probe_steps(proc))
+    _probe_endings[task] = config_dir
+    task.add_done_callback(lambda done: _probe_endings.pop(done, None))
+    return task
+
+
+async def _earlier_probes_left(config_dir: str | None) -> None:
+    """Wait for this account's cancelled probes, so that no two of them renew
+    the same login side by side; never longer than ``PROBE_LEFT_WAIT_S``."""
+    loop = asyncio.get_running_loop()
+    leaving = [t for t, d in _probe_endings.items() if d == config_dir and t.get_loop() is loop]
+    if leaving:
+        await asyncio.wait(leaving, timeout=PROBE_LEFT_WAIT_S)
 
 
 def _first_line(*streams: str) -> str:
@@ -1463,14 +1500,10 @@ async def read_usage_panel(binary: str, config_dir: str | None = None) -> str:
         # keeps running for minutes — on the very machine whose load made the
         # read slow enough to be worth abandoning. Same leak the timeout path
         # was written to prevent; cancellation is just the second way in.
-        _kill_group_now(proc.pid)
+        _end_probe(proc, config_dir)
         raise
     except asyncio.TimeoutError:
-        await _kill_group(proc.pid)
-        try:
-            await asyncio.wait_for(proc.wait(), timeout=3)
-        except (asyncio.TimeoutError, ProcessLookupError):
-            pass
+        await asyncio.shield(_end_probe(proc, config_dir))
         raise RuntimeError(f"claude -p /usage timed out after {USAGE_TIMEOUT_S:.0f}s")
     text = out.decode("utf-8", "replace")
     stderr = err.decode("utf-8", "replace")
@@ -1668,23 +1701,23 @@ async def read_light_usage(binary: str, config_dir: str | None = None) -> dict:
         )
     except OSError as err:
         raise LightUsageError(f"the CLI did not start ({type(err).__name__})", unsupported=True) from None
+    failure: LightUsageError | None = None
     try:
         reply = await asyncio.wait_for(_light_usage_reply(proc), timeout=LIGHT_USAGE_TIMEOUT_S)
-        proc.stdin.close()
-        try:
-            await asyncio.wait_for(proc.communicate(), timeout=5)
-        except asyncio.TimeoutError:
-            pass  # answered but still up: ended below
-        return reply
+    except asyncio.CancelledError:
+        _end_probe(proc, config_dir)  # see read_usage_panel
+        raise
+    except LightUsageError as err:
+        failure = err
     except asyncio.TimeoutError:
-        raise LightUsageError(f"no answer in {LIGHT_USAGE_TIMEOUT_S:.0f}s", unsupported=True) from None
+        failure = LightUsageError(f"no answer in {LIGHT_USAGE_TIMEOUT_S:.0f}s", unsupported=True)
     except (OSError, ValueError) as err:  # a broken pipe, or a line over the limit
-        raise LightUsageError(f"the exchange failed ({type(err).__name__})", unsupported=True) from None
-    finally:
-        # Every way out, an account switch cancelling the read included, must
-        # not leave a Claude Code behind (see read_usage_panel).
-        if proc.returncode is None:
-            _kill_group_now(proc.pid)
+        failure = LightUsageError(f"the exchange failed ({type(err).__name__})", unsupported=True)
+    # Waited for: what comes next may start another CLI on the same login.
+    await asyncio.shield(_end_probe(proc, config_dir))
+    if failure is not None:
+        raise failure
+    return reply
 
 
 async def fetch_light_usage(binary: str, config_dir: str | None = None) -> dict[str, Any] | None:
@@ -1763,6 +1796,7 @@ async def fetch_claude_usage_via_cli(
             os.environ.get("PATH", ""),
         )
         return None
+    await _earlier_probes_left(config_dir)
     light = await fetch_light_usage(binary, config_dir)
     if light is not None:
         return light

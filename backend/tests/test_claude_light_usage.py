@@ -12,6 +12,8 @@ import copy
 import json
 import logging
 import sys
+import time
+import uuid
 
 import psutil
 import pytest
@@ -21,6 +23,7 @@ from agent_team_backend.cli_vendors import claude as cu
 
 # Grabbed at import time, before the conftest guard swaps the module attribute.
 _REAL_FETCH = cu.fetch_claude_usage_via_cli
+_REAL_PANEL = cu.read_usage_panel
 
 SESSION_RESET = "2026-08-25T21:29:59.412000+00:00"
 WEEK_RESET = "2026-08-25T20:59:59.998000+00:00"
@@ -221,7 +224,7 @@ def cli(monkeypatch, tmp_path):
 
 
 async def _gone(pid: int) -> bool:
-    for _ in range(60):
+    for _ in range(120):
         try:
             if psutil.Process(pid).status() == psutil.STATUS_ZOMBIE:
                 return True
@@ -323,7 +326,8 @@ async def test_a_dead_login_still_reads_expired(cli, monkeypatch) -> None:
     assert (await fetch())["status"] == "expired"
 
 
-async def test_an_abandoned_read_leaves_no_cli_behind(cli) -> None:
+async def test_an_abandoned_read_leaves_no_cli_behind(cli, monkeypatch) -> None:
+    _short_graces(monkeypatch, 0.3)
     task = asyncio.create_task(cli(HANGS)())
     for _ in range(100):
         if cli.pids:
@@ -376,3 +380,238 @@ async def test_both_reads_ask_as_the_same_account(monkeypatch, folder) -> None:
     assert calls[0] == calls[1]
     assert calls[0][1].get("CLAUDE_CONFIG_DIR") == folder
     assert "ANTHROPIC_API_KEY" not in calls[0][1]
+
+
+# ── ending a CLI that is saving a renewed login ─────────────────────────────
+
+# Renews its login the way an OAuth client does: the server takes the new token
+# at once, the copy on this machine follows. The save here starts only when the
+# CLI is asked to leave, and takes a second unless told otherwise. "both"
+# listens to stdin and SIGTERM, "signal" to SIGTERM alone (/usage has no stdin
+# to close), "nothing" never leaves. With an answer it replies first.
+RENEWS = """
+import json, signal, sys, threading, time, uuid
+from pathlib import Path
+box, leaves_on, save_s, answer = json.loads(sys.argv[1])
+box = Path(box)
+asked = threading.Event()
+if leaves_on != "nothing":
+    signal.signal(signal.SIGTERM, lambda *_: asked.set())
+else:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if answer:
+    ask = json.loads(sys.stdin.readline())
+def until_closed():
+    sys.stdin.read()
+    asked.set()
+if leaves_on == "both":
+    threading.Thread(target=until_closed, daemon=True).start()
+new = uuid.uuid4().hex
+(box / "server").write_text(new)
+(box / "renewed").touch()
+if answer:
+    print(json.dumps({"type": "control_response", "response": {
+        "subtype": "success", "request_id": ask["request_id"], "response": answer}}), flush=True)
+end = time.monotonic() + 60
+while time.monotonic() < end and not asked.is_set():
+    time.sleep(0.02)
+time.sleep(save_s)
+(box / "login").write_text(new)
+"""
+
+
+@pytest.fixture
+def renewing(cli, monkeypatch, tmp_path):
+    """``renewing(leaves_on)`` installs the fake above for both reads."""
+    # Long enough for the fake to start and renew on a busy machine.
+    monkeypatch.setattr(cu, "LIGHT_USAGE_TIMEOUT_S", 4.0)
+    monkeypatch.setattr(cu, "USAGE_TIMEOUT_S", 4.0)
+    old = uuid.uuid4().hex
+    (tmp_path / "server").write_text(old)
+    (tmp_path / "login").write_text(old)
+
+    def install(leaves_on: str, save_s: float = 1.0, answer: dict | None = None):
+        fetch = cli(RENEWS, [str(tmp_path), leaves_on, save_s, answer])
+        monkeypatch.setattr(cu, "USAGE_ARGS", cu.LIGHT_USAGE_ARGS)
+        return fetch
+
+    install.pids = cli.pids
+    install.renewed = lambda: (tmp_path / "renewed").exists()
+    install.saved = lambda: (tmp_path / "login").read_text() == (tmp_path / "server").read_text()
+    return install
+
+
+async def _until(check, seconds: float = 10.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if check():
+            return True
+        await asyncio.sleep(0.02)
+    return False
+
+
+def _short_graces(monkeypatch, seconds: float) -> None:
+    for name in ("PROBE_STDIN_GRACE_S", "PROBE_TERM_GRACE_S"):
+        monkeypatch.setattr(cu, name, seconds, raising=False)
+
+
+async def test_a_light_query_out_of_time_lets_the_cli_save_its_login(renewing) -> None:
+    await renewing("both")()
+
+    assert renewing.renewed(), "the fake never got to renew"
+    assert renewing.saved()
+
+
+async def test_an_answered_cli_that_is_slow_to_leave_still_saves_its_login(renewing) -> None:
+    snap = await renewing("both", save_s=6.0, answer=_reply())()
+
+    assert snap["status"] == "ok"
+    assert renewing.saved()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no signal a process can answer")
+async def test_a_cli_that_ignores_its_closed_stdin_can_still_save_on_the_signal(renewing, monkeypatch) -> None:
+    monkeypatch.setattr(cu, "PROBE_STDIN_GRACE_S", 0.3, raising=False)
+
+    await renewing("signal")()
+
+    assert renewing.renewed(), "the fake never got to renew"
+    assert renewing.saved()
+
+
+async def test_a_cancelled_light_query_lets_the_cli_save_its_login(renewing) -> None:
+    task = asyncio.create_task(renewing("both")())
+    assert await _until(renewing.renewed), "the fake never got to renew"
+
+    task.cancel()
+    started = time.monotonic()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert time.monotonic() - started < 0.4, "an account switch waited for the CLI"
+    assert await _gone(renewing.pids[0])
+    assert renewing.saved()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no signal a process can answer")
+async def test_a_cancelled_cli_that_ignores_its_closed_stdin_can_still_save_on_the_signal(
+    renewing, monkeypatch
+) -> None:
+    monkeypatch.setattr(cu, "PROBE_STDIN_GRACE_S", 0.3, raising=False)
+    task = asyncio.create_task(renewing("signal")())
+    assert await _until(renewing.renewed), "the fake never got to renew"
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert await _gone(renewing.pids[0])
+    assert renewing.saved()
+
+
+async def test_the_report_is_read_only_after_the_light_cli_has_left(renewing, monkeypatch) -> None:
+    fetch = renewing("both")
+    seen: list[tuple[bool, bool]] = []
+
+    async def report(binary, config_dir=None):
+        seen.append((psutil.pid_exists(renewing.pids[0]), renewing.saved()))
+        return REPORT
+
+    monkeypatch.setattr(cu, "read_usage_panel", report)
+    await fetch()
+
+    assert seen == [(False, True)]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no signal a process can answer")
+async def test_a_usage_report_out_of_time_lets_the_cli_save_its_login(renewing) -> None:
+    renewing("signal")
+
+    with pytest.raises(RuntimeError, match="timed out"):
+        await _REAL_PANEL(sys.executable)
+
+    assert renewing.renewed(), "the fake never got to renew"
+    assert renewing.saved()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no signal a process can answer")
+async def test_a_cancelled_usage_report_lets_the_cli_save_its_login(renewing) -> None:
+    renewing("signal")
+    task = asyncio.create_task(_REAL_PANEL(sys.executable))
+    assert await _until(renewing.renewed), "the fake never got to renew"
+
+    task.cancel()
+    started = time.monotonic()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert time.monotonic() - started < 0.4, "an account switch waited for the CLI"
+    assert await _gone(renewing.pids[0])
+    assert renewing.saved()
+
+
+async def test_the_next_read_of_an_account_waits_for_its_cancelled_one(renewing) -> None:
+    """An account switch asks for a new reading at once: two CLIs must not
+    renew the same login side by side."""
+    fetch = renewing("both")
+    task = asyncio.create_task(fetch())
+    assert await _until(renewing.renewed), "the fake never got to renew"
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    again = asyncio.create_task(fetch())
+    assert await _until(lambda: len(renewing.pids) == 2), "the second read never started"
+    first_left = not psutil.pid_exists(renewing.pids[0])
+    again.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await again
+    assert await _gone(renewing.pids[1])
+
+    assert first_left
+
+
+async def test_a_probe_that_never_finishes_leaving_does_not_hold_up_the_next_read(cli, monkeypatch) -> None:
+    assert cu.PROBE_LEFT_WAIT_S > cu.PROBE_STDIN_GRACE_S + cu.PROBE_TERM_GRACE_S + 3
+    monkeypatch.setattr(cu, "PROBE_LEFT_WAIT_S", 0.3)
+    stuck = asyncio.create_task(asyncio.sleep(3600))
+    monkeypatch.setattr(cu, "_probe_endings", {stuck: None})
+    try:
+        snap = await asyncio.wait_for(cli(ANSWERS, _reply())(), timeout=30)
+        assert not stuck.done()
+    finally:
+        stuck.cancel()
+
+    assert snap["status"] == "ok"
+    assert len(cli.pids) == 1
+
+
+async def test_a_cli_that_will_not_leave_is_still_ended(renewing, monkeypatch) -> None:
+    _short_graces(monkeypatch, 0.3)
+
+    snap = await renewing("nothing")()
+
+    assert snap["status"] == "ok"
+    assert await _gone(renewing.pids[0])
+    assert not renewing.saved()
+
+
+async def test_the_backend_keeps_working_while_a_cli_is_ended(renewing, monkeypatch) -> None:
+    _short_graces(monkeypatch, 1.5)
+    gaps: list[float] = []
+
+    async def tick() -> None:
+        last = time.monotonic()
+        while True:
+            await asyncio.sleep(0.01)
+            now = time.monotonic()
+            gaps.append(now - last)
+            last = now
+
+    ticking = asyncio.create_task(tick())
+    try:
+        await renewing("nothing")()
+    finally:
+        ticking.cancel()
+
+    assert max(gaps) < 1.0

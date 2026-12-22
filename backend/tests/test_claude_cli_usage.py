@@ -96,8 +96,9 @@ class _FakeProc:
     def __init__(self, stdout: bytes = b"", stderr: bytes = b"", rc: int = 0,
                  hang: bool = False) -> None:
         self._stdout, self._stderr, self._hang = stdout, stderr, hang
-        self.returncode = rc
+        self.returncode = None if hang else rc
         self.pid = 4242
+        self.stdin = None
 
     async def communicate(self):
         if self._hang:
@@ -153,20 +154,18 @@ async def test_a_windows_shim_is_started_through_cmd(monkeypatch) -> None:
     assert calls[0]["argv"][4:] == cu.USAGE_ARGS
 
 
-async def test_a_hung_cli_is_killed_and_reported_as_a_timeout(monkeypatch) -> None:
-    killed: list[int] = []
-
-    async def kill_group(pid: int) -> None:
-        killed.append(pid)
+async def test_a_hung_cli_is_ended_and_reported_as_a_timeout(monkeypatch) -> None:
+    signals: list[tuple[int, bool]] = []
 
     _fake_exec(monkeypatch, _FakeProc(hang=True))
     monkeypatch.setattr(cu, "USAGE_TIMEOUT_S", 0.05)
-    monkeypatch.setattr(cu, "_kill_group", kill_group)
+    monkeypatch.setattr(cu, "PROBE_TERM_GRACE_S", 0.05)
+    monkeypatch.setattr(cu, "_signal_probe", lambda pid, force: signals.append((pid, force)))
 
     with pytest.raises(RuntimeError, match="timed out after 0s"):
         await cu.read_usage_panel("/bin/claude")
 
-    assert killed == [4242]
+    assert signals == [(4242, False), (4242, True)]
 
 
 async def test_a_failing_cli_surfaces_its_first_stderr_line(monkeypatch) -> None:
