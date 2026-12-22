@@ -46,12 +46,8 @@ class SlidingWindowLimiter:
         that count only failures but refuse every request once reached)."""
         with self._lock:
             self._forget_expired(now)
-            hits = self._hits.get(self._entry(key))
-            if hits is None:
-                return False
-            while hits and hits[0] <= now - self.window_seconds:
-                hits.popleft()
-            return len(hits) >= self.limit
+            hits = self._hits.get(self._entry(key), ())
+            return sum(hit > now - self.window_seconds for hit in hits) >= self.limit
 
     def allow(self, key: str, now: float) -> bool:
         """Record a hit for `key` and return True, or False when over the limit."""

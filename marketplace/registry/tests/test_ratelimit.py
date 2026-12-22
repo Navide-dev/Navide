@@ -70,3 +70,16 @@ def test_the_number_of_entries_is_bounded_and_the_oldest_goes_first() -> None:
     assert len(limiter._hits) == 3
     assert not limiter.exceeded("a", 4)
     assert all(limiter.exceeded(address, 4) for address in ("b", "c", "d"))
+
+
+def test_calls_whose_times_arrive_out_of_order_leave_no_empty_entry() -> None:
+    # Callers read the clock before taking the lock, so an earlier time can be
+    # recorded after a later one.
+    limiter = SlidingWindowLimiter(2, 600)
+    limiter.allow(IPV4, 10.2)
+    limiter.allow(IPV6, 10.1)
+    assert not limiter.exceeded(IPV6, 610.15)
+    assert all(limiter._hits.values())
+    assert not limiter.exceeded("198.51.100.1", 2000)
+    assert limiter.allow(IPV6, 2000)
+    assert len(limiter._hits) == 1
