@@ -101,6 +101,20 @@ def _record_leaving(phones: list[str], computers: list[str]) -> None:
     keys.forget_computers(set(held["computers"]))
 
 
+def _prune_leaving(contents: dict[str, Any]) -> None:
+    """After a commit: this computer's own removals that the new keyring no
+    longer lists are done and come off the local record. Kept, one that was
+    removed and then joined again would be removed once more at the next
+    rotation."""
+    held = local_leaving()
+    listed_computers = {c.get("deviceId") for c in contents.get("computers") or [] if isinstance(c, dict)}
+    listed_phones = {p.get("phoneId") for p in contents.get("phones") or [] if isinstance(p, dict)}
+    kept = {"phones": [p for p in held["phones"] if p in listed_phones],
+            "computers": [c for c in held["computers"] if c in listed_computers]}
+    if kept != held:
+        _write_json(leaving_path(), kept)
+
+
 def _raw(key: X25519PrivateKey) -> bytes:
     return key.private_bytes(encoding=serialization.Encoding.Raw, format=serialization.PrivateFormat.Raw,
                              encryption_algorithm=serialization.NoEncryption())
@@ -189,7 +203,9 @@ async def _settle(relay: WidgetRelay, pending: _Pending, held: keys.AccountKeys,
     r = pending.r or held.r
     fresh = keys._from_stored(blobs, r)  # also checks dataKey and notice against R
     keys.save(fresh)
-    keys.remember_computers(crypto.open_keyring(r, blobs["keyring"]))
+    contents = crypto.open_keyring(r, blobs["keyring"])
+    keys.remember_computers(contents)
+    _prune_leaving(contents)
     if pending.code is not None:
         recovery.save_pending_code(pending.code)
     drop_pending()
@@ -405,9 +421,12 @@ def _commit_frame(*, relay: WidgetRelay, held: keys.AccountKeys, contents: dict[
     phones = [p for p in contents.get("phones") or []
               if isinstance(p, dict) and isinstance(p.get("phoneId"), str) and p["phoneId"] not in leaving_phones]
     # The keyring's removed computers (protocol "Computers on the keyring"): those leaving now are added
-    # after the earlier ones; this computer is never on it.
+    # after the earlier ones. A computer on the new list (this one, or one removed and joined again) is
+    # never on it, or a relay that took it back would refuse every grant as removed_listed.
+    listed = {e["deviceId"] for e in entries}
     prior = contents.get("removed") if isinstance(contents.get("removed"), list) else []
-    removed = [d for d in crypto.add_removed([d for d in prior if isinstance(d, str)], leaving_computers) if d != me]
+    removed = [d for d in crypto.add_removed([d for d in prior if isinstance(d, str)], leaving_computers)
+               if d not in listed]
     keyring = crypto.seal_keyring(r_new, pending.ke, {"K": crypto.b64url(pending.k), "computers": entries,
                                                       "phones": phones, "removed": removed})
     account_pub = crypto.ed25519_public(crypto.account_signing_key(r_new))
@@ -418,7 +437,8 @@ def _commit_frame(*, relay: WidgetRelay, held: keys.AccountKeys, contents: dict[
         try:
             grant = crypto.key_grant(k=pending.k, ke=pending.ke, device_id=me, phone_id=p["phoneId"],
                                      req_id=f"rotate:{pending.ke}", xpub=p.get("xpub"),
-                                     account_sign_pub=account_pub, removed=removed, signer=signer)
+                                     account_sign_pub=account_pub,
+                                     removed=removed if relay.grant_removed() else None, signer=signer)
         except (ValueError, TypeError):
             log.warning("agent widgets: a phone on the keyring has no usable exchange key; it asks for K again")
             continue
@@ -474,9 +494,10 @@ async def _stage(relay: WidgetRelay, ke: int, envelopes: list[dict[str, Any]], v
 # ---- the rotation ------------------------------------------------------------------
 
 
-async def rotate(relay: WidgetRelay | None = None) -> dict[str, Any]:
+async def rotate(relay: WidgetRelay | None = None, *, force: bool = False) -> dict[str, Any]:
     """Settle any rotation an earlier attempt left, then rotate if one is
-    needed. Returns ``{status, ke?, unreached?}``, ``status`` one of
+    needed (or, with ``force``, in any case: a relay that refused a grant as
+    ``removed_listed`` learns the keyring's computers from the commit). Returns ``{status, ke?, unreached?}``, ``status`` one of
     ``not_needed``, ``committed`` (this computer committed, or found its
     earlier commit went through), ``busy`` (another computer holds the lock),
     ``lock_lost``, ``revoked`` (this computer was removed). Raises
@@ -489,7 +510,7 @@ async def rotate(relay: WidgetRelay | None = None) -> dict[str, Any]:
         return {"status": "no_relay"}
     async with _lock:
         try:
-            out = await _rotate(relay)
+            out = await _rotate(relay, force=force)
             if out["status"] == "conflict":
                 # A relay that granted the lock twice gains nothing but a delay:
                 # take what it holds and rotate once more, to the next epoch.

@@ -588,6 +588,72 @@ async def test_a_removal_lists_the_computer_on_the_keyring_and_in_each_phone_gra
     assert crypto.open_keyring(keys.load().r, account.relay.blobs["keyring"])["removed"] == ["computer-c"]
 
 
+async def test_a_computer_removed_then_joined_again_leaves_the_removed_list(account: _Account) -> None:
+    await _published(account)
+    await _join(account, "computer-b")
+    await _join(account, "computer-c")
+    phone = _Phone("phone-stay")
+    await _add_phones(account, phone)
+    account.relay.mark_leaving_computer("computer-c")
+    assert (await rotation.request(leaving_computers=["computer-c"]))["status"] == "committed"
+    assert crypto.open_keyring(keys.load().r, account.relay.blobs["keyring"])["removed"] == ["computer-c"]
+    assert rotation.local_leaving()["computers"] == []  # done: the commit dropped C
+
+    # C signs in again under the same deviceId and joins with the new recovery code.
+    account.relay.revoked.discard("computer-c")
+    account.code = recovery.pending_recovery_code()["code"]
+    await _join(account, "computer-c")
+    assert crypto.open_keyring(keys.load().r, account.relay.blobs["keyring"])["removed"] == []
+
+    # The next rotation keeps C off the list, and so does the grant it signs.
+    account.relay.mark_leaving("phone-stay")
+    phone2 = _Phone("phone-two")
+    contents = crypto.open_keyring(keys.load().r, account.relay.blobs["keyring"])
+    keyring = account.relay.blobs["keyring"]
+    contents["phones"] = [phone.entry(), phone2.entry()]
+    # A keyring an older computer wrote may still name a computer that is on the list: it is dropped too.
+    contents["removed"] = ["computer-c"]
+    await account.relay.keys_put({"ke": keyring["ke"], "base": keyring["nonce"],
+                                  "keyring": crypto.seal_keyring(keys.load().r, keyring["ke"], contents)})
+    assert (await rotation.on_rotate_needed({"leaving": ["phone-stay"], "leavingComputers": []}))["status"] \
+        == "committed"
+    assert crypto.open_keyring(keys.load().r, account.relay.blobs["keyring"])["removed"] == []
+    assert account.relay.grants["phone-two"]["removed"] == []
+
+
+@pytest.mark.parametrize("carries", [True, False])
+async def test_a_grant_is_v2_with_removed_only_when_the_relay_carries_it(account: _Account, carries: bool) -> None:
+    await _published(account)
+    await _join(account, "computer-b")
+    phone = _Phone("phone-stay")
+    await _add_phones(account, phone)
+    account.relay.carries_grant_removed = carries
+    account.relay.mark_leaving_computer("computer-b")
+
+    assert (await rotation.request(leaving_computers=["computer-b"]))["status"] == "committed"
+
+    new = keys.load()
+    # The keyring keeps the list either way; only the grant changes.
+    assert crypto.open_keyring(new.r, account.relay.blobs["keyring"])["removed"] == ["computer-b"]
+    grant = account.relay.grants["phone-stay"]
+    assert phone.open_grant(grant) == new.k
+    removed = ["computer-b"] if carries else None
+    assert grant.get("removed") == removed
+    digest = crypto.sha256hex(crypto.from_b64url(grant["nonce"]) + crypto.from_b64url(grant["ct"]))
+    message = crypto.key_grant_message("computer-a", "phone-stay", grant["reqId"], phone.entry()["xpub"],
+                                       grant["epk"], grant["ke"], digest, grant["accountSignPub"], removed)
+    assert message.startswith(b"navide/mobile-widget-key-grant/v2\n" if carries
+                              else b"navide/mobile-widget-key-grant/v1\n")
+    Ed25519PublicKey.from_public_bytes(crypto.from_b64url(keys.pairing_public_key())).verify(
+        crypto.from_b64url(grant["sig"]), message)
+
+
+async def test_a_forced_rotation_commits_with_nothing_leaving(account: _Account) -> None:
+    await _published(account)
+    assert (await rotation.rotate())["status"] == "not_needed"
+    assert await rotation.rotate(force=True) == {"status": "committed", "ke": 2}
+
+
 async def test_a_root_grant_from_a_computer_not_on_the_list_is_not_taken(account: _Account) -> None:
     await _published(account)
     await _join(account, "computer-b")
