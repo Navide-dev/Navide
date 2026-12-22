@@ -46,23 +46,65 @@ const counts = (name: string): unknown => {
 }
 const settle = async (): Promise<void> => { await flushPromises(); await nextTick() }
 
+// Names what made App render, so a red run says which source did it: the refs
+// and computeds App's render reads (and what those read) whose version moved.
+type Dep = { version: number; key?: unknown; computed?: { deps?: Link } }
+type Link = { dep: Dep; nextDep?: Link }
+interface AppInstance {
+  effect: { deps?: Link }
+  bu: (() => void)[] | null
+  u: (() => void)[] | null
+  setupState: Record<string, unknown>
+  devtoolsRawSetupState: Record<string, unknown>
+}
+const readDeps = (first: Link | undefined, seen = new Map<Dep, number>()): Map<Dep, number> => {
+  for (let link = first; link; link = link.nextDep) {
+    if (seen.has(link.dep)) continue
+    seen.set(link.dep, link.dep.version)
+    readDeps(link.dep.computed?.deps, seen)
+  }
+  return seen
+}
+function recordRenderCauses(app: AppInstance): { start: () => void; causes: string[] } {
+  const causes: string[] = []
+  let seen = new Map<Dep, number>()
+  const start = (): void => { causes.length = 0; seen = readDeps(app.effect.deps) }
+  const nameOf = (dep: Dep): string =>
+    Object.entries(app.devtoolsRawSetupState).find(([, v]) => v === dep || (v as { dep?: Dep } | null)?.dep === dep)?.[0]
+    ?? `(unnamed, key ${String(dep.key)})`
+  ;(app.bu ??= []).push(() => {
+    const moved = [...seen].filter(([dep, version]) => dep.version !== version).map(([dep]) => nameOf(dep))
+    causes.push(moved.join(', ') || '(no source moved)')
+  })
+  ;(app.u ??= []).push(() => { seen = readDeps(app.effect.deps) })
+  return { start, causes }
+}
+
 describe('App while its panes print', () => {
   let wrapper: ReturnType<typeof mount>
   let state: Record<string, unknown>
+  let rendered: ReturnType<typeof recordRenderCauses>
 
   beforeEach(async () => {
     fake.terminals.clear()
     fake.sidebar.length = 0
     const { default: App } = await import('../../App.vue')
-    wrapper = mount(App, { global: { plugins: [i18n], config: { errorHandler: () => {} } }, attachTo: document.body })
-    await new Promise((r) => setTimeout(r, 50))
-    // Only what a test triggers may render: the window's own polls stand still.
+    // Only what a test triggers may render, so the window's own polls stand
+    // still. Before the mount: a poll started on the real clock keeps running.
     vi.useFakeTimers()
-    state = (wrapper.vm.$ as unknown as { setupState: Record<string, unknown> }).setupState
+    wrapper = mount(App, { global: { plugins: [i18n], config: { errorHandler: () => {} } }, attachTo: document.body })
+    await settle()
+    const app = wrapper.vm.$ as unknown as AppInstance
+    state = app.setupState
+    rendered = recordRenderCauses(app)
     state.panes = [pane('focused'), pane('a'), pane('b')]
     await settle()
     state.focusPaneId = 'focused'
+    // The pane list is first read before the terminals exist ('starting'); the
+    // window's 400 ms sync then reads their real status, which renders once.
+    await vi.advanceTimersByTimeAsync(400)
     await settle()
+    expect((state.paneViews as { status: string }[]).map((v) => v.status)).toEqual(['idle', 'idle', 'idle'])
   }, 60_000)
 
   afterEach(() => {
@@ -80,9 +122,11 @@ describe('App while its panes print', () => {
     const before = [counts('reclaimableByWorkspace'), counts('rebuildableByWorkspace')]
     const sidebar = fake.sidebar.length
     const renders = terminals.get('b')!.renders
+    rendered.start()
 
     for (let i = 2; i <= 11; i += 1) await print('a', i)
 
+    expect(rendered.causes, 'what made App render').toEqual([])
     expect(terminals.get('b')!.renders - renders).toBe(0)
     expect(fake.sidebar.length - sidebar).toBe(0)
     expect(counts('reclaimableByWorkspace')).toBe(before[0])
