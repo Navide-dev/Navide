@@ -4222,6 +4222,14 @@ async def _stop_telemetry() -> None:
 
 
 @app.on_event("shutdown")
+async def _stop_network_recovery() -> None:
+    # Registered before _stop_log_watcher so it stops before the PTYs go.
+    from . import network_recovery
+
+    await network_recovery.shutdown()
+
+
+@app.on_event("shutdown")
 async def _stop_log_watcher() -> None:
     global _log_watcher, _git_watcher, _credential_watcher
     try:
@@ -4257,9 +4265,6 @@ async def _stop_log_watcher() -> None:
         from . import stuck_child_watch
 
         await stuck_child_watch.shutdown()
-        from . import network_recovery
-
-        await network_recovery.shutdown()
         from . import voice_handlers
 
         await voice_handlers.shutdown()
