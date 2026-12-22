@@ -73,7 +73,7 @@ def check(tool: str, tool_input: dict, *, cwd: str, workspace: str) -> Verdict |
         if shell and powershell and skill_scan.downloads_and_runs(command):
             rules["powershell-download-exec"] = "PowerShell runs what it downloads"
         if shell and skill_scan.sends_secret(command):
-            rules["secret-env-upload"] = "puts a secret variable into a request to another machine"
+            rules["secret-env-upload"] = "sends a secret variable to an outside web address"
     hit = skill_scan_state.flagged(_skills_store(), tuple(dict.fromkeys(touched)))
     if hit is not None:
         folder, scan = hit

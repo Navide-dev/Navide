@@ -11724,7 +11724,7 @@
     },
     "skills": {
       "title": "Vérifier les skills avant leur exécution",
-      "desc": "Vous demande avant qu’un agent n’exécute les fichiers d’un skill à risque élevé, ne lance aussitôt un téléchargement PowerShell ou n’envoie une clé à un autre ordinateur."
+      "desc": "Vous demande avant qu’un agent n’exécute les fichiers d’un skill à risque élevé, ne lance aussitôt un téléchargement PowerShell ou n’envoie une clé à une adresse web externe."
     },
     "network": {
       "title": "Réseau des plugins Navide",

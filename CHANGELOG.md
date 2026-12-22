@@ -7,7 +7,7 @@ All notable released changes to Navide will be documented in this file. The form
 ### Added
 
 - Settings → Skills has a **Safety check**: it reads the files of each skill in the shared library and the CLIs' own skills folders for known ways of hiding harmful instructions or programs, and shows the file, line and reason. The same result appears before you approve a skill an agent wants to install. **I've Reviewed It** stops the reminder until the skill changes. Nothing is run, sent, deleted or blocked.
-- Settings → Security → **Check skills before they run** (off by default): Guard asks before an agent runs files of a skill marked high risk, runs a PowerShell download at once, or puts a key into a request to another computer.
+- Settings → Security → **Check skills before they run** (off by default): Guard asks before an agent runs files of a skill marked high risk, runs a PowerShell download at once, or sends a key to an outside web address.
 
 ### Changed
 

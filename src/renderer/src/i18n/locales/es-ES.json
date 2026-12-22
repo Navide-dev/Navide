@@ -11724,7 +11724,7 @@
     },
     "skills": {
       "title": "Revisar las skills antes de ejecutarlas",
-      "desc": "Te pregunta antes de que un agente ejecute archivos de una skill de riesgo alto, ejecute al momento una descarga de PowerShell o envíe una clave a otro equipo."
+      "desc": "Te pregunta antes de que un agente ejecute archivos de una skill de riesgo alto, ejecute al momento una descarga de PowerShell o envíe una clave a una dirección web externa."
     },
     "network": {
       "title": "Red de los plugins de Navide",

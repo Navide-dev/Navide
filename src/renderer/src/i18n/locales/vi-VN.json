@@ -11724,7 +11724,7 @@
     },
     "skills": {
       "title": "Kiểm tra skill trước khi chạy",
-      "desc": "Hỏi bạn trước khi agent chạy tệp của skill rủi ro cao, chạy ngay nội dung tải bằng PowerShell, hoặc gửi khóa sang máy khác."
+      "desc": "Hỏi bạn trước khi agent chạy tệp của skill rủi ro cao, chạy ngay nội dung tải bằng PowerShell, hoặc gửi khóa tới địa chỉ web bên ngoài."
     },
     "network": {
       "title": "Mạng của plugin Navide",

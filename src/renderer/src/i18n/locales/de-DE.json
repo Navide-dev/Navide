@@ -11724,7 +11724,7 @@
     },
     "skills": {
       "title": "Skills vor dem Ausführen prüfen",
-      "desc": "Fragt dich, bevor ein Agent Dateien eines hochriskanten Skills ausführt, einen PowerShell-Download sofort startet oder einen Schlüssel an einen anderen Computer sendet."
+      "desc": "Fragt dich, bevor ein Agent Dateien eines hochriskanten Skills ausführt, einen PowerShell-Download sofort startet oder einen Schlüssel an eine externe Webadresse sendet."
     },
     "network": {
       "title": "Navide-Plugin-Netzwerk",

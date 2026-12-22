@@ -11724,7 +11724,7 @@
     },
     "skills": {
       "title": "執行 skill 前檢查",
-      "desc": "agent 要執行高風險 skill 的檔案、用 PowerShell 下載後立刻執行，或把金鑰傳到其他電腦時，先問你。"
+      "desc": "agent 要執行高風險 skill 的檔案、用 PowerShell 下載後立刻執行，或把金鑰送到外部網址時，先問你。"
     },
     "network": {
       "title": "Navide 外掛網路",

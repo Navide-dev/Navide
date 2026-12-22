@@ -11724,7 +11724,7 @@
     },
     "skills": {
       "title": "Check skills before they run",
-      "desc": "Asks you before an agent runs files of a skill marked as high risk, runs a PowerShell download at once, or sends a key to another computer."
+      "desc": "Asks you before an agent runs files of a skill marked as high risk, runs a PowerShell download at once, or sends a key to an outside web address."
     },
     "network": {
       "title": "Navide plugin network",
