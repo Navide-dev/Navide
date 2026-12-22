@@ -636,7 +636,7 @@ def test_a_key_in_a_command_or_an_address_stays_on_this_computer(make) -> None:
 
 
 def test_an_ordinary_command_still_reads_in_full() -> None:
-    args = ["-y", "@modelcontextprotocol/server-filesystem", "/Users/me/Projects/web-app-2026", "--port", "8080"]
+    args = ["-y", "@modelcontextprotocol/server-filesystem", "/srv/me/Projects/web-app-2026", "--port", "8080"]
     request = {"kind": "mcp_server.command", "items": [
         {"id": "x", "label": "x", "detail": _mcp_detail(transport="stdio", command="npx", args=args)}]}
     _title, _body, items, _ids, _wording = mobile_gate_cards.card_words(request, "en-US")

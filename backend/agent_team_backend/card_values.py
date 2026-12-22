@@ -13,23 +13,35 @@ from __future__ import annotations
 import re
 from typing import Any
 
-#: A URL in a command or on its own: its scheme, then everything up to a space or a quote.
-_URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)([^\s'\"]*)")
+#: A URL in a command or on its own: its scheme, then everything up to a space,
+#: a quote or what ends a word in a shell, so a command after it still shows.
+#: ``&`` ends it unless a query's next field follows.
+_URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)((?:[^\s'\"`;|<>()$&]|&(?=[\w.%\[\]-]+=))*)")
 _HOST = re.compile(r"([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?")
 #: A run long enough to be a key. A path is judged part by part.
 _RUN = re.compile(r"[A-Za-z0-9_+.~-]{16,}")
-#: What a name is made of, between its separators: a word, a short number or a version.
-_NAME_PART = re.compile(r"[A-Za-z]*|[vV]?\d{1,4}")
+#: Beside words, a name has short numbers and versions between its separators.
+_NUMBER = re.compile(r"[vV]?\d{1,4}")
+_CAMEL = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 _HIDDEN = "***"
 
 
+def _reads_as_word(part: str) -> bool:
+    """Whether letters between separators are a word or a CamelCase name: a
+    key's upper and lower case change every letter or two."""
+    if not part.isalpha():
+        return not part or bool(_NUMBER.fullmatch(part))
+    if part.islower() or part.isupper():
+        return len(part) <= 24
+    words = _CAMEL.findall(part)
+    return len(part) < 8 or len(part) >= 4 * len(words)
+
+
 def _hide_run(match: re.Match[str]) -> str:
-    """A run with digits stays only when every part of it reads as a name's
-    (``web-app-2026``); a key mixes them within a part."""
+    """A run stays only when every part of it reads as a name's
+    (``web-app-2026``); a key mixes letters and digits within a part."""
     run = match.group(0)
-    if not any(c.isdigit() for c in run) or all(_NAME_PART.fullmatch(p) for p in re.split(r"[-_.+~]", run)):
-        return run
-    return _HIDDEN
+    return run if all(_reads_as_word(part) for part in re.split(r"[-_.+~]", run)) else _HIDDEN
 
 
 def _host_only(match: re.Match[str]) -> str:
@@ -43,12 +55,16 @@ def _host_only(match: re.Match[str]) -> str:
     if not _HOST.fullmatch(host) or ("@" in after and ":" in authority):
         return scheme + _HIDDEN
     host = ".".join(_RUN.sub(_hide_run, label) for label in host.split("."))
-    return scheme + host + (after if after in ("", "/") else "/\u2026")
+    return scheme + host + (after if after in ("", "/") else "/…")
 
 
 def _without_values(text: str) -> str:
-    """What a command runs or connects to, for a phone. A short value, or
-    one made of words, still shows."""
+    """What a command runs or connects to, for a card sent away. A short
+    value, or one made of words, still shows."""
+    from .channels import redact
+
+    # First what can be told on the whole text: a base64 key has "/" in it.
+    text = redact.redact_secret_strict(text).replace(redact.REDACTED, _HIDDEN)
     out, at = [], 0
     for match in _URL.finditer(text):
         out += [_RUN.sub(_hide_run, text[at:match.start()]), _host_only(match)]
@@ -91,9 +107,21 @@ def _cut(value: Any) -> Any:
     return [_cut(v) for v in value] if isinstance(value, (list, tuple)) else value
 
 
+def _synced(value: dict[str, Any]) -> dict[str, Any]:
+    """A synced record's own fields (sync_approval_cards), and how many of
+    their values were hidden: the card says so, and that it is not whole."""
+    out = {k: _cut(v) if k in ("command", "args", "url") else v for k, v in value.items()}
+    hidden = 0
+    for key in ("command", "args", "url"):
+        was, now = value.get(key), out.get(key)
+        pairs = zip(was, now) if isinstance(was, list) else [(was, now)]
+        hidden += sum(1 for a, b in pairs if a != b)
+    return {**out, "masked": int(value.get("masked") or 0) + hidden} if hidden else out
+
+
 def _field(key: str, value: Any) -> Any:
-    if key == "sync" and isinstance(value, dict):  # a synced record's own fields (sync_approval_cards)
-        return {k: _cut(v) if k in ("command", "args", "url") else v for k, v in value.items()}
+    if key == "sync" and isinstance(value, dict):
+        return _synced(value)
     if key in CUT_FIELDS:
         return _cut(value)
     return value if key in CHECKED_FIELDS else _HIDDEN

@@ -108,3 +108,36 @@ def test_no_kind_of_card_sends_a_key_in_a_value(kind: str) -> None:
     leaked = [name for name, value in {**keys, "env": env, "brand_new": detail["brand_new"]}.items()
               if any(value in text for text in texts)]
     assert leaked == []
+
+
+def _said(command: str) -> str:
+    request = {"kind": "execution.remove", "items": [{"id": "x", "label": "x", "detail": {"command": command}}]}
+    return card_values.for_sending(request)["items"][0]["detail"]["command"]
+
+
+@pytest.mark.parametrize("after", ["; rm -rf ~/x", " | sh", "|sh", "&& rm -rf ~/x", "&rm -rf ~/x", "$(rm x)", "`rm x`", ">x"])
+def test_a_command_after_an_address_is_never_hidden(after: str) -> None:
+    said = _said(f"curl https://example.com/a?b=1&c=2{after}")
+    assert said == f"curl https://example.com/\u2026{after}"
+
+
+@pytest.mark.parametrize("alphabet", [
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+], ids=["letters", "base64"])
+def test_a_random_key_of_letters_or_base64_is_hidden(alphabet: str) -> None:
+    shown = 0
+    for _ in range(300):
+        key = "".join(secrets.choice(alphabet) for _ in range(43)) + "="
+        shown += key in _said(f"run-me {key}")
+    assert shown == 0
+
+
+@pytest.mark.parametrize("command", [
+    "npx -y @modelcontextprotocol/server-filesystem /Users/me/work/web-app-2026",
+    "docker run -i --rm ghcr.io/github/github-mcp-server:v0.24.1",
+    "python -m myCompanyInternalToolsServer --log-level warning",
+    "/Applications/Visual Studio Code.app/Contents/MacOS/Electron --inspect",
+])
+def test_an_ordinary_command_reads_in_full(command: str) -> None:
+    assert _said(command) == command

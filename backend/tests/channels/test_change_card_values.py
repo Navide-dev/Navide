@@ -67,3 +67,4 @@ def test_a_synced_server_read_in_a_chat_carries_no_value(monkeypatch) -> None:
         "url": f"https://mcp.example.com/{keys[2]}"}})
     text, _ = sync_approval_cards.detail_text("mcp", "files", "d", {"channel": "telegram", "chat_id": "7"}, "en")
     assert "npx" in text and "-y tool" in text and [i for i, key in enumerate(keys) if key in text] == []
+    assert "3 " in text.split("https://mcp.example.com")[1]  # it says how many it hid
