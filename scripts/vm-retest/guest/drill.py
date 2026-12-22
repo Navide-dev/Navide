@@ -241,10 +241,13 @@ def do_setup():
     if not ok: raise SystemExit("setup failed")
 
 def s1():
-    ids = dst["accounts"]; usage("__default__", 100, 40); usage(ids["B"], 8, 8); usage(ids["C"], 70, 70)
+    # The active account must not read as spent before the panes are told: the usage poll alone then switches at once.
+    ids = dst["accounts"]; usage("__default__", 60, 40); usage(ids["B"], 8, 8); usage(ids["C"], 70, 70)
     B().call("usage.refresh"); time.sleep(40)
     k = secrets.token_hex(3); rules([{"match": f"lim-{k}", "text": LIMIT_LINE}])
-    t0, boff = begin()
+    if any(acct_of(status(n)) != "__default__" or not status(n).get("ok") for n in NAMES):
+        t0, boff = begin(); finish("s1", t0, [], boff, f"開始前分格不在原帳號上：{[acct_of(status(n)) for n in NAMES]}"); return
+    usage("__default__", 100, 40); t0, boff = begin()
     for n in NAMES: send(n, f"{tok(n)} lim-{k}: continue the task")
     seen = wait_for(lambda: (lambda r: r if all(n in r for n in NAMES) else None)(
         {n: a for a, t in stub_reqs(dst["watch_off"]) for n in NAMES if f"lim-{k}" in last_user(t) and tok(n) in t}), 90, 2) or {}
@@ -259,8 +262,10 @@ def s1():
     finish("s1", t0, panes, boff, None if seen else "沒有分格把觸發額度用完的訊息送到 stub，情境沒有跑到")
 
 def s2():
-    ids = dst["accounts"]; gap_since_switch(); make_busy(NAMES[:2], 45)
-    t0, boff = begin(); set_default(ids["C"])
+    ids = dst["accounts"]; gap_since_switch()
+    if all(acct_of(status(n)) == ids["C"] for n in NAMES):
+        t0, boff = begin(); finish("s2", t0, [], boff, "開始前分格已經在要換去的帳號上，沒有真的換"); return
+    make_busy(NAMES[:2], 45); t0, boff = begin(); set_default(ids["C"])
     finish("s2", t0, watch(t0, {}, want=ids["C"]), boff, note="切換時 d1、d2 正在跑 45 秒的回合")
 
 def app_pids():
@@ -351,7 +356,7 @@ def s8():
     if left > 0: say("waiting", round(left), "s: one automatic switch per 10 min"); time.sleep(left)
     gap_since_switch()
     active = acct_of(status(waiter)); other = ids["B"] if active != ids["B"] else ids["C"]
-    usage("__default__" if active == "__default__" else active, 100, 40); usage(other, 8, 8)
+    usage(active, 60, 40); usage(other, 8, 8)  # spent only once the panes are told, as in s1
     for x in [ids["B"], ids["C"], "__default__"]:
         if x not in (active, other): usage(x, 70, 70)
     B().call("usage.refresh"); time.sleep(40)
@@ -362,6 +367,7 @@ def s8():
     t0, boff = begin()
     if not parked:
         finish("s8", t0, [], boff, f"{waiter} 沒有停在確認選單，情境沒有跑到"); return
+    usage(active, 100, 40)
     for n in rest: send(n, f"{tok(n)} lim-{k}: continue the task")
     seen = wait_for(lambda: (lambda r: r if all(n in r for n in rest) else None)(
         {n: a for a, t in stub_reqs(dst["watch_off"]) for n in rest if f"lim-{k}" in last_user(t) and tok(n) in t}), 90, 2) or {}
