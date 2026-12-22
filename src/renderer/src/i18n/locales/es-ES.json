@@ -7286,6 +7286,7 @@
         "revoked": "Enlace revocado.",
         "revoked-all": "Todos los enlaces revocados.",
         "action-failed": "No ha funcionado ({code}).",
+        "extend-content-gone": "El archivo de este enlace ya no existe, así que no se puede ampliar. Compártelo de nuevo.",
         "rekey-confirm": "Sustituir el enlace ahora",
         "rekeyed-old-alive": "Nuevo enlace copiado. El servidor no confirmó que el enlace anterior haya dejado de funcionar; revócalo si no debe abrirse.",
         "refresh": "Actualizar"

@@ -7286,6 +7286,7 @@
         "revoked": "Link widerrufen.",
         "revoked-all": "Alle Links widerrufen.",
         "action-failed": "Das hat nicht funktioniert ({code}).",
+        "extend-content-gone": "Die Datei zu diesem Link ist nicht mehr vorhanden, daher kann er nicht verlängert werden. Geben Sie sie erneut frei.",
         "rekey-confirm": "Link jetzt ersetzen",
         "rekeyed-old-alive": "Neuer Link kopiert. Der Server hat nicht bestätigt, dass der alte Link nicht mehr funktioniert; widerrufen Sie ihn, falls er sich nicht öffnen lassen darf.",
         "refresh": "Aktualisieren"

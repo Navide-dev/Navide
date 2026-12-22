@@ -7286,6 +7286,7 @@
         "revoked": "링크를 폐기했어요.",
         "revoked-all": "모든 링크를 폐기했어요.",
         "action-failed": "실패했어요({code}).",
+        "extend-content-gone": "이 링크의 파일이 더 이상 없어 연장할 수 없어요. 다시 공유하세요.",
         "rekey-confirm": "지금 링크 교체",
         "rekeyed-old-alive": "새 링크를 복사했어요. 서버가 이전 링크의 중지를 확인하지 않았으니, 열리면 안 된다면 폐기하세요.",
         "refresh": "새로 고침"

@@ -7286,6 +7286,7 @@
         "revoked": "已撤銷連結。",
         "revoked-all": "已撤銷所有連結。",
         "action-failed": "操作失敗（{code}）。",
+        "extend-content-gone": "這個連結的檔案已不在，無法延長，請重新分享。",
         "rekey-confirm": "確定換新連結",
         "rekeyed-old-alive": "已複製新連結。server 沒有確認舊連結已失效，若舊連結不可再開啟，請手動撤銷。",
         "refresh": "重新整理"

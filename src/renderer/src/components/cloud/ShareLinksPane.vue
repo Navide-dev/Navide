@@ -170,7 +170,11 @@ const revokeAll = () =>
     </SettingsCard>
     <p v-if="done" class="sl-note" data-notice="done">{{ done }}</p>
     <p v-if="failed" class="sl-note sl-error" data-notice="action-error">
-      {{ t('settings.cloud.share.action-failed', { code: failed }) }}
+      {{
+        failed === 'LINK_CONTENT_GONE'
+          ? t('settings.cloud.share.extend-content-gone')
+          : t('settings.cloud.share.action-failed', { code: failed })
+      }}
     </p>
     <div class="sl-actions">
       <button type="button" :disabled="loading" @click="refresh">{{ t('settings.cloud.share.refresh') }}</button>

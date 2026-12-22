@@ -125,4 +125,20 @@ describe('ShareLinksPane actions', () => {
     expect(notice.exists()).toBe(true)
     expect(notice.text()).toContain('NO_SYNC_KEY')
   })
+
+  it('says the file is gone when a link cannot be extended for that reason', async () => {
+    await mountPane({ 'share.extend': { ok: false, error: { code: 'LINK_CONTENT_GONE', message: 'gone' } } })
+    await action(LIVE, 'extend').trigger('click')
+    await flushPromises()
+    expect(wrapper!.find('[data-notice="action-error"]').text()).toBe(
+      "The file behind this link is gone, so it can't be extended. Share it again.",
+    )
+  })
+
+  it('keeps the general message with the code for any other extend failure', async () => {
+    await mountPane({ 'share.extend': { ok: false, error: { code: 'LINK_INACTIVE', message: 'inactive' } } })
+    await action(LIVE, 'extend').trigger('click')
+    await flushPromises()
+    expect(wrapper!.find('[data-notice="action-error"]').text()).toBe('That did not work (LINK_INACTIVE).')
+  })
 })

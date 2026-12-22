@@ -7286,6 +7286,7 @@
         "revoked": "Lien révoqué.",
         "revoked-all": "Tous les liens ont été révoqués.",
         "action-failed": "L’opération a échoué ({code}).",
+        "extend-content-gone": "Le fichier de ce lien n’existe plus, il est donc impossible de le prolonger. Partagez-le à nouveau.",
         "rekey-confirm": "Remplacer le lien maintenant",
         "rekeyed-old-alive": "Nouveau lien copié. Le serveur n’a pas confirmé que l’ancien lien ne fonctionne plus ; révoquez-le s’il ne doit pas s’ouvrir.",
         "refresh": "Actualiser"

@@ -7286,6 +7286,7 @@
         "revoked": "已撤销链接。",
         "revoked-all": "已撤销所有链接。",
         "action-failed": "操作失败（{code}）。",
+        "extend-content-gone": "此链接的文件已不存在，无法延长，请重新分享。",
         "rekey-confirm": "确定换新链接",
         "rekeyed-old-alive": "已复制新链接。server 没有确认旧链接已失效，若旧链接不可再打开，请手动撤销。",
         "refresh": "刷新"

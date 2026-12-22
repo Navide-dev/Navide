@@ -7286,6 +7286,7 @@
         "revoked": "Đã thu hồi liên kết.",
         "revoked-all": "Đã thu hồi mọi liên kết.",
         "action-failed": "Không thực hiện được ({code}).",
+        "extend-content-gone": "Tệp của liên kết này không còn nữa nên không thể gia hạn. Hãy chia sẻ lại.",
         "rekey-confirm": "Thay liên kết ngay",
         "rekeyed-old-alive": "Đã sao chép liên kết mới. Máy chủ chưa xác nhận liên kết cũ đã ngừng hoạt động; hãy thu hồi nó nếu không được để nó mở.",
         "refresh": "Làm mới"
