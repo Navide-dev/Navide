@@ -20,6 +20,7 @@ MACOS_VM="${MACOS_VM:-navide-drill-macos}"; export MACOS_VM
 case "$MACOS_VM" in navide-drill-*) ;; *) die "MACOS_VM must be a navide-drill-* clone, got $MACOS_VM" ;; esac
 A="${1:-}"; out="${2:-}"; [ -d "$A" ] && [ -n "$out" ] || die "usage: macos-drill.sh <artifact dir> <local out dir>"
 dmg=("$A"/*.dmg); [ -f "${dmg[0]}" ] || die "need one .dmg in $A"; b="$(basename "${dmg[0]}")"
+OFFLINE_HOSTS="api.anthropic.com platform.claude.com console.anthropic.com claude.ai claude.com downloads.claude.ai statsig.anthropic.com mcp-proxy.anthropic.com http-intake.logs.us5.datadoghq.com"
 deadline=0
 if [ -n "${DRILL_DEADLINE:-}" ]; then
   deadline="$(date -j -f '%Y-%m-%d %H:%M' "$(date +%Y-%m-%d) $DRILL_DEADLINE" +%s)" || die "DRILL_DEADLINE must be HH:MM"
@@ -54,6 +55,17 @@ echo "names checked: $MACOS_VM is there once, every other VM too"
 for _ in $(seq 1 60); do "$HERE/gsh.sh" macos true 2>/dev/null && break; sleep 5; done
 "$HERE/gsh.sh" macos 'mkdir -p ~/wh' || die "guest ssh not up"
 "$HERE/gcp.sh" macos put "$GUEST_DIR"/*.* || die "copying the scripts failed"
+
+# The guest must not reach the real login and quota services: since 0.2.60 the app asks for quota through a real Claude
+# Code on the account's own login, and a fake login that the real service refuses is emptied by the CLI. Blocked by name
+# in the guest's /etc/hosts, then checked from inside; nothing is installed until every name fails.
+step offline
+"$HERE/gsh.sh" macos "names='$OFFLINE_HOSTS'
+  for n in \$names; do printf '0.0.0.0 %s\n::1 %s\n' \$n \$n; done | sudo -n tee -a /etc/hosts > /dev/null || exit 1
+  sudo -n dscacheutil -flushcache; sleep 3; bad=0
+  for n in \$names; do c=\$(curl -s -o /dev/null -m 8 -w '%{http_code}' https://\$n/); rc=\$?
+    echo \"  \$n curl rc=\$rc http=\$c\"; [ \$rc != 0 ] && [ \"\$c\" = 000 ] || bad=1; done
+  [ \$bad = 0 ] && echo 'offline: every name above is out of reach'" || die "the guest can still reach a real login or quota service"
 
 # S7, install half: each step as a person would do it (download = the copy into the guest), timed in seconds.
 step install

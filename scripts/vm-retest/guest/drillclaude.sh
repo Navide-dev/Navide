@@ -17,10 +17,6 @@ for a in "$@"; do
     exit 0
   fi
 done
-# The app's light quota query (0.2.60) runs a real Claude Code on the account's own login. A fake login does not survive
-# that: Claude Code checks it with the real login service and empties it, and the account then counts as signed out.
-# Ending at once is the app's own "not supported" case: it reads /usage instead, answered above.
-for a in "$@"; do [ "$a" = "--no-session-persistence" ] && exit 1; done
 python3 - "$$" "${CLAUDE_CONFIG_DIR:-}" "$slot" "$@" >> "$W/clipids.jsonl" 2>/dev/null <<'PY'
 import json, sys, time
 print(json.dumps({"pid": int(sys.argv[1]), "at": time.time(), "config_dir": sys.argv[2], "slot": sys.argv[3], "args": sys.argv[4:]}))
