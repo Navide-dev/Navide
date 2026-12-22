@@ -2098,13 +2098,13 @@ function credentialWindow(workspace: string | null | undefined): BrowserWindow |
 const pluginDisplayName = (pluginId: string): string => (pluginId === 'navide.browser' ? 'Navide Browser' : pluginId)
 /** The person at this computer confirms a use or a removal of a saved sign-in:
  *  Touch ID, Windows Hello, or a system dialog — never a chat. */
-async function verifyCredentialPresence(strings: CredentialPresenceStrings): Promise<boolean> {
+async function verifyCredentialPresence(strings: CredentialPresenceStrings, requester?: BrowserWindow | null): Promise<boolean> {
   try {
     if (isMac() && systemPreferences.canPromptTouchID()) {
       await systemPreferences.promptTouchID(strings.reason)
       return true
     }
-    const win = credentialWindow(null)
+    const win = requester ?? credentialWindow(null)
     if (windowsHello.supported() && windowsHello.isAvailable() && win) {
       await windowsHello.verify(hwndArg(win.getNativeWindowHandle()), strings.confirmMessage)
       return true
@@ -2114,7 +2114,7 @@ async function verifyCredentialPresence(strings: CredentialPresenceStrings): Pro
   }
   // No Touch ID or Windows Hello here (Linux, Windows 10, a Mac without
   // a sensor): the user confirms on this computer, never from a chat.
-  const win = credentialWindow(null)
+  const win = requester ?? credentialWindow(null)
   const options = {
     type: 'question' as const,
     message: strings.confirmMessage,
@@ -7018,10 +7018,10 @@ app.whenReady().then(async () => {
   registerWebCredentialSettingsIpc(ipcMain, {
     store: webCredentialStore,
     isAppWindow: (event) => isAppWindowSender(event),
-    provePresence: (origin) => verifyCredentialPresence(credentialRemovePresenceStrings(currentUiLocale(), origin)),
-    proveRiskLowering: (origin) => verifyCredentialPresence(credentialRiskPresenceStrings(currentUiLocale(), origin)),
-    proveAdd: () => verifyCredentialPresence(credentialAddPresenceStrings(currentUiLocale())),
-    proveEdit: (origin) => verifyCredentialPresence(credentialEditPresenceStrings(currentUiLocale(), origin)),
+    provePresence: (event, origin) => verifyCredentialPresence(credentialRemovePresenceStrings(currentUiLocale(), origin), BrowserWindow.fromWebContents(event.sender)),
+    proveRiskLowering: (event, origin) => verifyCredentialPresence(credentialRiskPresenceStrings(currentUiLocale(), origin), BrowserWindow.fromWebContents(event.sender)),
+    proveAdd: (event) => verifyCredentialPresence(credentialAddPresenceStrings(currentUiLocale()), BrowserWindow.fromWebContents(event.sender)),
+    proveEdit: (event, origin) => verifyCredentialPresence(credentialEditPresenceStrings(currentUiLocale(), origin), BrowserWindow.fromWebContents(event.sender)),
     prompt: (event, request) => {
       const win = BrowserWindow.fromWebContents(event.sender) ?? credentialWindow(null)
       if (!win) return { done: Promise.resolve(null), close: () => undefined }
