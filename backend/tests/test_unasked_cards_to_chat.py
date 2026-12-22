@@ -206,3 +206,26 @@ async def test_the_command_check_is_never_switched_from_a_chat(env: Env, user_ch
                                    user_instruction=receipt("p-41"))
     assert out["ok"] is False and out["error_code"] == "not-from-a-chat", out
     assert guard_runtime.store().commands_enabled() is True
+
+
+@pytest.mark.parametrize("key", ["guard.enabled", "guard.commands_enabled"])
+async def test_a_guard_switch_asked_from_another_workspace_never_reaches_a_chat(env: Env, user_chat, tmp_path,
+                                                                                key: str) -> None:
+    """A local instruction relayed from another workspace files the Guard switch as a request
+    (the change reaches outside that workspace). Its card stays the main window's: /pending in
+    the user's direct chat does not send it there."""
+    from agent_team_backend import user_commands
+    from tests.gate_hooks_support import move_pane
+
+    guard_runtime.store().set_enabled(True)
+    guard_runtime.store().set_commands_enabled(True)
+    move_pane("p-9", "other", tmp_path / "other-ws")
+    relayed = user_commands.relay(receipt("p-9", "local"), "p-9", "p-41")
+    out = await tools.settings_set(key, False, "the user asked", None, user_instruction=relayed.receipt_id)
+    assert out["status"] == "needs-user", out
+    await change_gate.cards_sent()
+    assert user_chat["chat"] == []
+    assert await change_gate.resend_all_to(dict(DM)) == 0
+    await change_gate.cards_sent()
+    assert user_chat["chat"] == []
+    assert guard_runtime.store().enabled() is True and guard_runtime.store().commands_enabled() is True

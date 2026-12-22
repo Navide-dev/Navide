@@ -289,6 +289,9 @@ class _Request:
     #: itself (gate_bridge): it only carries the chat buttons, so it is neither
     #: announced to the window nor listed there.
     window: bool = True
+    #: Its card is the main window's only (WINDOW_ONLY_KINDS, or a caller that
+    #: lowers Guard under another kind): never posted, resent or answered in a chat.
+    window_only: bool = False
     #: async () -> None, run when the user turns the request down here; False:
     #: it was already being carried out elsewhere, so the turning down did not take.
     on_reject: Callable[[], Awaitable[bool | None]] | None = None
@@ -458,12 +461,13 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
                     workspace: str = "", user_instruction: str = "", *, apply: Apply | None = None,
                     chat_ref: dict[str, Any] | None = None, window: bool = True,
                     on_reject: Callable[[], Awaitable[bool | None]] | None = None,
-                    ttl_s: float | None = None, ask_why: str = "") -> Decision:
+                    ttl_s: float | None = None, ask_why: str = "", window_only: bool = False) -> Decision:
     """Decide what happens to a change. On "request", the request is filed and
     announced; ``apply`` runs later for the items the user ticks. ``ttl_s``
     is how long it waits for the user before it lapses (None: REQUEST_TTL_S).
     ``ask_why``: this one change is asked on the card even with an
-    instruction, for that reason.
+    instruction, for that reason. ``window_only``: treated as a
+    WINDOW_ONLY_KINDS kind (a Guard setting filed as ``setting.set``).
 
     ``targets`` are ``{id, label, workspace?, before?, after?}``.
     """
@@ -479,7 +483,8 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
             why = f"the instruction could not be used: {checked.detail}"
         else:
             receipt = checked
-    if receipt is not None and kind in WINDOW_ONLY_KINDS and (
+    window_only = window_only or kind in WINDOW_ONLY_KINDS
+    if receipt is not None and window_only and (
         receipt.source in CHAT_SOURCES or (receipt.chat_ref or {}).get("channel")
     ):
         await _audit_refused(kind, actor, targets, WINDOW_ONLY_REFUSAL)
@@ -503,13 +508,13 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         kind=kind, summary=summary[:500], actor=dict(actor), workspace=workspace,
         items=[{**_item(t), "checked": True} for t in targets],
         instruction=_instruction(receipt, why), why=why, apply=apply, receipt=receipt,
-        window=window, on_reject=on_reject, ttl_s=ttl_s,
+        window=window, on_reject=on_reject, ttl_s=ttl_s, window_only=window_only,
         unasked=receipt is None and not chat_ref,
     )
     _expiry_timers[rec.request_id] = asyncio.get_running_loop().create_task(_expire_at(rec))
     await _announce(rec)
     ref = (receipt.chat_ref if receipt is not None else None) or chat_ref
-    if kind in WINDOW_ONLY_KINDS:
+    if window_only:
         ref = None
         _send_window_notice(rec)
     elif kind in DM_ONLY_KINDS or (not ref and rec.unasked):
@@ -595,14 +600,15 @@ AUDIT_ONLY_BEFORE = frozenset({"plugin.setting"})
 async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
               workspace: str, user_instruction: str, apply: Apply, *, window: bool = True,
               on_reject: Callable[[], Awaitable[bool | None]] | None = None, ask_why: str = "",
-              chat_ref: dict[str, Any] | None = None) -> dict[str, Any]:
+              chat_ref: dict[str, Any] | None = None, window_only: bool = False) -> dict[str, Any]:
     """Authorize, then carry the change out at once or file it for the user.
 
     ``apply(items)`` performs the change for the given items and answers one
     result per item: ``{id, ok, before?, after?, error?}``.
     """
     decision = await authorize(actor, kind, summary, targets, workspace, user_instruction, apply=apply,
-                               window=window, on_reject=on_reject, ask_why=ask_why, chat_ref=chat_ref)
+                               window=window, on_reject=on_reject, ask_why=ask_why, chat_ref=chat_ref,
+                               window_only=window_only)
     if decision.decision != "execute":
         return decision.answer()
     results = await _carry_out(kind, actor, [_item(t) for t in targets], apply, decision.receipt, None)
@@ -1005,7 +1011,7 @@ async def resend_all_to(chat_ref: dict[str, Any]) -> int:
     with new buttons; the request follows to that chat. The count sent."""
     if post_request_to_chat is None:
         return 0
-    waiting = [rec for rec in requests.pending() if rec.kind not in WINDOW_ONLY_KINDS]
+    waiting = [rec for rec in requests.pending() if not rec.window_only]
     for rec in waiting:
         rec.chat_ref = dict(chat_ref)
         _send_card(rec)
