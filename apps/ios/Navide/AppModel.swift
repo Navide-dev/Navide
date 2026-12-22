@@ -733,10 +733,14 @@ final class AppModel {
                     left.notices.removeAll { $0.reqId == reqId && $0.deviceId == deviceId }
                     self.keepPendingUnpair(left)
                     if left.notices.isEmpty { self.stopUnpairSender(phoneId) }
-                case .revoked:
+                case .revoked(nil):
                     // 4401 to this credential's hello: the relay has voided it, nothing left to send with it.
                     left.notices = []
                     self.keepPendingUnpair(left)
+                    self.stopUnpairSender(phoneId)
+                case .revoked:
+                    // The computer removed the phone: that does not show the notices arrived, so they are
+                    // kept and sent at the next start (a refused hello then ends them).
                     self.stopUnpairSender(phoneId)
                 default:
                     break
