@@ -10,6 +10,7 @@ All notable released changes to Navide will be documented in this file. The form
 
 ### Fixed
 
+- Navide's window uses less CPU while agents work in several panes: output in one pane no longer redraws the whole window.
 - A Claude Code pane that Navide restarts on its own, such as after an account switch or when bringing a stopped pane back, no longer stops on the "Resume from summary" menu: it resumes from the summary, or as set in Settings → General → **When a pane is woken automatically**. Panes you open or rebuild yourself still ask.
 
 ## [0.2.59] — 2026-12-22
