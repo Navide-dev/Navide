@@ -1901,7 +1901,20 @@ onMounted(() => {
       :turns="richTurnList"
       :pane-id="paneId"
       @mousedown.left="emit('set-focus')"
-    />
+    >
+      <!-- The title bar's account badge again, first under the input box. -->
+      <template #meta-start>
+        <UsageBadge
+          v-if="agentKey && !agentView && !remote && !sshRemote"
+          :agent-key="agentKey"
+          :cli-profiles="cliProfiles"
+          :pane-id="paneId"
+          :pane-profile-id="profileId"
+          :pane-follow="accountFollow"
+          @toggle-pane-follow="emit('toggle-account-follow')"
+        />
+      </template>
+    </RichOutputView>
     <!-- Sibling of .xterm-host, never inside it (xterm owns that subtree). -->
     <AgentControlPanel
       v-if="agentView"
