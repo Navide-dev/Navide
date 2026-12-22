@@ -56,6 +56,7 @@ from agent_team_backend import login_panes
 from agent_team_backend import acp_mcp
 from agent_team_backend import osplat as _osplat
 from agent_team_backend import pipeline_liveness
+from agent_team_backend import usage_stats
 from agent_team_backend.fs_service import FsError
 from agent_team_backend.db_executor import run_in_db_thread, submit_to_db_thread
 from agent_team_backend.pending_registry import TIMEOUT, PendingRegistry
@@ -2613,6 +2614,7 @@ async def _send_to_device(
             answer["last_error"] = relayed.last_error
         return answer
     _record_message_sent(msg_key, address.to_string(), origin, text)
+    usage_stats.count("message_sent")
     return {
         "ok": True,
         "target": address.to_string(),
@@ -2928,6 +2930,7 @@ async def _dispatch_delivery(
     # for a key not yet recorded is dropped (the send would stay "queued").
     _record_message_sent(msg_key, entry.qualified_name, me or caller.kind, text)
     if kind != "ack":
+        usage_stats.count("message_sent")
         from agent_team_backend import user_commands
 
         user_commands.forget_local(entry.pane_id, keep=receipt)

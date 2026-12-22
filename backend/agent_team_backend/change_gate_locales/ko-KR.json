@@ -1343,6 +1343,8 @@
    "pipeline.limits.max_retry_wait_ms": "시도 간 최대 대기 시간",
    "pipeline.limits.max_subpipeline_depth": "하위 Pipeline 최대 중첩 깊이",
    "agent_message_log.retention_days": "메시지 보관 기간",
+   "usage_stats.record": "기능 사용 횟수 기록",
+   "usage_stats.retention_days": "통계 보관 기간",
    "agentTeam.resources.diskFreeGb": "디스크 공간 부족 알림",
    "agentTeam.systemNotifyEnabled": "시스템 알림",
    "agentTeam.voiceReadbackEnabled": "답변 소리 내어 읽기",

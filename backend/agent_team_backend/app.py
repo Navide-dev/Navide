@@ -278,6 +278,11 @@ agent_message_status = AgentMessageStatus(db=database)
 rich_records = RichRecords(db=database)
 # Switches an agent or a chat button made without the user's click (D7).
 account_switch_log = AccountSwitchLog(db=database)
+# Settings → Usage statistics: how often each feature is used, by day, here only.
+from . import usage_stats as _usage_stats_module  # noqa: E402
+
+usage_stats = _usage_stats_module.UsageStats(database)
+_usage_stats_module.install(usage_stats)
 codex_home_manager = CodexHomeManager()
 cli_profiles_store = CliProfilesStore(db=database)
 from .credential_store import CredentialStores, active_store_metadata, managed_watch_path

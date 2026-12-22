@@ -48,7 +48,7 @@ from urllib.request import Request, urlopen
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import share_scan, sync_keyring
+from . import share_scan, sync_keyring, usage_stats
 
 log = logging.getLogger("agent_team_backend.share_links")
 
@@ -601,6 +601,7 @@ async def create_share(
         },
     )
     expires = done.get("expiresAt") or row.get("expiresAt") or ""
+    usage_stats.count("share_link_created")
     return Created(link_id, link_url(link_id, key), str(expires), prepared.findings, prepared.title, kind)
 
 

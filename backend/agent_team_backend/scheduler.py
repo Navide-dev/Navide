@@ -71,7 +71,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import plugin_host_events, resource_limits, resource_monitor
+from . import plugin_host_events, resource_limits, resource_monitor, usage_stats
 from .scheduler_store import SchedulerStore
 
 log = logging.getLogger(__name__)
@@ -1865,6 +1865,7 @@ class SchedulerService:
             task = asyncio.create_task(self._execute(job, started, manual))
             self._runs[job_id] = (task, manual)
             plugin_host_events.on_schedule_fired(job, manual)
+            usage_stats.count("schedule_run")
         await self._changed()
         return task
 

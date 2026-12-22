@@ -52,6 +52,7 @@ from . import (
     server_link,
     storage_service,
     trust_store,
+    usage_stats,
     webhook_service,
 )
 from .cli_vendors.codex import command_with_resume_id as codex_command_with_resume_id
@@ -4447,6 +4448,7 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
         except Exception:  # noqa: BLE001 — the switch itself succeeded and was answered
             app.log.exception("quota_failover: manual switch hook failed")
         await _audit_manual_switch(agent_key, current_id, profile_id, needs_login=login_reason is not None)
+        usage_stats.count("account_switched")
         # `forced` is what makes every window restart its panes of this agent. A
         # hot-swap agent's panes must never be restarted, so the flag stays False
         # for them even when the caller passed force=true.
@@ -13987,6 +13989,9 @@ async def pipeline_start(session: "Session", msg_id: str, msg_type: str, payload
     asyncio.create_task(
         app.broadcast_tokens_changed(project.workspace_path)
     )
+    if not child_of:
+        # A sub-pipeline is part of the run that started it.
+        usage_stats.count("pipeline_run")
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
@@ -15713,6 +15718,7 @@ async def agent_msg_route(session: "Session", msg_id: str, msg_type: str, payloa
         asyncio.create_task(_deliver_then_open(deliver_payload, result.pane))
     else:
         asyncio.create_task(app.broadcast(make_event("agent_msg.deliver", deliver_payload)))
+    usage_stats.count("message_sent")
     await session.send_json(
         make_response(
             msg_id,
@@ -16655,6 +16661,11 @@ for _name, _telemetry_handler in telemetry.HANDLERS.items():
 from . import marketplace_trust_refresh  # noqa: E402
 
 handler(marketplace_trust_refresh.RESULT_TYPE)(marketplace_trust_refresh.handle_result)
+
+
+# ── Usage statistics (usage_stats.*) ───────────────────────────────────────
+for _name, _usage_stats_handler in usage_stats.HANDLERS.items():
+    handler(_name)(_usage_stats_handler)
 
 
 # ── Task routing (task_routing.*) ──────────────────────────────────────────

@@ -56,6 +56,7 @@ _NOTIFICATIONS = "Settings → Notifications"
 _VOICE = "Settings → Voice Input"
 _PANE_TEXT = "Settings → Appearance → Pane text"
 _PRIVACY = "Settings → System → Privacy & network"
+_USAGE_STATS = "Settings → General → Usage statistics"
 
 
 @dataclass(frozen=True)
@@ -304,6 +305,22 @@ def _trust_refresh() -> Store:
     return Store(read=read, write=write)
 
 
+def _usage_stats(name: str) -> Store:
+    async def read() -> Any:
+        from . import app
+        from .db_executor import run_in_db_thread
+
+        return (await run_in_db_thread(app.usage_stats.settings))[name]
+
+    async def write(value: Any) -> None:
+        from . import app
+        from .db_executor import run_in_db_thread
+
+        await run_in_db_thread(lambda: app.usage_stats.set_settings(**{name: value}))
+
+    return Store(read=read, write=write)
+
+
 def _yolo() -> Store:
     """The permission bypass switch, stored as "1" / "0" as the Settings page
     writes it; unset it is on."""
@@ -520,6 +537,8 @@ def _build() -> list[Spec]:
     from . import pipeline_graph, scheduler
     from .agent_message_log import DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS
     from .disk_monitor import DISK_FREE_DEFAULT_GB, DISK_FREE_MAX_GB, DISK_FREE_MIN_GB
+    from .usage_stats import DEFAULT_RETENTION_DAYS as USAGE_STATS_DAYS
+    from .usage_stats import MAX_RETENTION_DAYS as USAGE_STATS_MAX_DAYS
     from .resource_limits import (
         ARENA_MAX_CANDIDATES_DEFAULT,
         EVOLVE_RECLAIM_DEFAULT_MINUTES,
@@ -695,6 +714,18 @@ def _build() -> list[Spec]:
              "the user's confirmation.",
              _MESSAGES, _retention(), low=1, high=MAX_RETENTION_DAYS, nullable=True, safer="higher",
              unit="days"),
+        # Recording off is the safer end: written at once; on waits for the user.
+        Spec("usage_stats.record", "Record feature use counts", "usage-stats", "b", "bool", True,
+             "Count how many times a day each Navide feature is used, on this computer only; no content "
+             "is kept. Turning it off is applied at once; turning it on needs the user's confirmation.",
+             _USAGE_STATS, _usage_stats("record"), safer=False),
+        Spec("usage_stats.retention_days", "Usage statistics retention", "usage-stats", "b", "int",
+             USAGE_STATS_DAYS,
+             "Days the feature use counts are kept; older days are deleted. null keeps everything. "
+             "Keeping them longer is applied at once; a shorter retention deletes counts and needs "
+             "the user's confirmation.",
+             _USAGE_STATS, _usage_stats("retention_days"), low=1, high=USAGE_STATS_MAX_DAYS, nullable=True,
+             safer="higher", unit="days"),
         Spec("guard.enabled", "Guard", "security", "b", "bool", True,
              "Guard's master switch. Off, every protection under it stands down: the commands agents run "
              "are not checked, plugins' network limits do not apply, and unattended webhook runs go "
@@ -820,6 +851,8 @@ _LABELS = {
     "pipeline.limits.max_retry_wait_ms": "settings.pipelineLimits.max-wait",
     "pipeline.limits.max_subpipeline_depth": "settings.pipelineLimits.max-depth",
     "agent_message_log.retention_days": "settings.message-log.retention",
+    "usage_stats.record": "settings.usage-stats.record",
+    "usage_stats.retention_days": "settings.usage-stats.retention",
     "guard.enabled": "guard.master.title",
     "guard.commands_enabled": "guard.commands.title",
     "agentTeam.resources.diskFreeGb": "settings.limits.disk-free",
@@ -1100,6 +1133,8 @@ NAMES: dict[str, tuple[str, str]] = {
     "pipeline.limits.max_retry_wait_ms": ("重試前最長等待", "Longest wait between tries"),
     "pipeline.limits.max_subpipeline_depth": ("子流程最多幾層", "Deepest sub-pipeline nesting"),
     "agent_message_log.retention_days": ("訊息保留", "Keep messages for"),
+    "usage_stats.record": ("記錄功能使用次數", "Record feature use counts"),
+    "usage_stats.retention_days": ("統計保留", "Keep statistics for"),
     "agentTeam.resources.diskFreeGb": ("磁碟空間不足提醒", "Low disk space alert"),
     "agentTeam.systemNotifyEnabled": ("系統通知", "System notifications"),
     "agentTeam.voiceReadbackEnabled": ("朗讀回覆", "Read replies aloud"),

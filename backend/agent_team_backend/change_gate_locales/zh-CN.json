@@ -1343,6 +1343,8 @@
    "pipeline.limits.max_retry_wait_ms": "重试前最长等待",
    "pipeline.limits.max_subpipeline_depth": "子流程最多几层",
    "agent_message_log.retention_days": "消息保留",
+   "usage_stats.record": "记录功能使用次数",
+   "usage_stats.retention_days": "统计保留",
    "agentTeam.resources.diskFreeGb": "磁盘空间不足提醒",
    "agentTeam.systemNotifyEnabled": "系统通知",
    "agentTeam.voiceReadbackEnabled": "朗读回复",

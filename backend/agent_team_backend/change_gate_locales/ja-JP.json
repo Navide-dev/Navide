@@ -1343,6 +1343,8 @@
    "pipeline.limits.max_retry_wait_ms": "再試行までの最長待ち時間",
    "pipeline.limits.max_subpipeline_depth": "サブパイプラインの最大階層",
    "agent_message_log.retention_days": "メッセージの保存期間",
+   "usage_stats.record": "機能の使用回数を記録",
+   "usage_stats.retention_days": "統計の保存期間",
    "agentTeam.resources.diskFreeGb": "ディスク容量不足の警告",
    "agentTeam.systemNotifyEnabled": "システム通知",
    "agentTeam.voiceReadbackEnabled": "返信の読み上げ",

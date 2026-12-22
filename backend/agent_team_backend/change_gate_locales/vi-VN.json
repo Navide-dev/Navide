@@ -1343,6 +1343,8 @@
    "pipeline.limits.max_retry_wait_ms": "Thời gian chờ dài nhất giữa các lần thử",
    "pipeline.limits.max_subpipeline_depth": "Số cấp pipeline con lồng nhau tối đa",
    "agent_message_log.retention_days": "Giữ tin nhắn trong",
+   "usage_stats.record": "Ghi số lần dùng tính năng",
+   "usage_stats.retention_days": "Giữ thống kê trong",
    "agentTeam.resources.diskFreeGb": "Cảnh báo dung lượng đĩa thấp",
    "agentTeam.systemNotifyEnabled": "Thông báo hệ thống",
    "agentTeam.voiceReadbackEnabled": "Đọc to câu trả lời",

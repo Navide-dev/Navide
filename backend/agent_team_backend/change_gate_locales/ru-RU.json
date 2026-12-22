@@ -1967,6 +1967,8 @@
    "pipeline.limits.max_retry_wait_ms": "Максимальное ожидание между попытками",
    "pipeline.limits.max_subpipeline_depth": "Максимальная вложенность подконвейеров",
    "agent_message_log.retention_days": "Хранить сообщения",
+   "usage_stats.record": "Считать использование функций",
+   "usage_stats.retention_days": "Хранить статистику",
    "agentTeam.resources.diskFreeGb": "Предупреждение о нехватке места на диске",
    "agentTeam.systemNotifyEnabled": "Системные уведомления",
    "agentTeam.voiceReadbackEnabled": "Читать ответы вслух",

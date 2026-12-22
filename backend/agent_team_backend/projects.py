@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import webhook_payload
+from . import usage_stats, webhook_payload
 from .db import DB_FILENAME, WorkspaceDatabases
 from .path_guard import PROJECT_DIR_NAME
 
@@ -837,7 +837,10 @@ class ProjectStore:
                 self._rekey_spawned_by(project, pane.pane_id, pane_id)
             pane.pane_id = pane_id
             pane.spawn_status = "spawned"
-            if not pane.spawned_at: pane.spawned_at = _now_iso()
+            if not pane.spawned_at:
+                pane.spawned_at = _now_iso()
+                # A pane's first spawn only: a restart or rebuild keeps its time.
+                usage_stats.count("pane_opened")
             if launch_id: pane.last_live_launch = launch_id
             if agent: pane.agent = agent
             if role: pane.role = role
@@ -1111,7 +1114,10 @@ class ProjectStore:
             pane.spawn_status = "spawned"
             # Set once: the rebuild path re-spawns an existing record, and the pane
             # the user is looking at started at the ORIGINAL time, not this hop.
-            if not pane.spawned_at: pane.spawned_at = _now_iso()
+            if not pane.spawned_at:
+                pane.spawned_at = _now_iso()
+                # A pane's first spawn only: a restart or rebuild keeps its time.
+                usage_stats.count("pane_opened")
             if launch_id: pane.last_live_launch = launch_id
             if session_id: pane.session_id = session_id
             if session_home_id: pane.session_home_id = session_home_id

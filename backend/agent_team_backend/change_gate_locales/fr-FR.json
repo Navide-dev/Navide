@@ -1811,6 +1811,8 @@
    "pipeline.limits.max_retry_wait_ms": "Attente maximale entre deux essais",
    "pipeline.limits.max_subpipeline_depth": "Imbrication maximale des sous-pipelines",
    "agent_message_log.retention_days": "Conserver les messages pendant",
+   "usage_stats.record": "Compter l’utilisation des fonctions",
+   "usage_stats.retention_days": "Conserver les statistiques pendant",
    "agentTeam.resources.diskFreeGb": "Alerte d’espace disque faible",
    "agentTeam.systemNotifyEnabled": "Notifications système",
    "agentTeam.voiceReadbackEnabled": "Lire les réponses à voix haute",
