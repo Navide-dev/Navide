@@ -645,7 +645,7 @@ class MemoryRelay:
 #: The Navide-Server's rotation lock (NAVIDE_WIDGET_ROTATE_LOCK_MS) and stage slack.
 ROTATE_LOCK_MS = 600_000
 ROW_SLACK = 1024
-_GRANT_FIELDS = ("reqId", "ke", "epk", "nonce", "ct", "sig", "accountSignPub", "grantBy")
+_GRANT_FIELDS = ("reqId", "ke", "epk", "nonce", "ct", "sig", "accountSignPub", "removed", "grantBy")
 
 
 def _parse_computers(value: Any) -> list[dict[str, Any]]:

@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 
 from agent_team_backend import device_signing
@@ -556,6 +556,36 @@ async def test_removing_a_computer_replaces_r_and_only_the_others_get_it(account
     assert keys.load().r == new.r and keys.load().k == new.k
     result = await service.publish(_small("from-b"), "pane · claude")
     assert result["delivery"] == "sent"
+
+
+async def test_a_removal_lists_the_computer_on_the_keyring_and_in_each_phone_grant(account: _Account) -> None:
+    await _published(account)
+    await _join(account, "computer-b")
+    await _join(account, "computer-c")
+    phone = _Phone("phone-stay")
+    await _add_phones(account, phone)
+    account.relay.mark_leaving_computer("computer-c")
+
+    assert (await rotation.request(leaving_computers=["computer-c"]))["status"] == "committed"
+
+    new = keys.load()
+    contents = crypto.open_keyring(new.r, account.relay.blobs["keyring"])
+    assert contents["removed"] == ["computer-c"]
+    grant = account.relay.grants["phone-stay"]
+    assert grant["removed"] == ["computer-c"] and phone.open_grant(grant) == new.k
+    message = crypto.key_grant_message("computer-a", "phone-stay", grant["reqId"], phone.entry()["xpub"],
+                                       grant["epk"], grant["ke"],
+                                       crypto.sha256hex(crypto.from_b64url(grant["nonce"])
+                                                        + crypto.from_b64url(grant["ct"])),
+                                       grant["accountSignPub"], ["computer-c"])
+    Ed25519PublicKey.from_public_bytes(crypto.from_b64url(keys.pairing_public_key())).verify(
+        crypto.from_b64url(grant["sig"]), message)
+
+    # A later rotation keeps the list; a phone leaving adds nothing to it.
+    account.relay.mark_leaving("phone-stay")
+    assert (await rotation.on_rotate_needed({"leaving": ["phone-stay"], "leavingComputers": []}))["status"] \
+        == "committed"
+    assert crypto.open_keyring(keys.load().r, account.relay.blobs["keyring"])["removed"] == ["computer-c"]
 
 
 async def test_a_root_grant_from_a_computer_not_on_the_list_is_not_taken(account: _Account) -> None:

@@ -404,8 +404,12 @@ def _commit_frame(*, relay: WidgetRelay, held: keys.AccountKeys, contents: dict[
     entries.append({"deviceId": me, "signingKey": my_signing, "xpub": my_xpub, "cert": my_cert})
     phones = [p for p in contents.get("phones") or []
               if isinstance(p, dict) and isinstance(p.get("phoneId"), str) and p["phoneId"] not in leaving_phones]
+    # The keyring's removed computers (protocol "Computers on the keyring"): those leaving now are added
+    # after the earlier ones; this computer is never on it.
+    prior = contents.get("removed") if isinstance(contents.get("removed"), list) else []
+    removed = [d for d in crypto.add_removed([d for d in prior if isinstance(d, str)], leaving_computers) if d != me]
     keyring = crypto.seal_keyring(r_new, pending.ke, {"K": crypto.b64url(pending.k), "computers": entries,
-                                                      "phones": phones})
+                                                      "phones": phones, "removed": removed})
     account_pub = crypto.ed25519_public(crypto.account_signing_key(r_new))
     grant_by = my_cert
     signer = device_signing.private_key()
@@ -414,7 +418,7 @@ def _commit_frame(*, relay: WidgetRelay, held: keys.AccountKeys, contents: dict[
         try:
             grant = crypto.key_grant(k=pending.k, ke=pending.ke, device_id=me, phone_id=p["phoneId"],
                                      req_id=f"rotate:{pending.ke}", xpub=p.get("xpub"),
-                                     account_sign_pub=account_pub, signer=signer)
+                                     account_sign_pub=account_pub, removed=removed, signer=signer)
         except (ValueError, TypeError):
             log.warning("agent widgets: a phone on the keyring has no usable exchange key; it asks for K again")
             continue
