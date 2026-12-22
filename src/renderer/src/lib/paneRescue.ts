@@ -18,7 +18,7 @@ import { paneProblems, remediesFor, type PaneCheckInput, type PaneProblem, type 
 
 export type RescueProblem = PaneProblem | 'update-prompt' | 'trust-folder' | 'hung-busy' | 'quota' | 'resume-menu'
 
-export type RescueRemedy = PaneRemedy | 'skip-update' | 'accept-trust'
+export type RescueRemedy = PaneRemedy | 'skip-update' | 'accept-trust' | 'answer-resume-menu'
 
 export interface RescueInput extends PaneCheckInput {
   /** False for a restore placeholder: no CLI behind it on purpose. */
@@ -30,8 +30,12 @@ export interface RescueInput extends PaneCheckInput {
   /** Out of quota and waiting for the reset (not a stale menu). */
   quotaOut: boolean
   /** Claude Code's resume-from-summary menu is up and waits for an answer
-   *  (screenShowsResumeMenu). Only the user picks an option. */
+   *  (screenShowsResumeMenu). */
   resumeMenu?: boolean
+  /** The option Navide presses on that menu (lib/resumeMenuAuto), or null
+   *  when it is the user's: they chose to be asked, or the menu is not one
+   *  Navide recognises. */
+  resumeMenuOption?: number | null
   /** lib/paneStuck: when a turn in flight went quiet, else null. */
   hungSince: number | null
   /** Work still runs under the pane — a command, a build, a dev server the
@@ -101,7 +105,8 @@ export function diagnosePane(input: RescueInput): RescueDiagnosis {
     if (input.quotaOut && !input.staleLimitMenu) problems.push('quota')
     if (input.resumeMenu) {
       problems.push('resume-menu')
-      needsUser.push('resume-menu')
+      if (input.resumeMenuOption != null) remedies.push('answer-resume-menu')
+      else needsUser.push('resume-menu')
     }
     // A turn quiet this long may be a long command that prints nothing (a
     // queued test run, a build, a release script): only an empty process

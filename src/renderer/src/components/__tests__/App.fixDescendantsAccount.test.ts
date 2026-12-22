@@ -36,7 +36,7 @@ describe('App pane context menu — Fix sub-panes to my account', () => {
     expect(appSource).toContain("mode: 'fix-children',")
     expect(appSource).toContain('parentFollows: !paneAccountFixed(parent),')
     expect(appSource).toContain(
-      'rebuildPaneViaResume(id, { profileId: target, suppressBusyToast: true, freshWhenNoTranscript: true })'
+      'rebuildPaneViaResume(id, { profileId: target, suppressBusyToast: true, freshWhenNoTranscript: true, autoOpen: true })'
     )
     // Fixed = off the follow set; restored when that pane's rebuild fails.
     expect(appSource).toContain('if (failure && wasFollowing) accountFollow.add(id)')

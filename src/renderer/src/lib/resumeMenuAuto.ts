@@ -17,6 +17,22 @@ export const RESUME_MENU_AUTO_SETTING_KEY = 'agentTeam.resumeMenuAuto'
 /** How long after an automatic open the menu is still that open's menu. */
 export const RESUME_MENU_AUTO_WINDOW_MS = 90_000
 
+/** Why Navide opened a pane on its own: a wake (a message, a schedule, a
+ *  chat) or a restart it made itself (an account switch, a failover, a
+ *  rescue), whose menu the user never asked for. */
+export type AutoOpenCause = 'wake' | 'restart'
+
+/** What "ask" means on a menu Navide's own restart put up: the user never
+ *  asked for that menu, so it takes Claude Code's recommended option, the
+ *  summary (user's decision, 12-22 09:31). A pane the user opens or rebuilds
+ *  is asked as before. */
+export const RESTART_RESUME_MENU_ON_ASK: ResumeMenuAuto = 'summary'
+
+/** The mode to answer with, for a pane opened for `cause`. */
+export function resumeMenuModeFor(cause: AutoOpenCause, setting: ResumeMenuAuto): ResumeMenuAuto {
+  return cause === 'restart' && setting === 'ask' ? RESTART_RESUME_MENU_ON_ASK : setting
+}
+
 export function normalizeResumeMenuAuto(value: unknown): ResumeMenuAuto {
   return value === 'summary' || value === 'full' ? value : 'ask'
 }

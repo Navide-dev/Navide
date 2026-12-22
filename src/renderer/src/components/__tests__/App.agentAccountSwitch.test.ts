@@ -277,7 +277,7 @@ describe('App.vue ui.accounts.switch: the user\'s switch without the questions',
     h.status.w1 = 'idle'
     await h.queue.tick()
     // Once idle it is never forced; onReplaced only learns the replacement.
-    expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', { suppressBusyToast: true, onReplaced: expect.any(Function) })
+    expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', { suppressBusyToast: true, onReplaced: expect.any(Function), autoOpen: true })
     expect(h.confirm).not.toHaveBeenCalled()
   })
 
@@ -292,7 +292,7 @@ describe('App.vue ui.accounts.switch: the user\'s switch without the questions',
     // An idle pane: for a vendor other than claude, forced, no scrollback carry
     // and no continue offer; onReplaced only learns the replacement's id (0.2.51).
     expect(idle.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', {
-      suppressBusyToast: true, forceWhenRunning: true, onReplaced: expect.any(Function),
+      suppressBusyToast: true, forceWhenRunning: true, onReplaced: expect.any(Function), autoOpen: true,
     })
   })
 })

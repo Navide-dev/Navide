@@ -381,7 +381,7 @@ import {
   type RestoreSessionTrigger,
   type WorkspaceRestoreSession,
 } from './lib/resumeBehavior'
-import { normalizeResumeMenuAuto, resumeMenuAutoOption, RESUME_MENU_AUTO_SETTING_KEY, RESUME_MENU_AUTO_WINDOW_MS } from './lib/resumeMenuAuto'
+import { normalizeResumeMenuAuto, resumeMenuAutoOption, resumeMenuModeFor, RESUME_MENU_AUTO_SETTING_KEY, RESUME_MENU_AUTO_WINDOW_MS, type AutoOpenCause } from './lib/resumeMenuAuto'
 import { RESTORE_ANSWER_EVENT, createRestoreAnswers, parseRestoreAnswer } from './lib/restoreScopeAnswers'
 import { registryBusy } from './lib/paneBusyReport'
 import {
@@ -8053,39 +8053,55 @@ function resumeTypingHeld(pane: ActivePane): boolean {
   return verdict.hold
 }
 
-/** Panes Navide opened on its own (a message, a schedule, a chat's wake), by
- *  when: Claude Code's resume menu right after is answered as the user chose
- *  (lib/resumeMenuAuto). A pane the user opens is never in it. */
-const autoOpenedAt = new Map<string, number>()
+/** Panes Navide opened on its own, by when and why: a wake (a message, a
+ *  schedule, a chat) or a restart it made itself (an account switch, a
+ *  failover). Claude Code's resume menu right after is answered as the user
+ *  chose (lib/resumeMenuAuto). A pane the user opens or rebuilds is never in it. */
+const autoOpenedAt = new Map<string, { at: number; cause: AutoOpenCause }>()
 
-function noteAutoOpened(paneId: string): void {
-  autoOpenedAt.set(paneId, Date.now())
+function noteAutoOpened(paneId: string, cause: AutoOpenCause = 'wake'): void {
+  autoOpenedAt.set(paneId, { at: Date.now(), cause })
+}
+
+/** The option Navide presses on the resume menu on `screen`, for a pane
+ *  opened for `cause`; null leaves it to the user (they chose to be asked, or
+ *  the menu is not one Navide recognises). */
+function resumeMenuAutoAnswer(cause: AutoOpenCause, screen: string) {
+  const mode = resumeMenuModeFor(cause, normalizeResumeMenuAuto(settingsGet<string | null>(RESUME_MENU_AUTO_SETTING_KEY, null)))
+  const options = parseMenuOptions(screen)
+  return { mode, options, option: resumeMenuAutoOption(mode, options) }
+}
+
+/** Press the answer on the resume menu through the same guarded path as a
+ *  chat's answer: a screen that changed since `screen` is not answered. */
+async function pressResumeMenu(paneId: string, screen: string, answer: ReturnType<typeof resumeMenuAutoAnswer>): Promise<boolean> {
+  if (answer.option === null) return false
+  try {
+    const r = await invokeCommand('ui.pane.sendKeys', {
+      paneId,
+      answer: { kind: 'question', option: answer.option },
+      expected: { prompt: awaitingPromptText(screen), options: answer.options },
+    })
+    pipelineLog(`[pane ${paneId.slice(0, 8)}] resume menu answered (${answer.mode}, option ${answer.option}): ${JSON.stringify(r)}`)
+    return (r as { ok?: boolean } | undefined)?.ok === true
+  } catch (e) {
+    pipelineLog(`[pane ${paneId.slice(0, 8)}] resume menu not answered: ${e instanceof Error ? e.message : String(e)}`)
+    return false
+  }
 }
 
 /** Answer the resume menu once, on a pane opened automatically within
  *  RESUME_MENU_AUTO_WINDOW_MS, unless the user chose to be asked. */
 function syncPaneResumeMenu(pane: ActivePane, screenKey: string, screen: string): void {
-  const at = autoOpenedAt.get(pane.id)
-  if (at === undefined) return
-  if (Date.now() - at > RESUME_MENU_AUTO_WINDOW_MS) {
+  const opened = autoOpenedAt.get(pane.id)
+  if (opened === undefined) return
+  if (Date.now() - opened.at > RESUME_MENU_AUTO_WINDOW_MS) {
     autoOpenedAt.delete(pane.id)
     return
   }
   if (screenKey !== 'claude' || !screenShowsResumeMenu(screen)) return
   autoOpenedAt.delete(pane.id) // one try: a menu still up afterwards is the user's
-  const mode = normalizeResumeMenuAuto(settingsGet<string | null>(RESUME_MENU_AUTO_SETTING_KEY, null))
-  const options = parseMenuOptions(screen)
-  const option = resumeMenuAutoOption(mode, options)
-  if (option === null) return
-  void invokeCommand('ui.pane.sendKeys', {
-    paneId: pane.id,
-    answer: { kind: 'question', option },
-    expected: { prompt: awaitingPromptText(screen), options },
-  }).then((r) => {
-    pipelineLog(`[pane ${pane.id.slice(0, 8)}] resume menu answered (${mode}, option ${option}): ${JSON.stringify(r)}`)
-  }).catch((e) => {
-    pipelineLog(`[pane ${pane.id.slice(0, 8)}] resume menu not answered: ${e instanceof Error ? e.message : String(e)}`)
-  })
+  void pressResumeMenu(pane.id, screen, resumeMenuAutoAnswer(opened.cause, screen))
 }
 
 /** Keep pane.accountMismatch in step with Claude Code's dialog on screen; a
@@ -8473,6 +8489,7 @@ async function remedyPane(paneId: string, remedy: PaneRemedy, onReplaced?: (newP
         suppressBusyToast: true,
         offerContinue: true,
         onReplaced,
+        autoOpen: true,
       })) === undefined
     case 'answer-dialog':
       return (await resolvePaneAccountMismatch(paneId)).ok
@@ -11564,7 +11581,7 @@ async function reconnectPaneMcpInPlace(paneId: string): Promise<{ sent: boolean;
  *  pane's new id. */
 async function resumePaneInPlace(
   paneId: string,
-  opts: { sessionId?: string; reason: string },
+  opts: { sessionId?: string; reason: string; autoOpen?: boolean },
 ): Promise<{ ok: boolean; paneId: string; reason?: string }> {
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) return { ok: false, paneId, reason: 'missing-pane' }
@@ -11584,6 +11601,7 @@ async function resumePaneInPlace(
     forceWhenRunning: true,
     sessionId: opts.sessionId,
     onReplaced: (id) => { newId = id },
+    autoOpen: opts.autoOpen,
   })
   if (failure || !newId) return { ok: false, paneId, reason: failure ?? 'spawn-failed' }
   return { ok: true, paneId: newId }
@@ -11637,6 +11655,10 @@ async function rebuildPaneViaResume(
     /** The pane is put in place of itself on purpose: its jobs follow it even
      *  onto another conversation (scheduler rebind_after_rebuild). */
     succession?: boolean
+    /** Navide restarts it on its own (an account switch, a failover, a
+     *  rescue), not the user: Claude Code's resume menu after it is answered
+     *  as agentTeam.resumeMenuAuto says (noteAutoOpened 'restart'). */
+    autoOpen?: boolean
   }
 ): Promise<RebuildFailure | undefined> {
   const pane = panes.value.find((p) => p.id === paneId)
@@ -11871,6 +11893,7 @@ async function rebuildPaneViaResume(
         if (snap.quotaGateIncidentId) revived.quotaGateIncidentId = snap.quotaGateIncidentId
         if (opts?.offerContinue) revived.resumeContinueAvailable = true
       }
+      if (opts?.autoOpen) noteAutoOpened(newId, 'restart')
       opts?.onReplaced?.(newId)
       // A fresh reopen pinned a NEW session; the records must follow it.
       const recordSessionId = fresh ? (revived?.pinnedSessionId ?? '') : sessionId
@@ -12147,6 +12170,8 @@ function paneRescueInput(pane: ActivePane, life: PaneLife, opts: { keep?: boolea
     trustPrompt: pane.realized ? paneTrustPrompt(pane) : 'none',
     quotaOut: pane.usageLimitAt != null,
     resumeMenu: screenKey === 'claude' && screenShowsResumeMenu(screen),
+    // A rescue meets the menu a restart left up: Navide's own doing.
+    resumeMenuOption: screenKey === 'claude' && screenShowsResumeMenu(screen) ? resumeMenuAutoAnswer('restart', screen).option : null,
     hungSince: pane.stuckSince ?? null,
     liveWork: life.liveWork,
     // "Keep" on a finished pane: bring it back like any other.
@@ -12229,7 +12254,7 @@ async function rescuePane(paneId: string, trigger: 'manual' | 'auto' | 'agent', 
         // On the pane's own session, same seat and name (G3). It ends a CLI
         // still running: reached only for one that ended or hung with nothing
         // left under it (diagnosePane holds a pane with work running).
-        const resumed = await resumePaneInPlace(current, { reason: `rescue (${trigger}): ${d.problems.join(', ')}` })
+        const resumed = await resumePaneInPlace(current, { reason: `rescue (${trigger}): ${d.problems.join(', ')}`, autoOpen: true })
         ok = resumed.ok
         if (resumed.ok) current = resumed.paneId
         else result.reason = resumed.reason
@@ -12239,6 +12264,10 @@ async function rescuePane(paneId: string, trigger: 'manual' | 'auto' | 'agent', 
         ok = (await paneClearUpdatePrompt(current)) !== 'blocked'
       } else if (remedy === 'accept-trust') {
         ok = (await answerWorkspaceTrust(current)).outcome === 'answered'
+      } else if (remedy === 'answer-resume-menu') {
+        // Read again: the screen the diagnosis saw may have moved on.
+        const screen = paneVisibleScreen(current)
+        ok = screenShowsResumeMenu(screen) && await pressResumeMenu(current, screen, resumeMenuAutoAnswer('restart', screen))
       } else if (remedy === 'pump') {
         messaging.pump()
       }
@@ -12585,6 +12614,7 @@ useApiKeyTakeover(backend, {
           offerContinue: true,
           freshWhenNoTranscript: true,
           preserveScrollback: true,
+          autoOpen: true,
         }),
     }),
   announce: (name, stayed) => {
@@ -12822,7 +12852,7 @@ async function restartAgentPanes(
           // Idle by now: nothing is cut off, and a pane busy again is
           // queued again rather than forced.
           running: () => false,
-          rebuild: trackSwitchRestart((id, { forceWhenRunning: _force, ...rest }) => rebuildPaneViaResume(id, rest)),
+          rebuild: trackSwitchRestart((id, { forceWhenRunning: _force, ...rest }) => rebuildPaneViaResume(id, { ...rest, autoOpen: true })),
           interrupted: () => {},
           ...limitDeps,
         })
@@ -12867,7 +12897,7 @@ async function restartAgentPanes(
         return await restartPaneForAccountSwitch(id, agentKey, {
           // A pane the limit stopped has no turn left to cut off.
           running: (paneId) => !limitDeps.atLimit(paneId) && countPanesBusyForRebuild([paneId]) > 0,
-          rebuild: trackSwitchRestart(rebuildPaneViaResume),
+          rebuild: trackSwitchRestart((id, o) => rebuildPaneViaResume(id, { ...o, autoOpen: true })),
           interrupted: (newPaneId, previousPaneId) => announceSwitchInterrupted(agentKey, newPaneId, previousPaneId),
           ...limitDeps,
         })
@@ -13026,7 +13056,7 @@ async function moveFollowPanes(
   const failures = await runFollowSwitchBatch(ids, {
     resolve: (id) => followPaneNow(id, sessions),
     isBusy: followPaneBusy,
-    rebuild: (id) => rebuildPaneViaResume(id, { profileId, suppressBusyToast: true }),
+    rebuild: (id) => rebuildPaneViaResume(id, { profileId, suppressBusyToast: true, autoOpen: true }),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   })
   for (const f of failures) {
@@ -13356,7 +13386,7 @@ async function fixDescendantsToAccount(paneId: string): Promise<void> {
     rebuild: async (id) => {
       const wasFollowing = accountFollow.has(id)
       accountFollow.remove(id)
-      const failure = await rebuildPaneViaResume(id, { profileId: target, suppressBusyToast: true, freshWhenNoTranscript: true })
+      const failure = await rebuildPaneViaResume(id, { profileId: target, suppressBusyToast: true, freshWhenNoTranscript: true, autoOpen: true })
       if (failure && wasFollowing) accountFollow.add(id)
       return failure
     },
@@ -14428,6 +14458,7 @@ async function quotaRestartPane(pane: PrepareEventPane, ev: QuotaCommitEvent): P
     preserveScrollback: true,
     quotaCommit: ev,
     quotaOriginalPaneId: pane.originalPaneId ?? pane.paneId,
+    autoOpen: true,
     onReplaced: (id) => {
       newPaneId = id
       carryLimitDismissal(oldLimitUntil, id)
@@ -17144,7 +17175,7 @@ async function moveAgentPaneAccount(
 ): Promise<string | undefined> {
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) return 'missing-pane'
-  const rebuild = { profileId, freshWhenNoTranscript: true, ...(opts?.unattended ? { suppressBusyToast: true } : {}) }
+  const rebuild = { profileId, freshWhenNoTranscript: true, ...(opts?.unattended ? { suppressBusyToast: true, autoOpen: true } : {}) }
   if (paneAccountFixed(pane)) return rebuildPaneViaResume(paneId, rebuild)
   accountFollow.remove(paneId)
   const failure = await rebuildPaneViaResume(paneId, rebuild)

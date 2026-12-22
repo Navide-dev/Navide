@@ -74,7 +74,7 @@ describe('follow switch wiring: off means unchanged', () => {
 describe('follow switch wiring: flag on', () => {
   it('rebuilds on the chosen account and never forces a pane mid-turn', () => {
     const body = functionBody('moveFollowPanes')
-    expect(body).toContain('rebuildPaneViaResume(id, { profileId, suppressBusyToast: true })')
+    expect(body).toContain('rebuildPaneViaResume(id, { profileId, suppressBusyToast: true, autoOpen: true })')
     expect(body).not.toContain('forceWhenRunning')
     expect(body).toContain("i18n.global.t('account-follow.done-partial'")
   })

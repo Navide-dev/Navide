@@ -24,7 +24,8 @@ describe('answering the resume menu of a pane opened automatically', () => {
   })
 
   it('never marks an open the user made', () => {
-    expect(appSource.match(/noteAutoOpened\(/g)).toHaveLength(3) // the definition and the two opens above
+    // The definition, the two opens above, and rebuildPaneViaResume's autoOpen.
+    expect(appSource.match(/noteAutoOpened\(/g)).toHaveLength(4)
   })
 
   it("does not mark a chat's Bring back now, which the user pressed (byUser)", () => {
@@ -42,10 +43,52 @@ describe('answering the resume menu of a pane opened automatically', () => {
     expect(sync).toContain('RESUME_MENU_AUTO_WINDOW_MS')
     expect(sync).toContain("screenKey !== 'claude' || !screenShowsResumeMenu(screen)")
     expect(sync).toContain('autoOpenedAt.delete(pane.id) // one try')
-    expect(sync).toContain('normalizeResumeMenuAuto(settingsGet<string | null>(RESUME_MENU_AUTO_SETTING_KEY, null))')
+    expect(sync).toContain('pressResumeMenu(pane.id, screen, resumeMenuAutoAnswer(opened.cause, screen))')
+    const answer = block('function resumeMenuAutoAnswer(', '\n}\n')
+    expect(answer).toContain('resumeMenuModeFor(cause, normalizeResumeMenuAuto(settingsGet<string | null>(RESUME_MENU_AUTO_SETTING_KEY, null)))')
     // Pressed through the same guarded path as a chat's answer: a changed screen is not answered.
-    expect(sync).toContain("invokeCommand('ui.pane.sendKeys'")
-    expect(sync).toContain('expected: { prompt: awaitingPromptText(screen), options }')
+    const press = block('async function pressResumeMenu(', '\n}\n')
+    expect(press).toContain('if (answer.option === null) return false')
+    expect(press).toContain("invokeCommand('ui.pane.sendKeys'")
+    expect(press).toContain('expected: { prompt: awaitingPromptText(screen), options: answer.options }')
+  })
+})
+
+// 12-22 09:20: two panes moved to another account stopped on the resume menu
+// and every rescue answered needs-user. A restart Navide makes on its own is
+// marked 'restart' (the user's decision, 12-22 09:31: "ask" takes the summary
+// there); one the user makes is not marked and is asked as before.
+describe('a restart Navide makes on its own', () => {
+  it('is marked once the replacement pane is in', () => {
+    const rebuild = block('async function rebuildPaneViaResume(', '\n}\n')
+    expect(rebuild).toContain("if (opts?.autoOpen) noteAutoOpened(newId, 'restart')")
+  })
+
+  it('covers account switches, moves, follows, failover and rescue', () => {
+    const marked = appSource.match(/autoOpen: (?:true|opts\.autoOpen)/g) ?? []
+    // Two CLI-wide switch restarts, the follow batch, the fix batch, a chat's or
+    // agent's unattended move, the quota reopen, the failover restart, the
+    // switch check's reopen, rescue's reopen, and resumePaneInPlace passing it on.
+    expect(marked).toHaveLength(10)
+    expect(appSource).toContain('rebuildPaneViaResume(id, { ...rest, autoOpen: true })')
+    expect(appSource).toContain('rebuildPaneViaResume(id, { ...o, autoOpen: true })')
+    expect(appSource).toContain("opts?.unattended ? { suppressBusyToast: true, autoOpen: true } : {}")
+    expect(block('async function rescuePane(', '\n}\n')).toContain('autoOpen: true })')
+  })
+
+  it('leaves the user\'s own rebuilds unmarked', () => {
+    expect(block('async function onBackendRestartPaneAction(', '\n}\n')).not.toContain('autoOpen')
+    expect(block('async function toggleAccountPin(', '\n}\n')).not.toContain('autoOpen')
+    expect(block('async function moveFixedAccountPane(', '\n}\n')).not.toContain('autoOpen')
+    expect(block('async function rebuildPanesViaResume(', '\n}\n')).not.toContain('autoOpen')
+  })
+
+  it('lets a rescue answer the menu as such a restart would', () => {
+    const input = block('function paneRescueInput(', '\n}\n')
+    expect(input).toContain("resumeMenuAutoAnswer('restart', screen).option")
+    const rescue = block('async function rescuePane(', '\n}\n')
+    expect(rescue).toContain("remedy === 'answer-resume-menu'")
+    expect(rescue).toContain("screenShowsResumeMenu(screen) && await pressResumeMenu(current, screen, resumeMenuAutoAnswer('restart', screen))")
   })
 })
 

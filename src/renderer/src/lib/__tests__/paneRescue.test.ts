@@ -138,11 +138,18 @@ describe('diagnosePane', () => {
 // manual one both answered needs-user with nothing done, and another pane had
 // to pick the option. A rescue must have a remedy for that menu of its own.
 describe('diagnosePane on the resume menu', () => {
-  it('has a remedy for it instead of leaving it to the user', () => {
-    const d = diagnosePane({ ...healthy, resumeMenu: true })
+  it('answers it when Navide knows the option to press', () => {
+    const d = diagnosePane({ ...healthy, resumeMenu: true, resumeMenuOption: 1 })
     expect(d.problems).toEqual(['resume-menu'])
-    expect(d.remedies).toContain('answer-resume-menu')
-    expect(d.needsUser).not.toContain('resume-menu')
+    expect(d.remedies).toEqual(['answer-resume-menu'])
+    expect(d.needsUser).toEqual([])
+  })
+
+  it('leaves a menu it does not recognise to the user', () => {
+    const d = diagnosePane({ ...healthy, resumeMenu: true, resumeMenuOption: null })
+    expect(d.problems).toEqual(['resume-menu'])
+    expect(d.remedies).toEqual([])
+    expect(d.needsUser).toEqual(['resume-menu'])
   })
 })
 

@@ -2,6 +2,12 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A Claude Code pane that Navide restarts on its own, such as after an account switch or when bringing a stopped pane back, no longer stops on the "Resume from summary" menu: it resumes from the summary, or as set in Settings → General → **When a pane is woken automatically**. Panes you open or rebuild yourself still ask.
+
 ## [0.2.59] — 2026-12-22
 
 ### Added
