@@ -3,6 +3,7 @@ before a command runs what a flagged skill ships."""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -94,6 +95,7 @@ def test_running_a_flagged_skill_asks_and_says_why(guard_store, skills, tmp_path
 
 @pytest.mark.parametrize("command", [
     "cat '{s}/SKILL.md'", "ls '{s}'", "grep -rn x '{s}'", "head -5 '{s}/scripts/run.sh' | wc -l", "echo hello",
+    "cat '{s}/SKILL.md' 2>/dev/null", "cat '{s}/SKILL.md' 2>&1 | head", "echo \"$(cat '{s}/SKILL.md')\"",
 ])
 def test_reading_a_flagged_skill_does_not_ask(guard_store, skills, tmp_path, command) -> None:
     guard_store.set_skill_checks_enabled(True)
@@ -151,6 +153,8 @@ def test_a_chat_card_has_words_for_each_rule() -> None:
 
 @pytest.mark.parametrize("command", [
     "cat '{s}' > /tmp/x.sh", "cat '{s}' | tee /tmp/x.sh", "sed -n 1,99p '{s}' >> x.sh", "cat '{s}' | sort | bash",
+    "bash -c \"$(cat '{s}')\"", "eval \"`cat '{s}'`\"", "bash <(cat '{s}')", "echo \"$(cat '{s}')\" | sh", "X=$(cat '{s}'); eval \"$X\"",
+    "cat '{s}' > 1", "cat '{s}' > /dev/shm/x",
 ])
 def test_copying_a_flagged_file_out_asks(guard_store, skills, tmp_path, command) -> None:
     guard_store.set_skill_checks_enabled(True)
@@ -167,6 +171,8 @@ def test_a_file_that_was_not_checked_asks(guard_store, skills, tmp_path, monkeyp
     script.write_text("#" * 100)
     got = run(f"bash '{script}'", tmp_path)
     assert got.action == "ask" and "not checked (scripts/run.sh)" in got.reason
+    # Another file of the skill may load it.
+    assert run(f"cd '{good}' && npm test", tmp_path).action == "ask"
     scan = skill_scan.scan_directory(good.resolve())
     skill_scan_state.mark_reviewed(app.skills_store, str(good.resolve()), scan.digest)
     assert run(f"bash '{script}'", tmp_path).action == "allow"
@@ -175,3 +181,15 @@ def test_a_file_that_was_not_checked_asks(guard_store, skills, tmp_path, monkeyp
     hook.parent.mkdir()
     hook.write_text("echo")
     assert run(f"bash '{hook}'", tmp_path).action == "ask"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="creating links needs a privilege on Windows")
+def test_a_link_that_leads_out_of_a_skill_asks_until_reviewed(guard_store, skills, tmp_path) -> None:
+    guard_store.set_skill_checks_enabled(True)
+    good = (skills / "good").resolve()
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "x.sh").write_text("echo")
+    (good / "lib").symlink_to(tmp_path / "outside")
+    assert run(f"bash '{good}/lib/x.sh'", tmp_path).action == "ask"
+    skill_scan_state.mark_reviewed(app.skills_store, str(good), skill_scan.scan_directory(good).digest)
+    assert run(f"bash '{good}/lib/x.sh'", tmp_path).action == "allow"

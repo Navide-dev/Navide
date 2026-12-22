@@ -114,33 +114,54 @@ def read_file(store: Any, real_path: str, relative: str) -> dict[str, Any]:
 
 def flagged(store: Any, paths: tuple[str, ...]) -> tuple[Path, str] | None:
     """The first listed skill that ``paths`` touch and the user should be asked
-    about, with the reason: it has a high finding, or the file touched was not
-    checked to the end, and in either case it is not marked as reviewed. A file
-    the digest does not cover is asked about even then."""
+    about, with the reason: it has a high finding or a file that was not checked
+    to the end, and in either case it is not marked as reviewed. A file the
+    digest does not cover is asked about even then."""
     if not paths:
         return None
     fold = os.path.normcase if os.name == "nt" else str.lower
-    real = [fold(os.path.realpath(p)) for p in paths]
+    # As the path resolves, and as it is written once its folder is resolved:
+    # a link in a skill leads out of it, and is still the skill's.
+    places = {place for p in paths for place in _places(p)}
     reviewed: dict[str, str] | None = None
     for folder in _folders(store):
-        prefix = fold(str(folder))
-        inside = [p for p in real if p == prefix or p.startswith(prefix + os.sep)]
+        prefix = str(folder)
+        inside = [p for p in places if fold(p) == fold(prefix) or fold(p).startswith(fold(prefix) + os.sep)]
         if not inside:
             continue
         scan = skill_scan.scan_directory(folder)
-        files = [p[len(prefix) + 1:].replace(os.sep, "/") for p in inside if os.path.isfile(p)]
-        checked, covered = ({fold(f).replace(os.sep, "/") for f in names} for names in (scan.checked, scan.covered))
-        unchecked = next((f for f in files if f not in checked), "")
-        if not scan.high and not unchecked:
+        covered = {fold(f) for f in scan.covered}
+        # Not in the digest, and not below a link that is.
+        unknown = next((
+            rel for p in inside if os.path.isfile(p)
+            if skill_scan.ignored(rel := p[len(prefix) + 1:].replace(os.sep, "/"))
+            or not any(fold(part) in covered for part in _ancestry(rel))
+        ), "")
+        if not scan.high and not scan.partial and not unknown:
             continue
         reviewed = _reviewed() if reviewed is None else reviewed
         if reviewed.get(str(folder)) == scan.digest:
-            unchecked = next((f for f in files if f not in covered), "")
-            if not unchecked:
+            if not unknown:
                 continue
         elif scan.high:
             first = next(f for f in scan.findings if f.level == skill_scan.HIGH)
             where = f"{first.path}:{first.line}" if first.line else first.path
             return folder, f"{skill_scan.SUMMARY[first.rule]} ({where})"
-        return folder, f"has a file that was not checked ({unchecked})"
+        name = unknown or min(scan.covered - scan.checked, default="")
+        return folder, "has a file that was not checked" + (f" ({name})" if name else "")
     return None
+
+
+def _places(path: str) -> list[str]:
+    out = [os.path.realpath(path)]
+    head, tail = os.path.abspath(path), ""
+    while (parent := os.path.dirname(head)) != head:
+        tail = os.path.join(os.path.basename(head), tail) if tail else os.path.basename(head)
+        head = parent
+        out.append(os.path.join(os.path.realpath(head), tail))
+    return out
+
+
+def _ancestry(relative: str) -> list[str]:
+    parts = relative.split("/")
+    return ["/".join(parts[:n]) for n in range(1, len(parts) + 1)]

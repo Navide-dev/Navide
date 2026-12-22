@@ -194,7 +194,6 @@ _DOWNLOAD_EXEC_RES = (
     re.compile(rf"\b(?:ba|z)?sh\b\s+(?:-c\s+)?[\"']?(?:<\(|\$\()\s*{_NET_FETCH}\b", _I),
 )
 _POWERSHELL_EXEC_RES = _DOWNLOAD_EXEC_RES[2:4]
-_HOST_LIKE_RE = re.compile(r"(?:[^\s@/=]+@)?(?:[\w-]+(?:\.[\w-]+)+|\[[0-9a-f:.]+\]|localhost)(?::\d+)?(?:[/?#].*)?", _I)
 _DECODE_EXEC_RES = (
     re.compile(r"\bbase64\b\s+(?:-d|-D|--decode)\b[^\n]{0,200}\|\s*(?:ba|z|da)?sh\b", _I),
     re.compile(r"\b(?:eval|exec|Function)\s*\(\s*(?:atob|Buffer\.from|base64\.|zlib\.|codecs\.|compile\s*\(\s*base64)", _I),
@@ -420,15 +419,29 @@ def sends_secret(command: str) -> str:
     """The request in a shell command that puts a secret variable into an
     address or a body for another machine; "" when there is none."""
     joined = command.replace("\\\n", " ")
-    for m in _SECRET_REQUEST_RE.finditer(joined):
-        if not _only_this_machine(joined[m.start():].split("\n", 1)[0]):
+    for start in re.finditer(r"\bcurl\b", joined, _I):
+        line = joined[start.start():start.start() + 4001].split("\n", 1)[0]
+        m = _SECRET_REQUEST_RE.match(line)
+        if m and not _only_this_machine(line):
             return m.group(0)
     return ""
 
 
+#: curl options that do not change where the request goes: alone, or with a value.
+_CURL_FLAGS = "sSfivkgGNI#046"
+_CURL_VALUES = "dFHXomwuAbce"
+_CURL_LONG_FLAGS = frozenset({
+    "silent", "show-error", "fail", "fail-with-body", "include", "verbose", "insecure", "get", "no-buffer", "head", "compressed",
+})
+_CURL_LONG_VALUES = frozenset({
+    "data", "data-raw", "data-binary", "data-urlencode", "data-ascii", "json", "form", "form-string", "header", "request",
+    "output", "max-time", "connect-timeout", "write-out", "user", "user-agent", "cookie", "cookie-jar", "retry",
+})
+
+
 def _only_this_machine(request: str) -> bool:
-    """Whether every address in one curl command is this computer. Anything
-    that cannot be told counts as elsewhere."""
+    """Whether one curl command can only reach this computer. Anything that
+    cannot be told, an unknown option included, counts as elsewhere."""
     if len(request) > 4000:
         return False
     lexer = shlex.shlex(request, posix=True, punctuation_chars=True)
@@ -436,17 +449,31 @@ def _only_this_machine(request: str) -> bool:
     lexer.commenters = ""
     hosts = []
     try:
+        next(lexer)
         for token in lexer:
-            if token[0] in ";|&":
-                break
-            if "://" in token:
-                hosts.append(token[re.search(r"[a-z]*://", token, _I).start():])
-            elif _HOST_LIKE_RE.fullmatch(token):
-                hosts.append(f"//{token}")
-            elif token.startswith(("$", "`")) and not re.match(rf"\$\{{?{_SECRET_NAME}", token, _I):
+            if token[:1] in ("", "("):
                 return False
+            if token[0] in ";|&)" and set(token) <= set(";|&)"):
+                break
+            if set(token) <= set("<>&|"):
+                next(lexer)  # the file or descriptor it goes to
+            elif token.startswith("--"):
+                name, _, value = token[2:].partition("=")
+                if name in _CURL_LONG_VALUES:
+                    if not value:
+                        next(lexer)
+                elif name not in _CURL_LONG_FLAGS:
+                    return False
+            elif token.startswith("-"):
+                rest = token[1:].lstrip(_CURL_FLAGS)
+                if rest and rest[0] not in _CURL_VALUES:
+                    return False
+                if len(rest) == 1:
+                    next(lexer)
+            elif token not in ("1", "2"):  # `2>file` arrives in two words
+                hosts.append(token if "://" in token else f"//{token}")
         return bool(hosts) and all(_loopback(url) for url in hosts)
-    except (ValueError, IndexError):
+    except (ValueError, StopIteration):
         return False
 
 

@@ -200,6 +200,8 @@ class _Ctx:
     # Collects the paths a command runs or works on (reading aside), for a
     # check that needs them (skill_checks); None: nobody asked.
     touched: list[str] | None = None
+    # Inside a substitution whose output goes to more than a reader.
+    output_used: bool = False
 
 
 # ---------------------------------------------------------------- paths
@@ -1033,6 +1035,9 @@ def _classify_script(text: str, ctx: _Ctx, acc: _Acc, depth: int = 0) -> None:
         acc.opaque("unbalanced-quotes", "command has unbalanced quotes")
         return
     sub_downloads = {i for i, (_, inner) in enumerate(subs) if _mentions_downloader(inner)}
+    outer_used = ctx.output_used
+    if ctx.touched is not None:
+        ctx.output_used = outer_used or any(not _only_reads(pipeline, ctx) for pipeline in pipelines)
     for kind, inner in subs:
         if kind == "arith":
             # `$((1<<2))` is arithmetic: only the substitutions inside it run.
@@ -1040,6 +1045,7 @@ def _classify_script(text: str, ctx: _Ctx, acc: _Acc, depth: int = 0) -> None:
                 _classify_script(nested, ctx, acc, depth + 1)
         else:
             _classify_script(inner, ctx, acc, depth + 1)
+    ctx.output_used = outer_used
     for pipeline in pipelines:
         _classify_pipeline(pipeline, ctx, acc, sub_downloads, depth)
 
@@ -1446,22 +1452,28 @@ _CWD_RUNNERS = INTERPRETERS | {"npm", "npx", "pnpm", "yarn", "bunx", "uv", "uvx"
 
 
 #: Commands that put what they are piped into a file, to be run from there.
+_DEVICE_RE = re.compile(r"/dev/(?:null|stdout|stderr|tty|fd/\d+)")
 _FILE_WRITERS = {"tee", "dd", "sponge", "install", "tee-object", "set-content", "add-content", "out-file"}
 
 
 def _writes_file(cmd: _Cmd, ctx: _Ctx) -> bool:
-    """Output redirected to a file; a device or another descriptor is none."""
-    return any(
-        ">" in op and not target.isdigit() and not (_resolve(target, ctx) or target).startswith("/dev/")
-        for op, target in cmd.redirects
-    )
+    """Output redirected to a file. (_split drops `2>&1` and the like.)"""
+    return any(">" in op and not _DEVICE_RE.fullmatch(_resolve(target, ctx) or target) for op, target in cmd.redirects)
+
+
+def _reads(argv: list[str]) -> bool:
+    word = os.path.basename(argv[0]).lower() if argv else ""
+    return word in _READERS or (word == "find" and not any(a.startswith("-exec") for a in argv))
+
+
+def _only_reads(pipeline: list[_Cmd], ctx: _Ctx) -> bool:
+    return all(_reads(c.argv) and not _writes_file(c, ctx) for c in pipeline)
 
 
 def _note_touched(pipeline: list[_Cmd], idx: int, argv: list[str], ctx: _Ctx) -> None:
     word = os.path.basename(argv[0])
-    reads = word.lower() in _READERS or (word == "find" and not any(a.startswith("-exec") for a in argv))
     later = [_command_word(c.argv) for c in pipeline[idx + 1:] if c.argv]
-    if reads and not any(w in INTERPRETERS or w in _FILE_WRITERS for w in later) \
+    if _reads(argv) and not ctx.output_used and not any(w in INTERPRETERS or w in _FILE_WRITERS for w in later) \
             and not any(_writes_file(c, ctx) for c in pipeline[idx:]):
         return
     words = [argv[0]] if "/" in argv[0] else []
