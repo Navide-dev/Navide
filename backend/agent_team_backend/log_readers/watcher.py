@@ -972,7 +972,13 @@ class LogWatcher:
             log.warning("parse %s (%s) failed: %s", path, reader.vendor, err)
             return False
         handled_workspaces: set[str] = set()
+        end = parsed.checkpoint.get("offset")
         for ev in parsed.events:
+            if ev.checkpoint.get("anchor") and ev.checkpoint.get("offset") != end:
+                # The readers put the whole pass's anchor on each event's cursor;
+                # it does not fit an earlier offset, and kept there it would read
+                # as a replaced file. None is better than a wrong one.
+                ev = replace(ev, checkpoint={**ev.checkpoint, "anchor": ""})
             try:
                 result = await self._sink(
                     replace(ev, replay_workspace=replay_workspace) if replay_workspace else ev

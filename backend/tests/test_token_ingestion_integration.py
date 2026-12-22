@@ -138,6 +138,85 @@ async def test_ingestion_restart_append_and_workspace_replay(
     restarted_store.flush()
 
 
+def _reboot(store: TokensStore) -> None:
+    """Every cursor as if taken while the disk had another device number."""
+    def moved(cursor: dict) -> dict:
+        dev, ino = cursor["identity"].split(":")
+        return {**cursor, "identity": f"{int(dev) + 1}:{ino}"}
+
+    for path, entry in store._files.items():
+        entry["global"] = moved(entry["global"])
+        entry["workspaces"] = {ws: moved(c) for ws, c in entry["workspaces"].items()}
+        store._dirty_checkpoints.update({(path, ""), *((path, ws) for ws in entry["workspaces"])})
+    store.flush()
+
+
+@pytest.mark.asyncio
+async def test_a_reboot_that_renumbers_the_disk_counts_nothing_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    workspace_path = tmp_path / "workspace"
+    workspace_path.mkdir()
+    workspace = str(workspace_path)
+    session = config / "projects" / encode_claude_cwd(workspace) / "session-1.jsonl"
+    # More calls than the recent-event window remembers.
+    monkeypatch.setattr("agent_team_backend.tokens_store.RECENT_EVENT_KEYS_LIMIT", 2)
+    for n in range(5):
+        _append(session, _usage_record(f"m{n}", f"r{n}", 100, 40))
+    reader = ClaudeLogReader()
+    attribution = Attribution([reader], workspaces_path=tmp_path / "known-workspaces.json")
+    attribution.register_workspace(workspace)
+
+    store = _store(tmp_path)
+    await _watcher(reader, attribution, store)._process_path(session)
+    _reboot(store)
+
+    after = _store(tmp_path)
+    watcher = _watcher(reader, attribution, after)
+    _append(session, _usage_record("m9", "r9", 1, 1))
+    await watcher._process_path(session)
+    expected = {"input": 501, "output": 201, "calls": 6}
+    assert after.snapshot(workspace)["global"]["all_time"] == expected
+    assert after.snapshot(workspace)["workspace"]["cumulative"]["totals"] == expected
+
+    # The workspace is read again from the top: its cursor names the disk by its
+    # new number, the global one still by the old. Global already has it all.
+    after.reset("workspace", workspace)
+    await watcher._process_path(session, workspace)
+    assert after.snapshot(workspace)["global"]["all_time"] == expected
+    assert after.snapshot(workspace)["workspace"]["cumulative"]["totals"] == expected
+
+
+@pytest.mark.asyncio
+async def test_a_cursor_left_at_an_event_reads_on_from_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workspace replay leaves the global cursor at the last usage record, not
+    at the end of the file; its fingerprint has to belong to that place."""
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    workspace_path = tmp_path / "workspace"
+    workspace_path.mkdir()
+    workspace = str(workspace_path)
+    session = config / "projects" / encode_claude_cwd(workspace) / "session-1.jsonl"
+    monkeypatch.setattr("agent_team_backend.tokens_store.RECENT_EVENT_KEYS_LIMIT", 2)
+    for n in range(5):
+        _append(session, _usage_record(f"m{n}", f"r{n}", 100, 40))
+    _append(session, {"type": "system", "subtype": "note"})
+    reader = ClaudeLogReader()
+    attribution = Attribution([reader], workspaces_path=tmp_path / "known-workspaces.json")
+    attribution.register_workspace(workspace)
+
+    store = _store(tmp_path)
+    watcher = _watcher(reader, attribution, store)
+    await watcher._process_path(session, workspace)
+    assert store.snapshot(workspace)["global"]["all_time"]["calls"] == 5
+    await watcher._process_path(session)
+    assert store.snapshot(workspace)["global"]["all_time"]["calls"] == 5
+
+
 # ── run-group attribution through the real handler + sink ────────────────────
 
 from agent_team_backend import app  # noqa: E402

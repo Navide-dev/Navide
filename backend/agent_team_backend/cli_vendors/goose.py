@@ -55,6 +55,7 @@ from ..log_readers.base import (
     IncrementalParseResult,
     LogReader,
     TokenUsage,
+    checkpoint_identity,
     image_entry,
     text_entry,
     tool_call_entry,
@@ -334,8 +335,18 @@ class GooseLogReader(LogReader):
             stat = path.stat()
         except OSError:
             return IncrementalParseResult([], dict(checkpoint))
-        identity = f"{stat.st_dev}:{stat.st_ino}"
-        replaced = bool(checkpoint.get("identity") and checkpoint.get("identity") != identity)
+        prior = str(checkpoint.get("identity") or "")
+        identity = checkpoint_identity(stat, prior)
+        current = f"{stat.st_dev}:{stat.st_ino}"
+        if identity != current:
+            # Same inode, another device number: the same store after a reboot,
+            # unless it ends below the rows already read.
+            top = self._query(path, "SELECT COALESCE(MAX(id), 0) FROM usage_ledger")
+            if top is None:
+                return IncrementalParseResult([], dict(checkpoint))
+            if int(top[0][0]) < _int(checkpoint.get("row_id")):
+                identity = current
+        replaced = bool(prior and prior != identity)
         last = 0 if replaced else _int(checkpoint.get("row_id"))
         events = self._usage_events(path, last)
         out: list[TokenUsage] = []

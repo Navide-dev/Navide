@@ -627,3 +627,15 @@ def test_namespace_derivation_and_slug_assembly_are_literal(
     )
     # The two files sit in ONE directory: their namespaces must still differ.
     assert history_namespace(legacy) != history_namespace(per_pane)
+
+
+def test_parse_incremental_reads_on_when_the_disk_gets_another_device_number(tmp_path: Path) -> None:
+    reader = AiderLogReader()
+    p = _history(tmp_path / "ws", _SECTION_1)
+    checkpoint = reader.parse_incremental(p, {}).checkpoint
+    dev, ino = checkpoint["identity"].split(":")
+    moved = {**checkpoint, "identity": f"{int(dev) + 1}:{ino}"}
+    assert reader.parse_incremental(p, moved).events == []
+    with p.open("a", encoding="utf-8") as fh:
+        fh.write(_SECTION_2)
+    assert [e.input_tokens for e in reader.parse_incremental(p, moved).events] == [12000]
