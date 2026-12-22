@@ -849,6 +849,8 @@
         "placeholder-files-commands": "Mensaje para la CLI: {'@'} para archivos, / para comandos, Intro envía, Shift+Enter añade una línea",
         "placeholder-commands": "Mensaje para la CLI: / para comandos, Intro envía, Shift+Enter añade una línea",
         "label": "Entrada para la CLI",
+        "send": "Enviar",
+        "send-title": "Enviar a la CLI",
         "closed": "La CLI de este panel ha terminado; no se puede escribir."
       },
       "prompt": {
@@ -14641,7 +14643,6 @@
   },
   "paneCliSwitch": {
     "menu": "Cambiar de CLI…",
-    "button": "Cambiar de CLI",
     "button-tooltip": "Pasar este pane a otro CLI",
     "title": "Cambiar de CLI · {name}",
     "current": "Ahora: {agent}",

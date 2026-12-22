@@ -395,6 +395,12 @@ function onOpenFileFailure(filepath: string): void {
   })
 }
 
+/** The pane's CLI by name, as the Switch CLI chip shows it. */
+const cliLabel = computed(() => {
+  const spec = agentProfileFor(props.agentKey)
+  return spec ? cliName(spec) : (props.agentKey ?? '')
+})
+
 function onUnofficialCli(): void {
   const spec = agentProfileFor(props.agentKey)
   const cli = spec ? cliName(spec) : (props.agentKey ?? '')
@@ -776,6 +782,7 @@ provide(paneInputKey, {
   continueAvailable: showContinueButton,
   continueResume: () => emit('continue-resume'),
   canSwitchCli: computed(() => !!props.switchCli),
+  cliLabel,
   switchCli: () => props.switchCli?.(),
 })
 
@@ -1697,8 +1704,9 @@ onMounted(() => {
         >📌</span>
         <ComposerChip
           v-if="switchCli"
-          :label="$t('paneCliSwitch.button')"
+          :label="cliLabel"
           :title="$t('paneCliSwitch.button-tooltip')"
+          :aria-label="$t('paneCliSwitch.title', { name: cliLabel })"
           interactive
           data-testid="pane-switch-cli"
           @click.stop="switchCli()"
@@ -1901,7 +1909,20 @@ onMounted(() => {
       :turns="richTurnList"
       :pane-id="paneId"
       @mousedown.left="emit('set-focus')"
-    />
+    >
+      <!-- The title bar's account badge again, first under the input box. -->
+      <template #meta-start>
+        <UsageBadge
+          v-if="agentKey && !agentView && !remote && !sshRemote"
+          :agent-key="agentKey"
+          :cli-profiles="cliProfiles"
+          :pane-id="paneId"
+          :pane-profile-id="profileId"
+          :pane-follow="accountFollow"
+          @toggle-pane-follow="emit('toggle-account-follow')"
+        />
+      </template>
+    </RichOutputView>
     <!-- Sibling of .xterm-host, never inside it (xterm owns that subtree). -->
     <AgentControlPanel
       v-if="agentView"

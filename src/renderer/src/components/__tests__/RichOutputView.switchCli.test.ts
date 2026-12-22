@@ -45,7 +45,7 @@ function view(canSwitchCli: boolean | undefined) {
     contextMenu: vi.fn(),
     openPath: vi.fn(),
     focusTerminal: vi.fn(),
-    ...(canSwitchCli === undefined ? {} : { canSwitchCli: ref(canSwitchCli), switchCli: vi.fn() }),
+    ...(canSwitchCli === undefined ? {} : { canSwitchCli: ref(canSwitchCli), cliLabel: ref('Claude Code'), switchCli: vi.fn() }),
   } satisfies PaneInputBridge
   wrapper = mount(RichOutputView, {
     props: { turns: [] },
@@ -61,7 +61,11 @@ describe('RichOutputView – Switch CLI chip', () => {
   it('shows beside the model chip for a pane that can switch', () => {
     const { w } = view(true)
     expect(chip(w).exists()).toBe(true)
-    expect(chip(w).text()).toContain('Switch CLI')
+    // The CLI the pane runs, as the model chip shows the model; the label and
+    // tooltip still say the button switches it.
+    expect(chip(w).find('.composer-chip-label').text()).toBe('Claude Code')
+    expect(chip(w).attributes('aria-label')).toBe('Switch CLI · Claude Code')
+    expect(chip(w).attributes('title')).toBe('Hand this pane over to another CLI')
     expect(chip(w).element.closest('.rich-meta')).not.toBeNull()
   })
 

@@ -76,12 +76,22 @@ describe('TerminalPane – Switch CLI chip', () => {
     wrapper = mountPane({ switchCli: vi.fn() })
     const chip = wrapper.find('[data-testid="pane-switch-cli"]')
     expect(chip.exists()).toBe(true)
-    expect(chip.text()).toContain('paneCliSwitch.button')
+    expect(chip.find('.composer-chip-label').text()).toBe('Claude Code')
+    expect(chip.attributes('aria-label')).toBe('paneCliSwitch.title')
+    expect(chip.attributes('title')).toBe('paneCliSwitch.button-tooltip')
     const order = wrapper.findAll('.header-main > *').map((e) => e.element)
     const badge = wrapper.find('usage-badge-stub').element
     const apiKey = wrapper.find('api-key-pane-chip-stub').element
     expect(order.indexOf(apiKey)).toBe(order.indexOf(badge) + 1)
     expect(order.indexOf(chip.element)).toBe(order.indexOf(apiKey) + 1)
+  })
+
+  it('names the CLI the pane runs, and follows a switch', async () => {
+    wrapper = mountPane({ switchCli: vi.fn(), agentKey: 'codex' })
+    const name = () => wrapper.find('[data-testid="pane-switch-cli"] .composer-chip-label').text()
+    expect(name()).toBe('Codex CLI')
+    await wrapper.setProps({ agentKey: 'claude' })
+    expect(name()).toBe('Claude Code')
   })
 
   it('still shows when there is no usage reading (the badge renders nothing)', () => {

@@ -849,6 +849,8 @@
         "placeholder-files-commands": "CLI へのメッセージ：{'@'} でファイル参照、/ でコマンド、Enter で送信、Shift+Enter で改行",
         "placeholder-commands": "CLI へのメッセージ：/ でコマンド、Enter で送信、Shift+Enter で改行",
         "label": "CLI への入力",
+        "send": "送信",
+        "send-title": "CLI に送信",
         "closed": "このペインの CLI は終了しているため、入力できません。"
       },
       "prompt": {
@@ -14641,7 +14643,6 @@
   },
   "paneCliSwitch": {
     "menu": "CLI を切り替え…",
-    "button": "CLI を切り替え",
     "button-tooltip": "このペインを別の CLI に引き継ぎます",
     "title": "CLI の切り替え · {name}",
     "current": "現在：{agent}",

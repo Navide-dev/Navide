@@ -849,6 +849,8 @@
         "placeholder-files-commands": "Message the CLI — {'@'} for files, / for commands, Enter sends, Shift+Enter adds a line",
         "placeholder-commands": "Message the CLI — / for commands, Enter sends, Shift+Enter adds a line",
         "label": "Input to the CLI",
+        "send": "Send",
+        "send-title": "Send to the CLI",
         "closed": "This pane's CLI has exited; there is nothing to type into."
       },
       "prompt": {
@@ -14641,7 +14643,6 @@
   },
   "paneCliSwitch": {
     "menu": "Switch CLI…",
-    "button": "Switch CLI",
     "button-tooltip": "Hand this pane over to another CLI",
     "title": "Switch CLI · {name}",
     "current": "Now: {agent}",

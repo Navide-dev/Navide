@@ -25,8 +25,8 @@ import ChannelLinkGuide from './ChannelLinkGuide.vue'
  * popover listing every chat the configured, connected bots know, grouped by
  * bot (one group per platform unless it runs several bots); picking one opens a confirmation step that asks what the chat
  * receives, and only Connect binds (or Settings → Channels opens when no
- * platform is configured). Bound: a chip naming the platform and bot, with ✕
- * to unbind. The chip never names the pane: `binding.title` is the pane's own
+ * platform is configured). Bound: a chip naming the bot, its platform, chat and
+ * mirror level in the tooltip, with ✕ to unbind. The chip never names the pane: `binding.title` is the pane's own
  * name (or its topic's), already on the header the chip sits in.
  *
  * With `groupChatId` the same picker and chip connect a group chat instead of a
@@ -375,7 +375,7 @@ function botName(platform: ChannelPlatform, account: string): string {
   return channelBotName(store?.accountState(platform, account || DEFAULT_ACCOUNT))
 }
 
-// The bot, else the chat, after the platform; the tooltip adds the chat and the level.
+// Every part the app knows of a link; the tooltip and the accessible name are the full form.
 function chipIdentity(mode: 'short' | 'full'): string {
   const b = binding.value
   if (!b) return ''
@@ -386,8 +386,19 @@ function chipIdentity(mode: 'short' | 'full'): string {
     extra: [t(`channels.pane.verbosity-${verbosity.value}`)],
   }, mode)
 }
-const chipLabel = computed(() => chipIdentity('short'))
 const chipTip = computed(() => chipIdentity('full'))
+/** On a pane header, the bot alone (else the chat, else the platform), so the
+ *  buttons on the header's right stay in its first row. A group chat's
+ *  settings have the room for the platform and the level. */
+const chipLabel = computed(() => {
+  const b = binding.value
+  if (!b || props.groupChatId) return chipIdentity('short')
+  return botName(b.platform, b.account) || chatTitle.value || channelPlatformLabel(t, b.platform)
+})
+const chipAria = computed(() => {
+  const what = t('channels.pane.verbosity-label')
+  return props.groupChatId ? what : `${what} · ${chipTip.value}`
+})
 
 const VERBOSITIES: ChannelVerbosity[] = ['replies', 'minimal', 'standard', 'full']
 // A group chat forwards members' messages, conclusions and summaries, not a pane's turns, so its levels say so.
@@ -491,14 +502,14 @@ function openSettings(): void {
         class="pch-chip-main"
         data-testid="channel-chip-menu"
         :aria-expanded="menuOpen"
-        :aria-label="t('channels.pane.verbosity-label')"
+        :aria-label="chipAria"
         @click.stop="toggleMenu"
         @mousedown.stop
         @dblclick.stop
       >
         <svg class="pch-icon pch-chip-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.6 3.4h10.8v7.2H7l-3 2.4v-2.4H2.6Z" /><path d="M5.4 6.2h5.2M5.4 8.2h3.2" /></svg>
         <span class="pch-chip-label" v-truncate data-testid="channel-chip-label">{{ chipLabel }}</span>
-        <span class="pch-chip-level" data-testid="channel-chip-level">{{ t(`channels.pane.verbosity-${verbosity}`) }}</span>
+        <span v-if="groupChatId" class="pch-chip-level" data-testid="channel-chip-level">{{ t(`channels.pane.verbosity-${verbosity}`) }}</span>
       </button>
       <button
         type="button"

@@ -849,6 +849,8 @@
         "placeholder-files-commands": "输入要给 CLI 的内容：{'@'} 引用文件，/ 指令，Enter 发送，Shift+Enter 换行",
         "placeholder-commands": "输入要给 CLI 的内容：/ 指令，Enter 发送，Shift+Enter 换行",
         "label": "给 CLI 的输入",
+        "send": "发送",
+        "send-title": "发送给 CLI",
         "closed": "这个窗格的 CLI 已结束，无法输入。"
       },
       "prompt": {
@@ -14641,7 +14643,6 @@
   },
   "paneCliSwitch": {
     "menu": "切换 CLI…",
-    "button": "切换 CLI",
     "button-tooltip": "换成其他 CLI 接手这个分格",
     "title": "切换 CLI · {name}",
     "current": "当前：{agent}",

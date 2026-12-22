@@ -146,6 +146,19 @@ function mirrorDelete(keys: string, at: number): void {
   else if (keys === '\x17') deleteLocal(at - cpLen(before.match(/\s*\S+\s*$/)?.[0] ?? before.match(/\s+$/)?.[0] ?? ''), at)
 }
 
+/** Enter, from the key or the Send button. */
+function submit(): void {
+  send('\r')
+  adopt('')
+}
+
+const canSend = computed(() => !!bridge && !closed.value && !!text.value.trim())
+function sendNow(): void {
+  if (!canSend.value) return
+  submit()
+  box.value?.focus()
+}
+
 function onKeydown(e: KeyboardEvent): void {
   if (!bridge || closed.value) return
   const el = box.value
@@ -164,8 +177,7 @@ function onKeydown(e: KeyboardEvent): void {
   switch (action.kind) {
     case 'submit':
       if (Date.now() - composeEndedAt < 50) return
-      send('\r')
-      adopt('')
+      submit()
       return
     case 'newline':
       takeSelection()
@@ -275,7 +287,7 @@ function drop(e: DragEvent): void {
   void stabilizeDroppedPaths(dropped).then((paths) => pasteText(paths.map(escapeDraggedPath).join(' ')))
 }
 
-defineExpose({ drop })
+defineExpose({ drop, canSend, sendNow })
 
 // Text that reaches the CLI's line from elsewhere while this view is open —
 // dictation types into the terminal — shows up here too.

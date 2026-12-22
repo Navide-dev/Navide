@@ -849,6 +849,8 @@
         "placeholder-files-commands": "Nachricht an die CLI – {'@'} für Dateien, / für Befehle, Enter sendet, Shift+Enter fügt eine Zeile ein",
         "placeholder-commands": "Nachricht an die CLI – / für Befehle, Enter sendet, Shift+Enter fügt eine Zeile ein",
         "label": "Eingabe für die CLI",
+        "send": "Senden",
+        "send-title": "An die CLI senden",
         "closed": "Die CLI dieses Bereichs wurde beendet; Eingaben sind nicht möglich."
       },
       "prompt": {
@@ -14641,7 +14643,6 @@
   },
   "paneCliSwitch": {
     "menu": "CLI wechseln…",
-    "button": "CLI wechseln",
     "button-tooltip": "Diesen Bereich an ein anderes CLI übergeben",
     "title": "CLI wechseln · {name}",
     "current": "Aktuell: {agent}",
