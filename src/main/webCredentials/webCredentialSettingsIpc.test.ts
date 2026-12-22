@@ -38,6 +38,8 @@ class FakeSecrets implements SecretItemStore {
 }
 
 let dir: string
+// The Settings window that sent the request; every confirmation opens over it.
+const SENDER = { sender: { id: 7 } } as unknown as IpcMainInvokeEvent
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'web-cred-settings-')) })
 afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 
@@ -62,7 +64,7 @@ function setup(opts: {
   const lowering = opts.lowering ?? true
   const proveRiskLowering = vi.fn(typeof lowering === 'function' ? lowering : async () => lowering)
   const proveAdd = vi.fn(async () => (typeof present === 'function' ? present() : present))
-  const proveEdit = vi.fn(async (_origin: string) => (typeof present === 'function' ? present() : present))
+  const proveEdit = vi.fn(async (_event: IpcMainInvokeEvent, _origin: string) => (typeof present === 'function' ? present() : present))
   const submit = opts.submit === undefined ? null : opts.submit
   const prompt = vi.fn((_event: IpcMainInvokeEvent, _request: unknown) => ({
     done: typeof submit === 'function' ? submit() : Promise.resolve(submit),
@@ -73,7 +75,7 @@ function setup(opts: {
     { handle: (channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>) => void handlers.set(channel, fn) } as unknown as Pick<IpcMain, 'handle'>,
     { store, isAppWindow: () => opts.app ?? true, provePresence, proveRiskLowering, proveAdd, proveEdit, prompt, log },
   )
-  const invoke = (channel: string, ...args: unknown[]) => Promise.resolve(handlers.get(channel)!({} as IpcMainInvokeEvent, ...args))
+  const invoke = (channel: string, ...args: unknown[]) => Promise.resolve(handlers.get(channel)!(SENDER, ...args))
   return { store, secrets, provePresence, proveRiskLowering, proveAdd, proveEdit, prompt, log, invoke, setAvailable: (value: boolean) => { available = value } }
 }
 
@@ -105,7 +107,7 @@ describe('Settings › Saved sign-ins IPC', () => {
     const { store, secrets, invoke, provePresence } = setup()
     const saved = await store.save('https://example.com', { username: 'alice', password: fakePassword() })
     expect(await invoke('web-credentials:remove', saved.handle)).toEqual({ ok: true })
-    expect(provePresence).toHaveBeenCalledWith('https://example.com')
+    expect(provePresence).toHaveBeenCalledWith(SENDER, 'https://example.com')
     expect(secrets.items.has(`${WEB_CREDENTIAL_SERVICE}/${saved.handle}`)).toBe(false)
     expect(store.list()).toEqual([])
   })
@@ -176,7 +178,7 @@ describe('Settings › Saved sign-ins risk level IPC', () => {
     const { store, invoke, proveRiskLowering } = setup()
     const saved = await store.save('https://example.com', { username: 'alice', password: fakePassword() }, 'high')
     expect(await invoke('web-credentials:set-risk', saved.handle, 'normal')).toEqual({ ok: true })
-    expect(proveRiskLowering).toHaveBeenCalledWith('https://example.com')
+    expect(proveRiskLowering).toHaveBeenCalledWith(SENDER, 'https://example.com')
     expect(store.record(saved.handle)?.risk).toBe('normal')
   })
 
@@ -236,7 +238,7 @@ describe('Settings › Saved sign-ins add and edit IPC', () => {
     const typed = submission({ risk: 'high' })
     const { store, secrets, invoke, proveAdd, prompt } = setup({ submit: typed })
     const resp = await invoke('web-credentials:add') as { ok: true; item: Record<string, unknown> }
-    expect(proveAdd).toHaveBeenCalledTimes(1)
+    expect(proveAdd).toHaveBeenCalledWith(SENDER)
     expect(prompt).toHaveBeenCalledWith(expect.anything(), { mode: 'add' })
     expect(resp).toEqual({ ok: true, item: { handle: expect.any(String), origin: 'https://example.com', username: 'a•••@example.com', risk: 'high', savedAt: '2026-12-15T12:00:00.000Z' } })
     expect(JSON.stringify(resp)).not.toContain(typed.password)
@@ -277,7 +279,7 @@ describe('Settings › Saved sign-ins add and edit IPC', () => {
     const { store, invoke, proveEdit, prompt } = setup({ submit: async () => typed })
     const saved = await store.save('https://example.com', { username: 'alice@example.com', password: fakePassword() })
     const resp = await invoke('web-credentials:edit', saved.handle)
-    expect(proveEdit).toHaveBeenCalledWith('https://example.com')
+    expect(proveEdit).toHaveBeenCalledWith(SENDER, 'https://example.com')
     expect(prompt).toHaveBeenCalledWith(expect.anything(), { mode: 'edit', origin: 'https://example.com', username: 'a•••@example.com', risk: 'normal' })
     expect(resp).toEqual({ ok: true, item: { handle: saved.handle, origin: 'https://example.com', username: 'a•••@example.com', risk: 'high', savedAt: '2026-12-15T12:00:00.000Z' } })
     expect(JSON.stringify(resp)).not.toContain(next)
