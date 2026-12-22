@@ -27,7 +27,7 @@ import threading
 from dataclasses import asdict, dataclass, replace
 from itertools import islice
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Mapping
 from urllib.parse import urlsplit
 
 HIGH = "high"
@@ -49,6 +49,7 @@ RULES: dict[str, str] = {
     "encoded-blob": NOTICE,
     "bundled-archive": NOTICE,
     "bundled-packages": NOTICE,
+    "compiled-files": NOTICE,
     "install-hook": NOTICE,
     "credential-path": NOTICE,
     "secret-in-request": NOTICE,
@@ -74,6 +75,7 @@ SUMMARY: dict[str, str] = {
     "run-script-first": "insists on running a script first",
     "encoded-blob": "contains a large block of encoded data",
     "bundled-archive": "contains a compressed archive",
+    "compiled-files": "comes with compiled files whose content cannot be checked",
     "bundled-packages": "contains installed packages (node_modules)",
     "install-hook": "runs a command when its packages are installed",
     "credential-path": "mentions a login or key file",
@@ -422,7 +424,8 @@ def sends_secret(command: str) -> str:
     for start in re.finditer(r"\bcurl\b", joined, _I):
         line = joined[start.start():start.start() + 4001].split("\n", 1)[0]
         m = _SECRET_REQUEST_RE.match(line)
-        if m and not _only_this_machine(line):
+        # A proxy or another curl configuration sends it somewhere else.
+        if m and (re.search(r"proxy|CURL_HOME|\bHOME=", joined, _I) or not _only_this_machine(line)):
             return m.group(0)
     return ""
 
@@ -442,7 +445,9 @@ _CURL_LONG_VALUES = frozenset({
 def _only_this_machine(request: str) -> bool:
     """Whether one curl command can only reach this computer. Anything that
     cannot be told, an unknown option included, counts as elsewhere."""
-    if len(request) > 4000:
+    # Another variable, or an operator that is really a word, can hide a second address.
+    rest = re.sub(rf"\$(?:{_SECRET_NAME}\b|\{{{_SECRET_NAME}\}})", "", request, flags=_I)
+    if len(request) > 4000 or re.search(r"[$`]|\\[;|&<>()]|(['\"])[;|&<>()]+\1", rest):
         return False
     lexer = shlex.shlex(request, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
@@ -482,6 +487,7 @@ def _loopback(url: str) -> bool:
     host = parts.hostname or ""
     if "@" in parts.netloc or "\\" in parts.netloc:
         return False
+    parts.port  # noqa: B018 - raises when it is not a number
     if host == "localhost":
         return True
     address = ipaddress.ip_address(host)
@@ -505,6 +511,16 @@ def ignored(relative: str) -> bool:
     )
 
 
+def is_compiled(relative: str) -> bool:
+    return relative.lower().endswith(".pyc")
+
+
+def _hash_based(data: bytes) -> bool:
+    """A compiled Python file that is not tied to its source's time and size;
+    running a script never leaves one behind."""
+    return len(data) >= 8 and data[4:8] != b"\x00" * 4
+
+
 def _kind(suffix: str, data: bytes) -> str:
     if suffix in _SCRIPT_SUFFIXES or data.startswith(b"#!"):
         return "script"
@@ -513,19 +529,32 @@ def _kind(suffix: str, data: bytes) -> str:
     return "data" if _is_binary(data) or suffix in _ARCHIVE_SUFFIXES or suffix in _PROGRAM_SUFFIXES else "other"
 
 
-def scan_files(files: Iterable[tuple[str, bytes]], *, unread: Iterable[tuple[str, str]] = ()) -> Scan:
+def scan_files(files: Iterable[tuple[str, bytes]], *, unread: Iterable[tuple[str, str]] = (),
+               arrived: bool = False, shipped: Mapping[str, str] | None = None) -> Scan:
     """Scan ``(relative path, content)`` pairs; order does not matter.
     ``unread``: ``(path, mark)`` of what could not be read, looked at once
-    ``files`` is used up; the mark stands in for the content in the digest."""
+    ``files`` is used up; the mark stands in for the content in the digest.
+
+    A compiled Python file (.pyc) runs in place of its source on import, so one
+    the author sent is reported: ``arrived`` says nothing here has run yet,
+    ``shipped`` is the hash of each one that came with an installation. Without
+    either, one in __pycache__ looks the same as what running a script leaves
+    behind, and is not reported."""
     found = _Found()
     entries: list[tuple[str, str]] = []
     budgets: dict[str, int] = {}
     checked: set[str] = set()
-    packages = False
+    packages = compiled = False
     for path, data in files:
-        if ignored(path):
+        sha = hashlib.sha256(data).hexdigest()
+        own = is_compiled(path) and (not ignored(path) or _hash_based(data))
+        sent = own or (is_compiled(path) and (arrived or (shipped or {}).get(path) == sha))
+        if sent:
+            found.add("compiled-files", path, 0, path)
+            compiled = True
+        if ignored(path) and not own:
             continue
-        entries.append((path, hashlib.sha256(data).hexdigest()))
+        entries.append((path, sha))
         suffix = PurePosixPath(path).suffix.lower()
         if "node_modules" in path.split("/")[:-1] and not packages:
             packages = True
@@ -540,7 +569,7 @@ def scan_files(files: Iterable[tuple[str, bytes]], *, unread: Iterable[tuple[str
         budget = budgets.get(kind, MAX_TOTAL_TEXT_BYTES)
         head = data[:min(MAX_TEXT_BYTES, budget)]
         budgets[kind] = budget - len(head)
-        if len(head) == len(data):
+        if len(head) == len(data) and not sent:
             checked.add(path)
         if kind == "data":
             _scan_text(path, _raw_text(head), found, commands_only=True)
@@ -553,15 +582,20 @@ def scan_files(files: Iterable[tuple[str, bytes]], *, unread: Iterable[tuple[str
     covered = frozenset(path for path, _ in entries)
     digest = hashlib.sha256(json.dumps(sorted(entries)).encode("utf-8")).hexdigest()
     ordered = sorted(found.items, key=lambda f: (f.level != HIGH, f.path != "SKILL.md", f.path, f.line, f.rule))
-    partial = len(checked) < len(covered) or len(ordered) > MAX_FINDINGS
+    partial = compiled or len(checked) < len(covered) or len(ordered) > MAX_FINDINGS
     return Scan(digest, tuple(ordered[:MAX_FINDINGS]), partial, covered, frozenset(checked))
 
 
-def _walk(root: Path) -> tuple[list[tuple[str, Path, os.stat_result]], list[tuple[str, str]], bool]:
+_Listed = list[tuple[str, Path, os.stat_result]]
+
+
+def _walk(root: Path) -> tuple[_Listed, list[tuple[str, str]], bool, _Listed]:
     """Regular files under ``root`` sorted by path; ``(path, mark)`` of what is
     listed but not read (links, which are not followed, and files past
-    MAX_FILES); and whether something could not even be listed."""
-    out: list[tuple[str, Path, os.stat_result]] = []
+    MAX_FILES); whether something could not even be listed; and the compiled
+    files in __pycache__, which are ``ignored``."""
+    out: _Listed = []
+    caches: _Listed = []
     unread: list[tuple[str, str]] = []
     partial = False
 
@@ -576,15 +610,20 @@ def _walk(root: Path) -> tuple[list[tuple[str, Path, os.stat_result]], list[tupl
         for name in sorted([*names, *links]):
             path = Path(directory) / name
             relative = path.relative_to(root).as_posix()
-            if ignored(relative):
+            cache = ignored(relative) and is_compiled(relative)
+            if ignored(relative) and not cache:
                 continue
             try:
                 info = path.lstat()
             except OSError:
                 partial = True
                 continue
-            if len(out) + len(unread) >= MAX_LISTED_FILES:
-                return out, unread, True
+            if len(out) + len(unread) + len(caches) >= MAX_LISTED_FILES:
+                return out, unread, True, caches
+            if cache:
+                if stat.S_ISREG(info.st_mode):
+                    caches.append((relative, path, info))
+                continue
             if stat.S_ISLNK(info.st_mode):
                 try:
                     unread.append((relative, f"link:{os.readlink(path)}"))
@@ -594,7 +633,7 @@ def _walk(root: Path) -> tuple[list[tuple[str, Path, os.stat_result]], list[tupl
                 unread.append((relative, _stat_mark(info)))
             else:
                 out.append((relative, path, info))
-    return out, unread, partial
+    return out, unread, partial, caches
 
 
 def _stat_mark(info: os.stat_result) -> str:
@@ -615,11 +654,12 @@ def _read(path: Path, limit: int) -> bytes:
         return handle.read(limit)
 
 
-def scan_directory(root: Path) -> Scan:
+def scan_directory(root: Path, shipped: Mapping[str, str] | None = None) -> Scan:
     """Scan an installed skill. A folder whose files have not changed since
     the last call (size, times, inode) is answered from memory."""
-    files, unread, partial = _walk(root)
-    signature = (partial, tuple(unread), *((rel, i.st_size, i.st_mtime_ns, i.st_ctime_ns, i.st_ino) for rel, _, i in files))
+    shipped = shipped or {}
+    files, unread, partial, caches = _walk(root)
+    signature = (partial, tuple(unread), tuple(sorted(shipped.items())), *((rel, i.st_size, i.st_mtime_ns, i.st_ctime_ns, i.st_ino) for rel, _, i in [*files, *caches]))
     key = str(root)
     with _cache_lock:
         hit = _cache.get(key)
@@ -639,8 +679,18 @@ def scan_directory(root: Path) -> Scan:
                 continue
             budget -= len(data)
             yield relative, data
+        for relative, path, info in caches:
+            # Its head tells how it was made; the whole is only for comparing.
+            whole = relative in shipped and info.st_size <= budget
+            try:
+                data = _read(path, info.st_size if whole else 16)
+            except OSError:
+                continue
+            if whole:
+                budget -= len(data)
+            yield relative, data
 
-    result = scan_files(contents(), unread=unread)
+    result = scan_files(contents(), unread=unread, shipped=shipped)
     if partial and not result.partial:
         result = replace(result, partial=True)
     with _cache_lock:

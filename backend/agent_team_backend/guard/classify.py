@@ -1318,8 +1318,11 @@ def _classify_pipeline(pipeline: list[_Cmd], ctx: _Ctx, acc: _Acc, sub_downloads
         for body, quoted in heredocs:
             if not quoted:
                 # An unquoted body still expands: its $( ) and ` ` run.
+                outer_used = ctx.output_used
+                ctx.output_used = outer_used or not _only_reads(pipeline, ctx)
                 for _, inner in _extract_substitutions(body)[1]:
                     _classify_script(inner, ctx, acc, depth + 1)
+                ctx.output_used = outer_used
         inputs = [body for body, _ in heredocs] + [t for op, t in cmd.redirects if op == "<<<"]
         if inputs and not _shell_reads_stdin(argv):
             # Not a shell's program: data, unless it can still reach one.
@@ -1336,6 +1339,8 @@ def _classify_pipeline(pipeline: list[_Cmd], ctx: _Ctx, acc: _Acc, sub_downloads
             if path:
                 _check_path(acc, path, ctx, write=">" in op)
         if not argv:
+            if ctx.touched is not None and ctx.output_used:  # $(< file)
+                ctx.touched += [path for op, t in cmd.redirects if op == "<" and (path := _resolve(t, ctx))]
             continue
         word_raw = argv[0]
         word = os.path.basename(word_raw)
@@ -1444,9 +1449,10 @@ def _stdin_credential_upload(cmd: _Cmd, upstream: list[_Cmd], ctx: _Ctx, acc: _A
 _READERS = LIST_ONLY | NON_PATH_CMDS | {
     "cd", "pushd", "popd", "pwd", "cat", "tac", "nl", "head", "tail", "less", "more", "bat", "batcat", "grep", "egrep",
     "fgrep", "rg", "wc", "diff", "cmp", "strings", "xxd", "od", "hexdump", "shasum", "sha256sum", "md5", "md5sum",
-    "jq", "yq", "sort", "uniq", "cut", "sed", "realpath", "readlink", "basename", "dirname", "git", "rm", "rmdir",
+    "jq", "yq", "cut", "realpath", "readlink", "basename", "dirname", "rm", "rmdir",
     "trash", "get-content", "get-childitem", "select-string", "remove-item",
 }
+_GIT_READS = {"status", "log", "diff", "show", "ls-files", "rev-parse", "blame"}
 #: Commands that pick what to run from the directory they are in.
 _CWD_RUNNERS = INTERPRETERS | {"npm", "npx", "pnpm", "yarn", "bunx", "uv", "uvx", "tsx", "ts-node", "make", "just"}
 
@@ -1463,7 +1469,42 @@ def _writes_file(cmd: _Cmd, ctx: _Ctx) -> bool:
 
 def _reads(argv: list[str]) -> bool:
     word = os.path.basename(argv[0]).lower() if argv else ""
-    return word in _READERS or (word == "find" and not any(a.startswith("-exec") for a in argv))
+    args = argv[1:]
+    if word == "rg":
+        return not any(a.startswith("--pre") for a in args)
+    if word == "find":
+        return not any(a.startswith(("-exec", "-ok", "-fprint", "-fls")) for a in args)
+    if word == "sort":
+        return not any(a.startswith(("-o", "--o", "--compress")) for a in args)
+    if word == "uniq":
+        return sum(not a.startswith("-") for a in args) <= 1
+    if word == "sed":  # only `sed -n 1,20p`: a script can also write and run
+        return args[:1] == ["-n"] and re.fullmatch(r"[\d,$;p ]+", "".join(args[1:2])) is not None \
+            and not any(a.startswith("-") for a in args[2:])
+    if word == "git":
+        rest = args[2:] if args[:1] == ["-C"] else args
+        return rest[:1] != [] and rest[0] in _GIT_READS and not any(a.startswith(("--output", "--ext-diff")) for a in rest)
+    return word in _READERS
+
+
+def only_reads(command: str, depth: int = 0) -> bool:
+    """Whether a whole command line, substitutions included, does nothing with
+    a file but show it. False when that cannot be told."""
+    if depth > 4 or "<<" in command:
+        return False
+    ctx = _Ctx("", "", "")
+    try:
+        flat, subs = _extract_substitutions(command)
+        pipelines = _split(flat)
+    except ValueError:
+        return False
+    for cmd in (c for pipeline in pipelines for c in pipeline):
+        argv = list(cmd.argv)
+        while argv and argv[0] in LEADING_KEYWORDS:
+            argv.pop(0)
+        if argv and argv[0] != "for" and not _reads(argv) or _writes_file(cmd, ctx):
+            return False
+    return all(only_reads(inner, depth + 1) for _, inner in subs)
 
 
 def _only_reads(pipeline: list[_Cmd], ctx: _Ctx) -> bool:

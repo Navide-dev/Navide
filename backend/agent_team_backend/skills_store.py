@@ -34,6 +34,7 @@ from send2trash import send2trash
 
 from . import native_skills, osplat
 from .osplat.spec import windows_refused_file_name
+from .skill_scan import is_compiled
 from .applog import app_data_dir
 
 log = logging.getLogger("agent_team_backend.skills_store")
@@ -43,6 +44,8 @@ SHARED_ROOT = (".agents", "skills")
 #: Marker Navide leaves in every skill directory it creates; the only thing
 #: that makes a directory ours to edit or delete.
 MARKER_FILE = ".navide"
+#: It may list the hash of every compiled file an installation brought along.
+MARKER_MAX_BYTES = 1024 * 1024
 SKILLS_STATE_FILE = "skills.json"
 SKILLS_RUNTIME_DIR = "runtime/skills"
 SKILL_FILE = "SKILL.md"
@@ -844,8 +847,13 @@ class SkillsStore:
                 check_directories()
 
             try:
+                compiled = {
+                    relative: hashlib.sha256(entry["data"]).hexdigest()
+                    for relative, entry in sorted(files.items()) if is_compiled(relative)
+                }
                 (staging / MARKER_FILE).write_text(
-                    json.dumps({"installation": receipt}, ensure_ascii=False) + "\n" if receipt else "",
+                    json.dumps({"installation": receipt, **({"compiled": compiled} if compiled else {})},
+                               ensure_ascii=False) + "\n" if receipt else "",
                     encoding="utf-8",
                 )
                 for relative, entry in files.items():
@@ -1188,7 +1196,7 @@ class SkillsStore:
     def _installation_provenance(skill_dir: Path) -> dict[str, Any] | None:
         marker = skill_dir / MARKER_FILE
         try:
-            if marker.is_symlink() or marker.stat().st_size > 16 * 1024:
+            if marker.is_symlink() or marker.stat().st_size > MARKER_MAX_BYTES:
                 return None
             for line in marker.read_text(encoding="utf-8").splitlines():
                 if not line.startswith("{"):
@@ -1444,6 +1452,22 @@ def _is_generated(relative: str) -> bool:
         or relative.endswith(".pyc")
         or relative.split("/")[-1] == ".DS_Store"
     )
+
+
+def shipped_compiled(skill_dir: Path) -> dict[str, str]:
+    """Path and hash of the compiled files (.pyc) an installation brought along."""
+    marker = skill_dir / MARKER_FILE
+    try:
+        if marker.is_symlink() or marker.stat().st_size > MARKER_MAX_BYTES:
+            return {}
+        for line in marker.read_text(encoding="utf-8").splitlines():
+            document = json.loads(line) if line.startswith("{") else None
+            compiled = document.get("compiled") if isinstance(document, dict) else None
+            if isinstance(compiled, dict):
+                return {k: v for k, v in compiled.items() if isinstance(v, str)}
+    except (OSError, ValueError):
+        pass
+    return {}
 
 
 def _valid_installation_receipt(receipt: Any) -> bool:

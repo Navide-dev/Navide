@@ -187,6 +187,21 @@ describe('SkillsPane', () => {
       expect(wrapper!.find('[data-testid="skill-scan-guard"]').exists()).toBe(false)
     })
 
+    it('counts compiled files in one line and lists them on request', async () => {
+      await pane({
+        high: 0, partial: true,
+        findings: ['b.pyc', 'c.pyc'].map((path) => ({ rule: 'compiled-files', level: 'notice', path, line: 0, excerpt: path })),
+      })
+      expect(wrapper!.get('[data-testid="skill-scan-badge"]').text()).toBe('Take a look')
+      await openCard(wrapper!, 'review-code')
+      const row = wrapper!.get('[data-rule="compiled-files"]')
+      expect(row.text()).toContain('Compiled files that came with this skill: 2')
+      expect(row.text()).not.toContain('b.pyc')
+      await row.get('button').trigger('click')
+      expect(row.text()).toContain('b.pyc')
+      expect(row.text()).toContain('c.pyc')
+    })
+
     it('shows no badge without findings', async () => {
       await pane({ findings: [], high: 0 })
       expect(wrapper!.find('[data-testid="skill-scan-badge"]').exists()).toBe(false)

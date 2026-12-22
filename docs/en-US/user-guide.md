@@ -270,11 +270,11 @@ Open Skills views refresh after successful backend mutations and reconnects, pre
 Navide reads the files of every skill on the page (the shared library and each CLI's own skills folder) and looks for the ways a hostile skill is known to hide. It runs nothing, sends nothing anywhere, and never deletes, disables or blocks a skill. Skills inside a project's own folder (such as `.claude/skills`) are not read.
 
 - **High risk**: an "Action required" line that points at a script, download-and-run commands, packed code that runs itself, bundled programs, a script that reads a login or key file and also sends data out, all environment variables sent out, text in invisible characters, instructions in a hidden comment, text pushed out of sight, and commands that weaken the computer's own protection.
-- **Take a look**: things honest skills do too, such as asking to run a script first, archives, bundled packages, install hooks, mentions of a key file, or a key placed in a web address.
+- **Take a look**: things honest skills do too, such as asking to run a script first, archives, bundled packages, compiled files that came with the skill, install hooks, mentions of a key file, or a key placed in a web address.
 
 Each finding shows the file, the line, the text and the reason, and **View File** shows the file with hidden characters spelled out. The same result appears in the install request before you approve it. **I've Reviewed It** stops the reminder for that exact content; any later change to the skill's files brings it back, marked **Changed**.
 
-"No known suspicious patterns found" does not mean a skill is safe: an instruction written as ordinary text, code downloaded while a script runs, and what a package does are not detected.
+"No known suspicious patterns found" does not mean a skill is safe: an instruction written as ordinary text, code downloaded while a script runs, what a package does, and a compiled file in a folder you copied in yourself that looks like one your own computer made are not detected.
 
 **Settings → Security → Check skills before they run** (off by default) makes Guard ask before an agent runs files of a skill marked **High risk** that you have not reviewed, runs a PowerShell download at once, or sends a key to an outside web address. It works in the CLIs Guard can block, and only while Guard and **Check dangerous commands** are on. It also asks about a file the check could not read to the end. Only reading a skill does not ask; copying its files elsewhere does.
 

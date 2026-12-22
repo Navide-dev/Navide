@@ -201,7 +201,7 @@ class SkillInstaller:
             warnings.append("Windows does not preserve POSIX executable permission bits.")
         if excluded:
             warnings.append(f"{len(excluded)} repository metadata item(s) will not be installed; see excluded.")
-        scan = skill_scan.scan_files((path, entry["data"]) for path, entry in files.items())
+        scan = skill_scan.scan_files(((path, entry["data"]) for path, entry in files.items()), arrived=True)
         with self._lock:
             # Recounted here: other previews may have landed during the fetch.
             self._expire()

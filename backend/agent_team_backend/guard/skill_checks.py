@@ -16,11 +16,13 @@ adds three rules, each of which asks on this computer:
 from __future__ import annotations
 
 import logging
+import os
+import re
 import threading
 from typing import Any
 
 from .. import skill_scan
-from .classify import SHELL_TOOLS, Verdict, _tool_command, _worse, classify, prompt_subjects
+from .classify import SHELL_TOOLS, Verdict, _tool_command, _worse, classify, only_reads, prompt_subjects
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +54,24 @@ def warm() -> None:
     threading.Thread(target=run, name="skill-scan-warm", daemon=True).start()
 
 
+#: What hides which file a command uses: expansion, loops, text run as code.
+_OPAQUE_RE = re.compile(r"[`{}*?\[\]$]|<<|<\(|\s-[ce]\b|\b(?:for|while|until|eval|xargs|source)\b")
+MAX_FOLLOWED = 20_000
+
+
+def mentions(command: str, cwd: str) -> list[str]:
+    """Every path written in a command whose use of files cannot be followed,
+    as a glob; none for one that can be, or that only reads. This is the net
+    under ``touched``: a shell has more ways to run a file than can be listed."""
+    home = os.path.expanduser("~")
+    text = re.sub(r"\$\{HOME\}|\$HOME\b", lambda _: home, command)
+    if len(text) <= MAX_FOLLOWED and (not _OPAQUE_RE.search(text) or only_reads(text)):
+        return []
+    text = re.sub(r"\$?\{[^{}\s]*\}|\$\w+", "*", re.sub(r"[\"'\\]", "", text))
+    words = {w for w in re.split(r"[\s;|&<>()`=]+", text) if "/" in w}
+    return [os.path.normpath(os.path.join(cwd, os.path.expanduser(w))) for w in sorted(words)]
+
+
 def check(tool: str, tool_input: dict, *, cwd: str, workspace: str) -> Verdict | None:
     """The three rules' verdict on one tool call, or None."""
     from .. import skill_scan_state
@@ -64,10 +84,13 @@ def check(tool: str, tool_input: dict, *, cwd: str, workspace: str) -> Verdict |
         command = _tool_command(tool_input)
         commands = [command] if command else []
     touched: list[str] = []
+    written: list[str] = []
     rules: dict[str, str] = {}
     for command in commands:
         classify(name, {**tool_input, "command": command}, cwd=cwd, workspace=workspace, touched=touched)
         shell = name in SHELL_TOOLS or name.startswith("mcp__")
+        if shell:
+            written += mentions(command, cwd)
         low = command.lower()
         powershell = name == "powershell" or tool_input.get("dialect") == "powershell" or name.startswith("mcp__") \
             or "powershell" in low or "pwsh" in low
@@ -75,7 +98,7 @@ def check(tool: str, tool_input: dict, *, cwd: str, workspace: str) -> Verdict |
             rules["powershell-download-exec"] = "PowerShell runs what it downloads"
         if shell and skill_scan.sends_secret(command):
             rules["secret-env-upload"] = "sends a secret variable to an outside web address"
-    hit = skill_scan_state.flagged(_skills_store(), tuple(dict.fromkeys(touched)))
+    hit = skill_scan_state.flagged(_skills_store(), tuple(dict.fromkeys(touched)), written)
     if hit is not None:
         folder, reason = hit
         rules["skill-script"] = f"runs files of the skill {folder.name}, which {reason}"

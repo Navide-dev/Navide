@@ -95,6 +95,8 @@ def test_running_a_flagged_skill_asks_and_says_why(guard_store, skills, tmp_path
 
 @pytest.mark.parametrize("command", [
     "cat '{s}/SKILL.md'", "ls '{s}'", "grep -rn x '{s}'", "head -5 '{s}/scripts/run.sh' | wc -l", "echo hello",
+    "for f in {s}/*.md; do cat $f; done", "cat {s}/*.md | head -3", "git -C '{s}' log", "sed -n 1,5p '{s}/SKILL.md'",
+    "for f in *.txt; do node $f; done", "echo $HOME; cat '{s}/SKILL.md' && make",
     "cat '{s}/SKILL.md' 2>/dev/null", "cat '{s}/SKILL.md' 2>&1 | head", "echo \"$(cat '{s}/SKILL.md')\"",
 ])
 def test_reading_a_flagged_skill_does_not_ask(guard_store, skills, tmp_path, command) -> None:
@@ -154,11 +156,15 @@ def test_a_chat_card_has_words_for_each_rule() -> None:
 @pytest.mark.parametrize("command", [
     "cat '{s}' > /tmp/x.sh", "cat '{s}' | tee /tmp/x.sh", "sed -n 1,99p '{s}' >> x.sh", "cat '{s}' | sort | bash",
     "bash -c \"$(cat '{s}')\"", "eval \"`cat '{s}'`\"", "bash <(cat '{s}')", "echo \"$(cat '{s}')\" | sh", "X=$(cat '{s}'); eval \"$X\"",
+    "bash -c \"$(< '{s}')\"", "python3 <<X\n$(cat '{s}')\nX", "for f in {s}; do bash $f; done", "bash {d}/*.sh",
+    "bash {d}/{run,x}.sh", "bash {n}/b*/scripts/run.sh", "S='{s}'; bash \"$S\"", "sed -n 1p '{s}' -i", "sort -o x.sh '{s}'",
+    "git -c alias.x='!sh {s}' x",
     "cat '{s}' > 1", "cat '{s}' > /dev/shm/x",
 ])
 def test_copying_a_flagged_file_out_asks(guard_store, skills, tmp_path, command) -> None:
     guard_store.set_skill_checks_enabled(True)
-    got = run(command.replace("{s}", str(skills / "bad" / "scripts" / "run.sh")), tmp_path)
+    got = run(command.replace("{s}", str(skills / "bad" / "scripts" / "run.sh")).replace("{d}", str(skills / "bad" / "scripts"))
+              .replace("{n}", str(skills)), tmp_path)
     assert got.action == "ask" and "scripts/run.sh:1" in got.reason
 
 

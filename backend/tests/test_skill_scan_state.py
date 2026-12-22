@@ -153,3 +153,31 @@ async def test_the_install_preview_and_its_dialog_carry_the_same_scan(env, monke
     # Installed, it is the content the preview showed.
     installer.install(preview["preview_id"], preview["digest"], owner_key="pane:pa", targets=None, consent=True)
     assert (await _scans())["fresh"]["digest"] == preview["scan"]["digest"]
+
+
+async def test_compiled_files_an_installation_brought_are_told_from_later_ones(env) -> None:
+    source = _skill(env.tmp / "source", "fresh")
+    (source / "a.py").write_text("x = 1\n")
+    cache = source / "__pycache__"
+    cache.mkdir()
+    plain = b"\x00\x01\r\n" + b"\x00" * 12
+    (cache / "a.pyc").write_bytes(plain + b"sent")
+    installer = skills_tools._installer()
+    preview = installer.preview(str(source), owner_key="pane:pa")
+    assert [f["path"] for f in preview["scan"]["findings"]] == ["__pycache__/a.pyc"]
+    installer.install(preview["preview_id"], preview["digest"], owner_key="pane:pa", targets=None, consent=True)
+    folder = (env.store.root / "fresh").resolve()
+
+    def state() -> dict:
+        return next(s for s in skill_scan_state.scan_all(env.store) if s["real_path"] == str(folder))
+
+    first = state()
+    assert [f["rule"] for f in first["findings"]] == ["compiled-files"]
+    hit = skill_scan_state.flagged(env.store, (str(folder / "a.py"),))
+    assert hit is not None and "__pycache__/a.pyc" in hit[1]
+    await _mark(folder, first["digest"])
+    assert skill_scan_state.flagged(env.store, (str(folder / "a.py"),)) is None
+    # Python wrote its own over it: no longer what was sent, and no change.
+    (folder / "__pycache__" / "a.pyc").write_bytes(plain + b"made here")
+    later = state()
+    assert later["findings"] == [] and later["reviewed"] and not later["changed"]

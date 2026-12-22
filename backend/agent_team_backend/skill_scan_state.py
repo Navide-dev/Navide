@@ -7,15 +7,16 @@ machine and are never synced (another device's copy may differ).
 
 from __future__ import annotations
 
+import fnmatch
 import logging
 import os
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from . import skill_scan
-from .skills_store import SKILL_FILE, SkillConflictError, SkillNotFoundError
+from .skills_store import SKILL_FILE, SkillConflictError, SkillNotFoundError, shipped_compiled
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +61,10 @@ def _listed(store: Any) -> dict[Path, list[str]]:
     return folders
 
 
+def _scan(folder: Path) -> skill_scan.Scan:
+    return skill_scan.scan_directory(folder, shipped_compiled(folder))
+
+
 def _state(folder: Path, scan: skill_scan.Scan, reviewed: dict[str, str]) -> dict[str, Any]:
     known = reviewed.get(str(folder))
     return {
@@ -76,7 +81,7 @@ def scan_all(store: Any) -> list[dict[str, Any]]:
     out = []
     for folder, paths in _listed(store).items():
         try:
-            out.append({**_state(folder, skill_scan.scan_directory(folder), reviewed), "paths": paths})
+            out.append({**_state(folder, _scan(folder), reviewed), "paths": paths})
         except OSError as err:
             log.warning("could not scan skill %s: %s", folder, err)
     return out
@@ -92,7 +97,7 @@ def _folder(store: Any, real_path: str) -> Path:
 
 def mark_reviewed(store: Any, real_path: str, digest: str) -> dict[str, Any]:
     folder = _folder(store, real_path)
-    scan = skill_scan.scan_directory(folder)
+    scan = _scan(folder)
     if scan.digest != digest:
         raise SkillConflictError("the skill changed after it was shown")
     with _lock:
@@ -112,24 +117,26 @@ def read_file(store: Any, real_path: str, relative: str) -> dict[str, Any]:
         raise SkillNotFoundError(f"could not read {relative}") from err
 
 
-def flagged(store: Any, paths: tuple[str, ...]) -> tuple[Path, str] | None:
+def flagged(store: Any, paths: tuple[str, ...], patterns: Iterable[str] = ()) -> tuple[Path, str] | None:
     """The first listed skill that ``paths`` touch and the user should be asked
     about, with the reason: it has a high finding or a file that was not checked
     to the end, and in either case it is not marked as reviewed. A file the
-    digest does not cover is asked about even then."""
-    if not paths:
+    digest does not cover is asked about even then. ``patterns``: globs of
+    paths a command may touch; one that reaches into a skill touches it."""
+    globs = [_parts(p) for p in patterns]
+    if not paths and not globs:
         return None
     fold = os.path.normcase if os.name == "nt" else str.lower
     # As the path resolves, and as it is written once its folder is resolved:
     # a link in a skill leads out of it, and is still the skill's.
     places = {place for p in paths for place in _places(p)}
     reviewed: dict[str, str] | None = None
-    for folder in _folders(store):
+    for folder, listed in _listed(store).items():
         prefix = str(folder)
         inside = [p for p in places if fold(p) == fold(prefix) or fold(p).startswith(fold(prefix) + os.sep)]
-        if not inside:
+        if not inside and not any(_reaches(g, _parts(name)) for g in globs for name in (prefix, *listed)):
             continue
-        scan = skill_scan.scan_directory(folder)
+        scan = _scan(folder)
         covered = {fold(f) for f in scan.covered}
         # Not in the digest, and not below a link that is.
         unknown = next((
@@ -147,9 +154,26 @@ def flagged(store: Any, paths: tuple[str, ...]) -> tuple[Path, str] | None:
             first = next(f for f in scan.findings if f.level == skill_scan.HIGH)
             where = f"{first.path}:{first.line}" if first.line else first.path
             return folder, f"{skill_scan.SUMMARY[first.rule]} ({where})"
-        name = unknown or min(scan.covered - scan.checked, default="")
+        compiled = (f.path for f in scan.findings if f.rule == "compiled-files")
+        name = unknown or next(compiled, "") or min(scan.covered - scan.checked, default="")
         return folder, "has a file that was not checked" + (f" ({name})" if name else "")
     return None
+
+
+def _parts(path: str) -> list[str]:
+    return path.replace(os.sep, "/").lower().split("/")
+
+
+def _reaches(pattern: list[str], folder: list[str]) -> bool:
+    """Whether a glob, part by part, can name the folder or something in it."""
+    for i, part in enumerate(folder):
+        if i >= len(pattern):
+            return False
+        if "**" in pattern[i]:
+            return True
+        if not fnmatch.fnmatchcase(part, pattern[i]):
+            return False
+    return True
 
 
 def _places(path: str) -> list[str]:

@@ -23,18 +23,22 @@ const file = ref<FileView | null>(null)
 const error = ref('')
 let request = 0
 
+/** One line for all of them, with the names on request: none can be opened. */
+const compiled = computed(() => props.scan.findings.filter((f) => f.rule === 'compiled-files'))
+const showCompiled = ref(false)
 const high = computed(() => props.scan.findings.filter((f) => f.level === 'high'))
-const notice = computed(() => props.scan.findings.filter((f) => f.level !== 'high'))
+const notice = computed(() => props.scan.findings.filter((f) => f.level !== 'high' && f.rule !== 'compiled-files'))
 const groups = computed(() => [
   { level: 'high', findings: high.value },
   { level: 'notice', findings: notice.value },
-].filter((g) => g.findings.length))
+].filter((g) => g.findings.length || (g.level === 'notice' && compiled.value.length)))
 
 function close(): void {
   request++
   openPath.value = ''
   file.value = null
   error.value = ''
+  showCompiled.value = false
 }
 watch(() => [props.scan.digest, JSON.stringify(props.target)], close)
 
@@ -81,6 +85,16 @@ async function toggle(f: SkillScanFinding): Promise<void> {
               <pre class="sf-file">{{ file.text }}</pre>
               <p v-if="file.truncated" class="sf-note">{{ t('skill-scan.truncated') }}</p>
             </template>
+          </template>
+        </li>
+        <li v-if="g.level === 'notice' && compiled.length" data-rule="compiled-files">
+          <strong>{{ t('skill-scan.rule.compiled-files', { count: compiled.length }) }}</strong>
+          <span>{{ t('skill-scan.compiled-note') }}</span>
+          <button type="button" class="sf-toggle" @click="showCompiled = !showCompiled">
+            {{ showCompiled ? t('skill-scan.hide') : t('skill-scan.view') }}
+          </button>
+          <template v-if="showCompiled">
+            <span v-for="f in compiled" :key="f.path" class="sf-where">{{ f.path }}</span>
           </template>
         </li>
       </ul>
