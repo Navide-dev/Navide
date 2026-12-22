@@ -2187,7 +2187,8 @@
           "share": "이 프로젝트의 계획 문서를 내 Navide Cloud 계정으로 게시하고 링크를 채팅에 올립니다. 게시할 때마다 Navide가 먼저 묻습니다.",
           "secrets": "자체 API 키와 토큰을 이 컴퓨터에 암호화해 보관합니다. Navide는 이를 업로드하거나 표시하지 않습니다.",
           "shell": "컴퓨터에서 명령을 실행해요.",
-          "terminal": "Navide 터미널을 열고 제어해요."
+          "terminal": "Navide 터미널을 열고 제어해요.",
+          "ui": "AI CLI 권한 확인 건너뛰기와 Navide가 신뢰하는 원격 호스트를 포함해 Navide의 모든 설정을 읽고 바꿀 수 있습니다."
         }
       },
       "getPrereleases": "시험판 받기",

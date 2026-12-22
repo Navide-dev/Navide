@@ -2187,7 +2187,8 @@
           "share": "Publish plan documents of this project through your Navide Cloud account and post their links to your chats; Navide asks you before every publish.",
           "secrets": "Keep its own API keys and tokens encrypted on this computer; Navide never uploads or shows them.",
           "shell": "Run commands on your computer.",
-          "terminal": "Open and control Navide terminals."
+          "terminal": "Open and control Navide terminals.",
+          "ui": "Read and change every Navide setting, including skipping AI CLI permission prompts and the remote hosts Navide trusts."
         }
       },
       "getPrereleases": "Get pre-releases",

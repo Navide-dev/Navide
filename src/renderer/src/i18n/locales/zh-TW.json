@@ -2187,7 +2187,8 @@
           "share": "透過你的 Navide Cloud 帳號發佈這個專案的計畫文件，並把連結貼到你的聊天；每次發佈前 Navide 都會先問你。",
           "secrets": "Navide 外掛會在本機加密保存它自己的金鑰與 token；Navide 不會上傳、不會顯示。",
           "shell": "在你的電腦上執行指令。",
-          "terminal": "開啟並操作 Navide 終端機。"
+          "terminal": "開啟並操作 Navide 終端機。",
+          "ui": "讀取並修改 Navide 的所有設定，包括讓 AI CLI 跳過權限確認，以及 Navide 信任的遠端主機。"
         }
       },
       "getPrereleases": "接收預覽版",

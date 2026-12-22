@@ -2187,7 +2187,8 @@
           "share": "Đăng tài liệu kế hoạch của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng.",
           "secrets": "Lưu khóa API và token của chính nó ở dạng mã hóa trên máy tính này; Navide không bao giờ tải lên hay hiển thị chúng.",
           "shell": "Chạy lệnh trên máy tính của bạn.",
-          "terminal": "Mở và điều khiển terminal của Navide."
+          "terminal": "Mở và điều khiển terminal của Navide.",
+          "ui": "Đọc và thay đổi mọi cài đặt của Navide, kể cả việc bỏ qua xác nhận quyền của AI CLI và các máy chủ từ xa mà Navide tin cậy."
         }
       },
       "getPrereleases": "Nhận bản thử nghiệm",

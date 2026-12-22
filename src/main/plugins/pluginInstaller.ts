@@ -412,6 +412,7 @@ export async function prepareInstall(
     publicKey: v2 ? null : req.publicKey,
     claimedTrustTier: req.claimedTrustTier,
     requires: manifestCapabilities(manifest),
+    legacy: !v2,
   })
   let trustTier = packageVerification.trustTier
   let registryEvidence: PreparedInstall['registryEvidence']

@@ -373,6 +373,18 @@ describe('prepareInstall', () => {
     expect(prepared.trustTier).toBe('signed-verified')
   })
 
+  it("asks before a Registry v1 package that reads and writes the app's settings (ui)", async () => {
+    const { bytes, digest } = pkg([
+      { name: 'manifest.json', data: manifest({ requires: ['git', 'ui'] }) },
+      { name: 'dist/main.js', data: 'console.log("demo")' },
+    ])
+    const { deps } = fakeDeps(bytes, digest)
+    const prepared = await prepareInstall(signedV2Request(digest), deps, V2_TRUST_CONFIG)
+    expect(prepared.manifest).not.toHaveProperty('schemaVersion')
+    expect(prepared.sensitive).toEqual(['ui'])
+    expect(prepared.requiresConfirmation).toBe(true)
+  })
+
   it.each([
     ['matching host', 'darwin-arm64', true],
     ['wrong OS', 'linux-arm64', false],
