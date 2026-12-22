@@ -136,6 +136,28 @@ async def test_flagged_finds_only_an_unreviewed_high_risk_skill(env) -> None:
     assert skill_scan_state.flagged(env.store, (script,)) is None
 
 
+async def test_a_review_holds_for_one_place_and_ends_when_an_update_moves_the_skill(env) -> None:
+    """An app that ships its skill in a folder named after its version moves it
+    with every update; the shared library only links to it."""
+    old, new = (_skill(env.tmp / "app" / version, "moving", BAD) for version in ("1.0.1", "1.0.2"))
+    link = env.store.root / "moving"
+    link.symlink_to(old, target_is_directory=True)
+    script = (str(link / "run.sh"),)
+    before = (await _scans())["moving"]
+    assert skill_scan_state.flagged(env.store, script) is not None
+    await _mark(old, before["digest"])
+    for _ in range(2):
+        assert (await _scans())["moving"]["reviewed"] is True
+        assert skill_scan_state.flagged(env.store, script) is None
+
+    link.unlink()
+    link.symlink_to(new, target_is_directory=True)
+    after = (await _scans())["moving"]
+    assert after["digest"] == before["digest"] and after["real_path"] == str(new)
+    assert after["reviewed"] is False
+    assert skill_scan_state.flagged(env.store, script) is not None
+
+
 async def test_the_install_preview_and_its_dialog_carry_the_same_scan(env, monkeypatch) -> None:
     source = _skill(env.tmp / "source", "fresh", BAD)
     installer = skills_tools._installer()
