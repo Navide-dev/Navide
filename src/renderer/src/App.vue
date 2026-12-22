@@ -22297,7 +22297,7 @@ const sessionGhostHealGate = createGhostHealGate(async (paneId, pinnedSessionId)
 // is working; turn_complete = its turn ended. We timestamp both per pane; the
 // completion logic reads these instead of guessing from the TUI buffer.
 backend.on('agent.activity', (raw) => {
-  const ev = raw as { event_type?: string; pane_id?: string; vendor?: string; session_id?: string; detail?: string; text?: string; timestamp?: string; notification_type?: string; tool_key?: string; superseded?: boolean; pending_subagents?: number; output_backlog_bytes?: number }
+  const ev = raw as { event_type?: string; pane_id?: string; vendor?: string; session_id?: string; detail?: string; text?: string; timestamp?: string; notification_type?: string; tool_key?: string; superseded?: boolean; pending_subagents?: number; after_turn_end?: boolean; output_backlog_bytes?: number }
   if (!ev?.pane_id) return
   if (ev.event_type === 'turn_complete' && API_ERROR_TURN_ENDS.has(ev.detail ?? '')) checkUsageLimitNow(ev.pane_id)
   if (ev.event_type === 'turn_complete' && !API_ERROR_TURN_ENDS.has(ev.detail ?? '')) clearUsageLimitAfterTurn(ev.pane_id)
@@ -22482,8 +22482,11 @@ backend.on('agent.activity', (raw) => {
     // releases a permission hold below. So can any other Notification that asks
     // the user nothing (push_notification, agent_completed, ...): 12-17 one
     // fired 0.23 s after Stop and held a finished pane mid-turn for 30 minutes.
+    // And so can a SubagentStop for a subagent the pane was not waiting on,
+    // which the backend marks after_turn_end.
     const work = !replayed && ev.notification_type !== 'idle_prompt'
       && !isInformationalNotice(ev.detail, ev.notification_type) && !isToolResultHook(ev.detail)
+      && !ev.after_turn_end
     if (work) {
       // First activity after the last turn end = this turn's start. The quota
       // failover's settle needs it: a turn that began under the old account and

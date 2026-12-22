@@ -26,7 +26,7 @@ function agentActiveBranch(): string {
 function idleGuardBlock(): string {
   const body = agentActiveBranch()
   // `!replayed`: history a relaunch replayed is not activity either (relaunchReplay.test.ts).
-  const work = "const work = !replayed && ev.notification_type !== 'idle_prompt'\n      && !isInformationalNotice(ev.detail, ev.notification_type) && !isToolResultHook(ev.detail)"
+  const work = "const work = !replayed && ev.notification_type !== 'idle_prompt'\n      && !isInformationalNotice(ev.detail, ev.notification_type) && !isToolResultHook(ev.detail)\n      && !ev.after_turn_end"
   const at = body.indexOf(work)
   expect(at).toBeGreaterThan(-1)
   // The guard is the next line: from the rule to the end of what it gates.
@@ -128,5 +128,30 @@ describe('a Notification that asks nothing does not count as activity', () => {
 
   it('is the guard that stamps the clocks', () => {
     expect(idleGuardBlock()).toContain('!isInformationalNotice(ev.detail, ev.notification_type)')
+  })
+})
+
+// 12-22: Claude Code fired SubagentStop about a second after Stop on panes that
+// had started no subagent. Stamped as work it reopened the finished turn, and
+// every reclaim was refused as "mid-turn" until QUIET_TURN_STALE_MS.
+describe('a subagent stop after the turn end does not count as activity', () => {
+  const lastTurnEndAt = 2_000
+  function inFlight(afterTurnEnd: boolean | undefined, now: number): boolean {
+    const work = !afterTurnEnd
+    return quietTurnInFlight({ trustsTurnEnd: true, lastActiveAt: work ? 3_000 : 1_900, lastTurnEndAt, now })
+  }
+
+  it('leaves the finished pane reclaimable', () => {
+    expect(inFlight(true, 303_000)).toBe(false)
+  })
+
+  it('still holds a pane whose own subagent came back', () => {
+    expect(inFlight(false, 303_000)).toBe(true)
+    // A backend that does not send the mark keeps the old reading.
+    expect(inFlight(undefined, 303_000)).toBe(true)
+  })
+
+  it('is the guard that stamps the clocks', () => {
+    expect(idleGuardBlock()).toContain('!ev.after_turn_end')
   })
 })

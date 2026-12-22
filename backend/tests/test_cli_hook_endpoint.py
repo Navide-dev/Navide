@@ -910,6 +910,71 @@ def test_a_notification_that_asks_nothing_after_stop_keeps_turn_complete(
         app_module._pane_activity.clear()
 
 
+@pytest.fixture
+def ended_pane(client: TestClient, attributed: str):
+    """A pane whose Stop hook just ended its turn."""
+    app_module._pane_activity.clear()
+    app_module._pane_background_tasks.clear()
+    app_module._pane_background_ended.clear()
+    _post(client, "stop")
+    key = next(iter(app_module._pane_activity))
+    assert app_module._pane_activity[key]["event_type"] == "turn_complete"
+    yield key
+    app_module._pane_activity.clear()
+    app_module._pane_background_tasks.clear()
+    app_module._pane_background_ended.clear()
+
+
+def test_a_subagent_stop_nobody_waited_for_keeps_the_turn_ended(
+    client: TestClient, events: list[dict], ended_pane: str, monkeypatch
+) -> None:
+    """12-22: the agent behind Claude Code's prompt suggestion fires SubagentStop
+    after Stop. Recorded as agent_active it had no turn end to follow, so five
+    finished panes were refused every reclaim as mid-turn for 30 minutes."""
+    beats: list[str] = []
+    monkeypatch.setattr(
+        app_module.dev_time_store, "agent_event", lambda *a: bool(beats.append(a[2]))
+    )
+    events.clear()
+    _post(client, "subagent_stop", agent_id="a1", agent_type="", last_assistant_message="run the tests now")
+    assert app_module._pane_activity[ended_pane]["event_type"] == "turn_complete"
+    assert _payload(events)["after_turn_end"] is True  # the window still hears it
+    assert beats == []
+
+
+def test_a_subagent_stop_the_pane_waited_for_is_activity(
+    client: TestClient, events: list[dict], ended_pane: str
+) -> None:
+    """The pane is still at work: its subagent came back and the main agent is
+    about to go on. It must not read as finished, or a reclaim would end it."""
+    _post(client, "pre_tool_use", tool_name="Task")
+    _post(client, "stop")
+    events.clear()
+    _post(client, "subagent_stop")
+    assert app_module._pane_activity[ended_pane]["event_type"] == "agent_active"
+    assert _payload(events)["after_turn_end"] is False
+
+
+def test_a_subagent_stop_with_a_background_task_running_is_activity(
+    client: TestClient, events: list[dict], ended_pane: str
+) -> None:
+    app_module._note_background_tasks(ended_pane, "background:start", "agent-1", False, 1.0)
+    events.clear()
+    _post(client, "subagent_stop")
+    assert app_module._pane_activity[ended_pane]["event_type"] == "agent_active"
+    assert _payload(events)["after_turn_end"] is False
+
+
+def test_a_subagent_stop_inside_a_turn_is_activity(
+    client: TestClient, events: list[dict], ended_pane: str
+) -> None:
+    _post(client, "pre_tool_use", tool_name="Read")
+    events.clear()
+    _post(client, "subagent_stop")
+    assert app_module._pane_activity[ended_pane]["event_type"] == "agent_active"
+    assert _payload(events)["after_turn_end"] is False
+
+
 @pytest.mark.parametrize("kind", ["permission_prompt", "elicitation_dialog", "agent_needs_input"])
 def test_a_notification_that_waits_on_the_user_is_still_activity(
     client: TestClient, events: list[dict], monkeypatch, kind: str
