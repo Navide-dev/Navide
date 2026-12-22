@@ -1564,6 +1564,10 @@
         "appearance-pane-text": {
           "title": "창 텍스트",
           "summary": "대화 텍스트와 코드·터미널의 크기, 글꼴, 색상."
+        },
+        "usage-stats": {
+          "title": "사용 통계",
+          "summary": "이 컴퓨터의 호출, Token, 기능 사용 횟수"
         }
       },
       "no-results": "일치하는 설정이 없어요",
@@ -2609,6 +2613,7 @@
       "statusBadges": "상태 배지",
       "voice": "음성 입력",
       "appLock": "App Lock",
+      "usageStats": "사용 통계",
       "keybindings": "단축키",
       "updates": "업데이트",
       "privacy": "개인정보 및 네트워크",
@@ -2724,6 +2729,10 @@
             "appLock": {
               "what": "모든 창을 가리는 개인정보 보호 화면: PIN, Touch ID, 유휴와 잠자기 시 자동 잠금",
               "more": "App Lock 페이지 맨 위의 안내"
+            },
+            "usageStats": {
+              "what": "이 컴퓨터의 호출, Token, 기능 사용 횟수. 기록 켜기/끄기, 보관 기간, 지우기",
+              "more": "사용 통계 페이지 맨 위의 안내"
             },
             "cloud": {
               "what": "기기 간 연결 상태, 이 컴퓨터의 지문, 이 컴퓨터에 명령할 수 있는 대상",
@@ -8574,6 +8583,78 @@
       "no-cap": "제한 없음",
       "unit-minutes": "분",
       "save-failed": "파이프라인 설정을 저장하지 못했어요"
+    },
+    "usage-stats": {
+      "intro": "이 컴퓨터에서 Navide를 사용한 현황입니다. 횟수만 기록하고 내용은 기록하지 않으며, 데이터는 이 컴퓨터에만 저장되고 외부로 전송되지 않습니다.",
+      "period-label": "기간",
+      "period": {
+        "7d": "7일",
+        "30d": "30일",
+        "all": "전체"
+      },
+      "section": {
+        "overview": "개요",
+        "daily": "일별 호출",
+        "monthly": "월별 호출",
+        "models": "CLI 및 모델별",
+        "features": "기능 사용 횟수",
+        "other": "기타 활동",
+        "errors": "오류",
+        "recording": "기록 및 보관"
+      },
+      "tile": {
+        "calls": "호출",
+        "tokens": "Token",
+        "panes": "창",
+        "sessions": "세션",
+        "automation": "예약 및 파이프라인",
+        "errors": "오류"
+      },
+      "col": {
+        "calls": "호출",
+        "tokens": "Token"
+      },
+      "feature": {
+        "pane_opened": "새 창 열기",
+        "message_sent": "창 간 메시지",
+        "account_switched": "계정 전환",
+        "schedule_run": "예약 실행",
+        "pipeline_run": "파이프라인 실행",
+        "share_link_created": "공유 링크 만들기"
+      },
+      "other": {
+        "quota_cycles": "사용량 주기",
+        "ships": "릴리스",
+        "evolve_runs": "자기 진화",
+        "schedule_runs": "예약 실행 횟수",
+        "pipeline_runs": "파이프라인 실행 횟수"
+      },
+      "error": {
+        "timeout": "연결 시간 초과",
+        "quota": "사용량 소진",
+        "login": "로그인 만료",
+        "other": "기타"
+      },
+      "times": "{n}회",
+      "empty": "이 기간에는 데이터가 없습니다.",
+      "load-failed": "사용 통계를 불러오지 못했습니다",
+      "save-failed": "설정을 저장하지 못했습니다",
+      "clear-failed": "통계를 지우지 못했습니다",
+      "record": "기능 사용 횟수 기록",
+      "record-hint": "각 기능을 하루에 몇 번 사용했는지만 기록하고 내용은 기록하지 않습니다.",
+      "retention": "통계 보관 기간",
+      "retention-hint": "이 일수보다 오래된 기능 사용 횟수는 삭제됩니다.",
+      "unit-days": "일",
+      "keep-all": "모두 보관",
+      "clear": "통계 지우기",
+      "clear-hint": "기록된 기능 사용 횟수를 삭제합니다.",
+      "confirm": {
+        "title": "통계를 지울까요?",
+        "body": "기록된 기능 사용 횟수가 모두 삭제되며 되돌릴 수 없습니다.",
+        "cancel": "취소",
+        "clear": "지우기",
+        "close": "닫기"
+      }
     },
     "privacy": {
       "intro": "Navide는 기본적으로 사용 데이터를 수집하지 않습니다. 아래에 App이 연결하는 곳을 모두 나열했으며, 각각 끌 수 있습니다.",

@@ -1564,6 +1564,10 @@
         "appearance-pane-text": {
           "title": "分格文字",
           "summary": "对话文字，以及代码与终端的大小、字体和颜色。"
+        },
+        "usage-stats": {
+          "title": "使用统计",
+          "summary": "这台电脑上的调用、Token 和功能使用次数"
         }
       },
       "no-results": "找不到相符设置",
@@ -2609,6 +2613,7 @@
       "statusBadges": "状态徽章",
       "voice": "语音输入",
       "appLock": "App Lock",
+      "usageStats": "使用统计",
       "keybindings": "快捷键",
       "updates": "更新",
       "privacy": "隐私与网络",
@@ -2724,6 +2729,10 @@
             "appLock": {
               "what": "盖住所有窗口的隐私遮罩：PIN、Touch ID、闲置与睡眠时自动锁定",
               "more": "App Lock 页最上方的说明"
+            },
+            "usageStats": {
+              "what": "这台电脑上的调用、Token 和功能使用次数；记录开关、保留天数与清除",
+              "more": "使用统计页最上方的说明"
             },
             "cloud": {
               "what": "跨设备连接状态、本机指纹、谁可以命令这台机器",
@@ -8574,6 +8583,78 @@
       "no-cap": "不限制",
       "unit-minutes": "分钟",
       "save-failed": "流程设置没有保存成功"
+    },
+    "usage-stats": {
+      "intro": "你在这台电脑上使用 Navide 的情况。只记次数，不记内容；数据只存在这台电脑，不会传出去。",
+      "period-label": "期间",
+      "period": {
+        "7d": "7 天",
+        "30d": "30 天",
+        "all": "全部"
+      },
+      "section": {
+        "overview": "概览",
+        "daily": "每日调用",
+        "monthly": "每月调用",
+        "models": "按 CLI 和模型",
+        "features": "功能使用次数",
+        "other": "其他活动",
+        "errors": "错误",
+        "recording": "记录与保留"
+      },
+      "tile": {
+        "calls": "调用",
+        "tokens": "Token",
+        "panes": "窗格",
+        "sessions": "会话",
+        "automation": "计划任务与流程",
+        "errors": "错误"
+      },
+      "col": {
+        "calls": "调用",
+        "tokens": "Token"
+      },
+      "feature": {
+        "pane_opened": "打开新窗格",
+        "message_sent": "窗格之间发消息",
+        "account_switched": "切换账号",
+        "schedule_run": "执行计划任务",
+        "pipeline_run": "执行流程",
+        "share_link_created": "创建分享链接"
+      },
+      "other": {
+        "quota_cycles": "额度周期",
+        "ships": "发布",
+        "evolve_runs": "自我进化",
+        "schedule_runs": "计划任务执行",
+        "pipeline_runs": "流程执行"
+      },
+      "error": {
+        "timeout": "连接超时",
+        "quota": "额度用完",
+        "login": "登录过期",
+        "other": "其他"
+      },
+      "times": "{n} 次",
+      "empty": "这段期间没有数据。",
+      "load-failed": "无法读取使用统计",
+      "save-failed": "无法保存设置",
+      "clear-failed": "无法清除统计",
+      "record": "记录功能使用次数",
+      "record-hint": "只记下每个功能每天用了几次，不记内容。",
+      "retention": "统计保留",
+      "retention-hint": "超过这个天数的功能使用次数会被删除。",
+      "unit-days": "天",
+      "keep-all": "全部保留",
+      "clear": "清除统计",
+      "clear-hint": "删除记下的功能使用次数。",
+      "confirm": {
+        "title": "清除统计？",
+        "body": "记下的功能使用次数会全部删除，无法恢复。",
+        "cancel": "取消",
+        "clear": "清除",
+        "close": "关闭"
+      }
     },
     "privacy": {
       "intro": "Navide 默认不收集你的使用数据。下面列出 App 会连接到哪些地方，每一项都可以关闭。",

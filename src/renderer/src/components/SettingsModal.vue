@@ -180,6 +180,7 @@ import AgentsSettingsPane from './settings/AgentsSettingsPane.vue'
 import type { AgentIdentitySummary } from '../lib/agentIdentity'
 import SecurityPane from './settings/SecurityPane.vue'
 import AppLockPane from './settings/AppLockPane.vue'
+import UsageStatsPane from './settings/UsageStatsPane.vue'
 import WebhooksPane from './settings/WebhooksPane.vue'
 import TaskRoutingTable from './settings/TaskRoutingTable.vue'
 import LocalAccountsPane, { type LocalAccountsTarget } from './settings/LocalAccountsPane.vue'
@@ -301,7 +302,7 @@ const reclaimNowSize = computed(() => formatBytes(props.reclaimableNowBytes ?? 0
 /** Active high-risk credential findings, shown as the nav badge. */
 const credentialsHighCount = ref(0)
 
-type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'privacy' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'localAccounts' | 'webCredentials' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents' | 'taskRouting'
+type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'privacy' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'usageStats' | 'accounts' | 'localAccounts' | 'webCredentials' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents' | 'taskRouting'
 
 /** Topics inside the Help tab — read-only reference material, no settings. */
 type HelpTopic =
@@ -1326,6 +1327,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     keywords: 'app lock privacy screen touch id pin password idle sleep 上鎖 鎖定 隱私 指紋 密碼 閒置 休眠',
   },
   {
+    id: 'usage-stats',
+    tab: 'usageStats',
+    section: 'usageStats',
+    title: t('settings.search.item.usage-stats.title'),
+    group: t('settings.nav.group.general'),
+    summary: t('settings.search.item.usage-stats.summary'),
+    keywords: 'usage statistics stats calls tokens models features errors retention clear local 使用 統計 呼叫 次數 模型 功能 錯誤 保留 清除 用量',
+  },
+  {
     id: 'voice-input',
     tab: 'voice',
     section: 'voice-input',
@@ -1624,6 +1634,7 @@ const SETTINGS_TAB_NAV: Partial<Record<Tab, { group: string; label: string }>> =
   notifications: { group: 'settings.nav.group.general', label: 'settings.nav.notifications' },
   voice: { group: 'settings.nav.group.general', label: 'settings.nav.voice' },
   appLock: { group: 'settings.nav.group.general', label: 'settings.nav.appLock' },
+  usageStats: { group: 'settings.nav.group.general', label: 'settings.nav.usageStats' },
   accounts: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.accounts' },
   localAccounts: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.localAccounts' },
   webCredentials: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.webCredentials' },
@@ -2230,6 +2241,8 @@ const settingsScopeNotes: Record<SettingsTab, { scope: SettingsScope; storage: k
   voice: { scope: 'user', storage: 'localStorage' },
   // Settings and the PIN's scrypt hash are one owner-only file main keeps.
   appLock: { scope: 'user', storage: 'mainProcess' },
+  // Counts and settings in navide.db on this computer; the page shows no path.
+  usageStats: { scope: 'user', storage: 'mainProcess' },
   // Triggers, hashes and ciphertext stay in navide.db on this machine.
   webhooks: { scope: 'user', storage: 'app_data_dir' },
   accounts: { scope: 'userWorkspaceBindings', storage: 'safeStorage' },
@@ -3366,6 +3379,11 @@ watch(activeTab, (tab) => {
               <SettingsNavItem :label="$t('settings.nav.appLock')" :active="activeTab === 'appLock'" @select="activeTab = 'appLock'">
                 <template #icon>
                   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.3 7V5.2a2.7 2.7 0 0 1 5.4 0V7"/></svg>
+                </template>
+              </SettingsNavItem>
+              <SettingsNavItem :label="$t('settings.nav.usageStats')" :active="activeTab === 'usageStats'" data-testid="settings-nav-usage-stats" @select="activeTab = 'usageStats'">
+                <template #icon>
+                  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13.5h11"/><path d="M4.5 11V8M8 11V4.5M11.5 11V6.5"/></svg>
                 </template>
               </SettingsNavItem>
             </div>
@@ -5692,6 +5710,11 @@ watch(activeTab, (tab) => {
           <h1 class="s-page-title">{{ $t('settings.nav.appLock') }}</h1>
           <AppLockPane v-if="activeTab === 'appLock'" />
         </div>
+        <div v-show="activeTab === 'usageStats'" class="s-body usage-stats-body" data-settings-section="usageStats">
+          <h1 class="s-page-title">{{ $t('settings.nav.usageStats') }}</h1>
+          <p class="s-page-intro">{{ $t('settings.usage-stats.intro') }}</p>
+          <UsageStatsPane v-if="activeTab === 'usageStats'" :backend="backend" />
+        </div>
         <div v-show="activeTab === 'webhooks'" class="s-body webhooks-body" data-settings-section="webhooks">
           <h1 class="s-page-title">{{ $t('webhooks.nav') }}</h1>
           <WebhooksPane v-if="activeTab === 'webhooks'" :backend="props.backend" :workspace-path="props.workspacePath" @open-guard="activeTab = 'security'" />
@@ -6500,6 +6523,7 @@ watch(activeTab, (tab) => {
    scroll, which the bare .s-body does not give. */
 .status-badges-body { overflow-y: auto; padding: 18px 22px; }
 .app-lock-body { overflow-y: auto; padding: 18px 22px; }
+.usage-stats-body { overflow-y: auto; padding: 18px 22px; }
 .local-accounts-body { overflow-y: auto; padding: 18px 22px; }
 .web-credentials-body { overflow-y: auto; padding: 18px 22px; }
 /* Same as the other padded tabs: without a modifier the bare .s-body is

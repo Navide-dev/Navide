@@ -1564,6 +1564,10 @@
         "appearance-pane-text": {
           "title": "Pane text",
           "summary": "Size, font and colors of conversation text, and of code and the terminal."
+        },
+        "usage-stats": {
+          "title": "Usage statistics",
+          "summary": "Calls, tokens and feature use on this computer"
         }
       },
       "no-results": "No matching settings",
@@ -2609,6 +2613,7 @@
       "statusBadges": "Status Badges",
       "voice": "Voice Input",
       "appLock": "App Lock",
+      "usageStats": "Usage statistics",
       "keybindings": "Shortcuts",
       "updates": "Updates",
       "privacy": "Privacy & network",
@@ -2724,6 +2729,10 @@
             "appLock": {
               "what": "A privacy screen over every window: PIN, Touch ID, locking on idle and sleep",
               "more": "the notice at the top of the App Lock page"
+            },
+            "usageStats": {
+              "what": "Calls, tokens and feature use on this computer; the recording switch, how long counts are kept, and clearing them",
+              "more": "the notice at the top of the Usage statistics page"
             },
             "cloud": {
               "what": "Cross-device link status, this machine's fingerprint, who may command this machine",
@@ -8574,6 +8583,78 @@
       "no-cap": "No limit",
       "unit-minutes": "minutes",
       "save-failed": "Couldn't save the pipeline setting"
+    },
+    "usage-stats": {
+      "intro": "How you use Navide on this computer. Only counts are kept, never content; the data stays on this computer and is never sent anywhere.",
+      "period-label": "Period",
+      "period": {
+        "7d": "7 days",
+        "30d": "30 days",
+        "all": "All"
+      },
+      "section": {
+        "overview": "Overview",
+        "daily": "Calls per day",
+        "monthly": "Calls per month",
+        "models": "By CLI and model",
+        "features": "Feature use",
+        "other": "Other activity",
+        "errors": "Errors",
+        "recording": "Recording and retention"
+      },
+      "tile": {
+        "calls": "Calls",
+        "tokens": "Tokens",
+        "panes": "Panes",
+        "sessions": "Sessions",
+        "automation": "Schedules and pipelines",
+        "errors": "Errors"
+      },
+      "col": {
+        "calls": "Calls",
+        "tokens": "Tokens"
+      },
+      "feature": {
+        "pane_opened": "Open a new pane",
+        "message_sent": "Message between panes",
+        "account_switched": "Switch account",
+        "schedule_run": "Run a schedule",
+        "pipeline_run": "Run a pipeline",
+        "share_link_created": "Create a share link"
+      },
+      "other": {
+        "quota_cycles": "Quota cycles",
+        "ships": "Releases",
+        "evolve_runs": "Self-evolution",
+        "schedule_runs": "Scheduled runs",
+        "pipeline_runs": "Pipeline runs"
+      },
+      "error": {
+        "timeout": "Connection timed out",
+        "quota": "Quota used up",
+        "login": "Sign-in expired",
+        "other": "Other"
+      },
+      "times": "{n} times",
+      "empty": "No data for this period.",
+      "load-failed": "Usage statistics could not be loaded",
+      "save-failed": "The setting could not be saved",
+      "clear-failed": "The statistics could not be cleared",
+      "record": "Record feature use counts",
+      "record-hint": "Only how many times a day each feature is used, never content.",
+      "retention": "Keep statistics for",
+      "retention-hint": "Feature use counts older than this are deleted.",
+      "unit-days": "days",
+      "keep-all": "Keep all",
+      "clear": "Clear statistics",
+      "clear-hint": "Delete the recorded feature use counts.",
+      "confirm": {
+        "title": "Clear statistics?",
+        "body": "All recorded feature use counts are deleted. This cannot be undone.",
+        "cancel": "Cancel",
+        "clear": "Clear",
+        "close": "Close"
+      }
     },
     "privacy": {
       "intro": "Navide doesn't collect your usage data by default. Below is every place the app connects to, and each one can be turned off.",

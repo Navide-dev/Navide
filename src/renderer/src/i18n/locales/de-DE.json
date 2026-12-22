@@ -1564,6 +1564,10 @@
         "appearance-pane-text": {
           "title": "Bereichstext",
           "summary": "Größe, Schrift und Farben von Gesprächstext sowie von Code und Terminal."
+        },
+        "usage-stats": {
+          "title": "Nutzungsstatistik",
+          "summary": "Aufrufe, Tokens und Nutzung der Funktionen auf diesem Computer"
         }
       },
       "no-results": "Keine passenden Einstellungen",
@@ -2609,6 +2613,7 @@
       "statusBadges": "Status-Badges",
       "voice": "Spracheingabe",
       "appLock": "App Lock",
+      "usageStats": "Nutzungsstatistik",
       "keybindings": "Tastenkombinationen",
       "updates": "Aktualisierungen",
       "privacy": "Datenschutz & Netzwerk",
@@ -2724,6 +2729,10 @@
             "appLock": {
               "what": "Ein Sichtschutz über allen Fenstern: PIN, Touch ID, Sperren bei Inaktivität und Ruhezustand",
               "more": "der Hinweis oben auf der Seite App Lock"
+            },
+            "usageStats": {
+              "what": "Aufrufe, Tokens und Nutzung der Funktionen auf diesem Computer; Schalter für die Aufzeichnung, Aufbewahrungsdauer und Löschen",
+              "more": "der Hinweis oben auf der Seite Nutzungsstatistik"
             },
             "cloud": {
               "what": "Status der geräteübergreifenden Verbindung, Fingerabdruck dieses Rechners, wer diesem Rechner Befehle erteilen darf",
@@ -8574,6 +8583,78 @@
       "no-cap": "Ohne Limit",
       "unit-minutes": "Minuten",
       "save-failed": "Die Pipeline-Einstellung konnte nicht gespeichert werden"
+    },
+    "usage-stats": {
+      "intro": "Wie Sie Navide auf diesem Computer nutzen. Gezählt wird nur, wie oft, nie der Inhalt; die Daten bleiben auf diesem Computer und werden nirgendwohin gesendet.",
+      "period-label": "Zeitraum",
+      "period": {
+        "7d": "7 Tage",
+        "30d": "30 Tage",
+        "all": "Alle"
+      },
+      "section": {
+        "overview": "Überblick",
+        "daily": "Aufrufe pro Tag",
+        "monthly": "Aufrufe pro Monat",
+        "models": "Nach CLI und Modell",
+        "features": "Nutzung der Funktionen",
+        "other": "Weitere Aktivität",
+        "errors": "Fehler",
+        "recording": "Aufzeichnung und Aufbewahrung"
+      },
+      "tile": {
+        "calls": "Aufrufe",
+        "tokens": "Tokens",
+        "panes": "Bereiche",
+        "sessions": "Sitzungen",
+        "automation": "Zeitpläne und Pipelines",
+        "errors": "Fehler"
+      },
+      "col": {
+        "calls": "Aufrufe",
+        "tokens": "Tokens"
+      },
+      "feature": {
+        "pane_opened": "Neuen Bereich öffnen",
+        "message_sent": "Nachricht zwischen Bereichen",
+        "account_switched": "Konto wechseln",
+        "schedule_run": "Zeitplan ausführen",
+        "pipeline_run": "Pipeline ausführen",
+        "share_link_created": "Freigabelink erstellen"
+      },
+      "other": {
+        "quota_cycles": "Kontingentzyklen",
+        "ships": "Veröffentlichungen",
+        "evolve_runs": "Selbstentwicklung",
+        "schedule_runs": "Geplante Ausführungen",
+        "pipeline_runs": "Pipeline-Ausführungen"
+      },
+      "error": {
+        "timeout": "Zeitüberschreitung der Verbindung",
+        "quota": "Kontingent aufgebraucht",
+        "login": "Anmeldung abgelaufen",
+        "other": "Sonstige"
+      },
+      "times": "{n}-mal",
+      "empty": "Keine Daten für diesen Zeitraum.",
+      "load-failed": "Die Nutzungsstatistik konnte nicht geladen werden",
+      "save-failed": "Die Einstellung konnte nicht gespeichert werden",
+      "clear-failed": "Die Statistik konnte nicht gelöscht werden",
+      "record": "Nutzung der Funktionen zählen",
+      "record-hint": "Nur wie oft jede Funktion pro Tag genutzt wird, nie der Inhalt.",
+      "retention": "Statistik aufbewahren für",
+      "retention-hint": "Nutzungszahlen, die älter sind, werden gelöscht.",
+      "unit-days": "Tage",
+      "keep-all": "Alles behalten",
+      "clear": "Statistik löschen",
+      "clear-hint": "Die gezählte Nutzung der Funktionen löschen.",
+      "confirm": {
+        "title": "Statistik löschen?",
+        "body": "Die gesamte gezählte Nutzung der Funktionen wird gelöscht. Das lässt sich nicht rückgängig machen.",
+        "cancel": "Abbrechen",
+        "clear": "Löschen",
+        "close": "Schließen"
+      }
     },
     "privacy": {
       "intro": "Navide erfasst standardmäßig keine Nutzungsdaten. Unten steht, wohin sich die App verbindet – alles lässt sich ausschalten.",

@@ -1564,6 +1564,10 @@
         "appearance-pane-text": {
           "title": "ペインの文字",
           "summary": "会話の文字と、コードとターミナルのサイズ・フォント・色。"
+        },
+        "usage-stats": {
+          "title": "使用統計",
+          "summary": "このコンピューターでの呼び出し、Token、機能の使用回数"
         }
       },
       "no-results": "一致する設定はありません",
@@ -2609,6 +2613,7 @@
       "statusBadges": "ステータスバッジ",
       "voice": "音声入力",
       "appLock": "App Lock",
+      "usageStats": "使用統計",
       "keybindings": "ショートカット",
       "updates": "更新",
       "privacy": "プライバシーとネットワーク",
@@ -2724,6 +2729,10 @@
             "appLock": {
               "what": "すべてのウィンドウを覆うプライバシー画面：PIN、Touch ID、アイドル時とスリープ時の自動ロック",
               "more": "App Lock ページ冒頭の説明"
+            },
+            "usageStats": {
+              "what": "このコンピューターでの呼び出し、Token、機能の使用回数。記録のオン・オフ、保存日数、消去",
+              "more": "使用統計ページ上部の説明"
             },
             "cloud": {
               "what": "デバイス間の接続状態、このマシンのフィンガープリント、このマシンへの操作を許可する相手",
@@ -8574,6 +8583,78 @@
       "no-cap": "上限なし",
       "unit-minutes": "分",
       "save-failed": "パイプライン設定を保存できませんでした"
+    },
+    "usage-stats": {
+      "intro": "このコンピューターでの Navide の使用状況です。回数だけを記録し、内容は記録しません。データはこのコンピューターにのみ保存され、外部に送信されません。",
+      "period-label": "期間",
+      "period": {
+        "7d": "7 日",
+        "30d": "30 日",
+        "all": "すべて"
+      },
+      "section": {
+        "overview": "概要",
+        "daily": "日別の呼び出し",
+        "monthly": "月別の呼び出し",
+        "models": "CLI とモデル別",
+        "features": "機能の使用回数",
+        "other": "その他のアクティビティ",
+        "errors": "エラー",
+        "recording": "記録と保存"
+      },
+      "tile": {
+        "calls": "呼び出し",
+        "tokens": "Token",
+        "panes": "ペイン",
+        "sessions": "セッション",
+        "automation": "スケジュールとパイプライン",
+        "errors": "エラー"
+      },
+      "col": {
+        "calls": "呼び出し",
+        "tokens": "Token"
+      },
+      "feature": {
+        "pane_opened": "新しいペインを開く",
+        "message_sent": "ペイン間のメッセージ",
+        "account_switched": "アカウントの切り替え",
+        "schedule_run": "スケジュールの実行",
+        "pipeline_run": "パイプラインの実行",
+        "share_link_created": "共有リンクの作成"
+      },
+      "other": {
+        "quota_cycles": "クォータの周期",
+        "ships": "リリース",
+        "evolve_runs": "自己進化",
+        "schedule_runs": "スケジュールの実行回数",
+        "pipeline_runs": "パイプラインの実行回数"
+      },
+      "error": {
+        "timeout": "接続タイムアウト",
+        "quota": "クォータ切れ",
+        "login": "サインインの期限切れ",
+        "other": "その他"
+      },
+      "times": "{n} 回",
+      "empty": "この期間のデータはありません。",
+      "load-failed": "使用統計を読み込めませんでした",
+      "save-failed": "設定を保存できませんでした",
+      "clear-failed": "統計を消去できませんでした",
+      "record": "機能の使用回数を記録",
+      "record-hint": "各機能を 1 日に何回使ったかだけを記録し、内容は記録しません。",
+      "retention": "統計の保存期間",
+      "retention-hint": "この日数より古い機能の使用回数は削除されます。",
+      "unit-days": "日",
+      "keep-all": "すべて保存",
+      "clear": "統計を消去",
+      "clear-hint": "記録した機能の使用回数を削除します。",
+      "confirm": {
+        "title": "統計を消去しますか？",
+        "body": "記録した機能の使用回数がすべて削除されます。元に戻せません。",
+        "cancel": "キャンセル",
+        "clear": "消去",
+        "close": "閉じる"
+      }
     },
     "privacy": {
       "intro": "Navide は初期設定で利用データを収集しません。App が接続する先を下に一覧にしています。どれもオフにできます。",

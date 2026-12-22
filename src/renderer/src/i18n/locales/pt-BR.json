@@ -1564,6 +1564,10 @@
         "appearance-pane-text": {
           "title": "Texto do painel",
           "summary": "Tamanho, fonte e cores do texto da conversa, do código e do terminal."
+        },
+        "usage-stats": {
+          "title": "Estatísticas de uso",
+          "summary": "Chamadas, tokens e uso dos recursos neste computador"
         }
       },
       "no-results": "Nenhuma configuração correspondente",
@@ -2609,6 +2613,7 @@
       "statusBadges": "Selos de status",
       "voice": "Entrada por voz",
       "appLock": "App Lock",
+      "usageStats": "Estatísticas de uso",
       "keybindings": "Atalhos",
       "updates": "Atualizações",
       "privacy": "Privacidade e rede",
@@ -2724,6 +2729,10 @@
             "appLock": {
               "what": "Uma tela de privacidade sobre todas as janelas: PIN, Touch ID, bloqueio por inatividade e repouso",
               "more": "o aviso no topo da página App Lock"
+            },
+            "usageStats": {
+              "what": "Chamadas, tokens e uso dos recursos neste computador; a chave de registro, por quanto tempo as contagens ficam e como limpá-las",
+              "more": "o aviso no topo da página Estatísticas de uso"
             },
             "cloud": {
               "what": "Status da conexão entre dispositivos, impressão digital desta máquina, quem pode dar comandos a esta máquina",
@@ -8574,6 +8583,78 @@
       "no-cap": "Sem limite",
       "unit-minutes": "minutos",
       "save-failed": "Não foi possível salvar a configuração do pipeline"
+    },
+    "usage-stats": {
+      "intro": "Como você usa o Navide neste computador. Só contagens são guardadas, nunca conteúdo; os dados ficam neste computador e não são enviados para lugar nenhum.",
+      "period-label": "Período",
+      "period": {
+        "7d": "7 dias",
+        "30d": "30 dias",
+        "all": "Tudo"
+      },
+      "section": {
+        "overview": "Visão geral",
+        "daily": "Chamadas por dia",
+        "monthly": "Chamadas por mês",
+        "models": "Por CLI e modelo",
+        "features": "Uso dos recursos",
+        "other": "Outras atividades",
+        "errors": "Erros",
+        "recording": "Registro e retenção"
+      },
+      "tile": {
+        "calls": "Chamadas",
+        "tokens": "Tokens",
+        "panes": "Painéis",
+        "sessions": "Sessões",
+        "automation": "Agendamentos e pipelines",
+        "errors": "Erros"
+      },
+      "col": {
+        "calls": "Chamadas",
+        "tokens": "Tokens"
+      },
+      "feature": {
+        "pane_opened": "Abrir um novo painel",
+        "message_sent": "Mensagem entre painéis",
+        "account_switched": "Trocar de conta",
+        "schedule_run": "Executar um agendamento",
+        "pipeline_run": "Executar um pipeline",
+        "share_link_created": "Criar um link de compartilhamento"
+      },
+      "other": {
+        "quota_cycles": "Ciclos de cota",
+        "ships": "Lançamentos",
+        "evolve_runs": "Autoevolução",
+        "schedule_runs": "Execuções agendadas",
+        "pipeline_runs": "Execuções de pipeline"
+      },
+      "error": {
+        "timeout": "Tempo de conexão esgotado",
+        "quota": "Cota esgotada",
+        "login": "Login expirado",
+        "other": "Outros"
+      },
+      "times": "{n} vezes",
+      "empty": "Nenhum dado neste período.",
+      "load-failed": "Não foi possível carregar as estatísticas de uso",
+      "save-failed": "Não foi possível salvar a configuração",
+      "clear-failed": "Não foi possível limpar as estatísticas",
+      "record": "Registrar o uso dos recursos",
+      "record-hint": "Só quantas vezes por dia cada recurso é usado, nunca o conteúdo.",
+      "retention": "Manter as estatísticas por",
+      "retention-hint": "Contagens de uso mais antigas são excluídas.",
+      "unit-days": "dias",
+      "keep-all": "Manter tudo",
+      "clear": "Limpar estatísticas",
+      "clear-hint": "Excluir as contagens de uso registradas.",
+      "confirm": {
+        "title": "Limpar as estatísticas?",
+        "body": "Todas as contagens de uso registradas serão excluídas. Não é possível desfazer.",
+        "cancel": "Cancelar",
+        "clear": "Limpar",
+        "close": "Fechar"
+      }
     },
     "privacy": {
       "intro": "O Navide não coleta seus dados de uso por padrão. Abaixo estão todos os lugares aos quais o app se conecta, e cada um pode ser desligado.",

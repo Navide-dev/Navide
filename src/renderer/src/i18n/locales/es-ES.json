@@ -1564,6 +1564,10 @@
         "appearance-pane-text": {
           "title": "Texto del panel",
           "summary": "Tamaño, fuente y colores del texto de la conversación, y del código y el terminal."
+        },
+        "usage-stats": {
+          "title": "Estadísticas de uso",
+          "summary": "Llamadas, tokens y uso de funciones en este ordenador"
         }
       },
       "no-results": "No hay ajustes que coincidan",
@@ -2609,6 +2613,7 @@
       "statusBadges": "Insignias de estado",
       "voice": "Entrada de voz",
       "appLock": "App Lock",
+      "usageStats": "Estadísticas de uso",
       "keybindings": "Atajos",
       "updates": "Actualizaciones",
       "privacy": "Privacidad y red",
@@ -2724,6 +2729,10 @@
             "appLock": {
               "what": "Una pantalla de privacidad sobre todas las ventanas: PIN, Touch ID, bloqueo por inactividad y reposo",
               "more": "el aviso al principio de la página App Lock"
+            },
+            "usageStats": {
+              "what": "Llamadas, tokens y uso de funciones en este ordenador; el interruptor de registro, cuánto se conservan los recuentos y borrarlos",
+              "more": "el aviso de la parte superior de la página Estadísticas de uso"
             },
             "cloud": {
               "what": "Estado de la conexión entre dispositivos, huella de esta máquina, quién puede dar órdenes a esta máquina",
@@ -8574,6 +8583,78 @@
       "no-cap": "Sin límite",
       "unit-minutes": "minutos",
       "save-failed": "No se pudo guardar el ajuste del pipeline"
+    },
+    "usage-stats": {
+      "intro": "Cómo usas Navide en este ordenador. Solo se guardan recuentos, nunca contenido; los datos se quedan en este ordenador y no se envían a ningún sitio.",
+      "period-label": "Periodo",
+      "period": {
+        "7d": "7 días",
+        "30d": "30 días",
+        "all": "Todo"
+      },
+      "section": {
+        "overview": "Resumen",
+        "daily": "Llamadas por día",
+        "monthly": "Llamadas por mes",
+        "models": "Por CLI y modelo",
+        "features": "Uso de funciones",
+        "other": "Otra actividad",
+        "errors": "Errores",
+        "recording": "Registro y conservación"
+      },
+      "tile": {
+        "calls": "Llamadas",
+        "tokens": "Tokens",
+        "panes": "Paneles",
+        "sessions": "Sesiones",
+        "automation": "Programaciones y pipelines",
+        "errors": "Errores"
+      },
+      "col": {
+        "calls": "Llamadas",
+        "tokens": "Tokens"
+      },
+      "feature": {
+        "pane_opened": "Abrir un panel nuevo",
+        "message_sent": "Mensaje entre paneles",
+        "account_switched": "Cambiar de cuenta",
+        "schedule_run": "Ejecutar una programación",
+        "pipeline_run": "Ejecutar un pipeline",
+        "share_link_created": "Crear un enlace para compartir"
+      },
+      "other": {
+        "quota_cycles": "Ciclos de cuota",
+        "ships": "Publicaciones",
+        "evolve_runs": "Autoevolución",
+        "schedule_runs": "Ejecuciones programadas",
+        "pipeline_runs": "Ejecuciones de pipeline"
+      },
+      "error": {
+        "timeout": "Tiempo de conexión agotado",
+        "quota": "Cuota agotada",
+        "login": "Sesión caducada",
+        "other": "Otros"
+      },
+      "times": "{n} veces",
+      "empty": "No hay datos en este periodo.",
+      "load-failed": "No se pudieron cargar las estadísticas de uso",
+      "save-failed": "No se pudo guardar el ajuste",
+      "clear-failed": "No se pudieron borrar las estadísticas",
+      "record": "Registrar el uso de las funciones",
+      "record-hint": "Solo cuántas veces al día se usa cada función, nunca el contenido.",
+      "retention": "Conservar las estadísticas durante",
+      "retention-hint": "Los recuentos de uso más antiguos se eliminan.",
+      "unit-days": "días",
+      "keep-all": "Conservar todo",
+      "clear": "Borrar estadísticas",
+      "clear-hint": "Eliminar los recuentos de uso de funciones registrados.",
+      "confirm": {
+        "title": "¿Borrar las estadísticas?",
+        "body": "Se eliminarán todos los recuentos de uso de funciones registrados. No se puede deshacer.",
+        "cancel": "Cancelar",
+        "clear": "Borrar",
+        "close": "Cerrar"
+      }
     },
     "privacy": {
       "intro": "Navide no recopila tus datos de uso de forma predeterminada. Abajo aparecen todos los sitios a los que se conecta la app, y cada uno se puede desactivar.",

@@ -1564,6 +1564,10 @@
         "appearance-pane-text": {
           "title": "Chữ trong khung",
           "summary": "Cỡ chữ, phông và màu của chữ hội thoại, mã và terminal."
+        },
+        "usage-stats": {
+          "title": "Thống kê sử dụng",
+          "summary": "Lượt gọi, token và số lần dùng tính năng trên máy tính này"
         }
       },
       "no-results": "Không có cài đặt phù hợp",
@@ -2609,6 +2613,7 @@
       "statusBadges": "Huy hiệu trạng thái",
       "voice": "Nhập bằng giọng nói",
       "appLock": "App Lock",
+      "usageStats": "Thống kê sử dụng",
       "keybindings": "Phím tắt",
       "updates": "Cập nhật",
       "privacy": "Quyền riêng tư và mạng",
@@ -2724,6 +2729,10 @@
             "appLock": {
               "what": "Màn che riêng tư phủ mọi cửa sổ: PIN, Touch ID, tự khóa khi không dùng và khi ngủ",
               "more": "ghi chú ở đầu trang App Lock"
+            },
+            "usageStats": {
+              "what": "Lượt gọi, token và số lần dùng tính năng trên máy tính này; công tắc ghi, thời gian giữ và xóa",
+              "more": "phần giải thích ở đầu trang Thống kê sử dụng"
             },
             "cloud": {
               "what": "Trạng thái liên kết giữa các thiết bị, dấu vân tay của máy này, ai được phép ra lệnh cho máy này",
@@ -8574,6 +8583,78 @@
       "no-cap": "Không giới hạn",
       "unit-minutes": "phút",
       "save-failed": "Không lưu được cài đặt pipeline"
+    },
+    "usage-stats": {
+      "intro": "Cách bạn dùng Navide trên máy tính này. Chỉ lưu số lần, không lưu nội dung; dữ liệu chỉ ở trên máy tính này và không gửi đi đâu.",
+      "period-label": "Khoảng thời gian",
+      "period": {
+        "7d": "7 ngày",
+        "30d": "30 ngày",
+        "all": "Tất cả"
+      },
+      "section": {
+        "overview": "Tổng quan",
+        "daily": "Lượt gọi theo ngày",
+        "monthly": "Lượt gọi theo tháng",
+        "models": "Theo CLI và mô hình",
+        "features": "Số lần dùng tính năng",
+        "other": "Hoạt động khác",
+        "errors": "Lỗi",
+        "recording": "Ghi lại và lưu giữ"
+      },
+      "tile": {
+        "calls": "Lượt gọi",
+        "tokens": "Token",
+        "panes": "Ô",
+        "sessions": "Phiên",
+        "automation": "Lịch và quy trình",
+        "errors": "Lỗi"
+      },
+      "col": {
+        "calls": "Lượt gọi",
+        "tokens": "Token"
+      },
+      "feature": {
+        "pane_opened": "Mở ô mới",
+        "message_sent": "Tin nhắn giữa các ô",
+        "account_switched": "Chuyển tài khoản",
+        "schedule_run": "Chạy lịch",
+        "pipeline_run": "Chạy quy trình",
+        "share_link_created": "Tạo liên kết chia sẻ"
+      },
+      "other": {
+        "quota_cycles": "Chu kỳ hạn mức",
+        "ships": "Bản phát hành",
+        "evolve_runs": "Tự tiến hóa",
+        "schedule_runs": "Lượt chạy theo lịch",
+        "pipeline_runs": "Lượt chạy quy trình"
+      },
+      "error": {
+        "timeout": "Hết thời gian kết nối",
+        "quota": "Hết hạn mức",
+        "login": "Phiên đăng nhập hết hạn",
+        "other": "Khác"
+      },
+      "times": "{n} lần",
+      "empty": "Không có dữ liệu trong khoảng này.",
+      "load-failed": "Không tải được thống kê sử dụng",
+      "save-failed": "Không lưu được cài đặt",
+      "clear-failed": "Không xóa được thống kê",
+      "record": "Ghi số lần dùng tính năng",
+      "record-hint": "Chỉ ghi mỗi tính năng được dùng bao nhiêu lần mỗi ngày, không ghi nội dung.",
+      "retention": "Giữ thống kê trong",
+      "retention-hint": "Số lần dùng cũ hơn số ngày này sẽ bị xóa.",
+      "unit-days": "ngày",
+      "keep-all": "Giữ tất cả",
+      "clear": "Xóa thống kê",
+      "clear-hint": "Xóa số lần dùng tính năng đã ghi.",
+      "confirm": {
+        "title": "Xóa thống kê?",
+        "body": "Toàn bộ số lần dùng tính năng đã ghi sẽ bị xóa và không thể hoàn tác.",
+        "cancel": "Hủy",
+        "clear": "Xóa",
+        "close": "Đóng"
+      }
     },
     "privacy": {
       "intro": "Theo mặc định, Navide không thu thập dữ liệu sử dụng của bạn. Bên dưới liệt kê mọi nơi ứng dụng kết nối tới, và bạn có thể tắt từng mục.",

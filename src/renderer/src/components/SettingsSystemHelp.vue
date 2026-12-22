@@ -47,7 +47,7 @@ interface StageRow {
 
 // ── 1 · The twenty-eight tabs ───────────────────────────────────────────────
 const tabs: TabRow[] = [
-  { key: 'general', groupKey: 'settings.nav.group.general', groupSpan: 8, navKey: 'settings.nav.general' },
+  { key: 'general', groupKey: 'settings.nav.group.general', groupSpan: 9, navKey: 'settings.nav.general' },
   { key: 'appearance', navKey: 'settings.nav.appearance' },
   { key: 'language', navKey: 'settings.nav.language' },
   { key: 'statusBadges', navKey: 'settings.nav.statusBadges' },
@@ -55,6 +55,7 @@ const tabs: TabRow[] = [
   { key: 'notifications', navKey: 'settings.nav.notifications' },
   { key: 'voice', navKey: 'settings.nav.voice' },
   { key: 'appLock', navKey: 'settings.nav.appLock' },
+  { key: 'usageStats', navKey: 'settings.nav.usageStats' },
   { key: 'accounts', groupKey: 'settings.nav.group.accountsAgents', groupSpan: 10, navKey: 'settings.nav.accounts' },
   { key: 'localAccounts', navKey: 'settings.nav.localAccounts' },
   { key: 'webCredentials', navKey: 'settings.nav.webCredentials' },
@@ -377,6 +378,7 @@ const settingsGroups = computed(() => [
       { label: t('settings.nav.notifications') },
       { label: t('settings.nav.voice') },
       { label: t('settings.nav.appLock') },
+      { label: t('settings.nav.usageStats') },
     ],
   },
   {

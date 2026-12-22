@@ -24,7 +24,7 @@ function navGroups(): { title: string; tabs: string[] }[] {
 describe('SettingsModal nav groups', () => {
   it('gives Navide Services (Cloud, plugins, marketplace) their own group between Agent Assets and System', () => {
     expect(navGroups()).toEqual([
-      { title: 'general', tabs: ['general', 'appearance', 'language', 'statusBadges', 'layout', 'notifications', 'voice', 'appLock'] },
+      { title: 'general', tabs: ['general', 'appearance', 'language', 'statusBadges', 'layout', 'notifications', 'voice', 'appLock', 'usageStats'] },
       { title: 'accountsAgents', tabs: ['accounts', 'localAccounts', 'webCredentials', 'cliAgents', 'agents', 'taskRouting', 'analyzer', 'security', 'webhooks', 'channels'] },
       { title: 'integration', tabs: ['mcp', 'skills', 'prompts', 'memory', 'credentials', 'cliExtensions'] },
       { title: 'navidePlugins', tabs: ['cross-device', 'extensions', 'marketplace'] },
