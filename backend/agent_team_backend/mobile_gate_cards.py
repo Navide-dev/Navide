@@ -19,7 +19,7 @@ from __future__ import annotations
 import secrets
 from typing import Any
 
-from . import card_values, change_gate
+from . import card_paths, card_values, change_gate
 
 #: Every gate card's confirmId starts with this; a settings card's id is
 #: base64url and has no ":" in it, so the two never meet.
@@ -107,7 +107,7 @@ def card_words(request: dict[str, Any], lang: str
     masked like the rest; a field the window card has none of is left out."""
     from . import change_gate_text
 
-    card = change_gate_text.window_card(card_values.for_sending(request), lang)
+    card = change_gate_text.window_card(card_paths.short(card_values.for_sending(request)), lang)
     body = "\n".join(line for line in [*card.get("lead", []), *card.get("lines", []), *card.get("notes", [])] if line)
     items: list[dict[str, str]] = []
     ids: dict[str, str] = {}
