@@ -1347,6 +1347,7 @@
   "unasked": "Das kam nicht von Ihnen, sondern von {pane}.",
   "unasked_outside": "Das kam nicht von Ihnen, sondern von einem externen Tool.",
   "button_only": "Nur Sie können das bestätigen, per Tippen.",
+  "hidden_content": "Einige Inhalte sind ausgeblendet. Alle Details sehen Sie auf Ihrem Computer.",
   "irreversible": "Einmal gelöscht, lässt sich das nicht rückgängig machen.",
   "card_title": "{pane} möchte diese Änderung vornehmen. Ausführen?",
   "approve": "Ausführen",

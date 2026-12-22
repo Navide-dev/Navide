@@ -1347,6 +1347,7 @@
   "unasked": "No lo pediste tú: lo pidió {pane}.",
   "unasked_outside": "No lo pediste tú: lo pidió una herramienta externa.",
   "button_only": "Solo tú puedes confirmarlo, pulsando el botón.",
+  "hidden_content": "Parte del contenido está oculto. Consulta todos los detalles en tu ordenador.",
   "irreversible": "Una vez eliminado, no se puede deshacer.",
   "card_title": "{pane} quiere hacer este cambio. ¿Continuar?",
   "approve": "Continuar",

@@ -1347,6 +1347,7 @@
   "unasked": "Ce n’est pas vous qui l’avez demandé, mais {pane}.",
   "unasked_outside": "Ce n’est pas vous qui l’avez demandé, mais un outil externe.",
   "button_only": "Vous seul pouvez confirmer ceci, en appuyant sur le bouton.",
+  "hidden_content": "Une partie du contenu est masquée. Consultez tous les détails sur votre ordinateur.",
   "irreversible": "Une fois supprimé, impossible de revenir en arrière.",
   "card_title": "{pane} veut effectuer cette modification. Exécuter ?",
   "approve": "Exécuter",

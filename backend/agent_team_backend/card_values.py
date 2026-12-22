@@ -22,6 +22,17 @@ _HOST = re.compile(r"([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?")
 _RUN = re.compile(r"[A-Za-z0-9_+.~-]{16,}")
 #: Beside words, a name has short numbers and versions between its separators.
 _NUMBER = re.compile(r"[vV]?\d{1,4}")
+#: A commit, a file's hash or a UUID. Its start tells it apart and is no key.
+_ID = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
+                 r"|[0-9a-fA-F]{64}|[0-9a-fA-F]{40}|[0-9a-fA-F]{32})(?![0-9A-Za-z])")
+#: Where owner and repository are what is being approved, and never a key.
+_REPO_HOSTS = frozenset({"github.com", "gitlab.com", "bitbucket.org"})
+_REPO = re.compile(r"/([\w.-]+)/([\w.-]+)(?:([@#])([\w./-]+))?")
+#: A program in a command: the first word, and the one after what starts
+#: another command in a shell. Assignments before it are not it.
+_PROGRAM = re.compile(r"((?:^|[;|&`(\n])\s*(?:[A-Za-z_]\w*=\S*\s+)*['\"]?)([^\s;|&`()<>'\"$]+)")
+_ASSIGNED = re.compile(r"[\w.%\[\]-]+=")
+_HELD = "\ue000"  # stands for a program while the rest is masked
 _CAMEL = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 _HIDDEN = "***"
 
@@ -38,10 +49,22 @@ def _reads_as_word(part: str) -> bool:
 
 
 def _hide_run(match: re.Match[str]) -> str:
-    """A run stays only when every part of it reads as a name's
-    (``web-app-2026``); a key mixes letters and digits within a part."""
+    """A run stays only when its parts read as a name's (``web-app-2026``),
+    but for one short one (``plan_3fa2b1.html``); a key mixes letters and
+    digits all along."""
     run = match.group(0)
-    return run if all(_reads_as_word(part) for part in re.split(r"[-_.+~]", run)) else _HIDDEN
+    parts = re.split(r"[-_.+~]", run)
+    odd = [part for part in parts if not _reads_as_word(part)]
+    return run if not odd or (len(odd) == 1 < len(parts) and len(odd[0]) <= 12) else _HIDDEN
+
+
+def _names_only(text: str) -> str:
+    """``text`` without the runs that could be a key; an id keeps its start."""
+    out, at = [], 0
+    for match in _ID.finditer(text):
+        out += [_RUN.sub(_hide_run, text[at:match.start()]), match.group(0)[:8] + "\u2026"]
+        at = match.end()
+    return "".join([*out, _RUN.sub(_hide_run, text[at:])])
 
 
 def _host_only(match: re.Match[str]) -> str:
@@ -54,6 +77,11 @@ def _host_only(match: re.Match[str]) -> str:
     host = authority.rpartition("@")[2]
     if not _HOST.fullmatch(host) or ("@" in after and ":" in authority):
         return scheme + _HIDDEN
+    repo = _REPO.match(after) if host.lower() in _REPO_HOSTS else None
+    if repo and all(_reads_as_word(p) or len(p) <= 12 for name in repo.group(1, 2) for p in re.split(r"[-_.]", name)):
+        said = f"{scheme}{host}/{repo.group(1)}/{repo.group(2)}"
+        said += repo.group(3) + _names_only(repo.group(4)) if repo.group(3) else ""
+        return said + ("" if repo.end() == len(after) else "/\u2026")
     host = ".".join(_RUN.sub(_hide_run, label) for label in host.split("."))
     return scheme + host + (after if after in ("", "/") else "/…")
 
@@ -67,9 +95,43 @@ def _without_values(text: str) -> str:
     text = redact.redact_secret_strict(text).replace(redact.REDACTED, _HIDDEN)
     out, at = [], 0
     for match in _URL.finditer(text):
-        out += [_RUN.sub(_hide_run, text[at:match.start()]), _host_only(match)]
+        out += [_names_only(text[at:match.start()]), _host_only(match)]
         at = match.end()
-    return "".join([*out, _RUN.sub(_hide_run, text[at:])])
+    return "".join([*out, _names_only(text[at:])])
+
+
+def _program(word: str) -> str:
+    """A program's path with its name always there: whole, or its start when
+    it has a known key's shape and would be masked on the way anyway."""
+    from . import mobile_mask
+    from .channels import redact
+
+    at = max(word.rfind("/"), word.rfind("\\")) + 1
+    folder, name = word[:at], word[at:]
+    if mobile_mask.mask_secrets(redact.redact_secret_strict(name)) != name:
+        name = name[:8] + "\u2026"
+    return _names_only(folder) + name
+
+
+def _command(text: str) -> str:
+    """A command without the values in it: every program it runs is named,
+    and every argument is there, if only as ``***``."""
+    programs: list[str] = []
+
+    def hold(match: re.Match[str]) -> str:
+        if _ASSIGNED.match(match.group(2)) or "://" in match.group(2):
+            return match.group(0)
+        programs.append(_program(match.group(2)))
+        return match.group(1) + _HELD
+
+    held = _PROGRAM.sub(hold, text.replace(_HELD, ""))
+    said = _without_values(held)
+    words = held.split()
+    if len(said.split()) != len(words):
+        # A mask took several words at once: word by word, what it left stays.
+        left = said.split()
+        said = " ".join(word if word in left or _HELD in word else _HIDDEN for word in words)
+    return re.sub(_HELD, lambda _m: programs.pop(0), said) if programs else said
 
 
 #: Detail fields whose value somebody typed for a program: cut before they are sent.
@@ -110,7 +172,8 @@ def _cut(value: Any) -> Any:
 def _synced(value: dict[str, Any]) -> dict[str, Any]:
     """A synced record's own fields (sync_approval_cards), and how many of
     their values were hidden: the card says so, and that it is not whole."""
-    out = {k: _cut(v) if k in ("command", "args", "url") else v for k, v in value.items()}
+    out = {k: _field("command", v) if k == "command" else _cut(v) if k in ("args", "url") else v
+           for k, v in value.items()}
     hidden = 0
     for key in ("command", "args", "url"):
         was, now = value.get(key), out.get(key)
@@ -122,6 +185,8 @@ def _synced(value: dict[str, Any]) -> dict[str, Any]:
 def _field(key: str, value: Any) -> Any:
     if key == "sync" and isinstance(value, dict):
         return _synced(value)
+    if key == "command" and isinstance(value, str):
+        return _command(value)
     if key in CUT_FIELDS:
         return _cut(value)
     return value if key in CHECKED_FIELDS else _HIDDEN
@@ -137,12 +202,30 @@ def item_for_sending(kind: str, item: Any) -> Any:
         if isinstance(detail.get("env_values"), dict):
             detail["env"] = sorted(detail.pop("env_values"))
     if kind.split(".", 1)[0] in _NAMED_BY_COMMAND:
-        item.update({k: _without_values(item[k]) for k in ("label", "hint") if isinstance(item.get(k), str)})
+        item.update({k: _command(item[k]) for k in ("label", "hint") if isinstance(item.get(k), str)})
     return item
 
 
 def for_sending(request: dict[str, Any]) -> dict[str, Any]:
     """``request`` (or a summary's payload) without the values its items
-    could carry a key in. The request itself is not changed."""
+    could carry a key in. The request itself is not changed. When something
+    was hidden, ``hidden_content`` makes the card say so (change_gate_text)."""
     kind = str(request.get("kind") or "")
-    return {**request, "items": [item_for_sending(kind, item) for item in request.get("items") or []]}
+    items = [item for item in request.get("items") or []]
+    sent = [item_for_sending(kind, item) for item in items]
+    out = {**request, "items": sent}
+    return {**out, "hidden_content": True} if any(_differs(a, b) for a, b in zip(items, sent)) else out
+
+
+def _differs(item: Any, sent: Any) -> bool:
+    if isinstance(item, dict) and isinstance(item.get("detail"), dict) and item["detail"].get("env_values") == {}:
+        item = {**item, "detail": {**{k: v for k, v in item["detail"].items() if k != "env_values"}, "env": []}}
+    return item != sent
+
+
+def names_only(request: dict[str, Any]) -> dict[str, Any]:
+    """``request`` with nothing but the names of its items: for a kind nobody
+    checked the card of yet."""
+    items = [{k: v for k, v in item.items() if k != "detail"} if isinstance(item, dict) else item
+             for item in request.get("items") or []]
+    return {**request, "items": items, "hidden_content": True}

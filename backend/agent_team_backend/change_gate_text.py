@@ -480,6 +480,7 @@ _STRINGS = {
         "unasked": "這不是你下的指令，是 {pane} 自己提出的。",
         "unasked_outside": "這不是你下的指令，是外部工具自己提出的。",
         "button_only": "這項只能由你親手確認。",
+        "hidden_content": "有部分內容已隱藏，完整內容請在電腦上看。",
         "irreversible": "刪了就不能復原。",
         "card_title": "{pane} 想做一項修改，要執行嗎？", "approve": "執行", "reject": "不要",
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
@@ -506,6 +507,7 @@ _STRINGS = {
         "unasked": "You didn't ask for this \u2014 {pane} did.",
         "unasked_outside": "You didn't ask for this \u2014 an outside tool did.",
         "button_only": "Only you can confirm this, by tapping.",
+        "hidden_content": "Some content is hidden. See the full details on your computer.",
         "irreversible": "Once deleted, this can't be undone.",
         "card_title": "{pane} wants to make this change. Go ahead?", "approve": "Go ahead",
         "reject": "Don't", "decided_ok": "Done.", "decided_no": "Cancelled.",
@@ -874,7 +876,7 @@ def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
     """The card's lines: its heading, then one block per item, every item and
     every value in full."""
     if request.get("kind") in NOTICE_ONLY_KINDS:
-        return _notice_blocks(request, code)
+        return _notice_blocks(request, code) + _hidden_note(request, code)
     kind, head, groups = _card_head(request, code)
     blocks = [_card_lead(kind, request, code) + head]
     for way, group in groups:
@@ -894,7 +896,14 @@ def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
     if line:
         blocks.append([line])
     blocks.extend([note] for note in _closing(request, kind, code))
+    blocks.extend(_hidden_note(request, code))
     return [b for b in ([line for line in block if line] for block in blocks) if b]
+
+
+def _hidden_note(request: dict[str, Any], code: str) -> list[list[str]]:
+    """That a card sent away does not show everything (card_values); a synced
+    record's card says it in its own words."""
+    return [[s("hidden_content", code)]] if request.get("hidden_content") and request.get("kind") != SYNC_KIND else []
 
 
 def _warning_line(request: dict[str, Any], code: str) -> str:

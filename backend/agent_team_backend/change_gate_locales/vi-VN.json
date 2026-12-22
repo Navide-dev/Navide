@@ -879,6 +879,7 @@
   "unasked": "Bạn không yêu cầu việc này — {pane} đã yêu cầu.",
   "unasked_outside": "Bạn không yêu cầu việc này — một công cụ bên ngoài đã yêu cầu.",
   "button_only": "Chỉ bạn mới xác nhận được việc này, bằng cách bấm nút.",
+  "hidden_content": "Một phần nội dung đã bị ẩn. Hãy xem đầy đủ chi tiết trên máy tính của bạn.",
   "irreversible": "Đã xóa thì không thể hoàn tác.",
   "card_title": "{pane} muốn thực hiện thay đổi này. Thực hiện?",
   "approve": "Thực hiện",

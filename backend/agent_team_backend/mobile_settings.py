@@ -179,6 +179,17 @@ def shown(words: Any) -> str:
     return mobile_mask.mask_secrets(redact.redact_text(str(words or "")))
 
 
+def _told(body: str, items: list[dict[str, str]], lang: str) -> str:
+    """A settings card's body, with a line saying so when a part of the card is masked."""
+    from . import change_gate_text
+    from .channels import redact
+
+    said = "\n".join([body, *(str(item.get("label") or "") for item in items)])
+    if mobile_mask.MASK not in said and redact.REDACTED not in said:
+        return body
+    return "\n".join(line for line in (body, change_gate_text.s("hidden_content", lang)) if line)
+
+
 def has_text(key: str) -> bool:
     return bool(_load_labels().get(FALLBACK_LANGUAGE, {}).get(key))
 
@@ -1498,6 +1509,7 @@ class MobileSettings:
             self.mark_dirty()
             return ("refused", reason, "") if reason else ("done", "", "")
 
+        body = _told(body, items, ctx.lang)
         card = Card(confirm_id=secrets.token_urlsafe(16), title=title, body=body, items=items,
                     expires_at=int((time.time() + ACTION_CARD_TTL_S) * 1000),
                     action=Action("list.change", "", "b", work), context=ctx, phone_id=ctx.phone_id)
@@ -1592,6 +1604,7 @@ class MobileSettings:
 
             state = app_update.current_state() or {}
             body = text("updater.restart-confirm-body", lang, version=state.get("availableVersion", ""))
+        body = _told(body, items, lang)
         card = Card(confirm_id=secrets.token_urlsafe(16), title=title, body=body, items=items,
                     expires_at=int((time.time() + ACTION_CARD_TTL_S) * 1000), action=action, context=ctx,
                     phone_id=ctx.phone_id, destructive=action.destructive)
@@ -1719,8 +1732,9 @@ class MobileSettings:
         item = item if isinstance(item, Setting) else None
         line = (f"{setting_label(key, lang)}: {value_words(item, key, record.get('previous'), lang)}"
                 f" → {value_words(item, key, record.get('value'), lang)}")
+        items = [{"id": key, "label": line}]
         card = Card(confirm_id=secrets.token_urlsafe(16), title=text("settings-agent.title", lang),
-                    body=text("settings-agent.body", lang, caller=caller), items=[{"id": key, "label": line}],
+                    body=_told(text("settings-agent.body", lang, caller=caller), items, lang), items=items,
                     expires_at=int(float(record.get("expires_at") or time.time()) * 1000),
                     approval_id=str(record.get("approval_id") or ""), phone_id=phone_id)
         if not await self._publish(card) and not card.error:

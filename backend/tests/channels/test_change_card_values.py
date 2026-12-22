@@ -48,6 +48,7 @@ async def test_a_change_card_in_a_chat_carries_no_value(env: Env, gate, ref: dic
     [card] = [text for _, text in env.tg.sent[before:] if "npx -y tool" in text]
     assert [name for name, value in keys.items() if value in card] == []
     assert "SEAT" in card and "mcp.example.com" in card
+    assert card.endswith(change_gate_text.s("hidden_content", await env.m._lang()))
     # The window's card and the change itself keep the values.
     window = str(change_gate_text.window_card(change_gate.requests.get(out.request_id).public(), "en"))
     assert keys["env"] in window
@@ -79,3 +80,4 @@ async def test_a_change_card_in_a_chat_says_no_user_folder(env: Env, ref: dict[s
                                           "items": [{"id": "x", "label": "Plan", "detail": {"location": "/Users/someone/site/docs/a.html"}}]})
     [card] = [text for _, text in env.tg.sent[before:]]
     assert "docs/a.html" in card and "someone" not in card
+    assert change_gate_text.s("hidden_content", await env.m._lang()) not in card  # a shorter path hides no key

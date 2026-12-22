@@ -6188,7 +6188,10 @@ class ChannelManager:
         approve, reject, _counted = change_gate_text.card_labels(request, lang)
         rows = [(approve if d == "approve" else reject, CHANGE_CALLBACK_PREFIX + t) for t, d in buttons]
         try:
-            parts = change_gate_text.card_parts(request, lang, *self._one_message(chat_ref))
+            fits, shown = self._one_message(chat_ref)
+            if any(shown(line) != line for line in change_gate_text.card_text(request, lang).split("\n")):
+                request = {**request, "hidden_content": True}  # masked on the way out: the card says so
+            parts = change_gate_text.card_parts(request, lang, fits, shown)
             for i, part in enumerate(parts):
                 last = rows if i == len(parts) - 1 else None
                 try:

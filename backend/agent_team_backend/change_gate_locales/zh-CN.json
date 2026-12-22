@@ -879,6 +879,7 @@
   "unasked": "这不是你下的指令，是 {pane} 自己提出的。",
   "unasked_outside": "这不是你下的指令，是外部工具自己提出的。",
   "button_only": "这一项只能由你亲自确认。",
+  "hidden_content": "有部分内容已隐藏，完整内容请在电脑上查看。",
   "irreversible": "删除后无法恢复。",
   "card_title": "{pane} 想做一项修改，要执行吗？",
   "approve": "执行",

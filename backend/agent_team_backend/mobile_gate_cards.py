@@ -32,9 +32,10 @@ LABEL_MAX = 300
 ITEMS_MAX = 40
 
 
-#: The kinds that go to a phone, each one named: a kind added later stays on
-#: this computer (and in the chat) until what its card shows was checked for
-#: values a key could be in (card_values) and it is added here.
+#: The kinds whose card a phone is sent in full, each one named: a kind added
+#: later goes with its items' names only, and says that the rest is hidden,
+#: until what its card shows was checked for values a key could be in
+#: (card_values) and it is added here.
 PHONE_KINDS = frozenset({
     "account.add", "account.delete", "account.rename", "account.reorder", "account.sign_in",
     "app_update.channel_beta", "app_update.download", "app_update.install", "app_update.settings",
@@ -76,7 +77,6 @@ def phone_may_decide(request: dict[str, Any]) -> bool:
     return (
         request.get("status") == "pending"
         and bool(request.get("request_id"))
-        and kind in PHONE_KINDS
         and area not in change_gate.TRUST_KINDS
         and kind not in change_gate.WINDOW_ONLY_KINDS
         and kind not in change_gate.DM_ONLY_KINDS
@@ -97,6 +97,11 @@ def _shown(text: str, limit: int) -> str:
     return mobile_mask.cut_chars(text, limit)
 
 
+def _hides(text: str, said: str) -> bool:
+    """Whether ``said`` is ``text`` masked or cut, not only tidied."""
+    return str(text or "") != said
+
+
 def card_words(request: dict[str, Any], lang: str
                ) -> tuple[str, str, list[dict[str, str]], dict[str, str], dict[str, Any]]:
     """The card's (title, body, items, phone item id -> request item id,
@@ -107,15 +112,22 @@ def card_words(request: dict[str, Any], lang: str
     masked like the rest; a field the window card has none of is left out."""
     from . import change_gate_text
 
-    card = change_gate_text.window_card(card_paths.short(card_values.for_sending(request)), lang)
+    if str(request.get("kind") or "") not in PHONE_KINDS:
+        request = card_values.names_only(request)
+    sent = card_paths.short(card_values.for_sending(request))
+    hidden = bool(sent.get("hidden_content"))
+    card = change_gate_text.window_card(sent, lang)
     body = "\n".join(line for line in [*card.get("lead", []), *card.get("lines", []), *card.get("notes", [])] if line)
     items: list[dict[str, str]] = []
     ids: dict[str, str] = {}
     for n, item in enumerate(card.get("items", [])):
         lines = ([item["group"]] if item.get("group") else []) + [str(x) for x in item.get("lines", [])]
+        whole = "\n".join(lines)
+        said = _shown(whole, LABEL_MAX)
+        hidden = hidden or _hides(whole, said)
         phone_id = f"i{n}"
         ids[phone_id] = str(item.get("id") or "")
-        items.append({"id": phone_id, "label": _shown("\n".join(lines), LABEL_MAX)})
+        items.append({"id": phone_id, "label": said})
     wording: dict[str, Any] = {}
     warning = card.get("warning")
     if isinstance(warning, dict) and warning.get("tone") and warning.get("text"):
@@ -125,7 +137,13 @@ def card_words(request: dict[str, Any], lang: str
                       ("destination", "destination")):
         if card.get(key):
             wording[wire] = _shown(str(card[key]), LABEL_MAX)
-    return _shown(str(card.get("title") or ""), LABEL_MAX), _shown(body, BODY_MAX), items, ids, wording
+    title = _shown(str(card.get("title") or ""), LABEL_MAX)
+    said = _shown(body, BODY_MAX)
+    if hidden or _hides(body, said) or _hides(card.get("title") or "", title):
+        # Last, and never cut itself: a body that is too long gives way to it.
+        note = change_gate_text.s("hidden_content", lang)
+        said = "\n".join(line for line in (_shown(body, BODY_MAX - len(note) - 1), note) if line)
+    return title, said, items, ids, wording
 
 
 #: Gate kinds that carry out a phone catalog action, by that action's id.

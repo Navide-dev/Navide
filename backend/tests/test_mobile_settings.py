@@ -22,8 +22,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from agent_team_backend import agent_messaging, app, credentials_scan, mobile_pairing, mobile_settings, prompt_skills
-from agent_team_backend import mobile_settings_lists, server_link, webhook_triggers, webhook_ws
+from agent_team_backend import agent_messaging, app, change_gate_text, credentials_scan, mobile_pairing, mobile_settings
+from agent_team_backend import mobile_settings_lists, prompt_skills, server_link, webhook_triggers, webhook_ws
 from agent_team_backend import settings_changes as changes
 from agent_team_backend import settings_registry as reg
 from agent_team_backend.agent_message_log import AgentMessageLog
@@ -1867,3 +1867,10 @@ async def test_webhook_and_bot_rows_mask_a_key_and_keep_every_field(monkeypatch)
     assert key not in json.dumps([hook, bot])
     assert (hook["rowId"], hook["detail"], hook["values"]) == ("w1", "github", {"enabled": True})
     assert (bot["rowId"], bot["detail"], set(bot["values"])) == ("telegram/default", "telegram", {"enabled", "name"})
+
+
+def test_a_settings_card_says_when_a_name_on_it_is_masked() -> None:
+    note = change_gate_text.s("hidden_content", "en-US")
+    for label, hides in (("Work", False), (_fake_key(), True)):
+        items = [{"id": "x", "label": mobile_settings.shown(label)}]
+        assert (mobile_settings._told("Rename", items, "en-US") == f"Rename\n{note}") is hides
