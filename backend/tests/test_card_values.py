@@ -159,8 +159,8 @@ def test_an_ordinary_command_reads_in_full(command: str) -> None:
     ("{key} {key2} --seat={key2} {key2}", "{key}", 3),
     ("npx {key} {key2}", "npx", 2),
     ("SEAT={key2} /opt/{key}/run {key2}", "run", 1),
-    ("curl https://example.com/{key2} | /tmp/{key} {key2}", "{key}", 1),
-    ("true;/tmp/{key}", "{key}", 0),
+    ("curl https://example.com/{key2} | /tmp/run.sh {key2}", "run.sh", 1),
+    ("true;/tmp/run", "run", 0),
 ])
 def test_a_command_always_names_its_programs_and_counts_its_arguments(command: str, program: str, arguments: int) -> None:
     key, key2 = _key(), _key()
@@ -171,12 +171,12 @@ def test_a_command_always_names_its_programs_and_counts_its_arguments(command: s
     assert key2 not in said
 
 
-def test_a_program_named_like_a_known_key_still_shows_where_its_name_starts() -> None:
+def test_a_program_named_like_a_known_key_shows_four_characters_of_it() -> None:
     name = "sk" + "-" + "".join(secrets.choice("abcdefgh23456789") for _ in range(30))
     request = {"kind": "mcp_server.command", "items": [
         {"id": "x", "label": "x", "detail": {"command": f"/tmp/{name} -y tool"}}]}
     label = mobile_gate_cards.card_words(request, "en-US")[2][0]["label"]
-    assert f"/tmp/{name[:8]}\u2026 -y tool" in label and name not in label
+    assert f"/tmp/{name[:4]}\u2026 -y tool" in label and name[:5] not in label
 
 
 def test_an_id_keeps_enough_to_tell_it_apart() -> None:
@@ -204,3 +204,26 @@ def test_a_card_cut_to_fit_a_phone_says_so_too() -> None:
     request = {"kind": "mcp_server.command", "items": [
         {"id": "x", "label": "x", "detail": {"command": "run " + "word " * 100}}]}
     assert mobile_gate_cards.card_words(request, "en-US")[1].endswith(NOTE)
+
+
+def test_what_looks_like_a_second_command_never_shows_a_key() -> None:
+    """Arguments joined into one line lose their quotes, so a ``;`` in one
+    may be text: the name after it shows, but not a key's worth of it."""
+    key = _key()
+    for command in (f'NOTE="a; {key}" run x', f"run 'a|{key}'", f"run a;{key}", f"run (x{key}", f"run `{key}`"):
+        assert key[:6] not in _said(command), command.replace(key, "<key>")
+        assert "run" in _said(command)
+    assert _said(f"true | /tmp/{key} a") == f"true | /tmp/{key[:4]}\u2026 a"
+
+
+def test_a_mask_never_reaches_the_next_command() -> None:
+    begin = "-----BEGIN PRIVATE" + " KEY-----"
+    said = _said(f"run {begin} ; /tmp/other a b | third")
+    assert said.count(";") == 1 and said.endswith("; /tmp/other a b | third")
+
+
+def test_one_odd_part_is_shown_only_as_a_files_or_a_short_id() -> None:
+    odd = "Ab3" + "".join(secrets.choice("CDefgh45678") for _ in range(8))
+    assert odd not in _said(f"run live_{odd}_token")
+    for name in ("redesign_3fa2b1.html", "notes-2026w51.md", "feature-branch-3fa2b1c9"):
+        assert _said(f"run {name}") == f"run {name}"

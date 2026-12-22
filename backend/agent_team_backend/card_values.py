@@ -28,11 +28,16 @@ _ID = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a
 #: Where owner and repository are what is being approved, and never a key.
 _REPO_HOSTS = frozenset({"github.com", "gitlab.com", "bitbucket.org"})
 _REPO = re.compile(r"/([\w.-]+)/([\w.-]+)(?:([@#])([\w./-]+))?")
-#: A program in a command: the first word, and the one after what starts
-#: another command in a shell. Assignments before it are not it.
-_PROGRAM = re.compile(r"((?:^|[;|&`(\n])\s*(?:[A-Za-z_]\w*=\S*\s+)*['\"]?)([^\s;|&`()<>'\"$]+)")
-_ASSIGNED = re.compile(r"[\w.%\[\]-]+=")
-_HELD = "\ue000"  # stands for a program while the rest is masked
+#: What comes before a segment's program: assignments, quoted or not.
+_BEFORE_PROGRAM = re.compile(r"\s*(?:[A-Za-z_]\w*=(?:'[^']*'|\"[^\"]*\"|[^\s'\"])*\s+)*")
+_PROGRAM = re.compile(r"(['\"]?)([^\s<>'\"$)]+)")
+_QUERY_FIELD = re.compile(r"&[\w.%\[\]-]+=")
+_HELD = "\ue000"  # stands for the program while the rest of its segment is masked
+#: A name with one short id in it: a file's, or a few lowercase hex digits.
+_FILE_END = re.compile(r"\.(?:html?|md|json|ya?ml|toml|txt|py|js|ts|sh|plist|log|csv)$")
+_SHORT_ID = re.compile(r"[0-9a-f]{1,8}|[0-9a-z]{1,12}|[0-9A-Z]{1,12}")
+#: Base64 long enough to be a key; a path looks the same but for its words.
+_BASE64 = re.compile(r"(?<![\w+/.~-])[A-Za-z0-9+/]{32,}(={0,2})(?![\w+/.=-])")
 _CAMEL = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 _HIDDEN = "***"
 
@@ -45,7 +50,7 @@ def _reads_as_word(part: str) -> bool:
     if part.islower() or part.isupper():
         return len(part) <= 24
     words = _CAMEL.findall(part)
-    return len(part) < 8 or len(part) >= 4 * len(words)
+    return len(part) < 8 or len(part) >= (4 if len(part) < 24 else 5) * len(words)
 
 
 def _hide_run(match: re.Match[str]) -> str:
@@ -55,11 +60,25 @@ def _hide_run(match: re.Match[str]) -> str:
     run = match.group(0)
     parts = re.split(r"[-_.+~]", run)
     odd = [part for part in parts if not _reads_as_word(part)]
-    return run if not odd or (len(odd) == 1 < len(parts) and len(odd[0]) <= 12) else _HIDDEN
+    if not odd:
+        return run
+    short = len(odd) == 1 < len(parts) and _SHORT_ID.fullmatch(odd[0])
+    return run if short and (_FILE_END.search(run) or re.fullmatch(r"[0-9a-f]{1,8}", odd[0])) else _HIDDEN
+
+
+def _hide_base64(match: re.Match[str]) -> str:
+    """What the padding gives away, or what reads as no path: most of its
+    parts are no words."""
+    parts = [part for part in re.split(r"[+/]", match.group(0).rstrip("=")) if len(part) > 2]
+    words = [part for part in parts if part.isalpha() and len(part) >= 3 * len(_CAMEL.findall(part))]
+    if _ID.fullmatch(match.group(0)) or not (match.group(1) or 2 * len(words) < len(parts)):
+        return match.group(0)
+    return _HIDDEN
 
 
 def _names_only(text: str) -> str:
     """``text`` without the runs that could be a key; an id keeps its start."""
+    text = _BASE64.sub(_hide_base64, text)
     out, at = [], 0
     for match in _ID.finditer(text):
         out += [_RUN.sub(_hide_run, text[at:match.start()]), match.group(0)[:8] + "\u2026"]
@@ -100,38 +119,66 @@ def _without_values(text: str) -> str:
     return "".join([*out, _names_only(text[at:])])
 
 
-def _program(word: str) -> str:
-    """A program's path with its name always there: whole, or its start when
-    it has a known key's shape and would be masked on the way anyway."""
+def _program(word: str, first: bool) -> str:
+    """A program's path with its name always there. A name that has a known
+    key's shape keeps its first four characters; so does one that merely looks
+    like a key after a ``;`` or a ``|``, which may be an argument's own text."""
     from . import mobile_mask
     from .channels import redact
 
     at = max(word.rfind("/"), word.rfind("\\")) + 1
     folder, name = word[:at], word[at:]
-    if mobile_mask.mask_secrets(redact.redact_secret_strict(name)) != name:
-        name = name[:8] + "\u2026"
+    if (mobile_mask.mask_secrets(redact.redact_secret_strict(name)) != name
+            or (not first and _names_only(name) != name)):
+        name = name[:4] + "\u2026"
     return _names_only(folder) + name
+
+
+def _segments(text: str) -> list[str]:
+    """``text`` cut where a shell starts another command, each separator a
+    piece of its own. Inside quotes nothing is one, nor is the ``&`` between
+    the fields of a URL's query."""
+    out, start, quote, i = [], 0, "", 0
+    while i < len(text):
+        c = text[i]
+        if quote:
+            quote = "" if c == quote else quote
+        elif c in "'\"" and c in text[i + 1:]:
+            quote = c
+        elif c in ";|&(`\n":
+            word = re.split(r"\s", text[start:i])[-1]
+            if not (c == "&" and "://" in word and _QUERY_FIELD.match(text, i)):
+                out += [text[start:i], c]
+                start = i + 1
+        i += 1
+    return [*out, text[start:]]
+
+
+def _segment(text: str, first: bool) -> str:
+    """One command of a line: its program named, every argument in its place."""
+    begin = _BEFORE_PROGRAM.match(text)
+    at = begin.end() if begin else 0
+    found = _PROGRAM.match(text, at)
+    program = ""
+    if found and "://" not in found.group(2):
+        program = _program(found.group(2), first)
+        text = text[:found.start(2)] + _HELD + text[found.end(2):]
+    said = _without_values(text)
+    words = text.split()
+    if len(said.split()) != len(words) or said.count(_HELD) != bool(program):
+        # A mask took several words at once: word by word, what it left stays.
+        left = said.split()
+        lead = text[:len(text) - len(text.lstrip())]
+        said = lead + " ".join(_HELD if _HELD in word else word if word in left else _HIDDEN for word in words)
+    return said.replace(_HELD, program)
 
 
 def _command(text: str) -> str:
     """A command without the values in it: every program it runs is named,
     and every argument is there, if only as ``***``."""
-    programs: list[str] = []
-
-    def hold(match: re.Match[str]) -> str:
-        if _ASSIGNED.match(match.group(2)) or "://" in match.group(2):
-            return match.group(0)
-        programs.append(_program(match.group(2)))
-        return match.group(1) + _HELD
-
-    held = _PROGRAM.sub(hold, text.replace(_HELD, ""))
-    said = _without_values(held)
-    words = held.split()
-    if len(said.split()) != len(words):
-        # A mask took several words at once: word by word, what it left stays.
-        left = said.split()
-        said = " ".join(word if word in left or _HELD in word else _HIDDEN for word in words)
-    return re.sub(_HELD, lambda _m: programs.pop(0), said) if programs else said
+    pieces = _segments(text.replace(_HELD, ""))
+    # Even pieces are commands, odd ones what separates them.
+    return "".join(piece if n % 2 else _segment(piece, n == 0) for n, piece in enumerate(pieces))
 
 
 #: Detail fields whose value somebody typed for a program: cut before they are sent.
