@@ -137,6 +137,10 @@ export const WHATS_NEW_CHROME = {
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
     version: '0.2.59',
+    videos: [
+      { url: 'https://youtu.be/CxF2T8AfAEA', kind: 'landscape' },
+      { url: 'https://youtube.com/shorts/yBnIxDDj4Fo', kind: 'shorts' },
+    ],
     title: {
       'zh-TW': '帳號視窗改版、隱私與網路設定、分格忙碌時也能換模型',
       'en-US': 'A New Account Window, Privacy & Network Settings and Switching a Busy Pane’s Model',
