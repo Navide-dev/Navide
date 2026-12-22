@@ -252,20 +252,20 @@ def test_outgoing_keeps_full_width_prose_as_written() -> None:
     assert redact.redact_outgoing(f"結論：好。password：{value} 時間：13:20") == f"結論：好。password：{R} 時間：13:20"
 
 
-def test_cjk_punctuation_ends_a_named_value() -> None:
+def test_a_masked_value_is_masked_whole_and_a_kept_one_ends_at_cjk_punctuation() -> None:
     v = "hun" + "ter2"
     for sep in (":", "："):
         for text, want in {
             f"token{sep}1200，正常": f"token{sep}1200，正常",
             f"input_token{sep}1200，output_token{sep}300": f"input_token{sep}1200，output_token{sep}300",
-            f"token{sep}abc，password{sep}已更新": f"token{sep}{R}，password{sep}已更新",
-            f"password{sep}{v}。": f"password{sep}{R}。",
-            f"password{sep}{v}，已更新": f"password{sep}{R}，已更新",
-            f"（password{sep}{v}）": f"（password{sep}{R}）",
+            f"token{sep}abc，password{sep}已更新": f"token{sep}{R}",
+            f"password{sep}{v}。": f"password{sep}{R}",
+            f"password{sep}{v}，已更新": f"password{sep}{R}",
+            f"（password{sep}{v}）": f"（password{sep}{R}",
             f"token{sep}1200，password{sep}{v}": f"token{sep}1200，password{sep}{R}",
             f"token{sep}等使用者登入Navide後再試": f"token{sep}{R}",
             # The key is what the punctuation opens, or what the words lead up to.
-            f"password{sep}「{v}」": f"password{sep}「{R}」",
+            f"password{sep}「{v}」": f"password{sep}{R}",
             f"password{sep}改成「{v}」": f"password{sep}{R}",
             # A password that holds such a mark is masked whole.
             f"password{sep}ab，cd12": f"password{sep}{R}",
@@ -296,7 +296,7 @@ def test_a_named_value_is_kept_only_when_nothing_like_a_key_follows_it() -> None
             assert redact.redact_outgoing(text) == want, text
 
 
-def test_a_comma_or_semicolon_ends_a_named_value() -> None:
+def test_a_comma_or_semicolon_ends_a_kept_value_only() -> None:
     v = "hun" + "ter2"
     for sep in (":", "："):
         for text in [f"input_token{sep} 1200, output_token{sep} 300", f"input_token{sep}1200,output_token{sep}300",
@@ -305,7 +305,9 @@ def test_a_comma_or_semicolon_ends_a_named_value() -> None:
         for text, want in {
             f"password{sep} ab,cd12": f"password{sep} {R}",
             f"password{sep} ab;cd12 好": f"password{sep} {R} 好",
-            f"password{sep} {v}, rc=0": f"password{sep} {R}, rc=0",
+            f"password{sep} {v}, rc=0": f"password{sep} {R} rc=0",
+            f"password{sep} {v},!@#": f"password{sep} {R}",
+            f"password{sep}ab,token{sep}1200": f"password{sep}{R}",
             f"token{sep}1200,{v}": f"token{sep}{R}",
             f"token{sep}1200,password{sep}{v}": f"token{sep}1200,password{sep}{R}",
             f"password{sep}ab，cd12，token{sep}1200": f"password{sep}{R}",
