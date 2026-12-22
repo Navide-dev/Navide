@@ -162,3 +162,42 @@ def test_an_api_key_header() -> None:
     value = _b64(20)
     assert redact.redact_text(f'curl -H "x-api-key: {value}" https://a.example') == \
         f'curl -H "x-api-key: {R}" https://a.example'
+
+
+# redact_outgoing (audit R5): what pane text bound for a chat app keeps and loses.
+# Everyday report text must reach the chat as written; secret shapes never do.
+
+_OUTGOING_KEPT = [
+    "rc=0", "rc=1", "load1=40", "pending=1 resuming=1", "stage=done", "model=fable", "status=ok",
+    "PATH=/usr/bin:/bin", "HOME=/Users/x", "NODE_ENV=production", "CSC_IDENTITY_AUTO_DISCOVERY=false",
+    "commit " + hashlib.sha1(b"r5").hexdigest(), "sha " + hashlib.sha1(b"r5").hexdigest()[:9],
+    "sha256:6bf00411" + hashlib.sha256(b"r5").hexdigest()[8:],
+    "pane b4286bd4-9595-447d-8eec-68616a090d79",
+    "receipt uc_" + _b64(22), "msg_key host:mcp:" + hashlib.sha1(b"key").hexdigest()[:16],
+    "https://example.com/a?version=0.2.59&lang=zh-TW", "https://youtu.be/dQw4w9WgXcQ",
+    "https://github.com/Navide-dev/Navide/actions/runs/50911399859",
+    "const key = value", '"removed": sorted(removed)', "widgetGrantRemoved: 1",
+    "這裡的金鑰=使用者自己貼的那一把，不會上傳", "token：等使用者登入後才會產生", "請把 API 金鑰=放在鑰匙圈",
+]
+
+
+def test_outgoing_keeps_everyday_report_text() -> None:
+    for text in _OUTGOING_KEPT:
+        assert redact.redact_outgoing(text) == text, text
+
+
+def test_outgoing_masks_every_secret_shape() -> None:
+    tail = _b64(32, 5)
+    secrets = {
+        "gh": "gh" + "p_" + tail[:36], "sk": "s" + "k-" + tail, "aws": "AKIA" + tail[:16].upper(),
+        "jwt": "ey" + "J" + tail[:20] + ".ey" + tail[:24] + "." + tail[8:30],
+        "bearer": tail + tail[:8], "url": "pw" + tail[:10],
+    }
+    lines = {
+        "gh": f"token {secrets['gh']}", "sk": f"OPENAI_API_KEY={secrets['sk']}", "aws": f"aws {secrets['aws']}",
+        "jwt": f"jwt {secrets['jwt']}", "bearer": f"Authorization: Bearer {secrets['bearer']}",
+        "url": f"remote https://user:{secrets['url']}@example.test/repo.git",
+    }
+    for name, line in lines.items():
+        out = redact.redact_outgoing(line)
+        assert secrets[name] not in out and R in out, (name, out)
