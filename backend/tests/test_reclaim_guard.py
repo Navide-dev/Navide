@@ -1014,3 +1014,24 @@ def test_a_recycled_pid_starts_over_as_not_quiet() -> None:
     cpu.readings[501] = (2.0, 0.0)
     clock.now += 60
     assert tree_cpu.quiet(501, cpu) is False
+
+
+def test_one_busy_process_anywhere_in_the_tree_keeps_it_from_reading_quiet() -> None:
+    # The shell below the CLI spins while the CLI itself rests: not quiet. Every
+    # process is still read that round, so once the shell rests too the next
+    # round already reads the whole tree quiet.
+    cpu = FakeCpu({500: (1.0, 2.0), 501: (1.0, 30.0), 502: (1.0, 0.5)})
+    clock = FakeClock()
+    rows, root, _shell = IDLE_SHELL["macos"]
+    tree_cpu = rg.TreeCpu(clock=clock)
+    history = rg.ShellCpuHistory(clock=clock)
+
+    def quiet() -> bool:
+        return rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history, tree_cpu=tree_cpu)["cpu_quiet"]
+
+    assert quiet() is False
+    clock.now += 60
+    cpu.readings[502] = (1.0, 0.5 + 30.0)
+    assert quiet() is False
+    clock.now += 60
+    assert quiet() is True
