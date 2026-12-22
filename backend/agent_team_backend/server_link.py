@@ -1162,6 +1162,8 @@ class ServerLink:
         # written into it is answered AUTH_REQUIRED, which would surface to the
         # sender as a server refusal rather than "not connected yet".
         self._authenticated = False
+        # The agent widgets' relay over this link, while it is authenticated.
+        self._widget_relay: Any = None
         self._next_id = 0
         self._pending: dict[str, asyncio.Future] = {}
         # Single-writer discipline, same as the renderer-facing socket: the
@@ -1269,6 +1271,10 @@ class ServerLink:
         #: reply: it forwards a prompt's card and moreOptions. An older relay
         #: drops them, which would break every carded prompt's digest.
         self._prompt_card = False
+        #: The relay said ``widgetGrantRemoved: 1`` in this connection's
+        #: auth.hello reply: it carries a widget key grant's ``removed`` to the
+        #: phone, so grants are v2. An older relay drops it; grants stay v1.
+        self._widget_grant_removed = False
         # The channel relay's seams (delivery, interrupt, prompt reading and
         # answering), built on first use; tests put a fake here.
         self._mobile_seams: Any = None
@@ -1535,6 +1541,7 @@ class ServerLink:
                 # no retry, which from outside looks like the Keychain wait
                 # above and is not — there is nobody to click anything.
                 self._prompt_card = False  # per connection: the hello reply says
+                self._widget_grant_removed = False
                 async with asyncio.timeout(DIAL_TIMEOUT_S):
                     await self._authenticate(config)
                 authenticated = True
@@ -1542,6 +1549,7 @@ class ServerLink:
                 self.last_error = ""
                 self.last_error_at = 0.0
                 self.next_retry_at = 0.0
+                self._set_widget_relay()
                 # A fresh connection knows nothing about what this backend told
                 # the previous one, so the whole roster is flattened again.
                 self._reported.clear()
@@ -1620,6 +1628,7 @@ class ServerLink:
                 await _quiet(reader)
                 self._ws = None
                 self._authenticated = False
+                self._drop_widget_relay()
                 # Grants are only as good as the connection that read them: a
                 # revocation pushed while this is down would be missed, so none
                 # stays usable until the next peers.list.
@@ -1714,6 +1723,13 @@ class ServerLink:
             return
         if msg_type == "mobile.phone.encKey":
             self._spawn(self._on_mobile_phone_enc_key(message.get("payload")))
+            return
+        if msg_type.startswith("widget.") or msg_type == "mobile.widgetKey.request":
+            relay = self._widget_relay
+            if relay is not None:
+                from .agent_widgets import link_relay
+
+                self._spawn(link_relay.on_event(relay, msg_type, message.get("payload")))
             return
         settings_frame = _MOBILE_SETTINGS_FRAMES.get(msg_type)
         if settings_frame is not None:
@@ -2064,6 +2080,11 @@ class ServerLink:
         self._token_id = token_id
         self._legacy_token = False
         self._token_age_s = 0.0
+        if self._widget_relay is not None:
+            # Widget writes held for the legacy token can go now.
+            from .agent_widgets import service as widget_service
+
+            self._spawn(widget_service.flush())
         # N1b: the old token is gone for good; drop its member pin now that the
         # new one is pinned (it was, before the confirm) so the record stays bounded.
         await self._forget_retired_pin(config.url, config.token, token)
@@ -2390,6 +2411,8 @@ class ServerLink:
         )
         self.email_verified = bool(payload.get("emailVerified"))
         self._prompt_card = type(payload.get("promptCard")) is int and payload["promptCard"] == 1
+        removed_flag = payload.get("widgetGrantRemoved")
+        self._widget_grant_removed = type(removed_flag) is int and removed_flag == 1
         # Per connection, not per process: the server this dialled may be a
         # newer one than the last. A sticky flag meant a machine that met an old
         # server once kept the fallback for ever, and never noticed the upgrade.
@@ -5097,6 +5120,22 @@ class ServerLink:
             await self._start_mobile_settings()
         return {"ok": True, "payload": {"phoneId": phone_id}}
 
+    def _set_widget_relay(self) -> None:
+        """This authenticated connection becomes the agent widgets' relay; its
+        deviceId is read from it at each use (the hello's, never a candidate)."""
+        from .agent_widgets import link_relay, relay as widget_relay
+
+        self._widget_relay = link_relay.ServerLinkRelay(self)
+        widget_relay.set_relay(self._widget_relay)
+        self._spawn(link_relay.on_link_up(self._widget_relay))
+
+    def _drop_widget_relay(self) -> None:
+        from .agent_widgets import relay as widget_relay
+
+        mine, self._widget_relay = self._widget_relay, None
+        if mine is not None and widget_relay.current_relay() is mine:
+            widget_relay.set_relay(None)
+
     async def _start_mobile_settings(self) -> None:
         """The phones' settings pushes (every RESCAN_S and on a hint) run only
         once a phone is trusted: at connect, or when the first one is saved."""
@@ -5147,6 +5186,9 @@ class ServerLink:
         # Its sealed copy goes from the open prompts (1.6).
         await self._republish_mobile_prompts()
         await self._announce_mobile_changed()
+        from .agent_widgets import link_relay
+
+        await link_relay.leaving(phones=[phone_id])
 
     async def _on_mobile_unpair(self, payload: Any) -> None:
         """A phone removed this computer on its side. Signed by the phone's
