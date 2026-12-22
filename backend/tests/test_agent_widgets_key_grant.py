@@ -23,43 +23,80 @@ VECTOR = {
     "ke": 3,
     "digest": "eea717bb32b2aa966c1ce8efc59a6bbb6b96a06b9be70850753e8906ec6bc235",
     "account_sign_pub": "D" * 42 + "A",
+    "removed": [],
+}
+# Two removed computers, given unsorted: the message signs them sorted.
+REMOVED = ["c7e4b2a9-0d13-4f6e-9a58-2b7c1e3d4f60", "5a9e0c42-7b1f-4d38-a6e2-91c3f0d8b7a4"]
+
+
+@pytest.mark.parametrize(("req_id", "removed", "expected"), [
+    ("Zm9vYmFyYmF6cXV4MTIzNA", [], "91e1f5edb04d3d956fd0103ca838388b34a5cf0aa84bcfc2040e285d3e95bca4"),
+    ("Zm9vYmFyYmF6cXV4MTIzNA", REMOVED, "78667dd9a8411cf6fc8cd1895a5466e29957ebbef4fec10a5338e2d2fc93e5b7"),
+    ("rotate:3", [], "77c734855bbbe38a186005a36b081f8f84e49d898d0d57db2877851be4ac68f3"),
+    ("rotate:3", REMOVED, "5f4525d955fdee6a4ec59fce1a1868117ca24fe10dc46f51b67cf5b89451dee9"),
+])
+def test_the_shared_vector_signs_this_exact_message(req_id: str, removed: list, expected: str) -> None:
+    message = crypto.key_grant_message(**{**VECTOR, "req_id": req_id, "removed": removed})
+    assert message == "\n".join(["navide/mobile-widget-key-grant/v2", VECTOR["device_id"], VECTOR["phone_id"],
+                                  req_id, VECTOR["xpub"], VECTOR["epk"], "3", VECTOR["digest"],
+                                  VECTOR["account_sign_pub"], ",".join(sorted(removed))]).encode("utf-8")
+    assert crypto.sha256hex(message) == expected
+    fields = {k: v for k, v in VECTOR.items() if k not in ("epk", "digest")}
+    crypto.check_key_grant_fields(**{**fields, "req_id": req_id, "removed": removed})
+
+
+# protocol.md "Test vectors" for grant v2: the pairing Ed25519 seed is bytes 32..63; the key material
+# is built here at runtime from those byte ranges, only the expected signatures are written down.
+SPEC = {
+    "device_id": "3f2c8a1e-5b7d-4c9a-8e21-0d4b6f9a7c35", "phone_id": "9b1d2c3e-4f5a-4b6c-8d7e-1f2a3b4c5d6e",
+    "req_id": "rotate:2", "xpub": crypto.data_key_public(X25519PrivateKey.from_private_bytes(bytes(range(64, 96)))),
+    "epk": crypto.b64url(bytes(range(96, 128))), "ke": 2,
+    "digest": crypto.sha256hex(bytes(range(12)) + bytes(range(128, 176))),
+    "account_sign_pub": "Pg14omFfwrzic21j3bsZ9sgzSEf8epu3kGk03PhRn9k",
 }
 
 
-@pytest.mark.parametrize(("req_id", "expected"), [
-    ("Zm9vYmFyYmF6cXV4MTIzNA", "27d1f2f6367ef39318e7bc9b26c1c4cc77a186c1740c23eec0b38a7a722a9b25"),
-    ("rotate:3", "f97220e396e3e674e2d6554524ce9376a10ba92b85d9eddcb8db806000a0a62d"),
+@pytest.mark.parametrize(("removed", "sig"), [
+    ([], "u6MWl0OU4I9AlEZd5-9hxlrkScrT0tTJ2erVgEIv1IXkt4osd22FYGkWlqoqUGKQOcl-ihueMs5Z7hN-in5YCg"),
+    (["a1b2c3d4-0000-4000-8000-000000000002", "a1b2c3d4-0000-4000-8000-000000000001"],
+     "e1gQI3AEYl-dCVqvg12ptV5RH38KqhgLEPKYG1Ht43NgO5SswK5q-tSy0z4BG7O7zo1no_xDcTgm9bT6YPO3DA"),
+    (["a1b2c3d4-lower-0001", "Z9-desk.mini:01", "A1B2C3D4-UPPER-0001"],  # byte order: upper case first
+     "oLu-XZhBBnaA97mws6pH72EeX4Jd2AWXZtGpiwcZaDtZz9Z0BHr7PRIGGZPADd9WE8uLzrppx0hUqY_s4_XaDg"),
 ])
-def test_the_shared_vector_signs_this_exact_message(req_id: str, expected: str) -> None:
-    message = crypto.key_grant_message(**{**VECTOR, "req_id": req_id})
-    assert message == "\n".join(["navide/mobile-widget-key-grant/v1", VECTOR["device_id"], VECTOR["phone_id"],
-                                  req_id, VECTOR["xpub"], VECTOR["epk"], "3", VECTOR["digest"],
-                                  VECTOR["account_sign_pub"]]).encode("utf-8")
-    assert crypto.sha256hex(message) == expected
-    fields = {k: v for k, v in VECTOR.items() if k not in ("epk", "digest")}
-    crypto.check_key_grant_fields(**{**fields, "req_id": req_id})
+def test_the_protocol_vectors(removed: list, sig: str) -> None:
+    signer = Ed25519PrivateKey.from_private_bytes(bytes(range(32, 64)))
+    assert crypto.b64url(signer.sign(crypto.key_grant_message(**SPEC, removed=removed))) == sig
+
+
+def test_a_grant_never_lists_its_own_computer() -> None:
+    fields = _fields()
+    with pytest.raises(ValueError):
+        crypto.check_key_grant_fields(**{**fields, "removed": [fields["device_id"]]})
 
 
 def _fields(**change) -> dict:
     fields = {"ke": 1, "device_id": str(uuid.uuid4()), "phone_id": "ph_" + "a" * 16, "req_id": "r" * 22,
               "xpub": crypto.data_key_public(X25519PrivateKey.generate()),
-              "account_sign_pub": VECTOR["account_sign_pub"]}
+              "account_sign_pub": VECTOR["account_sign_pub"], "removed": []}
     fields.update(change)
     return fields
 
 
 @pytest.mark.parametrize("change", [
     {}, {"req_id": "rotate:1"}, {"req_id": "x"}, {"req_id": "a" * 64}, {"phone_id": "a" * 64},
-    {"ke": 12, "req_id": "rotate:12"},
+    {"ke": 12, "req_id": "rotate:12"}, {"removed": REMOVED}, {"removed": [f"device-{i:03}" for i in range(64)]},
+    {"removed": ["Z9-desk.mini:01", "a" * 128]},
 ])
-def test_valid_fields_sign_the_same_string_as_before(change: dict) -> None:
+def test_valid_fields_sign_the_v2_string(change: dict) -> None:
     fields = _fields(**change)
     signer = Ed25519PrivateKey.generate()
     grant = crypto.key_grant(k=crypto.random_key(), signer=signer, **fields)
     digest = crypto.sha256hex(crypto.from_b64url(grant["nonce"]) + crypto.from_b64url(grant["ct"]))
-    before = (f"navide/mobile-widget-key-grant/v1\n{fields['device_id']}\n{fields['phone_id']}\n{fields['req_id']}\n"
-              f"{fields['xpub']}\n{grant['epk']}\n{fields['ke']}\n{digest}\n{fields['account_sign_pub']}")
-    signer.public_key().verify(crypto.from_b64url(grant["sig"]), before.encode("utf-8"))
+    signed = (f"navide/mobile-widget-key-grant/v2\n{fields['device_id']}\n{fields['phone_id']}\n{fields['req_id']}\n"
+              f"{fields['xpub']}\n{grant['epk']}\n{fields['ke']}\n{digest}\n{fields['account_sign_pub']}\n"
+              f"{','.join(sorted(fields['removed']))}")
+    signer.public_key().verify(crypto.from_b64url(grant["sig"]), signed.encode("utf-8"))
+    assert grant["removed"] == sorted(fields["removed"])
 
 
 NOT_CANONICAL = VECTOR["xpub"][:-1] + "B"  # stray bits in the last character
@@ -79,6 +116,11 @@ NOT_CANONICAL = VECTOR["xpub"][:-1] + "B"  # stray bits in the last character
     {"xpub": VECTOR["xpub"][:-1]}, {"xpub": NOT_CANONICAL}, {"xpub": VECTOR["xpub"][:-1] + "="},
     {"account_sign_pub": "+" * 43}, {"phone_id": None}, {"xpub": None},
     {"ke": 0}, {"ke": -1}, {"ke": True}, {"ke": 1.0}, {"ke": "1"},
+    # removed
+    {"removed": "a1b2c3d4,e5"}, {"removed": ["a1b2c3d4,e5f6"]}, {"removed": ["a1b2c3d4\ne5"]},
+    {"removed": [""]}, {"removed": ["short"]}, {"removed": ["a" * 129]}, {"removed": ["a1b2c3d4 e5"]},
+    {"removed": ["a1b2c3d4/e5"]}, {"removed": [1]}, {"removed": ["a1b2c3d4", "a1b2c3d4"]},
+    {"removed": [f"device-{i:03}" for i in range(65)]},
 ])
 def test_a_bad_field_is_refused_before_signing(change: dict) -> None:
     fields = _fields(**change)
@@ -97,6 +139,15 @@ def test_a_bad_field_is_refused_before_signing(change: dict) -> None:
     with pytest.raises(ValueError):
         crypto.key_grant(k=crypto.random_key(), signer=Watch(), **fields)  # type: ignore[arg-type]
     assert signed == []
+
+
+def test_add_removed_keeps_the_newest_64_each_once() -> None:
+    a, b = "device-a1", "device-b1"
+    assert crypto.add_removed([], {b, a}) == [a, b]
+    assert crypto.add_removed([a, b], [a]) == [b, a]  # leaving again: now the newest
+    full = [f"device-{i:03}" for i in range(64)]
+    assert crypto.add_removed(full, ["device-new"]) == full[1:] + ["device-new"]
+    crypto.check_removed(crypto.add_removed(full, [f"leaving-{i:03}" for i in range(70)]))
 
 
 # ---- nothing but the pairing flow signs a pairing frame ------------------------------

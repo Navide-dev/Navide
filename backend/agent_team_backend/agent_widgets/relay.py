@@ -64,6 +64,24 @@ class WidgetRelay(Protocol):
         ``{recoveryPending}``: whether a new recovery code waits to be written
         down on some computer (``keys_get`` carries it too)."""
 
+    async def sync(self, cursor: int) -> dict[str, Any]:
+        """``widget.sync {cursor}`` → ``{cursor, envelopes, values, reset?, more?}``."""
+
+    async def rotate_status(self) -> dict[str, Any]:
+        """``widget.rotate.status`` → ``{ke, needed, leaving, leavingComputers, lock}``."""
+
+    async def rotate_begin(self, ke: int) -> dict[str, Any]:
+        """``widget.rotate.begin {ke}`` → ``{ke}``."""
+
+    async def rotate_renew(self) -> dict[str, Any]:
+        """``widget.rotate.renew {}`` → ``{ke, expiresAt}``."""
+
+    async def rotate_stage(self, frame: dict[str, Any]) -> dict[str, Any]:
+        """``widget.rotate.stage {ke, envelopes?, values?}`` → ``{envelopes, values}``."""
+
+    async def rotate_commit(self, frame: dict[str, Any]) -> dict[str, Any]:
+        """``widget.rotate.commit`` → ``{ke, cursor}``."""
+
 
 _relay: WidgetRelay | None = None
 _relay_lock = threading.Lock()
@@ -174,10 +192,41 @@ class MemoryRelay:
         #: (wid, kind) → envelope; a ``removed`` replaces both of its wid.
         self.envelopes: dict[tuple[str, str], dict[str, Any]] = {}
         self.cursor = 0
-        self.rotating = False
+        self._rotating_flag = False
         #: ``recoveryPending``: null, or {deviceId, name, at} of the computer whose new code waits.
         self.recovery_mark: dict[str, Any] | None = None
         self._writes: deque[float] = deque()
+        #: The rotation as the Navide-Server keeps it (widget_account rot* and lock columns).
+        self.needed = False
+        self.leaving: list[str] = []
+        self.leaving_computers: list[str] = []
+        self.lock: dict[str, Any] | None = None
+        self.staged_envelopes: dict[tuple[str, str], dict[str, Any]] = {}
+        self.staged_values: dict[str, dict[str, Any]] = {}
+        self._begin_snap: dict[str, Any] | None = None
+        #: kid → value, as writers put them.
+        self.values: dict[str, dict[str, Any]] = {}
+        #: phoneId → the grant frame the commit stored for it.
+        self.grants: dict[str, dict[str, Any]] = {}
+        #: deviceId → that computer's rootGrant from the last commit that replaced R.
+        self.root_grants: dict[str, dict[str, Any]] = {}
+        #: Relay → computer pushes, in order: (type, payload).
+        self.events: list[tuple[str, dict[str, Any]]] = []
+
+    @property
+    def rotating(self) -> bool:
+        """A rotation is under way: its lock has not lapsed (or a test set it)."""
+        return self._rotating_flag or self._lock_live()
+
+    @rotating.setter
+    def rotating(self, value: bool) -> None:
+        self._rotating_flag = bool(value)
+
+    def _now_ms(self) -> int:
+        return int(self._clock() * 1000)
+
+    def _lock_live(self) -> bool:
+        return self.lock is not None and self.lock["expiresAt"] > self._now_ms()
 
     def device_id(self) -> str:
         return self._device_id
@@ -199,9 +248,11 @@ class MemoryRelay:
 
     async def keys_get(self) -> dict[str, Any]:
         self._live()
-        blobs = {name: blob for name, blob in self.blobs.items() if blob is not None}
+        out = {name: blob for name, blob in self.blobs.items() if blob is not None}
+        if self._device_id in self.root_grants:
+            out["rootGrant"] = dict(self.root_grants[self._device_id])
         # recoveryPending comes once the account has a keyring; no keys at all is {}.
-        return {**blobs, "recoveryPending": self.recovery_mark} if "keyring" in blobs else blobs
+        return {**out, "recoveryPending": self.recovery_mark} if "keyring" in out else out
 
     async def keys_put(self, frame: dict[str, Any]) -> dict[str, Any]:
         """In the Navide-Server's order: the first keys (a cert and all three
@@ -353,7 +404,10 @@ class MemoryRelay:
     def computer_left(self, device_id: str, reason: str = "signed-out") -> dict[str, Any]:
         """What the relay does when ``device_id`` signs out leaving the keyring:
         its cert leaves the list and it is refused from then on. Returns the
-        ``widget.computer.left`` event pushed to the account's other computers."""
+        ``widget.computer.left`` event pushed to the account's other computers.
+        It starts no rotation and keeps R (Decisions 1): the computer that signed
+        out erased its own R and K; only a removal by another computer, or a
+        revoked device, replaces R."""
         self.computer_certs = [c for c in self.computer_certs if c.get("deviceId") != device_id]
         self.revoked.add(device_id)
         if self.recovery_mark is not None and self.recovery_mark.get("deviceId") == device_id:
@@ -374,3 +428,264 @@ class MemoryRelay:
         else:
             raise _bad()
         return {"recoveryPending": self.recovery_mark}
+
+    # ---- key rotation (protocol "Key rotation", "Removing"), as the Navide-Server runs it ----
+
+    def _emit(self, kind: str, payload: dict[str, Any]) -> None:
+        self.events.append((kind, payload))
+
+    def _needed_payload(self) -> dict[str, Any]:
+        return {"leaving": list(self.leaving), "leavingComputers": list(self.leaving_computers)}
+
+    def mark_leaving(self, phone_id: str) -> None:
+        """The relay learned that a phone lost access (unpaired, revoked, signed out)."""
+        if self.blobs.get("keyring") is None:
+            return
+        if phone_id not in self.leaving:
+            self.leaving.append(phone_id)
+        self.needed = True
+        self._emit("widget.rotate.needed", self._needed_payload())
+
+    def mark_leaving_computer(self, device_id: str) -> None:
+        """Another computer removed ``device_id`` from the account: its cert goes
+        at once, its widget frames are REVOKED, and the next commit must replace R."""
+        if self.blobs.get("keyring") is None:
+            return
+        if device_id not in self.leaving_computers:
+            self.leaving_computers.append(device_id)
+        self.computer_certs = [c for c in self.computer_certs if c.get("deviceId") != device_id]
+        self.revoked.add(device_id)
+        self.needed = True
+        self._emit("widget.rotate.needed", self._needed_payload())
+
+    async def kv_put(self, value: dict[str, Any]) -> int:
+        """A writer's value (over HTTPS with a write token): the same epoch rules."""
+        keyring = self.blobs.get("keyring")
+        if keyring is None:
+            raise RelayError("NOT_FOUND")
+        if self.rotating:
+            raise RelayError("ROTATING")
+        if value["ke"] < keyring["ke"]:
+            raise self._stale()
+        if value["ke"] > keyring["ke"]:
+            raise _bad()
+        held = self.values.get(value["kid"])
+        if held is not None and held["rev"] >= value["rev"]:
+            return self.cursor
+        self.values[value["kid"]] = dict(value)
+        self.cursor += 1
+        return self.cursor
+
+    async def sync(self, cursor: int) -> dict[str, Any]:
+        """Everything the store holds, in one page (MemoryRelay keeps no per-row
+        cursor; a computer reads from 0 for a rotation)."""
+        self._live()
+        if type(cursor) is not int or cursor < 0:
+            raise _bad()
+        envelopes = [dict(env) for (_wid, _kind), env in sorted(self.envelopes.items())]
+        values = [dict(val) for _kid, val in sorted(self.values.items())]
+        return {"cursor": self.cursor, "envelopes": envelopes, "values": values}
+
+    async def rotate_status(self) -> dict[str, Any]:
+        self._live()
+        keyring = self.blobs.get("keyring")
+        return {"ke": keyring["ke"] if keyring else None, "needed": self.needed, "leaving": list(self.leaving),
+                "leavingComputers": list(self.leaving_computers),
+                "lock": dict(self.lock) if self._lock_live() else None}
+
+    def _stored_ke(self) -> int:
+        keyring = self.blobs.get("keyring")
+        if keyring is None:
+            raise RelayError("NOT_FOUND")
+        return int(keyring["ke"])
+
+    def _holder(self, ke: Any) -> None:
+        if not self._lock_live() or self.lock["deviceId"] != self._device_id or self.lock["ke"] != ke:
+            raise RelayError("LOCK_LOST")
+
+    async def rotate_begin(self, ke: int) -> dict[str, Any]:
+        self._live()
+        current = self._stored_ke()
+        if not _pos_int(ke) or ke != current + 1:
+            raise _bad()
+        live = self._lock_live()
+        if live and self.lock["deviceId"] != self._device_id:
+            raise RelayError("BUSY")
+        if not live or self.lock["deviceId"] != self._device_id:
+            # A new holder (or a lapsed lock taken again) starts from nothing staged.
+            self.staged_envelopes, self.staged_values = {}, {}
+            used = self._used()
+            self._begin_snap = {"leaving": list(self.leaving), "bytes": used["storageBytes"],
+                                "widgets": used["widgets"]}
+        self.lock = {"deviceId": self._device_id, "ke": ke, "expiresAt": self._now_ms() + ROTATE_LOCK_MS}
+        return {"ke": ke}
+
+    async def rotate_renew(self) -> dict[str, Any]:
+        self._live()
+        self._stored_ke()
+        self._holder(self.lock["ke"] if self.lock else None)
+        self.lock["expiresAt"] = self._now_ms() + ROTATE_LOCK_MS
+        return {"ke": self.lock["ke"], "expiresAt": self.lock["expiresAt"]}
+
+    def _stage_into(self, ke: Any, envelopes: Any, values: Any) -> tuple[dict, dict]:
+        if (envelopes is not None and not isinstance(envelopes, list)) or (values is not None and not isinstance(values, list)):
+            raise _bad()
+        staged_e, staged_v = dict(self.staged_envelopes), dict(self.staged_values)
+        for env in envelopes or []:
+            if not isinstance(env, dict) or set(env) != {"wid", "ke", "kind", "rev", "nonce", "ct"} \
+                    or env["ke"] != ke or env["kind"] not in ("def", "data"):
+                raise _bad()
+            staged_e[(env["wid"], env["kind"])] = dict(env)
+        for val in values or []:
+            if not isinstance(val, dict) or set(val) != {"kid", "ke", "rev", "epk", "nonce", "ct"} or val["ke"] != ke:
+                raise _bad()
+            staged_v[val["kid"]] = dict(val)
+        # Staging is bounded: no more rows than the store holds, their bytes by
+        # the larger of the store at begin and the quota plus 1 KiB a row.
+        stored_e = sum(1 for (_w, kind) in self.envelopes if kind != "removed")
+        stored_v = len(self.values)
+        if len(staged_e) > stored_e or len(staged_v) > stored_v:
+            raise RelayError("BAD_REQUEST", details={"stored": {"envelopes": stored_e, "values": stored_v}})
+        snap = self._begin_snap or {"bytes": 0, "widgets": 0}
+        size = sum(len(e["ct"]) for e in staged_e.values()) + sum(len(v["ct"]) for v in staged_v.values())
+        if size > max(snap["bytes"], self.limits["storageBytes"]) + ROW_SLACK * (stored_e + stored_v):
+            raise RelayError("QUOTA_FULL", details={"which": "storage"})
+        if len({wid for (wid, _k) in staged_e}) > max(snap["widgets"], self.limits["widgets"]):
+            raise RelayError("QUOTA_FULL", details={"which": "widgets"})
+        return staged_e, staged_v
+
+    async def rotate_stage(self, frame: dict[str, Any]) -> dict[str, Any]:
+        self._live()
+        self._stored_ke()
+        self._holder(frame.get("ke"))
+        self.staged_envelopes, self.staged_values = self._stage_into(frame.get("ke"), frame.get("envelopes"),
+                                                                     frame.get("values"))
+        return {"envelopes": len(self.staged_envelopes), "values": len(self.staged_values)}
+
+    async def rotate_commit(self, frame: dict[str, Any]) -> dict[str, Any]:
+        """The Navide-Server's checks in its order; nothing changes unless all pass.
+        ``computers`` is required on every commit (2026-12-20 decision)."""
+        self._live()
+        ke = frame.get("ke")
+        keyring, data_key, notice = (_parse_blob(frame.get(n)) for n in ("keyring", "dataKey", "dataKeyNotice"))
+        if not _pos_int(ke) or keyring is None or data_key is None or notice is None \
+                or any(b.get("ke") != ke for b in (keyring, data_key, notice)):
+            raise _bad()
+        computers = _parse_computers(frame.get("computers"))
+        root = _parse_root(frame.get("root"))
+        listed_removed = [c["deviceId"] for c in computers if root is not None and c["deviceId"] in root["removed"]]
+        if listed_removed:
+            raise RelayError("BAD_REQUEST", details={"removedComputers": listed_removed})
+        grants, tokens, counts = frame.get("grants", []), frame.get("tokens", []), frame.get("counts")
+        if not isinstance(grants, list) or not isinstance(tokens, list) or not isinstance(counts, dict) \
+                or type(counts.get("envelopes")) is not int or type(counts.get("values")) is not int:
+            raise _bad()
+        kept = [_parse_grant(g, ke) for g in grants]
+        current = self._stored_ke()
+        self._holder(ke)
+        if ke != current + 1:
+            raise _bad()
+        staged = {"envelopes": len(self.staged_envelopes), "values": len(self.staged_values)}
+        if staged != {"envelopes": counts["envelopes"], "values": counts["values"]}:
+            raise RelayError("BAD_REQUEST", details={"staged": staged})
+        granted = [phone_id for phone_id, _g in kept if phone_id in self.leaving]
+        if granted:
+            raise RelayError("BAD_REQUEST", details={"leaving": granted})
+        held = self.blobs.get("recovery")
+        if root is not None:
+            if root["recoveryBase"] != (held.get("nonce") if held else None):
+                raise self._changed()
+            nonce = root["recovery"]["nonce"]
+            if nonce in self.replaced_nonces or (held is not None and nonce == held.get("nonce")):
+                raise _bad("recovery_replayed")
+        if (self.leaving_computers or root is not None) and (
+                root is None or set(root["removed"]) != set(self.leaving_computers)
+                or self._device_id in root["removed"]):
+            raise RelayError("BAD_REQUEST", details={"leavingComputers": list(self.leaving_computers)})
+        # In one step: the store, the blobs, the grants, the certs, the rotation.
+        self.envelopes = dict(self.staged_envelopes)
+        self.values = dict(self.staged_values)
+        self.staged_envelopes, self.staged_values = {}, {}
+        self.blobs.update({"keyring": keyring, "dataKey": data_key, "dataKeyNotice": notice})
+        self.grants = {phone_id: {"type": "mobile.widgetKey", "deviceId": self._device_id, **g} for phone_id, g in kept}
+        self.computer_certs = [_kept_cert(c) for c in computers]
+        accounted = (self._begin_snap or {}).get("leaving", [])
+        self.leaving = [p for p in self.leaving if p not in accounted]
+        self.needed = bool(self.leaving)
+        self.lock, self._begin_snap = None, None
+        if root is not None:
+            if held is not None:
+                self.replaced_nonces.add(held.get("nonce"))
+            self.blobs["recovery"] = root["recovery"]
+            self.recovery_mark = None  # the Navide-Server clears it with the new R
+            self.root_grants = {g["deviceId"]: {"deviceId": g["deviceId"], "by": self._device_id, "ke": ke,
+                                                "epk": g["epk"], "nonce": g["nonce"], "ct": g["ct"], "sig": g["sig"]}
+                                for g in root["rootGrants"]}
+            self.leaving_computers = []
+        self.cursor += max(1, len(self.envelopes) + len(self.values))
+        rotated: dict[str, Any] = {"ke": ke, "cursor": self.cursor}
+        if root is not None:
+            rotated["rootChanged"] = True
+        self._emit("widget.rotated", rotated)
+        if self.needed:
+            self._emit("widget.rotate.needed", self._needed_payload())
+        return {"ke": ke, "cursor": self.cursor}
+
+
+#: The Navide-Server's rotation lock (NAVIDE_WIDGET_ROTATE_LOCK_MS) and stage slack.
+ROTATE_LOCK_MS = 600_000
+ROW_SLACK = 1024
+_GRANT_FIELDS = ("reqId", "ke", "epk", "nonce", "ct", "sig", "accountSignPub", "removed", "grantBy")
+
+
+def _parse_computers(value: Any) -> list[dict[str, Any]]:
+    """``computers:[cert]``, one per deviceId; required on every commit."""
+    if not isinstance(value, list) or len(value) > MAX_COMPUTERS or _bytes_of(value) > MAX_ITEM:
+        raise _bad()
+    seen: set[str] = set()
+    for cert in value:
+        if not _is_cert(cert) or cert["deviceId"] in seen:
+            raise _bad()
+        seen.add(cert["deviceId"])
+    return value
+
+
+def _parse_root(value: Any) -> dict[str, Any] | None:
+    """``root:{recovery, recoveryBase, removed, rootGrants}``; ``recoveryBase``
+    must be present, null or a nonce."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not set(value) <= {"recovery", "recoveryBase", "removed", "rootGrants"} \
+            or "recoveryBase" not in value:
+        raise _bad()
+    base = value["recoveryBase"]
+    if base is not None and not _strict_b64u(base, 1, 256):
+        raise _bad()
+    recovery = _parse_recovery(value.get("recovery"))
+    removed, root_grants = value.get("removed"), value.get("rootGrants")
+    if recovery is None or not isinstance(removed, list) \
+            or not all(isinstance(d, str) and _DEVICE_ID_RE.fullmatch(d) for d in removed) \
+            or len(set(removed)) != len(removed) or not isinstance(root_grants, list) or len(root_grants) > 64 \
+            or _bytes_of(root_grants) > MAX_ITEM:
+        raise _bad()
+    seen: set[str] = set()
+    for g in root_grants:
+        if not isinstance(g, dict) or set(g) != {"deviceId", "epk", "nonce", "ct", "sig"} \
+                or not isinstance(g["deviceId"], str) or not _DEVICE_ID_RE.fullmatch(g["deviceId"]) \
+                or not _b64u(g["epk"], 43, 43) or not _b64u(g["nonce"], 16, 16) or not _b64u(g["ct"], 1, 1024) \
+                or not _b64u(g["sig"], 1, 1024) or g["deviceId"] in removed or g["deviceId"] in seen:
+            raise _bad()
+        seen.add(g["deviceId"])
+    return {"recovery": recovery, "recoveryBase": base, "removed": removed, "rootGrants": root_grants}
+
+
+def _parse_grant(value: Any, ke: int) -> tuple[str, dict[str, Any]]:
+    grant = value.get("grant") if isinstance(value, dict) else None
+    phone_id = value.get("phoneId") if isinstance(value, dict) else None
+    if not isinstance(phone_id, str) or len(phone_id) > 64 or not isinstance(grant, dict) \
+            or grant.get("reqId") != f"rotate:{ke}" or grant.get("ke") != ke or not _b64u(grant.get("epk"), 43, 43) \
+            or not _b64u(grant.get("nonce"), 16, 16) or not _b64u(grant.get("ct"), 1, 1024) \
+            or not _b64u(grant.get("sig"), 1, 1024) or not _b64u(grant.get("accountSignPub"), 43, 43) \
+            or _bytes_of(grant) > 16 * 1024:
+        raise _bad()
+    return phone_id, {k: grant[k] for k in _GRANT_FIELDS if k in grant}

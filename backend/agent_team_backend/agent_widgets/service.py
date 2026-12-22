@@ -266,6 +266,23 @@ async def remove(widget_id: Any, agent: str) -> dict[str, Any]:
     return await _commit(widget_id, change)
 
 
+async def removed_on_phone(widget_id: str, rev: int, phone_id: str) -> bool:
+    """A paired phone removed this widget (its own signed ``removed``
+    envelope, already on the relay): marked removed here, nothing sent. A
+    write of this computer's newer than the phone's removal is kept.
+    Returns whether anything changed."""
+    async with _write_lock:
+        doc = await asyncio.to_thread(_load)
+        record = doc["widgets"].get(widget_id)
+        if record is None or record.get("removed") or int(record.get("rev", 0)) >= rev:
+            return False
+        record.update({"removed": True, "agent": f"phone:{phone_id}", "rev": rev, "updated_at": _now_ms(),
+                       "pending": []})
+        record.pop("data", None)
+        await asyncio.to_thread(_save, doc)
+        return True
+
+
 async def list_widgets() -> dict[str, Any]:
     doc = await asyncio.to_thread(_load)
     relay = current_relay()

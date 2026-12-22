@@ -7142,6 +7142,10 @@ async def unpair_device(session: "Session", msg_id: str, msg_type: str, device_i
     # paired is a state where one silently refuses everything the other sends,
     # and the sender's only symptom is silence.
     await server_link.revoke_pairing(device_id)
+    if removed.get("found"):
+        from .agent_widgets import link_relay
+
+        await link_relay.leaving(computers=[device_id])
     if removed.get("found") and server_link.trust_full():
         # R4-3: the room this made is what a full record was waiting for, and
         # only a hello re-adopts the pin (see p2p.trust.rebuild).
