@@ -14630,7 +14630,6 @@
   },
   "paneCliSwitch": {
     "menu": "CLI wechseln…",
-    "button": "CLI wechseln",
     "button-tooltip": "Diesen Bereich an ein anderes CLI übergeben",
     "title": "CLI wechseln · {name}",
     "current": "Aktuell: {agent}",

@@ -591,8 +591,9 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       <ComposerChip
         v-if="input?.canSwitchCli?.value"
         class="rich-switch-cli"
-        :label="$t('paneCliSwitch.button')"
+        :label="input.cliLabel?.value || input.agentKey.value"
         :title="$t('paneCliSwitch.button-tooltip')"
+        :aria-label="$t('paneCliSwitch.title', { name: input.cliLabel?.value || input.agentKey.value })"
         interactive
         data-testid="rich-switch-cli"
         @click.stop="input.switchCli?.()"

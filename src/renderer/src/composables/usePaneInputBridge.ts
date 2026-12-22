@@ -75,6 +75,8 @@ export interface PaneInputBridge {
   continueResume?(): void
   /** Whether the pane offers "Switch CLI" (App.vue's paneCanSwitchCli). */
   readonly canSwitchCli?: Readonly<Ref<boolean>>
+  /** The pane's CLI by name ("Claude Code"), on the Switch CLI chip. */
+  readonly cliLabel?: Readonly<Ref<string>>
   /** Open the window's Switch CLI dialog for this pane. */
   switchCli?(): void
 }

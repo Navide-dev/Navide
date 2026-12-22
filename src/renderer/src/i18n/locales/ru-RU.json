@@ -14630,7 +14630,6 @@
   },
   "paneCliSwitch": {
     "menu": "Сменить CLI…",
-    "button": "Сменить CLI",
     "button-tooltip": "Передать эту панель другому CLI",
     "title": "Сменить CLI · {name}",
     "current": "Сейчас: {agent}",

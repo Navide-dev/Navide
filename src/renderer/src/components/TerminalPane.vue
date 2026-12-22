@@ -395,6 +395,12 @@ function onOpenFileFailure(filepath: string): void {
   })
 }
 
+/** The pane's CLI by name, as the Switch CLI chip shows it. */
+const cliLabel = computed(() => {
+  const spec = agentProfileFor(props.agentKey)
+  return spec ? cliName(spec) : (props.agentKey ?? '')
+})
+
 function onUnofficialCli(): void {
   const spec = agentProfileFor(props.agentKey)
   const cli = spec ? cliName(spec) : (props.agentKey ?? '')
@@ -776,6 +782,7 @@ provide(paneInputKey, {
   continueAvailable: showContinueButton,
   continueResume: () => emit('continue-resume'),
   canSwitchCli: computed(() => !!props.switchCli),
+  cliLabel,
   switchCli: () => props.switchCli?.(),
 })
 
@@ -1697,8 +1704,9 @@ onMounted(() => {
         >📌</span>
         <ComposerChip
           v-if="switchCli"
-          :label="$t('paneCliSwitch.button')"
+          :label="cliLabel"
           :title="$t('paneCliSwitch.button-tooltip')"
+          :aria-label="$t('paneCliSwitch.title', { name: cliLabel })"
           interactive
           data-testid="pane-switch-cli"
           @click.stop="switchCli()"
