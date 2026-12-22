@@ -2412,7 +2412,7 @@
         "not-applicable": "Non disponible sur cette plateforme."
       },
       "auto-resume-reconnect-hint": "Reprend les conversations de vos panneaux dès que le service d’arrière-plan revient après un redémarrage. Un redémarrage arrête tous les processus de CLI ; les panneaux à l’écran et jusqu’à six panneaux hors écran qui étaient au travail reviennent sans continuer seuls, les panneaux qui les ont ouverts sont prévenus et les annonces indiquent ce qui s’est passé. S’il replante peu après, plus rien n’est repris.",
-      "resume-interrupted-on-launch-hint": "Au redémarrage de Navide, les panes qui travaillaient reviennent et attendent que vous continuiez. Cela concerne les panes qui exécutaient un tour ou attendaient une demande d’autorisation ou une question, ainsi que les panes parents qui attendent leurs rapports, 6 au maximum (les autres sont marqués « Actif au redémarrage »). Cliquez sur « Continuer » ou laissez le parent lui en donner l’ordre ; le parent est informé de ceux de ses panes qui ont été interrompus.",
+      "resume-interrupted-on-launch-hint": "Au redémarrage de Navide, les panes qui travaillaient reviennent et reprennent d’eux-mêmes. Cela concerne les panes qui exécutaient un tour ou attendaient une demande d’autorisation ou une question, ainsi que les panes parents qui attendent leurs rapports, 6 au maximum (les autres sont marqués « Actif au redémarrage »). Un pane qui ne peut pas reprendre seul garde le bouton « Continuer » ; le parent est informé de ceux de ses panes qui ont été interrompus.",
       "confirm-close-pane": "Confirmer avant de fermer un pane",
       "confirm-close-pane-hint": "Demander confirmation avant que le raccourci de fermeture ne ferme un pane CLI. Un pane dont un tour est en cours demande toujours, quel que soit ce paramètre.",
       "confirm-close-workspace": "Confirmer avant de fermer un espace de travail",
@@ -9657,7 +9657,8 @@
     "scope-fresh": "Tout repartir de zéro",
     "session-not-found": "Conversation précédente de {agent} introuvable : une nouvelle a été ouverte à la place.",
     "session-unavailable": "La conversation enregistrée de {agent} n’est pas disponible, son espace réservé a donc été conservé.",
-    "session-unknown": "Impossible de vérifier la conversation enregistrée de {agent}, son espace réservé a donc été conservé."
+    "session-unknown": "Impossible de vérifier la conversation enregistrée de {agent}, son espace réservé a donc été conservé.",
+    "relaunch-continue": "Navide a redémarré. Reprenez là où vous en étiez."
   },
   "backfill": {
     "title": "Rattrapage de l’historique d’utilisation des tokens en arrière-plan",

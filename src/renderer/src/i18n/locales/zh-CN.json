@@ -2412,7 +2412,7 @@
         "not-applicable": "此平台不提供。"
       },
       "auto-resume-reconnect-hint": "后台服务重启回来后，自动接回分格的对话。重启会一并结束所有 CLI 进程；画面上的分格以及画面外最多六个正在工作的分格会接回但不自己继续，派出它的分格会收到通知，公告中心会列出经过。如果很快又崩溃，就不会再自动接回。",
-      "resume-interrupted-on-launch-hint": "重开 Navide 时，自动接回工作中的分格，等你下令再继续。范围是正在跑回合、停在权限询问或快选等待的分格，以及等它们回报的母分格（最多 6 个，其余标记“重开时工作中”）。按“继续”或由母分格下令才会继续；母分格会收到哪些子分格被中断的通知。",
+      "resume-interrupted-on-launch-hint": "重开 Navide 时，自动接回工作中的分格并接着做。范围是正在跑回合、停在权限询问或快选等待的分格，以及等它们回报的母分格（最多 6 个，其余标记“重开时工作中”）。没能自动接着做的分格会保留“继续”按钮；母分格会收到哪些子分格被中断的通知。",
       "confirm-close-pane": "关闭分格前确认",
       "confirm-close-pane-hint": "用关闭分格快捷键关闭 CLI 分格前先跳出确认。运行中的分格一律会确认，不受此设置影响。",
       "confirm-close-workspace": "关闭工作区前确认",
@@ -9657,7 +9657,8 @@
     "scope-fresh": "全部全新开始",
     "session-not-found": "找不到 {agent} 的先前对话，已改开新对话。",
     "session-unavailable": "{agent} 已保存的对话无法使用，因此保留 placeholder。",
-    "session-unknown": "无法确认 {agent} 已保存的对话，因此保留 placeholder。"
+    "session-unknown": "无法确认 {agent} 已保存的对话，因此保留 placeholder。",
+    "relaunch-continue": "Navide 已重新启动，请接着刚才的工作继续。"
   },
   "backfill": {
     "title": "背景整理历史 token 用量",

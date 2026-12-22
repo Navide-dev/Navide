@@ -2412,7 +2412,7 @@
         "not-applicable": "No disponible en esta plataforma."
       },
       "auto-resume-reconnect-hint": "Reanuda las conversaciones de tus paneles cuando el servicio en segundo plano vuelve tras reiniciarse. Un reinicio cierra todos los procesos de CLI; los paneles en pantalla y hasta seis paneles fuera de pantalla que estaban trabajando vuelven sin seguir por su cuenta, se avisa a los paneles que los abrieron y los avisos muestran lo que pasó. Si vuelve a fallar poco después, no se reanuda nada más.",
-      "resume-interrupted-on-launch-hint": "Cuando Navide se reinicia, los panes que estaban trabajando vuelven y esperan a que continúes. Incluye los panes que ejecutaban un turno o esperaban una solicitud de permiso o una pregunta, y los panes padre que esperan sus informes, hasta 6 (el resto se marca como «Trabajando al reiniciar»). Pulsa «Continuar» o deja que el padre se lo indique; al padre se le informa de cuáles de sus panes se interrumpieron.",
+      "resume-interrupted-on-launch-hint": "Cuando Navide se reinicia, los panes que estaban trabajando vuelven y continúan por sí solos. Incluye los panes que ejecutaban un turno o esperaban una solicitud de permiso o una pregunta, y los panes padre que esperan sus informes, hasta 6 (el resto se marca como «Trabajando al reiniciar»). Si uno no puede continuar solo, conserva el botón «Continuar»; al padre se le informa de cuáles de sus panes se interrumpieron.",
       "confirm-close-pane": "Confirmar antes de cerrar un pane",
       "confirm-close-pane-hint": "Pregunta antes de que el atajo de cerrar pane cierre un pane de CLI. Un pane con un turno en curso siempre pregunta, independientemente de este ajuste.",
       "confirm-close-workspace": "Confirmar antes de cerrar un área de trabajo",
@@ -9657,7 +9657,8 @@
     "scope-fresh": "Empezar todo de cero",
     "session-not-found": "No se encontró la conversación anterior de {agent}; se ha abierto una nueva.",
     "session-unavailable": "La conversación guardada de {agent} no está disponible, así que se ha conservado su marcador.",
-    "session-unknown": "No se pudo verificar la conversación guardada de {agent}, así que se ha conservado su marcador."
+    "session-unknown": "No se pudo verificar la conversación guardada de {agent}, así que se ha conservado su marcador.",
+    "relaunch-continue": "Navide se ha reiniciado. Continúa donde lo dejaste."
   },
   "backfill": {
     "title": "Completando en segundo plano el uso histórico de tokens",

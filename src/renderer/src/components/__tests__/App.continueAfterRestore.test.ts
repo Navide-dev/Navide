@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest'
 
 // The App.vue half of the continue-after-restore affordance: who lights the
 // flag, who puts it out, and what the button actually sends. A restored CLI has
-// its transcript back but is parked at the prompt — the restore path injects
-// nothing on purpose — so this is the one supported way to hand the work back
-// to it. App.vue cannot be mounted by this suite, so the wiring is asserted
+// its transcript back but is parked at the prompt — only a turn the last quit
+// cut off is continued by itself (continueAfterUpdate) — so this is the way to
+// hand the rest of the work back to it. App.vue cannot be mounted by this suite, so the wiring is asserted
 // against the source the way the other App.*.test.ts files do; the visibility
 // rules that CAN be executed live in TerminalPane.continueButton.test.ts.
 const appSource = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
@@ -204,5 +204,42 @@ describe('the pane wiring', () => {
       expect(json.pane.terminal['continue']).toBeTruthy()
       expect(json.pane.terminal['continue-tooltip']).toBeTruthy()
     }
+  })
+})
+
+describe('a turn the last quit cut off carries on after a relaunch', () => {
+  it('is continued from the realize path while "resume working panes" is on', () => {
+    const body = fn('performRealizeRestoredPane')
+    expect(body).toMatch(/revived\?\.relaunchInterrupted &&\s*!updateRestartLaunch &&\s*normalizeResumeInterruptedOnLaunch\(settingsGet\(RESUME_INTERRUPTED_ON_LAUNCH_SETTING_KEY, true\)\)\s*\) void continueAfterUpdate\(newId, i18n\.global\.t\('restore\.relaunch-continue'\)\)/)
+    // Still behind the resume: a fresh pane has no turn to carry on.
+    expect(body.indexOf('void continueAfterUpdate(newId')).toBeGreaterThan(body.indexOf('if (isResume) {'))
+  })
+
+  it('leaves an update restart to restoreAfterUpdate, so no pane is told twice', () => {
+    expect(appSource).toContain('if (row.interrupted && running && result?.newId) void continueAfterUpdate(result.newId)')
+    expect(fn('performRealizeRestoredPane')).toContain('!updateRestartLaunch &&')
+  })
+
+  it('waits for the pane to take input and goes through the injection slot', () => {
+    const body = fn('continueAfterUpdate')
+    expect(body).toContain('waitUntil(() => messagingHoldKey(paneId) === null')
+    expect(body).toContain('await acquireInjectionSlot()')
+    expect(body).toContain('releaseInjectionSlot()')
+  })
+
+  it('says it was a restart, not an update, and keeps the update wording as the default', () => {
+    expect(fn('continueAfterUpdate')).toContain("text = i18n.global.t('update-restart.continue')")
+    for (const locale of ['de-DE', 'en-US', 'es-ES', 'fr-FR', 'ja-JP', 'ko-KR', 'pt-BR', 'ru-RU', 'vi-VN', 'zh-CN', 'zh-TW']) {
+      const json = JSON.parse(
+        readFileSync(resolve(process.cwd(), `src/renderer/src/i18n/locales/${locale}.json`), 'utf8')
+      ) as { restore: Record<string, string>; 'update-restart': Record<string, string> }
+      expect(json.restore['relaunch-continue']).toBeTruthy()
+      expect(json.restore['relaunch-continue']).not.toBe(json['update-restart']['continue'])
+    }
+  })
+
+  it('keeps the Continue button when the write does not go in', () => {
+    const body = fn('continueAfterUpdate')
+    expect(body).toMatch(/if \(ok\) \{[\s\S]*resumeContinueAvailable = false[\s\S]*\} else \{[\s\S]*resumeContinueAvailable = true/)
   })
 })

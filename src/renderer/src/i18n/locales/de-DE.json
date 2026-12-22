@@ -2412,7 +2412,7 @@
         "not-applicable": "Auf dieser Plattform nicht verfügbar."
       },
       "auto-resume-reconnect-hint": "Setzt die Unterhaltungen Ihrer Bereiche fort, sobald der Hintergrunddienst nach einem Neustart zurück ist. Ein Neustart beendet alle CLI-Prozesse; die Bereiche auf dem Bildschirm und bis zu sechs arbeitende Bereiche außerhalb davon kommen zurück, ohne von selbst weiterzumachen, die Bereiche, die sie geöffnet haben, werden benachrichtigt, und die Ankündigungen listen auf, was passiert ist. Stürzt er kurz darauf erneut ab, wird nichts mehr wiederaufgenommen.",
-      "resume-interrupted-on-launch-hint": "Beim Neustart von Navide kehren arbeitende Bereiche zurück und warten, bis Sie fortfahren. Das betrifft Bereiche, die eine Runde ausgeführt oder auf eine Berechtigungsabfrage oder eine Frage gewartet haben, sowie die übergeordneten Bereiche, die auf deren Berichte warten, bis zu 6 (die übrigen werden als „Beim Neustart aktiv“ markiert). Klicken Sie auf „Fortfahren“ oder lassen Sie den übergeordneten Bereich die Anweisung geben; er erfährt, welche seiner Bereiche unterbrochen wurden.",
+      "resume-interrupted-on-launch-hint": "Beim Neustart von Navide kehren arbeitende Bereiche zurück und machen von selbst weiter. Das betrifft Bereiche, die eine Runde ausgeführt oder auf eine Berechtigungsabfrage oder eine Frage gewartet haben, sowie die übergeordneten Bereiche, die auf deren Berichte warten, bis zu 6 (die übrigen werden als „Beim Neustart aktiv“ markiert). Ein Bereich, der nicht von selbst weitermachen kann, behält die Schaltfläche „Fortfahren“; der übergeordnete Bereich erfährt, welche seiner Bereiche unterbrochen wurden.",
       "confirm-close-pane": "Vor dem Schließen eines Bereichs bestätigen",
       "confirm-close-pane-hint": "Nachfragen, bevor die Tastenkombination zum Schließen einen CLI-Bereich schließt. Ein Bereich mit laufender Runde fragt unabhängig von dieser Einstellung immer nach.",
       "confirm-close-workspace": "Vor dem Schließen eines Arbeitsbereichs bestätigen",
@@ -9657,7 +9657,8 @@
     "scope-fresh": "Alle neu starten",
     "session-not-found": "Die vorherige Unterhaltung von {agent} wurde nicht gefunden – stattdessen wurde eine neue geöffnet.",
     "session-unavailable": "Die gespeicherte Unterhaltung von {agent} ist nicht verfügbar, daher wurde ihr Platzhalter behalten.",
-    "session-unknown": "Die gespeicherte Unterhaltung von {agent} konnte nicht verifiziert werden, daher wurde ihr Platzhalter behalten."
+    "session-unknown": "Die gespeicherte Unterhaltung von {agent} konnte nicht verifiziert werden, daher wurde ihr Platzhalter behalten.",
+    "relaunch-continue": "Navide wurde neu gestartet. Mach bitte dort weiter, wo du aufgehört hast."
   },
   "backfill": {
     "title": "Historische Token-Nutzung wird im Hintergrund nachgetragen",

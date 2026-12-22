@@ -18973,7 +18973,7 @@ async function advanceRestoreSession(
     : restoreSessionScopeTargets(session, trigger)
   // A relaunch also brings back the panes it interrupted (and the parents
   // waiting on them), whatever the scope picked — same realize path, so each
-  // resumed one gets the continue button and nothing is continued by itself.
+  // resumed one gets the continue button and an interrupted one carries on.
   const interrupted = trigger === 'cold' && decision === 'resume'
     ? interruptedLaunchTargets(session.workspacePath)
     : []
@@ -19247,18 +19247,23 @@ async function resumeAfterUpdate(
 
 /** Tell a resumed pane that was working when the app went down to carry on,
  *  once it can take input (the resume boot hold, a draft, a running turn all
- *  hold it). Given up after UPDATE_RESTART_CONTINUE_WAIT_MS. */
-async function continueAfterUpdate(paneId: string): Promise<void> {
+ *  hold it). Given up after UPDATE_RESTART_CONTINUE_WAIT_MS, leaving the
+ *  Continue button. `text` defaults to the update restart's wording. */
+async function continueAfterUpdate(paneId: string, text = i18n.global.t('update-restart.continue')): Promise<void> {
   const open = await waitUntil(() => messagingHoldKey(paneId) === null, UPDATE_RESTART_CONTINUE_WAIT_MS, 1000)
   const pane = panes.value.find((p) => p.id === paneId)
   if (!open || !pane) return
   await acquireInjectionSlot()
   try {
     if (messagingHoldKey(paneId) !== null) return
-    const ok = await injectPane(paneId, i18n.global.t('update-restart.continue'), 'update-restart-continue', true)
+    const ok = await injectPane(paneId, text, 'update-restart-continue', true)
     if (ok) {
       pane.resumeContinueAvailable = false
       if (pane.relaunchInterrupted) pane.relaunchInterrupted.continued = true
+    } else {
+      // injectPane put the button out up front; a write that did not go in
+      // must not take the pane's only way to carry on with it.
+      pane.resumeContinueAvailable = true
     }
   } finally {
     releaseInjectionSlot()
@@ -19702,11 +19707,18 @@ async function performRealizeRestoredPane(
       launched.usageLimitAt = null
       launched.usageLimitUntil = null
     }
-    // A resumed CLI has its transcript back but is parked at the prompt, and the
-    // restore path deliberately injects nothing. Offer the one-click continue.
+    // A resumed CLI has its transcript back but is parked at the prompt: offer
+    // the one-click continue. A turn the last quit cut off carries on by itself
+    // while "resume working panes" is on (an update restart continues its own
+    // panes in restoreAfterUpdate); the button stays if that cannot go in.
     if (isResume) {
       const revived = panes.value.find((p) => p.id === newId)
       if (revived) revived.resumeContinueAvailable = true
+      if (
+        revived?.relaunchInterrupted &&
+        !updateRestartLaunch &&
+        normalizeResumeInterruptedOnLaunch(settingsGet(RESUME_INTERRUPTED_ON_LAUNCH_SETTING_KEY, true))
+      ) void continueAfterUpdate(newId, i18n.global.t('restore.relaunch-continue'))
       // The turn that owed the parent a report was cut off by the relaunch; the
       // resumed conversation still owes it, and settleSpawnReport clears it on
       // the first turn that ends.

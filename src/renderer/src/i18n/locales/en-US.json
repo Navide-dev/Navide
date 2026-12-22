@@ -2412,7 +2412,7 @@
         "not-applicable": "Not available on this platform."
       },
       "auto-resume-reconnect-hint": "Resumes your panes' conversations once the background service is back after a restart. A restart ends every CLI process; the panes on screen and up to six working panes off screen come back without continuing on their own, the panes that spawned them are told, and the announcements list what happened. If it crashes again soon after, nothing is resumed.",
-      "resume-interrupted-on-launch-hint": "When Navide restarts, panes that were working come back and wait for you to continue. That covers panes running a turn or waiting on a permission prompt or a question, and the parent panes waiting on their reports, up to 6 (the rest are marked \"Working at restart\"). Press Continue or let the parent tell it to; the parent is told which of its panes were interrupted.",
+      "resume-interrupted-on-launch-hint": "When Navide restarts, panes that were working come back and carry on by themselves. That covers panes running a turn or waiting on a permission prompt or a question, and the parent panes waiting on their reports, up to 6 (the rest are marked \"Working at restart\"). A pane that cannot carry on by itself keeps the Continue button; the parent is told which of its panes were interrupted.",
       "confirm-close-pane": "Confirm before closing a pane",
       "confirm-close-pane-hint": "Ask before the close-pane shortcut closes a CLI pane. A pane with a turn in progress always asks, regardless of this setting.",
       "confirm-close-workspace": "Confirm before closing a workspace",
@@ -9657,7 +9657,8 @@
     "scope-fresh": "Start All Fresh",
     "session-not-found": "Couldn't find {agent}'s previous conversation — opened a new one instead.",
     "session-unavailable": "{agent}'s saved conversation is unavailable, so its placeholder was kept.",
-    "session-unknown": "Couldn't verify {agent}'s saved conversation, so its placeholder was kept."
+    "session-unknown": "Couldn't verify {agent}'s saved conversation, so its placeholder was kept.",
+    "relaunch-continue": "Navide restarted. Please continue where you left off."
   },
   "backfill": {
     "title": "Backfilling historical token usage in the background",

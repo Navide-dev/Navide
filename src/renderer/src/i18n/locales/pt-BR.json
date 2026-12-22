@@ -2412,7 +2412,7 @@
         "not-applicable": "Não disponível nesta plataforma."
       },
       "auto-resume-reconnect-hint": "Retoma as conversas dos seus painéis quando o serviço em segundo plano volta após reiniciar. Um reinício encerra todos os processos de CLI; os painéis na tela e até seis painéis fora da tela que estavam trabalhando voltam sem continuar sozinhos, os painéis que os abriram são avisados e os avisos mostram o que aconteceu. Se ele falhar de novo logo em seguida, nada mais é retomado.",
-      "resume-interrupted-on-launch-hint": "Quando o Navide reinicia, os panes que estavam trabalhando voltam e esperam você continuar. Isso inclui os panes que executavam um turno ou aguardavam uma solicitação de permissão ou uma pergunta, e os panes pais que aguardam os relatórios deles, até 6 (os demais são marcados como “Trabalhando na reinicialização”). Pressione “Continuar” ou deixe o pane pai mandar; ele é informado de quais panes dele foram interrompidos.",
+      "resume-interrupted-on-launch-hint": "Quando o Navide reinicia, os panes que estavam trabalhando voltam e continuam sozinhos. Isso inclui os panes que executavam um turno ou aguardavam uma solicitação de permissão ou uma pergunta, e os panes pais que aguardam os relatórios deles, até 6 (os demais são marcados como “Trabalhando na reinicialização”). Um pane que não consegue continuar sozinho mantém o botão “Continuar”; o pane pai é informado de quais panes dele foram interrompidos.",
       "confirm-close-pane": "Confirmar antes de fechar um pane",
       "confirm-close-pane-hint": "Pergunta antes que o atalho de fechar pane feche um pane de CLI. Um pane com um turno em andamento sempre pergunta, independentemente desta configuração.",
       "confirm-close-workspace": "Confirmar antes de fechar um workspace",
@@ -9657,7 +9657,8 @@
     "scope-fresh": "Começar tudo do zero",
     "session-not-found": "A conversa anterior de {agent} não foi encontrada – uma nova foi aberta no lugar.",
     "session-unavailable": "A conversa salva de {agent} não está disponível; por isso, o espaço reservado foi mantido.",
-    "session-unknown": "Não foi possível verificar a conversa salva de {agent}; por isso, o espaço reservado foi mantido."
+    "session-unknown": "Não foi possível verificar a conversa salva de {agent}; por isso, o espaço reservado foi mantido.",
+    "relaunch-continue": "O Navide foi reiniciado. Continue de onde parou."
   },
   "backfill": {
     "title": "Preenchendo em segundo plano o histórico de uso de tokens",

@@ -2412,7 +2412,7 @@
         "not-applicable": "Không có trên nền tảng này."
       },
       "auto-resume-reconnect-hint": "Nối lại cuộc trò chuyện của các pane khi dịch vụ nền trở lại sau khi khởi động lại. Khởi động lại sẽ kết thúc mọi tiến trình CLI; các pane trên màn hình và tối đa sáu pane ngoài màn hình đang làm việc sẽ trở lại mà không tự tiếp tục, pane đã mở chúng sẽ được báo, và thông báo sẽ ghi lại những gì đã xảy ra. Nếu dịch vụ lại gặp sự cố ngay sau đó, sẽ không tự nối lại nữa.",
-      "resume-interrupted-on-launch-hint": "Khi Navide khởi động lại, các pane đang làm việc sẽ trở lại và chờ bạn cho tiếp tục. Gồm các pane đang chạy một lượt hoặc đang chờ lời nhắc cấp quyền hay câu hỏi, cùng các pane cha đang chờ báo cáo của chúng, tối đa 6 (số còn lại được đánh dấu “Đang làm việc lúc khởi động lại”). Hãy nhấn Tiếp tục hoặc để pane cha bảo nó tiếp tục; pane cha được cho biết pane nào của nó bị gián đoạn.",
+      "resume-interrupted-on-launch-hint": "Khi Navide khởi động lại, các pane đang làm việc sẽ trở lại và tự làm tiếp. Gồm các pane đang chạy một lượt hoặc đang chờ lời nhắc cấp quyền hay câu hỏi, cùng các pane cha đang chờ báo cáo của chúng, tối đa 6 (số còn lại được đánh dấu “Đang làm việc lúc khởi động lại”). Pane nào không tự làm tiếp được sẽ giữ nút Tiếp tục; pane cha được cho biết pane nào của nó bị gián đoạn.",
       "confirm-close-pane": "Xác nhận trước khi đóng pane",
       "confirm-close-pane-hint": "Hỏi trước khi phím tắt đóng pane đóng một pane CLI. Pane đang có lượt chạy dở luôn hỏi, bất kể cài đặt này.",
       "confirm-close-workspace": "Xác nhận trước khi đóng workspace",
@@ -9657,7 +9657,8 @@
     "scope-fresh": "Bắt đầu mới tất cả",
     "session-not-found": "Không tìm thấy cuộc hội thoại trước của {agent} — đã mở một cuộc hội thoại mới thay thế.",
     "session-unavailable": "Cuộc hội thoại đã lưu của {agent} không khả dụng, nên thẻ giữ chỗ của nó được giữ lại.",
-    "session-unknown": "Không xác minh được cuộc hội thoại đã lưu của {agent}, nên thẻ giữ chỗ của nó được giữ lại."
+    "session-unknown": "Không xác minh được cuộc hội thoại đã lưu của {agent}, nên thẻ giữ chỗ của nó được giữ lại.",
+    "relaunch-continue": "Navide đã khởi động lại. Hãy tiếp tục công việc đang làm dở."
   },
   "backfill": {
     "title": "Đang bổ sung dữ liệu sử dụng token cũ ở chế độ nền",
