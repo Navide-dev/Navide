@@ -63,6 +63,9 @@ class AttributedUsage:
     # several workspaces share the folder). It counts in the global and account
     # totals and in no workspace.
     global_only: bool = False
+    # A subagent's transcript, credited to its parent session's pane. The pane's
+    # own session is the parent, never this one.
+    subagent: bool = False
 
 
 @dataclass
@@ -456,6 +459,7 @@ class Attribution:
                 stage_id=stage_id,
                 slot_key=slot_key,
                 group_id=reg.group_id if reg else "",
+                subagent=bool(self._parent_session_id(usage)),
             )
 
     def maybe_announce_session(self, usage: TokenUsage) -> SessionBinding | None:
@@ -901,7 +905,8 @@ class Attribution:
         # Workspace of the pane a marker binding already assigned this session
         # to (None when unbound) — vendors whose logs carry no cwd (cursor)
         # attribute bound sessions through it.
-        owner = self._session_owner.get(usage.session_id) if usage.session_id else None
+        owner_session = self._parent_session_id(usage) or usage.session_id
+        owner = self._session_owner.get(owner_session) if owner_session else None
         owner_reg = self._panes.get(owner) if owner else None
         owner_ws = owner_reg.workspace_path if owner_reg is not None else None
         if usage.vendor == "claude":
@@ -978,6 +983,10 @@ class Attribution:
             return hits[0]
         return _GLOBAL_ONLY
 
+    def _parent_session_id(self, usage: TokenUsage) -> str:
+        reader = self._readers.get(usage.vendor)
+        return reader.parent_session_id(usage.file_path) if reader else ""
+
     def _lookup_pane_for(
         self, usage: TokenUsage
     ) -> tuple[str | None, str | None, str | None]:
@@ -987,11 +996,16 @@ class Attribution:
         pane_id    — ephemeral frontend UUID, used for event routing.
         slot_key   — stable "stageId:slotLabel", used as tokens_store by_pane key.
         """
-        owner = self._session_owner.get(usage.session_id)
+        parent = self._parent_session_id(usage)
+        owner = self._session_owner.get(parent or usage.session_id)
         if owner is not None:
             reg = self._panes.get(owner)
             if reg:
                 return reg.pane_id, reg.stage_id, reg.slot_key or None
+        if parent:
+            # A subagent's transcript is never a pane's own session, so it must
+            # not claim one below.
+            return None, None, None
 
         home_reader = self._readers.get(usage.vendor)
         home_id = home_reader.pane_home_id(usage.file_path) if home_reader else ""

@@ -856,6 +856,12 @@ class LogReader(ABC):
         home (codex)."""
         return ""
 
+    def parent_session_id(self, file_path: str) -> str:
+        """The session that started the subagent whose transcript this is
+        ('' for a session of its own). A subagent's usage belongs to the pane
+        and account of its parent session."""
+        return ""
+
     def resume_id_from_session_text(self, text: str) -> str:
         """The id the vendor's resume command needs, parsed from session-file
         text ('' when not found — callers fall back to usage.session_id)."""

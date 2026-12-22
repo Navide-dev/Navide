@@ -16,7 +16,7 @@ import pytest
 
 from agent_team_backend.log_readers.attribution import Attribution
 from agent_team_backend.log_readers.base import LogReader, TokenUsage
-from agent_team_backend.log_readers.claude import encode_claude_cwd
+from agent_team_backend.log_readers.claude import ClaudeLogReader, encode_claude_cwd
 
 
 class FakeReader(LogReader):
@@ -980,3 +980,31 @@ def test_antigravity_fallback_unchanged_by_generalization(tmp_path: Path) -> Non
     )
     assert binding is not None
     assert binding.pane_id == "pa"
+
+
+def test_claude_parent_session_id_reads_the_subagents_folder() -> None:
+    reader = ClaudeLogReader()
+    assert reader.parent_session_id("/h/projects/-w/p1/subagents/agent-a.jsonl") == "p1"
+    assert reader.parent_session_id("/h/projects/-w/p1/subagents/workflows/wf_1/agent-a.jsonl") == "p1"
+    assert reader.parent_session_id("/x/subagents/projects/-w/p2/subagents/agent-a.jsonl") == "p2"
+    assert reader.parent_session_id("/h/projects/-w/p1.jsonl") == ""
+
+
+def test_subagent_transcript_never_claims_a_pane(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    workspace = tmp_path / "w"
+    workspace.mkdir()
+    folder = tmp_path / "claude" / "projects" / encode_claude_cwd(str(workspace))
+    agent_log = folder / "parent-1" / "subagents" / "agent-a.jsonl"
+    agent_log.parent.mkdir(parents=True)
+    agent_log.write_text(json.dumps({"cwd": str(workspace)}) + "\n")
+    attr = Attribution([ClaudeLogReader()], workspaces_path=tmp_path / "ws.json")
+    # A fresh pane with no session yet would take any new transcript in its folder.
+    attr.register_pane(
+        pane_id="fresh", vendor="claude", cwd=str(workspace), workspace_path=str(workspace), stage_id=None,
+    )
+
+    result = attr.attribute(_make_usage("claude", session_id="agent-a", file_path=str(agent_log), cwd=str(workspace)))
+
+    assert (result.workspace_path, result.pane_id, result.subagent) == (str(workspace), None, True)
+    assert attr.bound_session_ids() == frozenset()

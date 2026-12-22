@@ -2347,7 +2347,9 @@ async def _on_log_activity(event: ActivityEvent) -> None:
         if attributed.workspace_path is None:
             # External session — skip; no pane to deliver to.
             return
-        pane_id = attributed.pane_id or ""
+        # A subagent's usage is its parent pane's; its turns are not. They name
+        # no pane, so a subagent finishing never reads as the pane finishing.
+        pane_id = "" if attributed.subagent else attributed.pane_id or ""
         _note_webhook_session(pane_id, event.vendor, event.session_id)
         if event.event_type == "subagent_turn_end":
             # A Codex sub-agent's turn end is not its parent pane's: the pane's
@@ -2412,7 +2414,7 @@ async def _on_log_activity(event: ActivityEvent) -> None:
             # The window knows a pane by the id it answers to now, and every
             # map a turn end lands in is keyed by it.
             "pane_id": _current_pane_id(pane_id),
-            "stage_id": attributed.stage_id or "",
+            "stage_id": "" if attributed.subagent else attributed.stage_id or "",
             "session_id": event.session_id,
             "cwd": event.cwd,
             "timestamp": event.timestamp,
@@ -3541,8 +3543,9 @@ async def _on_log_token_usage(usage: TokenUsage) -> TokenSinkResult:
         # The watcher just told us this session's log grew — the cheapest and
         # most timely rescan trigger there is, since it already carries the
         # vendor, the session id and the attributed workspace/pane. Skipped for
-        # a replay pass, which walks historic files nobody has a pane on.
-        if not usage.replay_workspace and attributed.pane_id:
+        # a replay pass, which walks historic files nobody has a pane on, and for
+        # a subagent, whose transcript is not the pane's session.
+        if not usage.replay_workspace and attributed.pane_id and not attributed.subagent:
             track_live_session(
                 workspace_path=workspace_path,
                 pane_id=attributed.pane_id,

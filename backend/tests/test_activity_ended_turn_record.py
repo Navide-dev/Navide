@@ -30,7 +30,7 @@ def sink(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(app, table, {})
     monkeypatch.setattr(
         app.attribution, "attribute",
-        lambda usage: SimpleNamespace(workspace_path="/proj", pane_id=PANE, stage_id=""),
+        lambda usage: SimpleNamespace(workspace_path="/proj", pane_id=PANE, stage_id="", subagent=False),
     )
     monkeypatch.setattr(app.tokens_store, "record_turn", lambda *a, **k: None)
 

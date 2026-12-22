@@ -519,6 +519,15 @@ class ClaudeLogReader(LogReader):
         default = self._default_root()
         return [default] if default is not None else []
 
+    def parent_session_id(self, file_path: str) -> str:
+        """``<project>/<parent id>/subagents/…/agent-<id>.jsonl`` → parent id."""
+        parts = Path(file_path).parts[:-1]
+        if "subagents" not in parts:
+            return ""
+        # The last one: a folder above the projects root may carry the name too.
+        at = len(parts) - 1 - parts[::-1].index("subagents")
+        return parts[at - 1] if at > 0 else ""
+
     def session_files(self) -> list[Path]:
         out: list[Path] = []
         for root in self.project_dirs():

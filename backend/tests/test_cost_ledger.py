@@ -187,6 +187,53 @@ async def test_sink_records_ledger_and_survives_ledger_failure(
     assert totals["calls"] == 2
 
 
+@pytest.mark.asyncio
+async def test_subagent_usage_is_credited_to_its_parent_sessions_pane_and_account(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    projects = _projects(tmp_path, monkeypatch)
+    workspace_path = tmp_path / "workspace"
+    workspace_path.mkdir()
+    workspace = str(workspace_path)
+    folder = projects / encode_claude_cwd(workspace)
+    agent_log = folder / "parent-1" / "subagents" / "agent-abc.jsonl"
+    agent_log.parent.mkdir(parents=True)
+    agent_log.write_text(_assistant("m1", "r1", workspace))
+
+    attribution = Attribution([ClaudeLogReader()], workspaces_path=tmp_path / "known.json")
+    attribution.register_pane(
+        pane_id="pane-1", vendor="claude", cwd=workspace, workspace_path=workspace,
+        stage_id=None, explicit_session_id="parent-1",
+    )
+    store = TokensStore(
+        global_path=tmp_path / "tokens.json",
+        workspace_base_dir=tmp_path / "workspaces",
+        ingestion_state_path=tmp_path / "token-ingestion-state.json",
+    )
+    db = Database(tmp_path / "ledger.db")
+    tracked: list[dict] = []
+    monkeypatch.setattr(app, "attribution", attribution)
+    monkeypatch.setattr(app, "tokens_store", store)
+    monkeypatch.setattr(app, "cost_ledger", CostLedger(db))
+    monkeypatch.setattr(app, "track_live_session", lambda **kwargs: tracked.append(kwargs))
+    monkeypatch.setattr(app, "_schedule_tokens_broadcast", lambda _ws: None)
+    monkeypatch.setattr(
+        app.pane_account_history, "profile_at",
+        lambda pane_id, _ts: "acc-7" if pane_id == "pane-1" else "unknown",
+    )
+
+    [ev] = ClaudeLogReader().parse_incremental(agent_log, {}).events
+    assert (await app._on_log_token_usage(ev)).handled is True
+
+    [row] = _rows(db)
+    assert (row["pane"], row["profile_id"], row["session_id"]) == ("pane-1", "acc-7", "agent-abc")
+    # The quota cycles sum the store's per-account figures.
+    assert list(store.snapshot(workspace)["workspace"]["cumulative"]["by_account"]) == ["acc-7"]
+    assert {profile for _vendor, profile, _start in store._slices} <= {"acc-7"}
+    # The pane's live session stays the parent's.
+    assert tracked == []
+
+
 def test_file_local_keys_do_not_collide_but_claude_keys_dedup_across_files(
     tmp_path: Path,
 ) -> None:

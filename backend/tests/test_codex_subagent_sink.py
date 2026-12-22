@@ -23,7 +23,7 @@ def sink(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
     seen: dict[str, list] = {"record_turn": [], "broadcast": [], "pane": [], "dev_time": []}
     monkeypatch.setattr(
         app.attribution, "attribute",
-        lambda usage: SimpleNamespace(workspace_path="/proj", pane_id="pane-1", stage_id=""),
+        lambda usage: SimpleNamespace(workspace_path="/proj", pane_id="pane-1", stage_id="", subagent=False),
     )
     monkeypatch.setattr(
         app.pane_account_history, "profile_at", lambda pane_id, ts: f"acct-of-{pane_id}@{ts}"
@@ -132,3 +132,25 @@ async def test_a_logged_turn_end_reports_the_output_still_on_its_way(
     done, active = [e["payload"] for e in sink["broadcast"]]
     assert done["output_backlog_bytes"] == 99
     assert "output_backlog_bytes" not in active
+
+
+@pytest.mark.asyncio
+async def test_a_claude_subagents_turn_end_never_names_its_parent_pane(
+    sink: dict[str, list], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its usage is credited to the parent's pane, so attribution knows the pane;
+    a turn end carrying it would read as the pane itself being done."""
+    noted: list[str] = []
+    monkeypatch.setattr(app, "_note_webhook_session", lambda pane_id, *_a: noted.append(pane_id))
+    monkeypatch.setattr(
+        app.attribution, "attribute",
+        lambda usage: SimpleNamespace(workspace_path="/proj", pane_id="pane-1", stage_id="s1", subagent=True),
+    )
+    event = _event("turn_complete")
+    event.text = "---MSG-START--- to: someone\nhello\n---MSG-END---"
+    await app._on_log_activity(event)
+
+    assert noted == [""]
+    assert [args[0] for args, _kw in sink["pane"]] == [""]
+    [sent] = sink["broadcast"]
+    assert (sent["payload"]["pane_id"], sent["payload"]["stage_id"]) == ("", "")
