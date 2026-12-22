@@ -109,11 +109,30 @@ export interface UseUiActionBusOptions {
  *  the bus never counts as started by the person at the window: from a pane
  *  it is an agent's, and from the backend itself a schedule's or a webhook's
  *  when it says so, an agent's otherwise (recorded with its plugin nodes). */
+/** Pipeline actions that take an explicit `workspacePath` from the request and
+ *  operate on ANY workspace this window holds (`ownsWorkspace`), even when the
+ *  user currently has a different workspace on screen. */
+export const EXPLICIT_WORKSPACE_PIPELINE_ACTIONS = new Set([
+  'ui.pipeline.start',
+  'ui.pipeline.abort',
+  'ui.pipeline.next',
+  'ui.pipeline.gate_pass',
+  'ui.pipeline.gate_reject',
+])
+
 function remoteArgs(req: Partial<UiInvokeRequest>): Record<string, unknown> | undefined {
-  if (req.action !== 'ui.pipeline.start') return req.args ?? undefined
-  const said = req.args?.origin
-  const origin = !req.caller_pane_id && (said === 'schedule' || said === 'webhook') ? said : 'agent'
-  return { ...(req.args ?? {}), origin }
+  const isStart = req.action === 'ui.pipeline.start'
+  const isExplicitPipeline = !!req.action && EXPLICIT_WORKSPACE_PIPELINE_ACTIONS.has(req.action)
+  if (!isStart && !isExplicitPipeline) return req.args ?? undefined
+  const out: Record<string, unknown> = { ...(req.args ?? {}) }
+  if (isExplicitPipeline && req.workspace_path && typeof out.workspacePath !== 'string') {
+    out.workspacePath = normWs(req.workspace_path)
+  }
+  if (isStart) {
+    const said = req.args?.origin
+    out.origin = !req.caller_pane_id && (said === 'schedule' || said === 'webhook') ? said : 'agent'
+  }
+  return out
 }
 
 function errorMessage(err: unknown): string {
@@ -135,9 +154,6 @@ export const WORKSPACE_SCOPED_ACTIONS = new Set([
   'ui.pane.create',
   'ui.window.openGit',
   'ui.preview.show',
-  'ui.pipeline.start',
-  'ui.pipeline.abort',
-  'ui.pipeline.next',
   'ui.pipeline.resume',
   'ui.pipeline.reset',
   'ui.pipeline.restart',
@@ -289,6 +305,18 @@ export async function handleUiInvokeRequest(
     normWs(req.workspace_path) !== normWs(opts.currentWorkspace.value)
   if (wrongProject && !req.addressed) return
 
+  // Explicit-workspace pipeline actions can run against any workspace this
+  // window holds — even in the background while another project is on screen —
+  // but must never run against a workspace this window does not hold at all.
+  const unownedPipelineWorkspace =
+    req.op === 'invoke' &&
+    !req.global &&
+    !!req.action &&
+    EXPLICIT_WORKSPACE_PIPELINE_ACTIONS.has(req.action) &&
+    !!req.workspace_path &&
+    !owns(req.workspace_path)
+  if (unownedPipelineWorkspace && !req.addressed) return
+
   // A pane-private action asked for a pane other than the caller's own (or by
   // a caller with no pane at all). Answered, not ignored: the request reached
   // the right window, and the reason is what the caller needs.
@@ -314,6 +342,11 @@ export async function handleUiInvokeRequest(
         `${req.action} acts on the project this window is showing, which is ` +
         `"${opts.currentWorkspace.value}", not "${req.workspace_path}". Switch that ` +
         `window to the project first, or call from a pane in a window that has it open.`
+    } else if (unownedPipelineWorkspace) {
+      ok = false
+      error =
+        `${req.action} targets "${req.workspace_path}", which is not open in this window ` +
+        `(showing "${opts.currentWorkspace.value}"). Open that project in a window first.`
     } else if (notOwnPane) {
       ok = false
       error =

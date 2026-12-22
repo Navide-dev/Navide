@@ -822,3 +822,31 @@ describe('refusals carry a code', () => {
     await expect(idle['ui.pipeline.gate_pass']({ nodeId: 'g' })).rejects.toMatchObject({ code: 'not-at-gate' })
   })
 })
+
+describe('background-workspace pipeline controls (explicit workspacePath)', () => {
+  it('starts a pipeline in the requested held workspace even when currentWorkspace is another project', async () => {
+    const stubs = makeStubs({ workspace: '/ws-showing' })
+    stubs.onPipelineStart.mockImplementation(async (p: StartPayload) => {
+      stubs.pipeline.state = 'running'
+      stubs.pipeline.workspacePath = p.workspacePath
+      return ''
+    })
+    const handlers = await loadActions(stubs)
+    const res = await handlers['ui.pipeline.start']({ pipelineId: 'pl-bg', task: 'daily', workspacePath: '/ws-bg' })
+    expect(stubs.onPipelineStart).toHaveBeenCalledWith(
+      expect.objectContaining({ workspacePath: '/ws-bg', pipelineId: 'pl-bg', task: 'daily' }),
+      expect.any(Function),
+    )
+    expect(res).toMatchObject({ workspacePath: '/ws-bg', state: 'running' })
+  })
+
+  it('refuses abort and next when workspacePath does not match the running pipeline workspace', async () => {
+    const stubs = makeStubs({ state: 'running', workspace: '/ws-showing', stageIndex: 0, stages: 3 })
+    stubs.pipeline.workspacePath = '/ws-bg'
+    const handlers = await loadActions(stubs)
+    await expect(handlers['ui.pipeline.abort']({ workspacePath: '/ws-other' })).rejects.toMatchObject({ code: 'not-running' })
+    await expect(handlers['ui.pipeline.next']({ workspacePath: '/ws-other' })).rejects.toMatchObject({ code: 'not-running' })
+    expect(stubs.onPipelineAbort).not.toHaveBeenCalled()
+    expect(stubs.onPipelineNext).not.toHaveBeenCalled()
+  })
+})

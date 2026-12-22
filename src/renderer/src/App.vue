@@ -16265,12 +16265,13 @@ registerCommand('ui.window.openPipeline', (args) => {
 // nothing, so these two actions drive the very functions the ControlPane
 // buttons emit into (@pipeline-start / @pipeline-abort) rather than a copy.
 registerCommand('ui.pipeline.start', async (args) => {
-  const a = (args as { pipelineId?: string; task?: string; origin?: string } | undefined) ?? {}
+  const a = (args as { pipelineId?: string; task?: string; origin?: string; workspacePath?: string } | undefined) ?? {}
   // The editor's Run button says 'user'; over the action bus the bus sets it
   // (useUiActionBus remoteArgs): an agent, a schedule or a webhook.
   const origin: PipelineRunOrigin =
     a.origin === 'user' || a.origin === 'schedule' || a.origin === 'webhook' ? a.origin : 'agent'
-  if (!currentWorkspace.value) throw Object.assign(new Error('ui.pipeline.start requires an open workspace'), { code: 'no-workspace' })
+  const targetWs = (typeof a.workspacePath === 'string' && a.workspacePath.trim()) || currentWorkspace.value
+  if (!targetWs) throw Object.assign(new Error('ui.pipeline.start requires an open workspace'), { code: 'no-workspace' })
   // A second run would overwrite pipeline.task/stageIndex/state under the
   // panes the first one is still driving, so refuse rather than restart.
   // Guarding a copy rather than pipeline.state itself keeps the state read
@@ -16278,14 +16279,16 @@ registerCommand('ui.pipeline.start', async (args) => {
   // the rest of the function, and TS does not widen it back across an await.
   const before: PipelineRun['state'] = pipeline.state
   if (before === 'running') {
-    throw Object.assign(new Error('ui.pipeline.start: a pipeline is already running in this workspace — abort it first'), { code: 'already-running' })
+    const runningIn = pipeline.workspacePath && pipeline.workspacePath.replace(/\/+$/, '') !== targetWs.replace(/\/+$/, '')
+      ? ` in "${pipeline.workspacePath}"` : ' in this workspace'
+    throw Object.assign(new Error(`ui.pipeline.start: a pipeline is already running${runningIn} — abort it first`), { code: 'already-running' })
   }
   const pipelineId = a.pipelineId || pipelinesApi.activePipelineId.value
   if (!pipelineId) {
     throw Object.assign(new Error('ui.pipeline.start requires a pipelineId: this workspace has no active pipeline'), { code: 'no-pipeline' })
   }
   const refused: { last?: StartRefusal } = {}
-  const refusal = await onPipelineStart({ task: a.task ?? '', workspacePath: currentWorkspace.value, pipelineId, origin }, (r) => { refused.last = r })
+  const refusal = await onPipelineStart({ task: a.task ?? '', workspacePath: targetWs, pipelineId, origin }, (r) => { refused.last = r })
   // onPipelineStart bails SOFTLY on every one of its own refusals (unknown
   // pipeline, stages not loaded, every slot of stage 01 failing to spawn) —
   // it logs and returns. Reporting ok on that is exactly the "started but
@@ -16308,8 +16311,13 @@ registerCommand('ui.pipeline.start', async (args) => {
 registerCommand('ui.pipeline.abort', async (args) => {
   // onPipelineAbort itself returns silently when nothing is running; say so
   // instead of answering ok for a no-op.
+  const targetWs = typeof (args as { workspacePath?: unknown } | undefined)?.workspacePath === 'string'
+    ? ((args as { workspacePath?: string }).workspacePath ?? '').trim().replace(/\/+$/, '') : ''
   const interrupted = interruptedRunWorkspace()
-  if (pipeline.state !== 'running' && !interrupted) {
+  if (pipeline.state === 'running' && targetWs && pipeline.workspacePath && pipeline.workspacePath.replace(/\/+$/, '') !== targetWs) {
+    throw Object.assign(new Error(`ui.pipeline.abort: no pipeline is running in "${targetWs}" (running in "${pipeline.workspacePath}")`), { code: 'not-running' })
+  }
+  if (pipeline.state !== 'running' && (!interrupted || (targetWs && interrupted.replace(/\/+$/, '') !== targetWs))) {
     throw Object.assign(new Error(`ui.pipeline.abort: no pipeline is running in this workspace (state "${pipeline.state}")`), { code: 'not-running' })
   }
   // The editor's Abort asks first, like its Reset; a caller that sets no
@@ -16326,14 +16334,19 @@ registerCommand('ui.pipeline.abort', async (args) => {
   await onPipelineAbort(pipelineAbortReason((args as { reason?: unknown } | undefined)?.reason))
   return { workspacePath: pipeline.workspacePath, state: pipeline.state }
 })
-registerCommand('ui.pipeline.next', async () => {
+registerCommand('ui.pipeline.next', async (args) => {
   // onPipelineNext returns silently unless a run is in progress. Its other
   // exit — the final stage — is the COMPLETION path, not an advance, and
   // ControlPane's Next button is disabled there (pipelineNextStage is null),
   // so this refuses it too rather than completing a run behind a caller that
   // asked to step forward.
+  const targetWs = typeof (args as { workspacePath?: unknown } | undefined)?.workspacePath === 'string'
+    ? ((args as { workspacePath?: string }).workspacePath ?? '').trim().replace(/\/+$/, '') : ''
   if (pipeline.state !== 'running') {
     throw Object.assign(new Error(`ui.pipeline.next: no pipeline is running in this workspace (state "${pipeline.state}")`), { code: 'not-running' })
+  }
+  if (targetWs && pipeline.workspacePath && pipeline.workspacePath.replace(/\/+$/, '') !== targetWs) {
+    throw Object.assign(new Error(`ui.pipeline.next: no pipeline is running in "${targetWs}" (running in "${pipeline.workspacePath}")`), { code: 'not-running' })
   }
   const before = pipeline.stageIndex
   if (before + 1 >= stagesApi.stages.value.length) {
@@ -16452,9 +16465,13 @@ registerCommand('ui.pipeline.restart', async () => {
 // names matching /approve|trust|…/ are reserved — AccountModal.network.test.ts
 // keeps device-trust decisions out of this registry.
 registerCommand('ui.pipeline.gate_pass', async (args) => {
-  const nodeId = (args as { nodeId?: string } | undefined)?.nodeId ?? ''
+  const a = (args as { nodeId?: string; workspacePath?: string } | undefined) ?? {}
+  const nodeId = a.nodeId ?? ''
+  const targetWs = typeof a.workspacePath === 'string' ? a.workspacePath.trim().replace(/\/+$/, '') : ''
   const waiting = pipelineDag.awaitingGate.value
-  if (!waiting) throw Object.assign(new Error('ui.pipeline.gate_pass: the run is not waiting on a gate'), { code: 'not-at-gate' })
+  if (!waiting || (targetWs && pipeline.workspacePath && pipeline.workspacePath.replace(/\/+$/, '') !== targetWs)) {
+    throw Object.assign(new Error('ui.pipeline.gate_pass: the run is not waiting on a gate'), { code: 'not-at-gate' })
+  }
   if (nodeId && nodeId !== waiting.gateId) {
     throw Object.assign(new Error(`ui.pipeline.gate_pass: the run is waiting on gate "${waiting.gateId}", not "${nodeId}"`), { code: 'wrong-gate', params: { gate: waiting.gateId, asked: nodeId } })
   }
@@ -16464,9 +16481,12 @@ registerCommand('ui.pipeline.gate_pass', async (args) => {
 registerCommand('ui.pipeline.gate_reject', async (args) => {
   // confirm: a caller with a person at it (the editor) asks before a reject
   // that would end the run; MCP callers do not pass it and are not asked.
-  const a = (args as { nodeId?: string; comment?: string; confirm?: boolean } | undefined) ?? {}
+  const a = (args as { nodeId?: string; comment?: string; confirm?: boolean; workspacePath?: string } | undefined) ?? {}
+  const targetWs = typeof a.workspacePath === 'string' ? a.workspacePath.trim().replace(/\/+$/, '') : ''
   const waiting = pipelineDag.awaitingGate.value
-  if (!waiting) throw Object.assign(new Error('ui.pipeline.gate_reject: the run is not waiting on a gate'), { code: 'not-at-gate' })
+  if (!waiting || (targetWs && pipeline.workspacePath && pipeline.workspacePath.replace(/\/+$/, '') !== targetWs)) {
+    throw Object.assign(new Error('ui.pipeline.gate_reject: the run is not waiting on a gate'), { code: 'not-at-gate' })
+  }
   if (a.nodeId && a.nodeId !== waiting.gateId) {
     throw Object.assign(new Error(`ui.pipeline.gate_reject: the run is waiting on gate "${waiting.gateId}", not "${a.nodeId}"`), { code: 'wrong-gate', params: { gate: waiting.gateId, asked: a.nodeId } })
   }
@@ -21043,7 +21063,9 @@ async function onPipelineStart(payload: { task: string; workspacePath: string; p
   // A parent run suspended here waits for its own child: nothing else starts
   // (the backend refuses it too). Known from this window's own run, or from
   // the project the workspace opened with.
-  const waiting = payload.childOf ? undefined : (pipelineDag.runStack.value.at(-1) ?? existingProject.value?.runStack?.at(-1))
+  const curWs = typeof currentWorkspace !== 'undefined' ? currentWorkspace.value : ''
+  const sameShowing = !curWs || payload.workspacePath.replace(/\/+$/, '') === curWs.replace(/\/+$/, '')
+  const waiting = payload.childOf ? undefined : (pipelineDag.runStack.value.at(-1) ?? (sameShowing ? existingProject.value?.runStack?.at(-1) : undefined))
   if (waiting) {
     const name = waiting.pipeline_name || '?'
     return refuse(i18n.global.t('error.pipeline-parent-suspended', { name }), 'parent-suspended', { name })
@@ -21389,7 +21411,7 @@ async function onPipelineAbort(reason: PipelineAbortReason = 'user', chatNotice 
   applyProjectPaths(resp ?? undefined)
   // Refresh existingProject so the Resume banner appears immediately in the
   // same session without requiring the user to switch workspaces and back.
-  if (pipeline.workspacePath) await onWorkspaceCheck(pipeline.workspacePath)
+  if (pipeline.workspacePath && (typeof currentWorkspace === 'undefined' || !currentWorkspace.value || pipeline.workspacePath.replace(/\/+$/, '') === currentWorkspace.value.replace(/\/+$/, ''))) await onWorkspaceCheck(pipeline.workspacePath)
 }
 
 /** The run kept coming back to `step` with the same result: pause it (the
@@ -21573,7 +21595,7 @@ async function failRunOnKickoff(stageIndex: number, slotLabel: string, reason: s
     { type: 'error' },
   )
   if (pipelineDag.isChildRun() && await returnToParent('failed', { summary: '', output: null }, `${slotLabel}: ${reason}`)) return
-  if (pipeline.workspacePath) await onWorkspaceCheck(pipeline.workspacePath)
+  if (pipeline.workspacePath && (typeof currentWorkspace === 'undefined' || !currentWorkspace.value || pipeline.workspacePath.replace(/\/+$/, '') === currentWorkspace.value.replace(/\/+$/, ''))) await onWorkspaceCheck(pipeline.workspacePath)
 }
 
 /** A slot failed the run: stop the agents of its other slots (lib/failedRunStop).
@@ -21710,7 +21732,7 @@ async function onPipelineGateReject(gateId: string, comment = ''): Promise<boole
   // The run just ended: say so, wherever the reject came from.
   notifyRestore.toast(i18n.global.t('pipelineErrors.gate.rejected-failed', { name: gateLabel }), { type: 'error' })
   if (pipelineDag.isChildRun() && await returnToParent('failed', { summary: '', output: null }, `gate "${gateId}" rejected`)) return true
-  if (pipeline.workspacePath) await onWorkspaceCheck(pipeline.workspacePath)
+  if (pipeline.workspacePath && (typeof currentWorkspace === 'undefined' || !currentWorkspace.value || pipeline.workspacePath.replace(/\/+$/, '') === currentWorkspace.value.replace(/\/+$/, ''))) await onWorkspaceCheck(pipeline.workspacePath)
   return true
 }
 
@@ -21745,7 +21767,7 @@ async function failRunOnCall(nodeId: string, label: string, reason: string): Pro
   applyProjectPaths(resp ?? undefined)
   notifyRestore.toast(i18n.global.t('error.pipeline-call-failed', { node: label || nodeId, reason }), { type: 'error' })
   if (pipelineDag.isChildRun() && await returnToParent('failed', { summary: '', output: null }, `${label}: ${reason}`)) return
-  if (pipeline.workspacePath) await onWorkspaceCheck(pipeline.workspacePath)
+  if (pipeline.workspacePath && (typeof currentWorkspace === 'undefined' || !currentWorkspace.value || pipeline.workspacePath.replace(/\/+$/, '') === currentWorkspace.value.replace(/\/+$/, ''))) await onWorkspaceCheck(pipeline.workspacePath)
 }
 
 /** Take over the hand-off to stage `nextIndex` for a sub-pipeline
