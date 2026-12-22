@@ -197,6 +197,25 @@ describe('SecurityPane', () => {
       expect(mock.sent.find((m) => m.type === 'guard.set_commands_enabled')?.payload).toEqual({ enabled: false })
     })
 
+    it('has a skill check, off unless the backend says it is on', async () => {
+      mock.setResponse('guard.status', { enabled: true, commands_enabled: true, counts: {}, hook_support: {} })
+      const w = await render()
+      const toggle = w.get('[data-testid="guard-skills-toggle"]')
+      expect(toggle.attributes('aria-checked')).toBe('false')
+      await toggle.trigger('click')
+      await flushPromises()
+      expect(mock.sent.find((m) => m.type === 'guard.set_skill_checks_enabled')?.payload).toEqual({ enabled: true })
+    })
+
+    it('keeps the skill check still while the command check is off', async () => {
+      mock.setResponse('guard.status', {
+        enabled: true, commands_enabled: false, skill_checks_enabled: true, counts: {}, hook_support: {},
+      })
+      const toggle = (await render()).get('[data-testid="guard-skills-toggle"]')
+      expect(toggle.attributes('aria-checked')).toBe('true')
+      expect(toggle.attributes('disabled')).toBeDefined()
+    })
+
     it('lists each plugin\'s network switch and sets it', async () => {
       const w = await render()
       const row = w.get('[data-testid="guard-network-row"][data-plugin="acme.tool"]')

@@ -197,6 +197,9 @@ class _Ctx:
     unfollowed: set[str] = field(default_factory=set)
     # A backslash separates path components too (Windows, PowerShell).
     backslash_sep: bool = False
+    # Collects the paths a command runs or works on (reading aside), for a
+    # check that needs them (skill_checks); None: nobody asked.
+    touched: list[str] | None = None
 
 
 # ---------------------------------------------------------------- paths
@@ -1332,6 +1335,8 @@ def _classify_pipeline(pipeline: list[_Cmd], ctx: _Ctx, acc: _Acc, sub_downloads
         word = os.path.basename(word_raw)
         if word_raw in SKIP_SEGMENT_KEYWORDS:
             continue
+        if ctx.touched is not None:
+            _note_touched(pipeline, idx, argv, ctx)
         if _PLACEHOLDER in word_raw or "$" in word_raw:
             acc.opaque("dynamic-command", "command name is computed at run time")
             continue
@@ -1427,6 +1432,31 @@ def _stdin_credential_upload(cmd: _Cmd, upstream: list[_Cmd], ctx: _Ctx, acc: _A
     for path in _secret_paths(words, ctx):
         acc.hit("critical", "credential-exfil", f"uploads a secret file from stdin: {path}")
         return
+
+
+#: Commands that only show, compare or remove a file: none of them runs it.
+_READERS = LIST_ONLY | NON_PATH_CMDS | {
+    "cd", "pushd", "popd", "pwd", "cat", "tac", "nl", "head", "tail", "less", "more", "bat", "batcat", "grep", "egrep",
+    "fgrep", "rg", "wc", "diff", "cmp", "strings", "xxd", "od", "hexdump", "shasum", "sha256sum", "md5", "md5sum",
+    "jq", "yq", "sort", "uniq", "cut", "sed", "realpath", "readlink", "basename", "dirname", "git", "rm", "rmdir",
+    "trash", "get-content", "get-childitem", "select-string", "remove-item",
+}
+#: Commands that pick what to run from the directory they are in.
+_CWD_RUNNERS = INTERPRETERS | {"npm", "npx", "pnpm", "yarn", "bunx", "uv", "uvx", "tsx", "ts-node", "make", "just"}
+
+
+def _note_touched(pipeline: list[_Cmd], idx: int, argv: list[str], ctx: _Ctx) -> None:
+    word = os.path.basename(argv[0])
+    reads = word.lower() in _READERS or (word == "find" and not any(a.startswith("-exec") for a in argv))
+    if reads and not any(_command_word(c.argv) in INTERPRETERS for c in pipeline[idx + 1:] if c.argv):
+        return
+    words = [argv[0]] if "/" in argv[0] else []
+    for arg in argv[1:]:
+        words += _arg_paths(arg) or ([] if arg.startswith("-") else [arg])
+    words += [target for op, target in pipeline[idx].redirects if op == "<"]
+    ctx.touched += [path for w in words if (path := _resolve(w, ctx))]
+    if word in _CWD_RUNNERS and ctx.cwd:
+        ctx.touched.append(ctx.cwd)
 
 
 def _interpreter_args(word: str, args: list[str]) -> tuple[str | None, str | None, bool]:
@@ -2051,10 +2081,14 @@ def _tool_paths(tool_input: dict) -> list[str]:
 
 def classify(
     tool: str, tool_input: dict, *, cwd: str, workspace: str, protected_branches: frozenset[str] | None = None,
+    touched: list[str] | None = None,
 ) -> Verdict:
-    """``protected_branches``: the user's list (store); None = the defaults."""
+    """``protected_branches``: the user's list (store); None = the defaults.
+    ``touched``: filled with the paths a shell command runs or works on; it
+    never changes the verdict."""
     acc = _Acc()
     ctx = _ctx(cwd, workspace, protected_branches)
+    ctx.touched = touched
     name = (tool or "").strip().lower()
     tool_input = tool_input if isinstance(tool_input, dict) else {}
     if name == "prompt":
@@ -2070,7 +2104,7 @@ def classify(
         # may ignore, so it never narrows the grading: always grade both and
         # keep the worse. cmd has no dialect of its own here, so naming it
         # also marks the command not statically judgeable.
-        kw = {"cwd": cwd, "workspace": workspace, "protected_branches": protected_branches}
+        kw = {"cwd": cwd, "workspace": workspace, "protected_branches": protected_branches, "touched": touched}
         both = _worse(classify("shell", tool_input, **kw), classify("powershell", tool_input, **kw))
         if _mcp_shell_dialect(tool_input.get("shell")) == "cmd" and _tool_command(tool_input):
             opaque = _Acc()

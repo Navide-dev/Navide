@@ -30,6 +30,10 @@ COMPONENT = "guard"
 KV_ENABLED = "guard.enabled"
 #: The dangerous-command check, adjustable on its own while the master is on.
 KV_COMMANDS = "guard.commands_enabled"
+#: The skill check (skill_checks), adjustable on its own while the command
+#: check is on. SKILL_CHECKS_DEFAULT is the one place its default is set.
+KV_SKILL_CHECKS = "guard.skill_checks_enabled"
+SKILL_CHECKS_DEFAULT = False
 #: A one-time notice the upgrade left for the user ("" once seen).
 KV_UPGRADE_NOTICE = "guard.upgrade_notice"
 #: Set by main at spawn: the plugins whose "only declared hosts" switch is on.
@@ -173,6 +177,7 @@ class GuardStore:
         # no database lock; this store is their only writer.
         self._enabled_cache: bool | None = None
         self._commands_cache: bool | None = None
+        self._skill_checks_cache: bool | None = None
         self._rules_cache: list[dict[str, Any]] | None = None
         self._taint_cache: dict[str, dict[str, Any]] | None = None
         # Caches load on evaluate()'s worker thread while setters run on the
@@ -235,6 +240,15 @@ class GuardStore:
     def set_commands_enabled(self, enabled: bool) -> None:
         self._db.kv_set(KV_COMMANDS, bool(enabled), now=int(time.time()))
         self._invalidate(_commands_cache=bool(enabled))
+
+    def skill_checks_enabled(self) -> bool:
+        """The skill check's own switch, whatever the ones above it say."""
+        return self._cached("_skill_checks_cache",
+                            lambda: bool(self._db.kv_get(KV_SKILL_CHECKS, SKILL_CHECKS_DEFAULT)))
+
+    def set_skill_checks_enabled(self, enabled: bool) -> None:
+        self._db.kv_set(KV_SKILL_CHECKS, bool(enabled), now=int(time.time()))
+        self._invalidate(_skill_checks_cache=bool(enabled))
 
     def upgrade_notice(self) -> str:
         return str(self._db.kv_get(KV_UPGRADE_NOTICE, "") or "")

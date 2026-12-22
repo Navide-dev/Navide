@@ -8,7 +8,7 @@ import re
 import time
 from dataclasses import dataclass
 
-from . import policy, runtime
+from . import policy, runtime, skill_checks
 from .classify import LEVEL_ORDER, classify, prompt_subjects
 from .taint import is_tainted
 
@@ -150,6 +150,7 @@ def _evaluate(*, pane_id, vendor, tool, tool_input, cwd, workspace, source, reco
     store = runtime.store()
     overrides, branches = store.grading()
     verdict = classify(tool, tool_input, cwd=cwd, workspace=workspace, protected_branches=branches)
+    verdict = skill_checks.extend(store, verdict, tool, tool_input, cwd=cwd, workspace=workspace)
     excerpt = excerpt_of(tool, tool_input)
     graded = policy.apply_overrides(verdict.level, verdict.rule_ids, overrides)
     subject, rules = _subject(tool_input) or excerpt, store.rules_list()

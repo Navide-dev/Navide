@@ -109,6 +109,20 @@ onMounted(() => {
           />
         </div>
         <slot name="counts" />
+        <!-- Part of the command check: it does nothing while that is off. -->
+        <div class="gd-item" data-testid="guard-skills-row">
+          <div class="gd-item-text">
+            <span class="gd-item-name" v-truncate>{{ t('guard.skills.title') }}</span>
+            <span class="gd-item-meta">{{ t('guard.skills.desc') }}</span>
+          </div>
+          <ToggleSwitch
+            data-testid="guard-skills-toggle"
+            :model-value="store.skillChecksEnabled.value"
+            :disabled="busy || !store.available.value || !store.commandsEnabled.value"
+            :aria-label="t('guard.skills.title')"
+            @update:model-value="(v: boolean) => emit('run', () => store.setSkillChecksEnabled(v))"
+          />
+        </div>
       </SettingsCard>
     </SettingsSection>
 

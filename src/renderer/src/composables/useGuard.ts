@@ -149,6 +149,7 @@ function createGuardStore(backend: Backend) {
   const enabled = ref(true)
   /** The dangerous-command check under the master. */
   const commandsEnabled = ref(true)
+  const skillChecksEnabled = ref(false)
   /** A one-time notice the upgrade left ("" when there is none). */
   const upgradeNotice = ref('')
   const counts = ref<GuardCounts>({ critical: 0, high: 0, asks: 0, denies_24h: 0 })
@@ -179,6 +180,7 @@ function createGuardStore(backend: Backend) {
     const res = await call<{
       enabled: boolean
       commands_enabled?: boolean
+      skill_checks_enabled?: boolean
       upgrade_notice?: string
       counts?: GuardCounts
       hook_support?: Record<string, GuardHookSupport>
@@ -187,6 +189,7 @@ function createGuardStore(backend: Backend) {
       available.value = true
       enabled.value = res.data.enabled !== false
       commandsEnabled.value = res.data.commands_enabled !== false
+      skillChecksEnabled.value = res.data.skill_checks_enabled === true
       upgradeNotice.value = res.data.upgrade_notice ?? ''
       if (upgradeNotice.value === 'kept-network') {
         // Said once: the upgrade kept the plugins' network limits on.
@@ -325,6 +328,7 @@ function createGuardStore(backend: Backend) {
     available,
     enabled,
     commandsEnabled,
+    skillChecksEnabled,
     counts,
     hookSupport,
     rules,
@@ -340,6 +344,7 @@ function createGuardStore(backend: Backend) {
     hookSupportFor: (vendor: string): GuardHookSupport | null => hookSupport.value[vendor] ?? null,
     setEnabled: (on: boolean) => mutate('guard.set_enabled', { enabled: on }, refreshStatus),
     setCommandsEnabled: (on: boolean) => mutate('guard.set_commands_enabled', { enabled: on }, refreshStatus),
+    setSkillChecksEnabled: (on: boolean) => mutate('guard.set_skill_checks_enabled', { enabled: on }, refreshStatus),
     addRule,
     removeRule,
     setRuleLevel,
