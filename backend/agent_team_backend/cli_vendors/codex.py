@@ -51,6 +51,7 @@ from ..log_readers.base import (
     image_entry,
     join_text_blocks,
     prompt_entry,
+    same_inode,
     set_activity_high_water,
     text_entry,
     thinking_entry,
@@ -592,7 +593,7 @@ class CodexLogReader(LogReader):
             replaced = bool(
                 tail.rotated
                 and checkpoint.get("identity")
-                and checkpoint.get("identity") != tail.identity
+                and not same_inode(str(checkpoint.get("identity")), tail.identity)
             )
             prev_in = 0 if replaced else max(0, int(checkpoint.get("input_total") or 0))
             prev_out = 0 if replaced else max(0, int(checkpoint.get("output_total") or 0))

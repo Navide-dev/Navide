@@ -140,9 +140,11 @@ from ..log_readers.base import (
     LogReader,
     TokenUsage,
     activity_high_water,
+    checkpoint_identity,
     image_entry,
     prompt_entry,
     read_jsonl_tail,
+    same_inode,
     set_activity_high_water,
     text_entry,
     tool_call_entry,
@@ -567,7 +569,7 @@ class CopilotLogReader(LogReader):
             stat = path.stat()
         except OSError:
             return IncrementalParseResult([], dict(checkpoint))
-        identity = f"{stat.st_dev}:{stat.st_ino}"
+        identity = checkpoint_identity(stat, str(checkpoint.get("identity") or ""))
         replaced = bool(
             checkpoint.get("identity") and checkpoint.get("identity") != identity
         )
@@ -878,7 +880,7 @@ class CopilotLogReader(LogReader):
         replaced = bool(
             rotated
             and checkpoint.get("identity")
-            and checkpoint.get("identity") != next_checkpoint.get("identity")
+            and not same_inode(str(checkpoint.get("identity")), str(next_checkpoint.get("identity")))
         )
         prev_in = 0 if replaced else _int(checkpoint.get("input_total"))
         prev_out = 0 if replaced else _int(checkpoint.get("output_total"))

@@ -387,6 +387,49 @@ def tail_anchor(fh: BinaryIO, end: int) -> str:
     return hashlib.blake2b(fh.read(end - start), digest_size=8).hexdigest()
 
 
+def same_inode(a: str, b: str) -> bool:
+    """Whether two ``dev:ino`` identities name one inode, on whatever device number."""
+    return bool(a and b) and a.rpartition(":")[2] == b.rpartition(":")[2]
+
+
+def checkpoint_identity(stat: os.stat_result, prior: str) -> str:
+    """``dev:ino`` of a source, for its checkpoint; ``prior`` (what the checkpoint
+    holds) unchanged when it names the same inode under another device number.
+
+    The device number belongs to the mount, not to the file: macOS hands a disk
+    another one at boot, and so may Linux. Taking that for a new file read every
+    transcript again from the top after a reboot and counted it all once more.
+    The inode alone does not prove the content, which the caller still checks.
+    """
+    current = f"{stat.st_dev}:{stat.st_ino}"
+    return prior if same_inode(prior, current) else current
+
+
+def resume_position(
+    fh: BinaryIO, stat: os.stat_result, checkpoint: dict[str, Any]
+) -> tuple[str, int, bool]:
+    """``(identity, offset, rotated)`` for reading ``fh`` on from a byte-offset
+    checkpoint. ``rotated``: the file is not the one the checkpoint was taken
+    from, or no longer holds what was read, so it starts over at 0."""
+    current = f"{stat.st_dev}:{stat.st_ino}"
+    offset = max(0, int(checkpoint.get("offset") or 0))
+    if not offset:
+        return current, 0, False
+    prior = str(checkpoint.get("identity") or "")
+    anchor = str(checkpoint.get("anchor") or "")
+    identity = checkpoint_identity(stat, prior)
+    rotated = prior != identity or stat.st_size < offset
+    if not rotated and anchor:
+        rotated = tail_anchor(fh, offset) != anchor
+    elif not rotated and identity != current:
+        # A checkpoint persisted before the anchor existed is trusted on
+        # identity and size; under a new device number it must also still end
+        # where a line does.
+        fh.seek(offset - 1)
+        rotated = fh.read(1) != b"\n"
+    return (current, 0, True) if rotated else (identity, offset, False)
+
+
 class JsonlTail:
     """Complete JSONL records after a byte offset, one at a time.
 
@@ -405,22 +448,12 @@ class JsonlTail:
     def __init__(self, path: Path, checkpoint: dict[str, Any]) -> None:
         stat = path.stat()
         self._checkpoint = checkpoint
-        self._identity = f"{stat.st_dev}:{stat.st_ino}"
-        prior_identity = str(checkpoint.get("identity") or "")
-        prior_anchor = str(checkpoint.get("anchor") or "")
-        offset = max(0, int(checkpoint.get("offset") or 0))
-        self.rotated = bool(offset and (prior_identity != self._identity or stat.st_size < offset))
         self._fh = path.open("rb")
         try:
-            # Checkpoints persisted before the anchor existed carry none and
-            # are trusted on identity and size alone, as before.
-            if offset and not self.rotated and prior_anchor and tail_anchor(self._fh, offset) != prior_anchor:
-                self.rotated = True
+            self._identity, offset, self.rotated = resume_position(self._fh, stat, checkpoint)
         except BaseException:
             self._fh.close()
             raise
-        if self.rotated:
-            offset = 0
         self._offset = offset
         self._committed = offset
         self._anchor: str | None = None
@@ -451,7 +484,7 @@ class JsonlTail:
 
     @property
     def identity(self) -> str:
-        """The file's dev:ino, as the checkpoint will record it."""
+        """The file's identity, as the checkpoint will record it (checkpoint_identity)."""
         return self._identity
 
     @property

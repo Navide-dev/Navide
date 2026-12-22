@@ -59,6 +59,7 @@ from ..log_readers.base import (
     TokenUsage,
     activity_high_water,
     image_entry,
+    resume_position,
     set_activity_high_water,
     tail_anchor,
     tool_call_entry,
@@ -233,21 +234,9 @@ def _read_text_tail(
     append can complete it; identity/shrink checks restart a replaced or
     truncated file from byte 0."""
     stat = path.stat()
-    identity = f"{stat.st_dev}:{stat.st_ino}"
-    prior_identity = str(checkpoint.get("identity") or "")
-    prior_anchor = str(checkpoint.get("anchor") or "")
-    offset = max(0, int(checkpoint.get("offset") or 0))
-    rotated = bool(offset and (prior_identity != identity or stat.st_size < offset))
-
     lines: list[tuple[int, str]] = []
     with path.open("rb") as fh:
-        # Same dev:ino and no shrink is not proof of the same file (see
-        # base.tail_anchor); a checkpoint from before the anchor existed
-        # carries none and is trusted as before.
-        if offset and not rotated and prior_anchor and tail_anchor(fh, offset) != prior_anchor:
-            rotated = True
-        if rotated:
-            offset = 0
+        identity, offset, rotated = resume_position(fh, stat, checkpoint)
         committed = offset
         fh.seek(offset)
         while True:

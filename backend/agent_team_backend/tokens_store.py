@@ -40,7 +40,7 @@ from typing import Any, Callable
 
 from .applog import app_data_dir
 from .db import DB_FILENAME, Database
-from .log_readers.base import LogReader, TurnUsage
+from .log_readers.base import LogReader, TurnUsage, same_inode
 from .pane_account_history import UNKNOWN_PROFILE_ID, normalize_profile_id, parse_event_time
 from .projects import PROJECT_DIR_NAME
 
@@ -1201,6 +1201,15 @@ class TokensStore:
             return list(candidate.get("keys") or ()) != list(current.get("keys") or ())
         return True
 
+    @staticmethod
+    def _on_device_of(candidate: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+        """``current``, under ``candidate``'s identity when the two differ only by
+        device number. Global and each workspace keep their own cursor on a file,
+        so one taken before a reboot meets one taken after it
+        (log_readers.base.checkpoint_identity)."""
+        ours, theirs = str(current.get("identity") or ""), str(candidate.get("identity") or "")
+        return {**current, "identity": theirs} if same_inode(ours, theirs) else current
+
     def advance_ingestion_checkpoint(
         self,
         file_path: str,
@@ -1394,7 +1403,9 @@ class TokensStore:
                 replay_workspace
                 and not legacy_duplicate
                 and ingestion_checkpoint
-                and self._checkpoint_is_newer(global_checkpoint, ingestion_checkpoint)
+                and self._checkpoint_is_newer(
+                    self._on_device_of(ingestion_checkpoint, global_checkpoint), ingestion_checkpoint
+                )
             )
 
             if legacy_duplicate:
