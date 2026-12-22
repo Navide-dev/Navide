@@ -8,7 +8,7 @@ let phoneMobileProtocol = 1
 /// The lowest `mobileProtocol` a computer must have for this app.
 let minMobileProtocol = 1
 /// The desktop Navide version that first shipped `minMobileProtocol`, named in the update notice.
-let minDesktopVersion = "0.2.59"
+let minDesktopVersion = "0.2.60"
 /// This app's version, sent in `mobile.hello`.
 let phoneAppVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 
