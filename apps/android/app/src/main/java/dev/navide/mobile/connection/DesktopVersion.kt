@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonElement
 const val MIN_MOBILE_PROTOCOL = 1
 
 /** The desktop Navide that first shipped [MIN_MOBILE_PROTOCOL]; for the notice text only, never compared. */
-const val MIN_DESKTOP_VERSION = "0.2.59"
+const val MIN_DESKTOP_VERSION = "0.2.60"
 
 /** A `mobileProtocol` value: an integer 1–1000; anything else counts as absent. */
 fun JsonElement?.mobileProtocol(): Int? = millis()?.takeIf { it in 1L..1000L }?.toInt()

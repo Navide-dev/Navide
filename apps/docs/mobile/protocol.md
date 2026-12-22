@@ -155,8 +155,8 @@ decided by one integer, never by comparing version strings.
 
 - `mobileProtocol`: an integer the computer side raises whenever a phone
   needs something new from it. The first value is `1`, shipped with desktop
-  Navide 0.2.59. It is not this document's "v1"/"v2", which name feature sets.
-- `navideVersion`: the desktop Navide version, e.g. `"0.2.59"`. Shown to the
+  Navide 0.2.60. It is not this document's "v1"/"v2", which name feature sets.
+- `navideVersion`: the desktop Navide version, e.g. `"0.2.60"`. Shown to the
   user only; never compared. It is the `clientVersion` the computer already
   sends in `auth.hello`, under the name the phone sees.
 
@@ -167,7 +167,7 @@ Where they travel:
   `mobileProtocol`, an integer 1–1000. A malformed value counts as absent
   (dropped, the connection is not refused). Unlike `clientVersion`, a hello
   without `mobileProtocol` clears the stored value: a computer moved back to
-  a version before 0.2.59 must not still look like it supports 1, and every
+  a version before 0.2.60 must not still look like it supports 1, and every
   version that knows the field sends it on every hello.
 - Session: the relay builds `mobile.roster` itself and adds both, when it has
   them, to each computer's entry:
@@ -186,16 +186,18 @@ Where they travel:
   phone when a computer reconnects (as for `mobile.phone.locale`). Each row of
   `mobile.devices.list` also carries the phone's last `appVersion` and
   `mobileProtocol`, so a computer can show them while the phone is offline.
-  This is for display only: computers never refuse an older phone.
+  This is for display only: computers never refuse an older phone. Not
+  provided yet: desktops ignore `mobile.phone.version` and show no app version.
 
 How the phone compares:
 
 - Each app build has a constant `MIN_MOBILE_PROTOCOL` (1 for app 1.0.0) and
-  the desktop version that first shipped it (`"0.2.59"`), for the notice
+  the desktop version that first shipped it (`"0.2.60"`), for the notice
   text only.
 - A computer is too old when its `mobileProtocol` is missing or lower than
   `MIN_MOBILE_PROTOCOL`. Missing counts as too old: every desktop before
-  0.2.59 lacks the field, and app 1.0.0 needs what 0.2.59 brings. The one
+  0.2.60 lacks the field (0.2.59 has the phone frames but does not send it),
+  and app 1.0.0 needs what 0.2.60 brings. The one
   exception is a computer that is offline in the roster (status
   `disconnected`) with no `mobileProtocol`: the relay may simply not have
   seen it since it learned the field, so the phone shows it as offline only
@@ -211,7 +213,7 @@ How the phone compares:
   send it work, prompt answers, setting changes or share-link requests.
   This takes nothing away: desktops before 0.2.59 have no code that handles
   these frames, so they would fail silently; the phone says so plainly
-  instead.
+  instead. 0.2.59 has that code but cannot be told from them by this field.
   Viewing goes on as before (roster, pane status), and removing the computer
   (`mobile.unpair`) always works, so an old computer can still be removed.
   Agent widgets are not affected: they come through the phone's Navide Cloud
@@ -354,6 +356,7 @@ without a `replyId` gets `{type:"error", code:"bad_request"}`.
 
 `{type:"mobile.quota", deviceId, items:[{agentKey, label, percent, resetsAt}]}`
 (`percent` 0–100 used, `resetsAt` ms or null), after `mobile.ready` and on change.
+Not provided yet: no desktop sends its quota, so this frame does not arrive.
 
 `{type:"mobile.event", event}` and `{type:"mobile.events.list"}` →
 `{type:"mobile.events", events:[…]}`, each event
