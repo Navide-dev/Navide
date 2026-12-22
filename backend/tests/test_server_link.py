@@ -11,9 +11,11 @@ import logging
 import base64
 import os
 import json
+import re
 import sys
 import threading
 import traceback
+from pathlib import Path
 
 import pytest
 
@@ -468,6 +470,31 @@ async def test_url_without_token_is_not_configured():
 
 
 # ---- authentication ---------------------------------------------------------
+
+
+async def test_every_hello_carries_the_mobile_protocol():
+    server = FakeServer()
+    link = await _connected(server)
+    try:
+        await server.opened[0].close()
+        await _until(lambda: len(server.opened) > 1 and bool(server.opened[1].syncs), timeout=CONNECT_TIMEOUT_S)
+        # The server forgets it on a hello without it, so a reconnect says it too.
+        assert [conn.hellos[0]["mobileProtocol"] for conn in server.opened[:2]] == [server_link.MOBILE_PROTOCOL] * 2
+    finally:
+        await link.stop()
+
+
+@pytest.mark.parametrize("source, pattern", [
+    ("apps/ios/Navide/Core/VersionHandshake.swift", r"let minMobileProtocol = (\d+)"),
+    ("apps/android/app/src/main/java/dev/navide/mobile/connection/DesktopVersion.kt",
+     r"const val MIN_MOBILE_PROTOCOL = (\d+)"),
+])
+def test_the_phone_apps_in_this_repo_take_this_computer(source: str, pattern: str):
+    """A phone app treats a computer below its minimum, or one that says
+    nothing, as too old: it does not pair with it or send it anything."""
+    text = (Path(__file__).resolve().parents[2] / source).read_text(encoding="utf-8")
+    (minimum,) = re.findall(pattern, text)
+    assert server_link.MOBILE_PROTOCOL >= int(minimum)
 
 
 async def test_authenticates_and_publishes_the_roster():
