@@ -250,3 +250,22 @@ def test_outgoing_keeps_full_width_prose_as_written() -> None:
     # Around a masked value, the full-width characters stay too.
     value = "hun" + "ter2"
     assert redact.redact_outgoing(f"結論：好。password：{value} 時間：13:20") == f"結論：好。password：{R} 時間：13:20"
+
+
+def test_cjk_punctuation_ends_a_named_value() -> None:
+    v = "hun" + "ter2"
+    for sep in (":", "："):
+        for text, want in {
+            f"token{sep}1200，正常": f"token{sep}1200，正常",
+            f"input_token{sep}1200，output_token{sep}300": f"input_token{sep}1200，output_token{sep}300",
+            f"token{sep}abc，password{sep}已更新": f"token{sep}{R}，password{sep}已更新",
+            f"password{sep}{v}。": f"password{sep}{R}。",
+            f"password{sep}{v}，已更新": f"password{sep}{R}，已更新",
+            f"（password{sep}{v}）": f"（password{sep}{R}）",
+            f"token{sep}1200，password{sep}{v}": f"token{sep}1200，password{sep}{R}",
+            f"token{sep}等使用者登入Navide後再試": f"token{sep}{R}",
+            # The key is what the punctuation opens, or what the words lead up to.
+            f"password{sep}「{v}」": f"password{sep}「{R}」",
+            f"password{sep}改成「{v}」": f"password{sep}{R}",
+        }.items():
+            assert redact.redact_outgoing(text) == want, text

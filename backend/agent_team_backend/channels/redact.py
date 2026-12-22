@@ -118,14 +118,38 @@ _PLAIN_WORDS = frozenset({"ok", "none", "null", "true", "false"})
 _HALF_WIDTH = str.maketrans("＝：", "=:")
 
 
-def _sub_half_width(pattern: re.Pattern[str], repl: Callable[[re.Match[str]], str], text: str) -> str:
+#: Ends a named value as a space does.
+_CJK_PUNCT = "，。、；！？（）［］｛｝【】《》〈〉「」『』“”‘’"
+_LEADING_PUNCT = re.compile(f"[{_CJK_PUNCT}]*")
+_FIRST_PIECE = re.compile(f"[^{_CJK_PUNCT}]*")
+
+
+def _sub_half_width(pattern: re.Pattern[str], repl: Callable[[re.Match[str]], tuple[str, int]], text: str) -> str:
     """``pattern.sub`` matched on the half-width text; what does not match
-    stays as it was written."""
+    stays as it was written. ``repl`` answers what to put in and where the
+    search goes on, which may be before the match's end."""
+    half = text.translate(_HALF_WIDTH)
     out, last = [], 0
-    for m in pattern.finditer(text.translate(_HALF_WIDTH)):
-        out += [text[last:m.start()], repl(m)]
-        last = m.end()
+    while m := pattern.search(half, last):
+        new, end = repl(m)
+        out += [text[last:m.start()], new]
+        last = end
     return "".join(out) + text[last:]
+
+
+def _named_value_end(name: str, text: str, start: int, end: int) -> tuple[bool, int, int]:
+    """Whether to mask the value in ``text[start:end]`` (a run with no space),
+    and from where to where: up to the first CJK punctuation mark."""
+    first = _LEADING_PUNCT.match(text, start, end).end()
+    if first == end:
+        return True, start, end
+    stop = _FIRST_PIECE.match(text, first, end).end()
+    value = text[first:stop]
+    if not _named_value_is_not_a_secret(name, value):
+        return True, first, stop
+    if _CJK.search(value) and re.search(r"[A-Za-z0-9]", text[stop:end]):
+        return True, first, end  # words that lead up to a key: 改成「<key>」
+    return False, first, stop
 
 
 def _named_value_is_not_a_secret(name: str, value: str) -> bool:
@@ -146,14 +170,14 @@ def redact_outgoing(text: str) -> str:
     URL passwords), as the copy kept in navide.db is masked. Guard's
     ``name=value`` and ``--flag value`` shapes keep a value that is certainly
     no secret (``_named_value_is_not_a_secret``), so a report stays readable.
-    A full-width ``＝`` or ``：`` counts as ``=`` or ``:``. Guard itself is
-    unchanged."""
+    A full-width ``＝`` or ``：`` counts as ``=`` or ``:``, and CJK punctuation
+    ends a named value. Guard itself is unchanged."""
     from ..guard.engine import _SECRET_PATTERNS
 
     for pattern, repl in _SECRET_PATTERNS:
         named = "passwd" in pattern.pattern
 
-        def mask(m: re.Match[str], repl: str = repl, source: str = text, named: bool = named) -> str:
+        def mask(m: re.Match[str], repl: str = repl, source: str = text, named: bool = named) -> tuple[str, int]:
             # Every replacement is the match's own head and tail around the
             # mask; both are cut from the text as it was written.
             head, _, tail = m.expand(repl).partition(REDACTED)
@@ -161,9 +185,9 @@ def redact_outgoing(text: str) -> str:
             if named:
                 word = _NAMED_SECRET.search(head)
                 name = _NAME_TAIL.search(source[:m.start()]).group(0) + head[: word.end()] if word else head
-                if _named_value_is_not_a_secret(name, source[start:end]):
-                    return source[m.start():m.end()]
-            return source[m.start():start] + REDACTED + source[end:m.end()]
+                masked, start, end = _named_value_end(name, source, start, end)
+                return source[m.start():start] + (REDACTED if masked else source[start:end]), end
+            return source[m.start():start] + REDACTED + source[end:m.end()], m.end()
 
         text = _sub_half_width(pattern, mask, text)
     return redact_text(text)
