@@ -133,6 +133,26 @@ describe('diagnosePane', () => {
   })
 })
 
+// 12-22 09:20 (and 12-16): two panes moved to another account came back on
+// Claude Code's resume-from-summary menu; the watch's rescue and a chat's
+// manual one both answered needs-user with nothing done, and another pane had
+// to pick the option. A rescue must have a remedy for that menu of its own.
+describe('diagnosePane on the resume menu', () => {
+  it('answers it when Navide knows the option to press', () => {
+    const d = diagnosePane({ ...healthy, resumeMenu: true, resumeMenuOption: 1 })
+    expect(d.problems).toEqual(['resume-menu'])
+    expect(d.remedies).toEqual(['answer-resume-menu'])
+    expect(d.needsUser).toEqual([])
+  })
+
+  it('leaves a menu it does not recognise to the user', () => {
+    const d = diagnosePane({ ...healthy, resumeMenu: true, resumeMenuOption: null })
+    expect(d.problems).toEqual(['resume-menu'])
+    expect(d.remedies).toEqual([])
+    expect(d.needsUser).toEqual(['resume-menu'])
+  })
+})
+
 describe('missedMessageList', () => {
   const now = 10 * 60 * 60_000
   it('drops repeats of the same message from the same sender, keeping the latest', () => {

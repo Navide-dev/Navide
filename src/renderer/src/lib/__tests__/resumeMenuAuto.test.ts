@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseMenuOptions } from '../paneAnswerKeys'
-import { normalizeResumeMenuAuto, resumeMenuAutoOption } from '../resumeMenuAuto'
+import { normalizeResumeMenuAuto, resumeMenuAutoOption, resumeMenuModeFor, RESTART_RESUME_MENU_ON_ASK } from '../resumeMenuAuto'
 
 // The rows as Claude Code 2.1.339 draws them (claudeResumeSummaryMenu.test.ts).
 const MENU = [
@@ -43,5 +43,37 @@ describe('resumeMenuAutoOption', () => {
   it('leaves a menu it does not know to the user', () => {
     expect(resumeMenuAutoOption('full', ['Yes', 'No'])).toBeNull()
     expect(resumeMenuAutoOption('full', ['Resume from summary (instant, recommended)'])).toBeNull()
+  })
+})
+
+// 12-22 09:20: panes Navide moved to another account stopped on this menu.
+// A menu Navide's own restart put up takes the summary when the user left the
+// setting on asking (their decision, 12-22 09:31); a wake is asked as before.
+describe('resumeMenuModeFor', () => {
+  const options = parseMenuOptions(MENU)
+  const answer = (cause: 'wake' | 'restart', setting: 'ask' | 'summary' | 'full', rows = options) =>
+    resumeMenuAutoOption(resumeMenuModeFor(cause, setting), rows)
+
+  it('answers a restart\'s menu with the summary when the setting asks', () => {
+    expect(RESTART_RESUME_MENU_ON_ASK).toBe('summary')
+    expect(resumeMenuModeFor('restart', 'ask')).toBe('summary')
+    expect(answer('restart', 'ask')).toBe(1)
+  })
+
+  it('leaves a wake\'s menu to the user when the setting asks', () => {
+    expect(resumeMenuModeFor('wake', 'ask')).toBe('ask')
+    expect(answer('wake', 'ask')).toBeNull()
+  })
+
+  it('follows summary and full as set, whatever opened the pane', () => {
+    for (const cause of ['wake', 'restart'] as const) {
+      expect(answer(cause, 'summary')).toBe(1)
+      expect(answer(cause, 'full')).toBe(2)
+    }
+  })
+
+  it('presses nothing on a menu it does not know, even for a restart', () => {
+    expect(answer('restart', 'ask', ['Yes', 'No'])).toBeNull()
+    expect(answer('restart', 'full', ['Continue', 'Start over'])).toBeNull()
   })
 })
