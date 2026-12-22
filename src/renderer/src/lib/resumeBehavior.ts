@@ -136,14 +136,20 @@ export function wasLiveAtLastLaunch(saved: { last_live_launch?: string }, previo
  *  restore at launch ('restore') or, as before, on the first switch to it
  *  ('on-switch'). An update restart brings every workspace back; otherwise only
  *  'auto' with 'always' does, because it needs no on-screen tab or focus to
- *  pick from and no question to ask. */
+ *  pick from and no question to ask. Under 'always' with any other scope, a
+ *  workspace holding panes whose turn the last quit cut off brings back just
+ *  those at launch ('interrupted'); the rest wait for the switch. */
 export function heldWorkspaceRestoreMode(opts: {
   updateRestart: boolean
   scope: RestoreScope
   behavior: ResumeBehavior
-}): 'restore' | 'on-switch' {
+  /** It holds interrupted placeholders the relaunch may resume by itself. */
+  interrupted?: boolean
+}): 'restore' | 'interrupted' | 'on-switch' {
   if (opts.updateRestart) return 'restore'
-  return opts.scope === 'auto' && opts.behavior === 'always' ? 'restore' : 'on-switch'
+  if (opts.behavior !== 'always') return 'on-switch'
+  if (opts.scope === 'auto') return 'restore'
+  return opts.interrupted ? 'interrupted' : 'on-switch'
 }
 
 /** The placeholders an update restart brings back: in every workspace, on

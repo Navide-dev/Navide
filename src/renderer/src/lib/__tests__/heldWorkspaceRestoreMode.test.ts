@@ -53,4 +53,21 @@ describe('heldWorkspaceRestoreMode', () => {
       }
     }
   })
+
+  it('brings back only its interrupted panes under always, for a scope that picks from the screen', () => {
+    for (const scope of ['single', 'page', 'tab', 'all'] as RestoreScope[]) {
+      expect(heldWorkspaceRestoreMode({ updateRestart: false, scope, behavior: 'always', interrupted: true })).toBe('interrupted')
+      expect(heldWorkspaceRestoreMode({ updateRestart: false, scope, behavior: 'always', interrupted: false })).toBe('on-switch')
+    }
+    // Auto already brings back every pane live at the last close.
+    expect(heldWorkspaceRestoreMode({ updateRestart: false, scope: 'auto', behavior: 'always', interrupted: true })).toBe('restore')
+  })
+
+  it('asks no question early and resumes nothing the user said not to', () => {
+    for (const scope of scopes) {
+      for (const behavior of ['never', 'ask'] as ResumeBehavior[]) {
+        expect(heldWorkspaceRestoreMode({ updateRestart: false, scope, behavior, interrupted: true })).toBe('on-switch')
+      }
+    }
+  })
 })

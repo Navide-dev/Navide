@@ -48,6 +48,20 @@ describe('held workspace restore', () => {
     expect(body).toContain('wasLiveAtLastLaunch(')
   })
 
+  it('brings back only the interrupted panes of a held workspace, under the cold restore ceiling', () => {
+    const body = fn('runHeldColdRestore')
+    expect(body).toContain('const interrupted = heldInterruptedTargets(path)')
+    expect(body).toContain('interrupted: interrupted.length > 0')
+    expect(body).toMatch(/if \(mode === 'interrupted'\) \{[\s\S]*await runWithConcurrency\(interrupted, COLD_RESTORE_STARTING_LIMIT, realizeRestoredPaneSettled\)\s*return\s*\}/)
+    // Not claimed: the switch still runs the workspace's own restore for the rest.
+    expect(body.indexOf("if (mode === 'interrupted')")).toBeLessThan(body.indexOf('session.coldRestoreStarted = true'))
+    const pick = fn('heldInterruptedTargets')
+    expect(pick).toContain('normalizeResumeInterruptedOnLaunch(settingsGet(RESUME_INTERRUPTED_ON_LAUNCH_SETTING_KEY, true))')
+    expect(pick).toContain('pendingRestorePaneIds(panes.value, workspacePath)')
+    expect(pick).toContain('?.interruptedAtLaunch && !restoreOpensOnlyOnRequest(id)')
+    expect(pick).toContain('.slice(0, INTERRUPTED_RESUME_LIMIT)')
+  })
+
   it('restores held workspaces one after another, so the ceilings stay per batch', () => {
     const body = fn('queueHeldColdRestore')
     expect(body).toMatch(/heldColdRestoreChain = heldColdRestoreChain\s*\.then\(\(\) => runHeldColdRestore\(path, batch\)\)/)

@@ -19395,6 +19395,16 @@ function interruptedLaunchTargets(workspacePath: string): string[] {
   })
 }
 
+/** The placeholders of a held workspace whose turn the last quit cut off, for
+ *  runHeldColdRestore: capped like interruptedLaunchTargets, parents left to
+ *  the switch. Empty when the setting is off. */
+function heldInterruptedTargets(workspacePath: string): string[] {
+  if (!normalizeResumeInterruptedOnLaunch(settingsGet(RESUME_INTERRUPTED_ON_LAUNCH_SETTING_KEY, true))) return []
+  return pendingRestorePaneIds(panes.value, workspacePath)
+    .filter((id) => panes.value.find((p) => p.id === id)?.interruptedAtLaunch && !restoreOpensOnlyOnRequest(id))
+    .slice(0, INTERRUPTED_RESUME_LIMIT)
+}
+
 interface InterruptedChild {
   placeholderId: string
   name: string
@@ -28247,8 +28257,16 @@ async function runHeldColdRestore(path: string, batch: ColdRestoreBatch): Promis
   // The switch to it (or an earlier pass) already started one.
   if (session.coldRestoreStarted) return
   const updateRestart = await updateRestartLaunchPromise
-  const mode = heldWorkspaceRestoreMode({ updateRestart, scope: session.scope, behavior: session.behavior })
-  diagLog(terminalPort, 'held-restore', `workspace=${path} mode=${mode} update_restart=${updateRestart} scope=${session.scope} behavior=${session.behavior} pending=${pendingRestorePaneIds(panes.value, path).length}`)
+  const interrupted = heldInterruptedTargets(path)
+  const mode = heldWorkspaceRestoreMode({ updateRestart, scope: session.scope, behavior: session.behavior, interrupted: interrupted.length > 0 })
+  diagLog(terminalPort, 'held-restore', `workspace=${path} mode=${mode} update_restart=${updateRestart} scope=${session.scope} behavior=${session.behavior} pending=${pendingRestorePaneIds(panes.value, path).length} interrupted=${interrupted.length}`)
+  if (mode === 'interrupted') {
+    // Only the panes whose turn the quit cut off, under the cold restore
+    // ceiling: each carries on (performRealizeRestoredPane), and the switch
+    // still runs this workspace's own restore for the rest.
+    await runWithConcurrency(interrupted, COLD_RESTORE_STARTING_LIMIT, realizeRestoredPaneSettled)
+    return
+  }
   if (mode !== 'restore' || !isLocalWorkspace(path)) return
   session.coldRestoreStarted = true
   // After an update restart only the panes live at the last close: the
