@@ -1997,26 +1997,6 @@ def _note_background_tasks(key: str, detail: str, text: str, turn_end: bool, now
             live[task_id] = now
 
 
-def _subagent_stop_after_turn_end(pane_id: str) -> bool:
-    """Whether a SubagentStop that just arrived is no work of the pane's: its
-    turn has already ended and it is waiting on no subagent or background task.
-
-    Claude Code writes its grey prompt suggestion with an agent of its own,
-    whose SubagentStop (empty agent_type) follows Stop by up to seconds
-    (reproduced on 2.1.339). Taken as activity it reopened the finished turn
-    with no turn end to follow, so the pane read as mid-turn and every reclaim
-    was refused until the window's QUIET_TURN_STALE_MS (30 minutes; seen 12-22).
-    A subagent the pane does wait on wakes the main agent, so that stop still
-    counts. Asked before subagent_tracker counts the stop out."""
-    key = _current_pane_id(pane_id)
-    entry = _pane_activity.get(key)
-    return (
-        entry is not None and entry["event_type"] == "turn_complete"
-        and not subagent_tracker.pending(pane_id)
-        and not _pane_background_tasks.get(key)
-    )
-
-
 def pane_background_tasks(pane_id: str) -> list[dict[str, Any]]:
     """The pane's background tasks still running, as [{id, age_ms}], the age
     counted from each one's latest sign of life. One past the window's fuse is
@@ -4809,6 +4789,18 @@ async def cli_hook(vendor: str, request: Request) -> Any:
             await _claim_session_by_token(vendor, request, session_id, payload)
         return {"ok": True}
 
+    if event_kind == "subagent_stop" and payload.get("agent_type") == "":
+        # Not a subagent the pane started: Claude Code writes its grey prompt
+        # suggestion with an agent of its own, whose stop lands around every
+        # Stop, usually just after it. Real ones name their type
+        # ("general-purpose", "fork", ...; checked on 2.1.339), and a version
+        # that sends no agent_type at all still counts below. Dropped whole:
+        # taken for a real one it reopened the finished turn (every reclaim
+        # refused as mid-turn for 30 minutes), re-armed the pane's done
+        # notification, and counted out a subagent still running.
+        log.debug("hook subagent_stop without an agent type ignored (session %s)", payload.get("session_id"))
+        return {"ok": True}
+
     # Map the CLI's lifecycle to our two event_type buckets. subagent_stop
     # joins agent_active rather than earning a third bucket: a subagent
     # finishing means the main agent is about to pick its work back up, which
@@ -4859,12 +4851,6 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     # only upwards, and a count stuck above zero holds the loop back. Today
     # claude is the only vendor installing both (qwen registers Notification
     # alone), so this gate is also the reminder for whoever adds the next one.
-    after_turn_end = event_kind == "subagent_stop" and _subagent_stop_after_turn_end(pane_id)
-    if after_turn_end:
-        log.info(
-            "hook subagent_stop after the turn end of pane %s (agent_type %r)",
-            pane_id, str(payload.get("agent_type") or "")[:80],
-        )
     if vendor in _SUBAGENT_COUNTING_VENDORS:
         if event_kind == "pre_tool_use":
             subagent_tracker.note_tool_use(pane_id, str(payload.get("tool_name") or ""))
@@ -4935,7 +4921,7 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     if event_kind == "notification" and notification_type != "idle_prompt" and pane_id:
         log.info("hook notification %r for pane %s", notification_type, pane_id)
     if pane_id and notification_type != "idle_prompt" and not informational \
-            and not after_turn_end and event_kind not in _TOOL_RESULT_EVENTS:
+            and event_kind not in _TOOL_RESULT_EVENTS:
         # The log-reader sink is not the only writer of _pane_activity any
         # more: for the hook vendors the Stop hook is the earliest and most
         # reliable end-of-turn signal there is, and cli_wait_idle could not see
@@ -4967,9 +4953,6 @@ async def cli_hook(vendor: str, request: Request) -> Any:
         # reported"; vendors without these hooks never send the field at all
         # and their panes simply never gate on it.
         "pending_subagents": subagent_tracker.pending(pane_id),
-        # A subagent stop that is no work of the pane's: the window must not
-        # reopen the finished turn with it (_subagent_stop_after_turn_end).
-        "after_turn_end": after_turn_end,
         **_turn_end_backlog(event_type, pane_id or ""),
     }))
     # Dev time: only real work signals. A notification (idle_prompt /
@@ -4978,7 +4961,7 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     # interval at exactly the moment nothing is running. Guarded like the
     # preview record: this endpoint's response must not depend on the store.
     # A late tool result is no work signal either: it can follow Stop.
-    if not after_turn_end and event_kind not in ("notification", "permission_request", *_TOOL_RESULT_EVENTS):
+    if event_kind not in ("notification", "permission_request", *_TOOL_RESULT_EVENTS):
         try:
             if await run_in_db_thread(dev_time_store.agent_event, ws_path or cwd, pane_id or "", event_type, ""):
                 await broadcast(
