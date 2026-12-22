@@ -45,6 +45,11 @@ PARAMS = {"alg": "argon2id", "v": 19, "m": 65536, "t": 3, "p": 4}
 #: The most a stored ``recovery`` may ask of this computer: a relay cannot
 #: make opening it cost more than this.
 MAX_M, MAX_T, MAX_P = 262144, 10, 8
+#: Whether the account window shows a new recovery code and takes one typed in.
+#: Without that no widget relay is set, so no account keys are made whose code
+#: nobody could see. Turned on in the change that wires AccountModal.vue;
+#: test_agent_widgets_recovery.py holds the two together.
+RECOVERY_CODE_IN_WINDOW = False
 _TYPED = str.maketrans({"O": "0", "I": "1", "L": "1"})
 _lock = threading.Lock()
 

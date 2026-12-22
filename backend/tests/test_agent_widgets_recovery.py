@@ -3,6 +3,8 @@ it, joining with it, replacing it and confirming it."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from agent_team_backend import agent_widgets_ws, ws_handlers
@@ -459,6 +461,30 @@ async def test_the_window_reads_and_confirms_the_pending_code() -> None:
     assert relay.recovery_mark is None
     assert not recovery.pending_code_path().exists()
     assert (await _ask("agent_widgets.summary"))["payload"]["recoveryPending"] is False
+
+
+def test_widgets_are_on_only_with_the_recovery_code_in_the_account_window() -> None:
+    """Red when only one of the two is in: turn RECOVERY_CODE_IN_WINDOW on in
+    the change that wires AccountModal.vue, and off if that wiring goes."""
+    modal = Path(__file__).resolve().parents[2] / "src/renderer/src/components/AccountModal.vue"
+    source = modal.read_text(encoding="utf-8")
+    shown = all(f"'agent_widgets.recovery.{name}'" in source for name in ("pending", "confirm", "join"))
+    wired = shown and ':recovery="recovery"' in source and '@enter-recovery=' in source
+    assert recovery.RECOVERY_CODE_IN_WINDOW is wired
+
+
+async def test_joining_sends_the_widgets_that_waited_for_the_code() -> None:
+    first = MemoryRelay("computer-a")
+    await keys.ensure(first)
+    code = recovery.pending_recovery_code()["code"]
+    second = _other_computer(first)
+    set_relay(second)
+    waiting = await service.publish(
+        {"v": 1, "id": "build", "title": "Build", "layouts": {"small": {"type": "text", "bind": "$.name"}},
+         "data": {"name": "Navide"}}, "")
+    assert waiting["delivery"] == "waiting" and waiting["waiting_reason"] == "needs_recovery_code"
+    assert (await _ask("agent_widgets.recovery.join", {"code": code}))["ok"] is True
+    assert (await service.list_widgets())["widgets"][0]["delivery"] == "sent" and len(second.envelopes) == 1
 
 
 async def test_join_and_replace_without_a_relay_answer_no_relay() -> None:

@@ -5125,11 +5125,12 @@ class ServerLink:
         deviceId is read from it at each use (the hello's, never a candidate).
         Only with ``widgetGrantRemoved: 1`` in its hello reply: an older server
         refuses this computer's v2 certs, so widgets wait here as they do with
-        no link, and go out on the first connection that says it."""
-        if not self._widget_grant_removed:
-            return
-        from .agent_widgets import link_relay, relay as widget_relay
+        no link, and go out on the first connection that says it. And only in a
+        build whose account window has the recovery code."""
+        from .agent_widgets import link_relay, recovery, relay as widget_relay
 
+        if not (self._widget_grant_removed and recovery.RECOVERY_CODE_IN_WINDOW):
+            return
         self._widget_relay = link_relay.ServerLinkRelay(self)
         widget_relay.set_relay(self._widget_relay)
         self._spawn(link_relay.on_link_up(self._widget_relay))

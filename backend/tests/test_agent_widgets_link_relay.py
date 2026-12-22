@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from agent_team_backend import device_signing, mobile_pairing, server_link
-from agent_team_backend.agent_widgets import crypto, keys, link_relay, service
+from agent_team_backend.agent_widgets import crypto, keys, link_relay, recovery, service
 from agent_team_backend.agent_widgets.relay import MemoryRelay, RelayError, current_relay, set_relay
 
 from .test_server_link import (  # noqa: F401 - _clean_registry and _fast_timers are fixtures
@@ -32,7 +32,9 @@ from .test_server_link import (  # noqa: F401 - _clean_registry and _fast_timers
 
 
 @pytest.fixture(autouse=True)
-def _clean():
+def _clean(monkeypatch: pytest.MonkeyPatch):
+    # As in a build whose account window has the recovery code.
+    monkeypatch.setattr(recovery, "RECOVERY_CODE_IN_WINDOW", True)
     set_relay(None)
     keys._reset_for_test()
     service._reset_for_test()
@@ -382,6 +384,22 @@ async def test_without_the_servers_flag_widgets_wait_here_and_nothing_is_sent() 
         await _reconnected(ws, link)
         await asyncio.sleep(0.2)
         assert ws.frames == [] and keys.load() is None and not keys.pending_path().exists()
+    finally:
+        await link.stop()
+
+
+async def test_without_the_recovery_code_in_the_window_the_flag_turns_nothing_on(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(recovery, "RECOVERY_CODE_IN_WINDOW", False)
+    ws = WidgetServer()
+    link = await _connected(ws.server)
+    try:
+        assert link._widget_grant_removed is True and current_relay() is None
+        assert (await service.publish(_small(), "a · claude"))["delivery"] == "waiting"
+        await _reconnected(ws, link)
+        await asyncio.sleep(0.2)
+        assert ws.frames == [] and keys.load() is None
+        assert recovery.pending_recovery_code() is None
     finally:
         await link.stop()
 

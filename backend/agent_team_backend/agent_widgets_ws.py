@@ -64,7 +64,8 @@ async def ws_recovery_confirm(session: Any, msg_id: str, msg_type: str, payload:
 
 
 async def ws_recovery_join(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
-    """``{code}``: join the account's widget keys with the recovery code."""
+    """``{code}``: join the account's widget keys with the recovery code. The
+    widgets that waited for the keys go out after the answer."""
     if not await _window_only(session, msg_id, msg_type):
         return
     relay = current_relay()
@@ -88,6 +89,7 @@ async def ws_recovery_join(session: Any, msg_id: str, msg_type: str, payload: di
         await _refuse(session, msg_id, msg_type, "relay_error", "joining failed")
     else:
         await session.send_json(make_response(msg_id, msg_type, {"ok": True, "ke": joined.ke}))
+        await service.flush()
 
 
 async def ws_recovery_replace(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
