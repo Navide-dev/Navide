@@ -13562,6 +13562,22 @@
     "week-tokens": "Token tuần này",
     "day-tokens": "Token hôm nay"
   },
+  "token-origins": {
+    "title": "Token dùng vào đâu",
+    "share": "Tỷ lệ token",
+    "background": "Tiếp tục công việc nền",
+    "subagent": "Tác tử con",
+    "typed": "Bạn tự nhập",
+    "pane": "Từ các pane khác",
+    "chat": "Từ ứng dụng trò chuyện",
+    "schedule": "Lịch hẹn",
+    "group": "Trò chuyện nhóm",
+    "other": "Khác",
+    "unclassified": "Chưa phân loại",
+    "more-panes": "{n} pane khác",
+    "unnamed-pane": "Pane chưa đặt tên",
+    "calls": "{n} lệnh gọi"
+  },
   "agentPane": {
     "action": {
       "pause-schedules": "Tạm dừng lịch",

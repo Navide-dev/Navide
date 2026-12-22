@@ -13562,6 +13562,22 @@
     "week-tokens": "이번 주 토큰",
     "day-tokens": "오늘 토큰"
   },
+  "token-origins": {
+    "title": "토큰 사용처",
+    "share": "토큰 비율",
+    "background": "백그라운드 작업 이어서 하기",
+    "subagent": "서브에이전트",
+    "typed": "직접 입력",
+    "pane": "다른 pane의 요청",
+    "chat": "채팅 앱의 요청",
+    "schedule": "예약",
+    "group": "그룹 대화",
+    "other": "기타",
+    "unclassified": "미분류",
+    "more-panes": "다른 pane {n}개",
+    "unnamed-pane": "이름 없는 pane",
+    "calls": "호출 {n}회"
+  },
   "agentPane": {
     "action": {
       "pause-schedules": "일정 일시 중지",

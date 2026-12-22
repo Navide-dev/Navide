@@ -13562,6 +13562,22 @@
     "week-tokens": "本週 Token",
     "day-tokens": "今日 Token"
   },
+  "token-origins": {
+    "title": "Token 用在哪裡",
+    "share": "占 Token 比例",
+    "background": "接續背景工作",
+    "subagent": "子代理",
+    "typed": "親自輸入",
+    "pane": "其他分格交辦",
+    "chat": "聊天軟體交辦",
+    "schedule": "排程",
+    "group": "群組對話",
+    "other": "其他",
+    "unclassified": "未分類",
+    "more-panes": "其他 {n} 個分格",
+    "unnamed-pane": "未命名分格",
+    "calls": "{n} 次呼叫"
+  },
   "agentPane": {
     "action": {
       "pause-schedules": "暫停排程",

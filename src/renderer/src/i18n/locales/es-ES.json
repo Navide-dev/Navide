@@ -13562,6 +13562,22 @@
     "week-tokens": "Tokens esta semana",
     "day-tokens": "Tokens hoy"
   },
+  "token-origins": {
+    "title": "En qué se usan los tokens",
+    "share": "Porcentaje de tokens",
+    "background": "Continuar trabajo en segundo plano",
+    "subagent": "Subagentes",
+    "typed": "Escrito por ti",
+    "pane": "Enviado por otros panes",
+    "chat": "Enviado desde apps de chat",
+    "schedule": "Programaciones",
+    "group": "Chats de grupo",
+    "other": "Otros",
+    "unclassified": "Sin clasificar",
+    "more-panes": "{n} panes más",
+    "unnamed-pane": "Pane sin nombre",
+    "calls": "{n} llamadas"
+  },
   "agentPane": {
     "action": {
       "pause-schedules": "Pausar programaciones",

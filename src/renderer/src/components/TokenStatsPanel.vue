@@ -17,6 +17,7 @@ import AgentMessagesPanel from './AgentMessagesPanel.vue'
 import DevTimePanel from './DevTimePanel.vue'
 import TokenByModel from './TokenByModel.vue'
 import TokenByAccountQuota from './TokenByAccountQuota.vue'
+import TokenByOrigin from './TokenByOrigin.vue'
 import PipelineFlowPanel from './PipelineFlowPanel.vue'
 import type { HostRun } from '../composables/usePipelineRunState'
 import PreviewPanel from '../preview/PreviewPanel.vue'
@@ -176,7 +177,7 @@ watch(tab, (v) => {
   settingsSet('agentTeam.rightPanel.tab', v)
 })
 
-// The by-model and by-account-quota views read today or this week (Monday
+// The by-origin, by-model and by-account-quota views read today or this week (Monday
 // first, local time); week is the default.
 const tokenRange = ref<TokenRange>(
   settingsGet<string | null>(TOKEN_RANGE_KEY, null) === 'day' ? 'day' : 'week'
@@ -520,6 +521,25 @@ function openTurnStats(): void {
             <div class="cell"><div class="big" v-truncate>{{ fmt(cumulative.input + cumulative.output) }}</div><div class="lbl">{{ $t('label.total') }}</div></div>
             <div class="cell"><div class="big" v-truncate>{{ cumulative.calls }}</div><div class="lbl">{{ $t('label.calls') }}</div></div>
           </div>
+        </section>
+
+        <!-- Where tokens go, over the same today / this week as the views below -->
+        <section class="block" data-block="by-origin">
+          <div class="block-hdr">
+            <span class="block-title">{{ $t('token-origins.title') }}</span>
+            <div class="range-toggle" role="group" :aria-label="$t('token-views.range')">
+              <button
+                v-for="r in (['day', 'week'] as const)"
+                :key="r"
+                class="range-btn"
+                :class="{ active: tokenRange === r }"
+                :data-origin-range="r"
+                :aria-pressed="tokenRange === r"
+                @click="tokenRange = r"
+              >{{ $t(r === 'day' ? 'token-views.range-day' : 'token-views.range-week') }}</button>
+            </div>
+          </div>
+          <TokenByOrigin :backend="backend" :workspace-path="workspacePath" :range="tokenRange" />
         </section>
 
         <!-- Global all-time -->

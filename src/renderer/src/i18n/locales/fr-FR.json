@@ -13562,6 +13562,22 @@
     "week-tokens": "Tokens cette semaine",
     "day-tokens": "Tokens aujourd’hui"
   },
+  "token-origins": {
+    "title": "Utilisation des tokens",
+    "share": "Part des tokens",
+    "background": "Suite du travail en arrière-plan",
+    "subagent": "Sous-agents",
+    "typed": "Saisi par vous",
+    "pane": "Envoyé par d’autres panes",
+    "chat": "Envoyé depuis les messageries",
+    "schedule": "Planifications",
+    "group": "Discussions de groupe",
+    "other": "Autres",
+    "unclassified": "Non classé",
+    "more-panes": "{n} autres panes",
+    "unnamed-pane": "Pane sans nom",
+    "calls": "{n} appels"
+  },
   "agentPane": {
     "action": {
       "pause-schedules": "Suspendre les planifications",

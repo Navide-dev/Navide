@@ -13562,6 +13562,22 @@
     "week-tokens": "Tokens this week",
     "day-tokens": "Tokens today"
   },
+  "token-origins": {
+    "title": "Where tokens go",
+    "share": "Share of tokens",
+    "background": "Continuing background work",
+    "subagent": "Subagents",
+    "typed": "Typed by you",
+    "pane": "Sent by other panes",
+    "chat": "Sent from chat apps",
+    "schedule": "Schedules",
+    "group": "Group chats",
+    "other": "Other",
+    "unclassified": "Unclassified",
+    "more-panes": "{n} more panes",
+    "unnamed-pane": "Unnamed pane",
+    "calls": "{n} calls"
+  },
   "agentPane": {
     "action": {
       "pause-schedules": "Pause schedules",

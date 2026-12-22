@@ -13562,6 +13562,22 @@
     "week-tokens": "今週のトークン",
     "day-tokens": "今日のトークン"
   },
+  "token-origins": {
+    "title": "トークンの使い道",
+    "share": "トークンの割合",
+    "background": "バックグラウンド作業の続き",
+    "subagent": "サブエージェント",
+    "typed": "自分で入力",
+    "pane": "ほかのペインからの依頼",
+    "chat": "チャットアプリからの依頼",
+    "schedule": "スケジュール",
+    "group": "グループチャット",
+    "other": "その他",
+    "unclassified": "未分類",
+    "more-panes": "ほか {n} 個のペイン",
+    "unnamed-pane": "名前のないペイン",
+    "calls": "{n} 回の呼び出し"
+  },
   "agentPane": {
     "action": {
       "pause-schedules": "スケジュールを一時停止",
