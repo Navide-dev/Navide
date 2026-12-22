@@ -57,7 +57,7 @@ from typing import Any
 from urllib.parse import quote, unquote
 from uuid import UUID
 
-from .. import osplat
+from .. import osplat, turn_origin
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import AccountSwitchSpec, Dep, PlatformInstall, McpServerConfig, McpValue, McpWiring, SkillsWiring, VendorSpec, simple_command_args
@@ -480,15 +480,29 @@ class GrokLogReader(LogReader):
             return IncrementalParseResult([], dict(checkpoint))
         cwd = self.cwd_from_file(path)
         out: list[TokenUsage] = []
+        # The category of the prompt a turn answers, carried to the read that
+        # sees its turn_completed. The first prompt of a turn names it.
+        origin = "" if _rotated else str(checkpoint.get("origin") or "")
+        pending = ""
         for offset, value in records:
             event = _Event(value)
+            if event.kind == "user_message_chunk":
+                pending += _chunk_text(event.update)
+                continue
+            if pending:
+                origin, pending = origin or turn_origin.classify(pending), ""
             if event.kind != "turn_completed":
                 continue
             cursor = dict(next_checkpoint)
             cursor["offset"] = offset
             usage = self._usage_from(event, path, cwd, offset, cursor)
             if usage is not None:
+                usage.origin = origin
                 out.append(usage)
+            origin = ""
+        if pending:
+            origin = origin or turn_origin.classify(pending)
+        next_checkpoint["origin"] = origin
         return IncrementalParseResult(out, next_checkpoint)
 
     def turns_for_session(self, path: Path, session_id: str = "") -> list[TurnUsage]:

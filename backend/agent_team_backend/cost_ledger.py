@@ -26,6 +26,12 @@ and cost_report compares the two views per pane.
 sink attributed it; '' when unknown. It is stored as an opaque string and never
 interpreted here. Upgrading to schema 3 fills it for the last 30 days of rows
 whose log lives under a Navide claude profile dir (see profile_from_path).
+
+``origin`` (schema 4) is what the call answers: the turn_origin category of the
+prompt, '' when it could not be told, as for every row written before. A
+session-totals row covers many prompts, so its calls are also listed one by one
+in ``usage_session_calls``; whatever part of the totals they do not cover has no
+known origin. origin_report reads the two together.
 """
 
 from __future__ import annotations
@@ -51,8 +57,8 @@ PRICING_FILE = Path(__file__).with_name("cost_pricing.json")
 _INSERT = (
     "INSERT OR IGNORE INTO usage_calls (vendor, dedup_key, session_id, cwd,"
     " workspace, pane, model, ts, input, cache_read, cache_write_5m,"
-    " cache_write_1h, output, source_file, profile_id)"
-    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    " cache_write_1h, output, source_file, profile_id, origin)"
+    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
 
 # A session-totals row (see _row) only ever moves forward: a re-read that
@@ -60,8 +66,8 @@ _INSERT = (
 _UPSERT_TOTALS = (
     "INSERT INTO usage_calls (vendor, dedup_key, session_id, cwd,"
     " workspace, pane, model, ts, input, cache_read, cache_write_5m,"
-    " cache_write_1h, output, source_file, profile_id)"
-    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    " cache_write_1h, output, source_file, profile_id, origin)"
+    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     " ON CONFLICT(vendor, dedup_key) DO UPDATE SET"
     " ts = excluded.ts, input = excluded.input, cache_read = excluded.cache_read,"
     " cache_write_5m = excluded.cache_write_5m, output = excluded.output,"
@@ -157,6 +163,41 @@ def _create_schema_v3(cur: sqlite3.Cursor, now: float | None = None) -> None:
     cur.executemany("UPDATE usage_calls SET profile_id = ? WHERE rowid = ?", updates)
 
 
+def _create_schema_v4(cur: sqlite3.Cursor) -> None:
+    # No backfill: what an earlier call answered is not known, and not guessed.
+    cur.execute("ALTER TABLE usage_calls ADD COLUMN origin TEXT NOT NULL DEFAULT ''")
+    cur.execute(
+        "CREATE TABLE usage_session_calls ("
+        " vendor TEXT NOT NULL,"
+        " session_key TEXT NOT NULL,"  # dedup_key of the session-totals row
+        " call_key TEXT NOT NULL,"
+        " origin TEXT NOT NULL,"
+        " ts INTEGER NOT NULL,"
+        " tokens INTEGER NOT NULL,"
+        " PRIMARY KEY (vendor, session_key, call_key))"
+    )
+    cur.execute("CREATE INDEX usage_session_calls_ts ON usage_session_calls (ts)")
+
+
+_INSERT_SESSION_CALL = (
+    "INSERT OR IGNORE INTO usage_session_calls"
+    " (vendor, session_key, call_key, origin, ts, tokens) VALUES (?, ?, ?, ?, ?, ?)"
+)
+
+
+def _session_calls(usage: TokenUsage, session_key: str) -> list[tuple]:
+    """usage_session_calls rows for one session-totals event; none for the rest."""
+    out = []
+    for call in usage.raw.get("ledger_calls") or ():
+        ts = parse_event_time(call.get("ts") or usage.timestamp)
+        out.append((
+            usage.vendor, session_key, str(call["key"]), str(call.get("origin") or ""),
+            int(ts if ts is not None else time.time()),
+            sum(int(call.get(f) or 0) for f in ("input", "cache_read", "cache_write", "output")),
+        ))
+    return out
+
+
 _UPSERT_PANE_SESSION = (
     "INSERT INTO pane_sessions (pane, vendor, session_id, workspace, first_ts, last_ts)"
     " VALUES (?, ?, ?, ?, ?, ?)"
@@ -236,6 +277,7 @@ def _row(usage: TokenUsage, workspace: str, pane: str, profile_id: str = "") -> 
             int(totals.get("output", 0)),
             usage.file_path or "",
             _profile(profile_id),
+            "",  # its calls carry their own, in usage_session_calls
         )
     cache_read = max(0, int(usage.cache_read_tokens))
     cache_write = max(0, int(usage.cache_creation_tokens))
@@ -257,6 +299,7 @@ def _row(usage: TokenUsage, workspace: str, pane: str, profile_id: str = "") -> 
         max(0, int(usage.output_tokens)),
         usage.file_path or "",
         _profile(profile_id),
+        usage.origin,
     )
 
 
@@ -270,6 +313,7 @@ class CostLedger:
             self._db.migrate("cost_ledger", 1, _create_schema_v1)
             self._db.migrate("cost_ledger", 2, _create_schema_v2)
             self._db.migrate("cost_ledger", 3, _create_schema_v3)
+            self._db.migrate("cost_ledger", 4, _create_schema_v4)
             self.enabled = True
         except Exception as err:  # noqa: BLE001 - the backend starts without the ledger
             self.disabled_reason = f"{type(err).__name__}: {err}"
@@ -298,6 +342,7 @@ class CostLedger:
             with self._db.transaction() as cur:
                 cur.execute(_sql(usage), row)
                 written = cur.rowcount == 1
+                cur.executemany(_INSERT_SESSION_CALL, _session_calls(usage, row[1]))
                 if pane and usage.session_id:
                     ts = row[7]
                     cur.execute(_UPSERT_PANE_SESSION, (
@@ -318,10 +363,11 @@ class CostLedger:
     def record_many(self, events: Iterable[TokenUsage]) -> tuple[int, int]:
         """Batch insert for the backfill. Returns (written, skipped). A call's
         account is read off its log path (profile_from_path), '' otherwise."""
-        rows, skipped = [], 0
+        rows, calls, skipped = [], [], 0
         for ev in events:
             if self._accept(ev):
                 rows.append((_sql(ev), _row(ev, "", "", profile_from_path(ev.file_path))))
+                calls.extend(_session_calls(ev, rows[-1][1][1]))
             else:
                 skipped += 1
         if not rows:
@@ -331,6 +377,7 @@ class CostLedger:
             for sql, row in rows:
                 cur.execute(sql, row)
             written = cur.execute("SELECT total_changes()").fetchone()[0] - before
+            cur.executemany(_INSERT_SESSION_CALL, calls)
         return written, skipped + (len(rows) - written)
 
 

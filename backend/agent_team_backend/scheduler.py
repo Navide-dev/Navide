@@ -71,7 +71,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import plugin_host_events, resource_limits, resource_monitor
+from . import plugin_host_events, resource_limits, resource_monitor, turn_origin
 from .scheduler_store import SchedulerStore
 
 log = logging.getLogger(__name__)
@@ -925,6 +925,7 @@ class LiveBridge:
             pane_id=action.get("pane_id") or "",
             open_target=True,
             taint_detail=action.get(TAINT_KEY) or "",
+            turn_kind=turn_origin.SCHEDULE,
         )
         return outcome_of_send(answer)
 

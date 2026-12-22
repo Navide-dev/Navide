@@ -23,6 +23,7 @@ import asyncio
 import logging
 from typing import Any, Callable
 
+from . import turn_origin
 from .group_chat_engine import GroupChatEngine, Seams
 from .group_chat_store import (
     DEFAULT_BUDGET_PER_HOUR, DEFAULT_MAX_ROUNDS, GroupChatInvalid, GroupChatNotFound, GroupChatStore,
@@ -94,7 +95,7 @@ async def _deliver(pane_id: str, text: str, from_display: str, *, plugin: str = 
         return refused
     msg_key = await mcp._dispatch_delivery(
         target, text, caller=mcp._Caller(kind="host"), me="", cross_workspace=res.cross_workspace,
-        from_display=from_display,
+        from_display=from_display, turn_kind=turn_origin.GROUP,
         taint_detail=(f"group chat message ({from_display}) from Navide plugin {plugin}" if plugin
                       else f"group chat message ({from_display})"),
         **({"taint_source": PLUGIN_TAINT_SOURCE} if plugin else {}),

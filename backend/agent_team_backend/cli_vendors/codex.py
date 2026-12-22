@@ -31,6 +31,7 @@ import tomllib
 
 import psutil
 
+from .. import turn_origin
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import API_KEY_CONFIG_FILE, API_KEY_PANE_MARKER, AccountSwitchSpec, ApiKeyDelivery, Dep, McpWiring, SkillsWiring, VendorRuntimeContext, VendorSpec, command_text
 from .. import osplat
@@ -165,6 +166,13 @@ def _int(v) -> int:  # noqa: ANN001
         return max(0, int(v))
     except (TypeError, ValueError):
         return 0
+
+
+def _ledger_totals(totals: dict) -> list[int]:
+    """``total_token_usage`` as the ledger's [uncached input, cache read, cache write, output]."""
+    cached, written = _int(totals.get("cached_input_tokens")), _int(totals.get("cache_write_input_tokens"))
+    return [max(0, _int(totals.get("input_tokens")) - cached - written), cached, written,
+            _int(totals.get("output_tokens"))]
 
 
 def _typed_prompt(payload: dict) -> str | None:
@@ -614,6 +622,20 @@ class CodexLogReader(LogReader):
             latest_event: dict | None = None
             # Always set together with latest_event, and unread without one.
             latest_end = 0
+            # The ledger keeps one running-totals row per rollout, so the calls
+            # themselves are listed here, each under the prompt it answered.
+            # A checkpoint from before this was tracked has no baseline: the
+            # first totals after it set one, and what came before stays
+            # unclassified.
+            origin = "" if tail.rotated else str(checkpoint.get("origin") or "")
+            if self._is_subagent_rollout(path):
+                origin = turn_origin.SUBAGENT
+            stored = None if replaced else checkpoint.get("ledger_totals")
+            baseline: list[int] | None = (
+                [int(n) for n in stored] if isinstance(stored, list) and len(stored) == 4
+                else None if (prev_in or prev_out) and not replaced else [0, 0, 0, 0]
+            )
+            calls: list[dict[str, Any]] = []
 
             for end, rec in tail:
                 if rec is None:
@@ -635,12 +657,26 @@ class CodexLogReader(LogReader):
                 if rec.get("type") != "event_msg":
                     continue
                 payload = rec.get("payload") or {}
+                prompt = _typed_prompt(payload) if isinstance(payload, dict) else None
+                if prompt is not None and origin != turn_origin.SUBAGENT:
+                    origin = turn_origin.classify(prompt)
+                    continue
                 if not isinstance(payload, dict) or payload.get("type") != "token_count":
                     continue
                 info = payload.get("info")
                 totals = info.get("total_token_usage") if isinstance(info, dict) else None
                 if not isinstance(totals, dict):
                     continue
+                split = _ledger_totals(totals)
+                if baseline is not None:
+                    delta = [n - b for n, b in zip(split, baseline)]
+                    if any(delta) and min(delta) >= 0:
+                        calls.append({
+                            "key": str(end), "origin": origin, "ts": str(rec.get("timestamp") or ""),
+                            "input": delta[0], "cache_read": delta[1], "cache_write": delta[2],
+                            "output": delta[3],
+                        })
+                baseline = split
                 latest_in, latest_out = _session_totals(totals)
                 latest_totals = totals
                 latest_event = rec
@@ -657,6 +693,8 @@ class CodexLogReader(LogReader):
             "meta_seen": meta_seen,
             "ledger_model": ledger_model,
             "basis": _TOTALS_BASIS,
+            "origin": origin,
+            **({"ledger_totals": baseline} if baseline is not None else {}),
         })
         if latest_event is None:
             return IncrementalParseResult([], next_checkpoint)
@@ -686,15 +724,13 @@ class CodexLogReader(LogReader):
             # sum), so the uncached input is what is left after the cache reads
             # and writes. Totals rather than this read's delta, so a backfill
             # and live reads land on the same numbers wherever each one started.
-            raw={"ledger_session_totals": {
-                "input": max(0, _int(latest_totals.get("input_tokens"))
-                             - _int(latest_totals.get("cached_input_tokens"))
-                             - _int(latest_totals.get("cache_write_input_tokens"))),
-                "cache_read": _int(latest_totals.get("cached_input_tokens")),
-                "cache_write": _int(latest_totals.get("cache_write_input_tokens")),
-                "output": _int(latest_totals.get("output_tokens")),
-                "model": ledger_model,
-            }},
+            raw={
+                "ledger_session_totals": {
+                    **dict(zip(("input", "cache_read", "cache_write", "output"), _ledger_totals(latest_totals))),
+                    "model": ledger_model,
+                },
+                "ledger_calls": calls,
+            },
         )
         return IncrementalParseResult([event], next_checkpoint)
 

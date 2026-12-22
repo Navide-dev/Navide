@@ -34,7 +34,7 @@ from itertools import islice
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .. import osplat
+from .. import osplat, turn_origin
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import (
     API_KEY_HELPER,
@@ -168,6 +168,45 @@ _TURN_END_SUBTYPES = frozenset({"stop_hook_summary", "turn_duration"})
 #: How a message handed over by a Stop hook (Navide's blocked Stop or rewake) is
 #: written: a user record, not a typed prompt (2026-12-09 transcripts).
 _HOOK_DELIVERY_PREFIX = "<task-notification>"
+
+
+def _prompt_origin(rec: dict) -> str | None:
+    """The turn_origin category of a record that puts a prompt before the model;
+    None for every other record (tool results, meta records, summaries)."""
+    rtype = rec.get("type")
+    if rtype == "user":
+        msg = rec.get("message")
+        if "toolUseResult" in rec or rec.get("isMeta") or rec.get("isCompactSummary") or not isinstance(msg, dict):
+            return None
+        content = msg.get("content")
+        if isinstance(content, list) and any(
+            isinstance(b, dict) and b.get("type") == "tool_result" for b in content
+        ):
+            return None
+        kind = rec.get("origin")
+    elif rtype == "attachment":
+        # A message that reached a busy pane: queued, or handed over by the Stop hook.
+        att = rec.get("attachment")
+        if not isinstance(att, dict):
+            return None
+        if att.get("type") == "queued_command":
+            content = att.get("prompt")
+        elif att.get("type") == "hook_additional_context" and att.get("hookEvent") == "Stop":
+            content = att.get("content")
+            if isinstance(content, list):
+                content = "\n".join(c for c in content if isinstance(c, str))
+        else:
+            return None
+        kind = att.get("origin")
+    else:
+        return None
+    text = content if isinstance(content, str) else join_text_blocks(content, "text")
+    if text.startswith(("[Request interrupted", "<local-command-")):
+        return None
+    if not text.strip():
+        return turn_origin.TYPED if content else None  # an image alone
+    notification = isinstance(kind, dict) and kind.get("kind") in ("task-notification", "peer")
+    return turn_origin.classify(text, notification=notification)
 
 
 def _is_turn_end_record(rec: dict) -> bool:
@@ -718,7 +757,10 @@ class ClaudeLogReader(LogReader):
             recent_set = set(recent)
             cwd = self.cwd_from_file(path)
             session_id = path.stem
-            self._usage_events(tail, recent, recent_set, cwd, session_id, path, out)
+            origin = "" if tail.rotated else str(checkpoint.get("origin") or "")
+            if self.parent_session_id(str(path)):
+                origin = turn_origin.SUBAGENT
+            origin = self._usage_events(tail, recent, recent_set, cwd, session_id, path, out, origin)
         final_checkpoint = tail.checkpoint
         # Each event's checkpoint is the final one at that event's offset; the
         # final fields are only known once the tail is read.
@@ -727,6 +769,7 @@ class ClaudeLogReader(LogReader):
             event_checkpoint.update(ev.checkpoint)
             ev.checkpoint = event_checkpoint
         final_checkpoint["recent_keys"] = recent
+        final_checkpoint["origin"] = origin
         return IncrementalParseResult(out, final_checkpoint)
 
     @staticmethod
@@ -738,10 +781,18 @@ class ClaudeLogReader(LogReader):
         session_id: str,
         path: Path,
         out: list[TokenUsage],
-    ) -> None:
-        """Append one TokenUsage per new usage record; `recent` is updated in place."""
+        origin: str = "",
+    ) -> str:
+        """Append one TokenUsage per new usage record; `recent` is updated in place.
+        `origin` is the category of the prompt being answered at the start of
+        `records`; returns the one at their end."""
         for end, rec in records:
-            if rec is None or rec.get("type") != "assistant":
+            if rec is None:
+                continue
+            if rec.get("type") != "assistant":
+                if origin != turn_origin.SUBAGENT:
+                    prompt = _prompt_origin(rec)
+                    origin = origin if prompt is None else prompt
                 continue
             msg = rec.get("message")
             if not isinstance(msg, dict):
@@ -777,14 +828,16 @@ class ClaudeLogReader(LogReader):
                 dedup_key=dedup_key,
                 timestamp=str(rec.get("timestamp") or ""),
                 model=str(msg.get("model") or ""),
-                checkpoint={"offset": end, "recent_keys": list(recent)},
+                checkpoint={"offset": end, "recent_keys": list(recent), "origin": origin},
                 cache_read_tokens=_int(usage.get("cache_read_input_tokens")),
                 cache_creation_tokens=_int(usage.get("cache_creation_input_tokens")),
                 cli_version=str(rec.get("version") or ""),
                 # The 1-hour TTL share of cache_creation, priced 2x input rather
                 # than 1.25x (cost_ledger).
                 raw={"cache_write_1h": _int(cache_split.get("ephemeral_1h_input_tokens"))},
+                origin=origin,
             ))
+        return origin
 
     def turns_for_session(self, path: Path, session_id: str = "") -> list[TurnUsage]:
         """One turn per `promptId`: every human `user` record (no

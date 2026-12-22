@@ -49,6 +49,9 @@ class TokenUsage:
     profile_id: str = "unknown"
     #: CLI version the log records for this event ("" when it has none).
     cli_version: str = ""
+    #: What the prompt this call answers was (a turn_origin category); "" when
+    #: the reader cannot tell.
+    origin: str = ""
 
     @property
     def total(self) -> int:

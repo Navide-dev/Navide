@@ -56,6 +56,7 @@ from agent_team_backend import login_panes
 from agent_team_backend import acp_mcp
 from agent_team_backend import osplat as _osplat
 from agent_team_backend import pipeline_liveness
+from agent_team_backend import turn_origin
 from agent_team_backend.fs_service import FsError
 from agent_team_backend.db_executor import run_in_db_thread, submit_to_db_thread
 from agent_team_backend.pending_registry import TIMEOUT, PendingRegistry
@@ -1919,6 +1920,8 @@ async def cli_open_agent(
         # qualified address, the only form that reaches across workspaces.
         spawn_payload["cross_workspace"] = True
         spawn_payload["parent_address"] = _caller_address(caller)
+    if caller.kind == "pane":
+        turn_origin.note_injected(task, turn_origin.PANE)
     verdict, kickoff_future = await request_spawn(request_id, spawn_payload)
     if verdict is None:
         return {
@@ -2876,9 +2879,13 @@ async def _dispatch_delivery(
     entry: Any, text: str, *, caller: "_Caller", me: str, cross_workspace: bool,
     reply_to: str = "", kind: str = "", from_display: str = "",
     origin: str = "", taint_detail: str = "", taint_source: str = "agent",
-    prefill: bool = False, msg_key: str = "", receipt: str = "",
+    prefill: bool = False, msg_key: str = "", receipt: str = "", turn_kind: str = "",
 ) -> str:
     """Hand one message to the windows and record it; returns its msg_key.
+
+    ``turn_kind`` is the turn_origin category the turn it starts is filed under
+    in the usage ledger, for a host caller only its own code can name
+    (a schedule, a group chat); the others are told from ``origin`` and ``caller``.
 
     ``receipt`` is a user-command receipt (:mod:`user_commands`) issued to the
     target for this message; it rides the payload so the envelope shows it.
@@ -2914,6 +2921,12 @@ async def _dispatch_delivery(
         raise TerminalExternalRefused(TERMINAL_EXTERNAL_ERROR)
     sender = agent_messaging.get(me) if me else None
     msg_key = msg_key or f"{me or caller.kind}:mcp:{secrets.token_hex(8)}"
+    if kind != "ack":
+        turn_origin.note_message(msg_key, turn_kind or (
+            turn_origin.CHAT if origin == "channel"
+            else turn_origin.PANE if caller.kind == "pane"
+            else turn_origin.OTHER
+        ))
     if kind != "ack" and (caller.kind in ("pane", "external") or taint_detail):
         # Navide Guard: text from another agent or an MCP client taints the
         # target. A host caller passes taint_detail when the text is
@@ -3237,6 +3250,7 @@ async def _send(
     taint_detail: str = "",
     submit: bool = True,
     on_behalf_of: str = "",
+    turn_kind: str = "",
 ) -> dict[str, Any]:
     """cli_send once its caller is resolved.
 
@@ -3442,6 +3456,7 @@ async def _send(
         taint_detail=taint_detail,
         prefill=not submit,
         receipt=receipt,
+        turn_kind=turn_kind,
     )
     answer: dict[str, Any] = {
         "ok": True,

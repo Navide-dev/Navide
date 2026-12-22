@@ -10,6 +10,7 @@ import pytest
 
 from agent_team_backend import app, cost_ledger
 from agent_team_backend.cli_vendors.claude import ClaudeLogReader
+from agent_team_backend.cli_vendors.codex import CodexLogReader
 from agent_team_backend.cost_ledger import CostLedger, backfill, call_cost_usd, load_pricing
 from agent_team_backend.db import Database
 from agent_team_backend.log_readers.attribution import Attribution
@@ -44,7 +45,7 @@ def test_schema_goes_through_migrate_with_indexes(tmp_path: Path) -> None:
     db = Database(tmp_path / "navide.db")
     CostLedger(db)
     CostLedger(db)  # second open is a no-op step
-    assert db.schema_version("cost_ledger") == 3
+    assert db.schema_version("cost_ledger") == 4
     with db.transaction() as cur:
         names = {r["name"] for r in cur.execute("SELECT name FROM sqlite_master")}
     assert {"usage_calls", "usage_daily", "usage_calls_ts", "usage_calls_cwd_ts",
@@ -269,8 +270,6 @@ def _codex_rollout(path: Path, totals: list[tuple[int, int, int]]) -> None:
 
 
 def test_codex_session_totals_match_however_the_log_was_read(tmp_path: Path) -> None:
-    from agent_team_backend.cli_vendors.codex import CodexLogReader
-
     rollout = tmp_path / "rollout-2026-11-05T02-00-00-cx1.jsonl"
     reader = CodexLogReader()
     db_live, db_full = Database(tmp_path / "live.db"), Database(tmp_path / "full.db")
@@ -414,7 +413,7 @@ def test_v2_to_v3_backfills_profile_from_log_path_for_30_days(tmp_path: Path) ->
                 (vendor, key, ts, src),
             )
     CostLedger(db)
-    assert db.schema_version("cost_ledger") == 3
+    assert db.schema_version("cost_ledger") == 4
     with db.transaction() as cur:
         got = dict(cur.execute("SELECT dedup_key, profile_id FROM usage_calls").fetchall())
         daily = cur.execute("SELECT profile_id, SUM(calls) AS c FROM usage_daily"
@@ -445,8 +444,6 @@ def test_record_many_reads_profile_off_the_log_path(tmp_path: Path) -> None:
 
 
 def test_codex_totals_update_keeps_its_profile(tmp_path: Path) -> None:
-    from agent_team_backend.cli_vendors.codex import CodexLogReader
-
     rollout = tmp_path / "rollout-2026-11-05T02-00-00-cx1.jsonl"
     reader = CodexLogReader()
     db = Database(tmp_path / "navide.db")
@@ -480,3 +477,81 @@ def test_report_by_account_and_model_account(tmp_path: Path) -> None:
         ("gpt-x", "acc-1"): ("gpt-x::acc-1", 1),
         ("claude-opus-5-5", ""): ("claude-opus-5-5::", 1),
     }
+
+
+# ── what a call answers (origin, schema 4) ─────────────────────────────────
+
+
+def test_v3_to_v4_leaves_earlier_rows_unclassified(tmp_path: Path) -> None:
+    db = Database(tmp_path / "navide.db")
+    db.migrate("cost_ledger", 1, cost_ledger._create_schema_v1)
+    db.migrate("cost_ledger", 2, cost_ledger._create_schema_v2)
+    db.migrate("cost_ledger", 3, cost_ledger._create_schema_v3)
+    with db.transaction() as cur:
+        cur.execute(
+            "INSERT INTO usage_calls (vendor, dedup_key, session_id, cwd, workspace, pane, model, ts,"
+            " input, cache_read, cache_write_5m, cache_write_1h, output, source_file, profile_id)"
+            " VALUES ('claude', 'old', 's', '/w', '', 'p1', 'm', 1, 1, 0, 0, 0, 1, '/l', 'acc')"
+        )
+    ledger = CostLedger(db)
+    assert ledger.enabled and db.schema_version("cost_ledger") == 4
+    [row] = _rows(db)
+    assert (row["dedup_key"], row["pane"], row["profile_id"], row["origin"]) == ("old", "p1", "acc", "")
+
+
+def test_record_stores_the_origin(tmp_path: Path) -> None:
+    db = Database(tmp_path / "navide.db")
+    call = _call("k", "s")
+    call.origin = "pane"
+    assert CostLedger(db).record(call, "/w", "p1") is True
+    assert [r["origin"] for r in _rows(db)] == ["pane"]
+
+
+def _codex_line(kind: str, **payload) -> str:
+    return json.dumps({"type": "event_msg", "timestamp": "2026-11-05T02:00:00Z", "payload": {"type": kind, **payload}}) + "\n"
+
+
+def _codex_tokens(n: int) -> str:
+    return _codex_line("token_count", info={"total_token_usage": {
+        "input_tokens": n * 100, "cached_input_tokens": n * 40, "output_tokens": n * 10}})
+
+
+def test_codex_calls_are_split_by_the_prompt_they_answer(tmp_path: Path) -> None:
+    """One totals row per session, its calls listed apart; read in two parts,
+    twice over, and again from the top, nothing is counted twice."""
+    log = tmp_path / "rollout-x.jsonl"
+    log.write_text(
+        _codex_line("user_message", message="fix the bug") + _codex_tokens(1) + _codex_tokens(2)
+    )
+    db = Database(tmp_path / "navide.db")
+    ledger = CostLedger(db)
+    reader = CodexLogReader()
+    first = reader.parse_incremental(log, {})
+    with log.open("a") as fh:
+        fh.write(_codex_tokens(3))
+        fh.write(_codex_line("user_message", message="[Navide MSG] from: W/a\nhi\n（回覆方式：第一行完整寫成 "
+                                                     "---MSG-START--- to: W/a re: pane-uuid:12，下一行起）"))
+        fh.write(_codex_tokens(4))
+    second = reader.parse_incremental(log, first.checkpoint)
+    whole = reader.parse_incremental(log, {})
+    for parsed in (first, second, second, whole):
+        for ev in parsed.events:
+            ledger.record(ev, "/w", "p1")
+    [row] = _rows(db)
+    with db.transaction() as cur:
+        calls = cur.execute("SELECT origin, tokens FROM usage_session_calls ORDER BY ts, rowid").fetchall()
+    assert [tuple(c) for c in calls] == [("typed", 110)] * 3 + [("pane", 110)]
+    assert row["input"] + row["cache_read"] + row["output"] == 440
+
+
+def test_codex_session_older_than_the_split_starts_from_the_first_new_totals(tmp_path: Path) -> None:
+    log = tmp_path / "rollout-x.jsonl"
+    log.write_text(_codex_tokens(5))
+    reader = CodexLogReader()
+    checkpoint = dict(reader.parse_incremental(log, {}).checkpoint)
+    del checkpoint["ledger_totals"], checkpoint["origin"]
+    with log.open("a") as fh:
+        fh.write(_codex_line("user_message", message="go") + _codex_tokens(6) + _codex_tokens(7))
+    [event] = reader.parse_incremental(log, checkpoint).events
+    # The first totals only set the baseline: part of them may be older calls.
+    assert [(c["origin"], c["output"]) for c in event.raw["ledger_calls"]] == [("typed", 10)]

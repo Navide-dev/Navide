@@ -52,6 +52,7 @@ from . import (
     server_link,
     storage_service,
     trust_store,
+    turn_origin,
     webhook_service,
 )
 from .cli_vendors.codex import command_with_resume_id as codex_command_with_resume_id
@@ -11999,8 +12000,10 @@ async def terminal_input(session: "Session", msg_id: str, msg_type: str, payload
         written_to = session.terminals.get(session_id)
         if written_to is not None and written_to.pane_id and not user_commands.carries_no_words(payload["data"]):
             if tag is not None and app.is_main_window(session):
-                user_commands.injected(written_to.pane_id, _injection_text(session_id, tag[0], payload["data"]),
-                                       tag[0])
+                injected = _injection_text(session_id, tag[0], payload["data"])
+                user_commands.injected(written_to.pane_id, injected, tag[0])
+                if tag[1] == 0:
+                    turn_origin.note_injected(injected)
             else:
                 user_commands.forget_local(written_to.pane_id)
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "pending": pending}))
