@@ -659,8 +659,9 @@ describe('PaneChannelButton', () => {
     const a = mount(PaneChannelButton, { props: { paneId: 'p1', paneName: 'a', store }, global: { plugins: [i18n] }, attachTo: document.body })
     const b = mount(PaneChannelButton, { props: { paneId: 'p2', paneName: 'b', store }, global: { plugins: [i18n] }, attachTo: document.body })
     await flushPromises()
-    expect(a.get('[data-testid="channel-chip-level"]').text()).toBe('Minimal')
-    expect(b.get('[data-testid="channel-chip-level"]').text()).toBe('Full')
+    const tip = (w: VueWrapper) => w.get('[data-testid="channel-chip"]').attributes('title')
+    expect(tip(a)).toMatch(/ · Minimal$/)
+    expect(tip(b)).toMatch(/ · Full$/)
     await a.get('[data-testid="channel-chip-menu"]').trigger('click')
     await flushPromises()
     expect(qa('[data-testid^="channel-verbosity-"]').map((e) => e.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false'])
@@ -788,23 +789,26 @@ describe('PaneChannelButton', () => {
     it('names the bot, never the chat user or the pane; the tooltip keeps the chat', async () => {
       seed({ configured: true, bound: true, locations: [{ chat_id: '-100', title: 'neillu123', kind: 'private', supports_topics: false }] })
       const w = await render()
-      expect(label(w)).toBe('Telegram · @navide_bot')
+      expect(label(w)).toBe('@navide_bot')
       const tip = w.get('[data-testid="channel-chip"]').attributes('title')
       expect(tip).toBe('Telegram · @navide_bot · neillu123 · Chat replies only')
       expect(tip).not.toContain('api-refactor')
+      // What the chip leaves out is read out with the button that opens its menu.
+      expect(w.find('[data-testid="channel-chip-level"]').exists()).toBe(false)
+      expect(w.get('[data-testid="channel-chip-menu"]').attributes('aria-label')).toBe(`Mirror detail · ${tip}`)
     })
 
     it("prefers the bot's display name from the platform over its handle", async () => {
       seed({ configured: true, bound: true, status: { display_name: 'Neil M4' } })
       const w = await render()
-      expect(label(w)).toBe('Telegram · Neil M4')
+      expect(label(w)).toBe('Neil M4')
       expect(w.get('[data-testid="channel-chip"]').attributes('title')).toBe('Telegram · Neil M4 · Navide · Chat replies only')
     })
 
     it('falls back to the chat while the bot has no name', async () => {
       seed({ configured: true, bound: true, status: { identity: '' } })
       const w = await render()
-      expect(label(w)).toBe('Telegram · Navide')
+      expect(label(w)).toBe('Navide')
     })
 
     it('shows the platform alone when neither chat nor bot has a name', async () => {
@@ -828,7 +832,7 @@ describe('PaneChannelButton', () => {
     seed({ configured: true, bound: true })
     const w = await render()
     expect(w.find('[data-testid="channel-connect"]').exists()).toBe(false)
-    expect(w.get('[data-testid="channel-chip"]').text()).toContain('Telegram · @navide_bot')
+    expect(w.get('[data-testid="channel-chip"]').text()).toContain('@navide_bot')
     await w.get('[data-testid="channel-unbind"]').trigger('click')
     await flushPromises()
     expect(mock.sent.find((s) => s.type === 'channels.unbind')?.payload).toEqual({ pane_id: 'p1', pane_name: 'api-refactor' })
