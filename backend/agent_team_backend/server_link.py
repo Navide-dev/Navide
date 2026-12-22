@@ -151,6 +151,11 @@ LEGACY_STUCK_NEXT_WRITE_FAILED = "writing the .next slot failed"
 #: Reported in ``auth.hello`` so the server can tell client kinds apart.
 CLIENT_NAME = "navide-desktop"
 
+#: ``mobileProtocol`` in ``auth.hello`` (apps/docs/mobile/protocol.md, "Version
+#: handshake"): what this computer can do for the phone apps. Raised when a phone
+#: needs something new from it.
+MOBILE_PROTOCOL = 1
+
 #: Reconnect backoff, matching the renderer's own WS client ceiling
 #: (``reconnectMaxMs`` in src/shared/wsClient.ts) so a network blip is ridden
 #: out on the same timescale everywhere.
@@ -2336,6 +2341,10 @@ class ServerLink:
                 # Phones' end-to-end encryption (plan 0-2-59_56ea32, 1.2): the
                 # one signal the relay and phones go by.
                 "mobileE2e": 1,
+                # What the phone apps go by to tell a computer too old for
+                # them; without it they refuse to pair and hold every request.
+                # On every hello: the server forgets it on one without it.
+                "mobileProtocol": MOBILE_PROTOCOL,
             },
         )
 
