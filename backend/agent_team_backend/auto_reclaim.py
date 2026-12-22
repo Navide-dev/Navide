@@ -25,6 +25,7 @@ What it takes - "idle and done":
   no loop, no pipeline holding it, nothing still owed to its parent, resumable;
 - nothing in it for ``idleMinutes`` (neither output nor a keystroke);
 - no enabled Navide schedule aims at it (checked here, the scheduler is backend);
+- it is not waiting on an answer to a message it sent (reply_wait);
 - nothing its CLI started is still running below it - a background shell and
   what runs in it (reclaim_guard). Such a pane is skipped this round, so the
   next oldest is taken instead, and asked about again next round.
@@ -54,7 +55,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from . import resource_limits, resource_monitor
+from . import reply_wait, resource_limits, resource_monitor
 
 log = logging.getLogger(__name__)
 
@@ -210,6 +211,23 @@ class Windows(Protocol):
 class LiveWindows:
     """The real windows, asked one by one over the UI action bus."""
 
+    def __init__(self) -> None:
+        # The panes the windows kept since the last take_skipped, with why
+        # (the guard of lib/idleReclaim.ts, or the live-work hold).
+        self._skipped: list[dict[str, Any]] = []
+
+    def take_skipped(self) -> list[dict[str, Any]]:
+        out, self._skipped = self._skipped, []
+        return out
+
+    def _note_skipped(self, result: Any) -> None:
+        for row in (result or {}).get("skipped") or [] if isinstance(result, dict) else []:
+            if isinstance(row, dict) and row.get("paneId"):
+                self._skipped.append({
+                    "pane_id": str(row["paneId"]), "name": str(row.get("name") or row["paneId"]),
+                    "reason": str(row.get("reason") or ""),
+                })
+
     async def any_window(self) -> Any:
         from . import app
 
@@ -227,8 +245,10 @@ class LiveWindows:
             for s in sessions
         ))
         rows: list[dict[str, Any]] = []
+        self._skipped = []
         for session, answer in zip(sessions, answers):
             result = (answer or {}).get("result") if (answer or {}).get("ok") else None
+            self._note_skipped(result)
             panes = result.get("panes") if isinstance(result, dict) else None
             for row in panes or []:
                 if isinstance(row, dict) and row.get("paneId"):
@@ -271,6 +291,7 @@ class LiveWindows:
             mcp._Caller(kind="host"), timeout=60.0,
         )
         result = (answer or {}).get("result") if (answer or {}).get("ok") else None
+        self._note_skipped(result)
         return [str(n) for n in (result or {}).get("reclaimed") or []] if isinstance(result, dict) else []
 
 
@@ -328,6 +349,23 @@ def auto_reclaimed_placeholders() -> list[dict[str, Any]]:
         })
     out.sort(key=lambda r: r["at"])
     return out
+
+
+#: Pane id -> when a message was first left on it while it was a placeholder
+#: (a cli_send whose open did not happen or was not asked for, an MSG block
+#: without one). Only the panes in _AUTO_RECLAIMED are opened for it.
+_PARKED: dict[str, float] = {}
+
+#: Pane id -> when its automatic open was last tried: one that did not open is
+#: tried again after REOPEN_RETRY_S, not every round.
+_REOPEN_TRIED: dict[str, float] = {}
+REOPEN_RETRY_S = 300.0
+
+
+def note_parked(pane_id: str, now: float | None = None) -> None:
+    """A message was left on ``pane_id``, a placeholder."""
+    if pane_id:
+        _PARKED.setdefault(pane_id, time.time() if now is None else now)
 
 
 #: Pane id -> the work last written to the ledger as deferred for it, as its
@@ -411,6 +449,7 @@ class AutoReclaimer:
         live_count: Callable[[], int] = live_cli_count,
         scheduled: Callable[[], Any] = scheduled_pane_ids,
         live_work: Callable[..., Any] = panes_with_live_work,
+        awaiting: Callable[[], set[str]] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.windows: Windows = windows or LiveWindows()
@@ -418,8 +457,10 @@ class AutoReclaimer:
         self._live_count = live_count
         self._scheduled = scheduled
         self._live_work = live_work
+        self._awaiting = awaiting or reply_wait.waiting_pane_ids
         self._clock = clock
         self.pressure_since: float | None = None
+        self._held: dict[str, str] = {}
         self._last: list[dict[str, Any]] = []
         self._busy = asyncio.Lock()
 
@@ -468,21 +509,46 @@ class AutoReclaimer:
         """What "reclaim now" would take: the count every button shows. A
         chat's button keeps its own rule (see reclaim_now)."""
         if _from_chat(source):
-            _candidates, chosen = await self._choose(None, config_of(self._settings()).idle_minutes)
-            return {"ok": True, "count": len(chosen), "skipped": []}
+            candidates, chosen = await self._choose(None, config_of(self._settings()).idle_minutes)
+            return {"ok": True, "count": len(chosen), "skipped": self._skipped(candidates)}
         chosen, skipped = await self._now_plan()
         return {"ok": True, "count": len(chosen), "skipped": _skipped_rows(skipped)}
 
     async def _choose(self, need: int | None, idle_minutes: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """The candidates, and the ones a round for ``need`` would take."""
+        """The candidates, and the ones a round for ``need`` would take. The
+        ones kept here are in ``self._held``: pane id -> why."""
         candidates = await self.windows.candidates(idle_minutes)
-        protected = await self._scheduled()
-        open_ids = [str(c["paneId"]) for c in candidates if str(c["paneId"]) not in protected]
+        held: dict[str, str] = {}
+        for pane_id in await self._scheduled():
+            held.setdefault(pane_id, "scheduled")
+        for pane_id in self._awaiting():
+            held.setdefault(pane_id, "awaiting-reply")
+        open_ids = [str(c["paneId"]) for c in candidates if str(c["paneId"]) not in held]
         window_ids = {
             str(c["paneId"]): getattr(c.get("window"), "window_id", "") or "" for c in candidates
         }
-        protected |= await self._live_work(open_ids, windows=window_ids)
-        return candidates, pick(candidates, protected, need)
+        for pane_id in await self._live_work(open_ids, windows=window_ids):
+            held.setdefault(pane_id, "live-children")
+        self._held = held
+        return candidates, pick(candidates, set(held), need)
+
+    def _skipped(self, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Every pane kept this round, with why: {pane_id, name, reason}, one row
+        a pane. The windows say why for the panes they kept; ``_held`` for the
+        candidates kept here."""
+        take = getattr(self.windows, "take_skipped", None)
+        rows = list(take()) if callable(take) else []
+        for c in candidates:
+            pane_id = str(c["paneId"])
+            if pane_id in self._held:
+                rows.append({"pane_id": pane_id, "name": str(c.get("name") or pane_id), "reason": self._held[pane_id]})
+        seen: set[str] = set()
+        out = []
+        for row in rows:
+            if row["pane_id"] not in seen:
+                seen.add(row["pane_id"])
+                out.append(row)
+        return out
 
     async def reclaim_now(self, source: str) -> dict[str, Any]:
         """Reclaim now: the window's button, the phone and the chat notice's
@@ -496,7 +562,7 @@ class AutoReclaimer:
         if _from_chat(source):
             result = await self.run(None, source, config_of(self._settings()).idle_minutes)
             names = [str(n) for n in result.get("reclaimed") or []]
-            return {**result, "reclaimed": len(names), "names": names, "skipped": []}
+            return {**result, "reclaimed": len(names), "names": names, "skipped": result.get("skipped") or []}
         if self._busy.locked():
             return {"ok": False, "reclaimed": 0, "names": [], "skipped": [], "error": "busy"}
         async with self._busy:
@@ -554,7 +620,52 @@ class AutoReclaimer:
                 log.info("auto reclaim (%s): reclaimed %d idle pane(s): %s", reason, len(reclaimed), ", ".join(reclaimed))
             elif need:
                 log.debug("auto reclaim (%s): %d wanted, none idle and done to take", reason, need)
-            return {"ok": True, "reclaimed": reclaimed}
+            return {"ok": True, "reclaimed": reclaimed, "skipped": self._skipped(candidates)}
+
+    async def reopen_parked(self, now: float | None = None) -> list[str]:
+        """Open the panes a round reclaimed that a message is waiting on (0.2.59
+        Q36), oldest message first, while memory is normal and each open still
+        fits under the live-CLI limit. Only onto the saved conversation: one
+        that cannot resume stays a placeholder with its message, as before. A
+        pane the user reclaimed or closed, and one restored at startup, is not
+        in _AUTO_RECLAIMED and is never opened here. Returns the names opened."""
+        from . import agent_messaging
+        from .mcp_server import server as mcp
+
+        at = time.time() if now is None else now
+        due = {r["pane_id"]: r for r in auto_reclaimed_placeholders()}
+        for pane_id in [p for p in _PARKED if p not in due]:
+            del _PARKED[pane_id]
+            _REOPEN_TRIED.pop(pane_id, None)
+        opened: list[str] = []
+        limit = config_of(self._settings()).max_live_clis
+        for pane_id in sorted(_PARKED, key=_PARKED.__getitem__):
+            if resource_monitor.current_level() != resource_monitor.NORMAL:
+                break
+            if limit is not None and self._live_count() + 1 > limit:
+                break
+            if at - _REOPEN_TRIED.get(pane_id, float("-inf")) < REOPEN_RETRY_S:
+                continue
+            entry = agent_messaging.get(pane_id)
+            if entry is None or entry.realized:
+                continue
+            _REOPEN_TRIED[pane_id] = at
+            try:
+                result = await mcp._open_placeholder(entry, require_resume=True, throttle=True)
+            except Exception as err:  # noqa: BLE001 — one pane must not stop the rest
+                log.warning("auto reclaim: reopening %s failed: %s", pane_id, err)
+                continue
+            if result.get("realized"):
+                name = due[pane_id]["name"]
+                opened.append(name)
+                _PARKED.pop(pane_id, None)
+                _REOPEN_TRIED.pop(pane_id, None)
+                _AUTO_RECLAIMED.pop(pane_id, None)
+            else:
+                log.info("auto reclaim: %s stays closed with its message (%s)", pane_id, result.get("reason"))
+        if opened:
+            log.info("auto reclaim: reopened %d pane(s) a message waits on: %s", len(opened), ", ".join(opened))
+        return opened
 
     async def loop(self) -> None:
         while True:
@@ -563,6 +674,10 @@ class AutoReclaimer:
                 await self.tick()
             except Exception as err:  # noqa: BLE001 — the loop outlives a bad round
                 log.warning("auto reclaim: round failed: %s", err)
+            try:
+                await self.reopen_parked()
+            except Exception as err:  # noqa: BLE001
+                log.warning("auto reclaim: reopening parked panes failed: %s", err)
 
 
 _reclaimer: AutoReclaimer | None = None

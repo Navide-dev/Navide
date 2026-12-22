@@ -777,6 +777,12 @@ class _Debounce:
     inbound_ids: list[int] = field(default_factory=list)
 
 
+def _with_skipped(lang: str, text: str, result: dict[str, Any]) -> str:
+    """``text`` and, below it, the panes a chat's reclaim kept and why (0.2.59 Q10)."""
+    line = quick_menu.reclaim_skipped_text(lang, [r for r in result.get("skipped") or [] if isinstance(r, dict)])
+    return f"{text}\n{line}" if line else text
+
+
 class ChannelManager:
     def __init__(
         self,
@@ -7040,7 +7046,7 @@ class ChannelManager:
             return
         count = int(out.get("count") or 0)
         if count == 0:
-            await self._reply(msg, quick_menu.text(lang, "resource_reclaim_none"))
+            await self._reply(msg, _with_skipped(lang, quick_menu.text(lang, "resource_reclaim_none"), out))
             return
         question = quick_menu.text(lang, "resource_reclaim_confirm_one" if count == 1 else "resource_reclaim_confirm",
                                    count=count)
@@ -7074,13 +7080,12 @@ class ChannelManager:
         lang = await self._lang()
         result = await resource_monitor.reclaim_idle(f"chat:{msg.platform}")
         names = [str(n) for n in result.get("names") or []]
-        if result.get("skipped"):
-            # Kept out of the chat's reply until its wording is settled.
-            log.info("channels: reclaim from %s left %s", msg.platform, result["skipped"])
         if result.get("ok") and names:
-            return quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names)), True
+            return _with_skipped(
+                lang, quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names)), result,
+            ), True
         if result.get("ok"):
-            return quick_menu.text(lang, "resource_reclaim_none"), False
+            return _with_skipped(lang, quick_menu.text(lang, "resource_reclaim_none"), result), False
         if result.get("error") == "unavailable":
             return quick_menu.text(lang, "resource_reclaim_unavailable"), False
         # Its reason is the reclaimer's own word ("busy") or an exception's text: never shown.

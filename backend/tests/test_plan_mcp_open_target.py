@@ -258,6 +258,27 @@ async def test_a_failed_open_parks_the_message_on_the_placeholder(
 
 
 @pytest.mark.asyncio
+async def test_a_send_waits_for_an_answer_and_a_parked_one_is_noted_for_the_reopen(
+    monkeypatch: pytest.MonkeyPatch, delivered: list[dict[str, Any]],
+) -> None:
+    """0.2.59: the sender waits on the target (reply_wait, Q37) and a message
+    left on a placeholder is noted for auto_reclaim's reopen (Q36)."""
+    from agent_team_backend import auto_reclaim, reply_wait
+
+    monkeypatch.setattr(reply_wait, "_WAITING", {})
+    monkeypatch.setattr(auto_reclaim, "_PARKED", {})
+    _seed()
+    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx(), open_target=False)
+    assert result["parked"] == "placeholder"
+    assert set(auto_reclaim._PARKED) == {"pc"}
+    assert reply_wait.waiting_pane_ids() == {"pa"}
+    # An ack asks for nothing.
+    monkeypatch.setattr(reply_wait, "_WAITING", {})
+    await plan_mcp.cli_send("live", "got it", _pane_ctx(), kind="ack")
+    assert reply_wait.waiting_pane_ids() == set()
+
+
+@pytest.mark.asyncio
 async def test_a_window_that_does_not_answer_the_open_parks_the_message(
     monkeypatch: pytest.MonkeyPatch, delivered: list[dict[str, Any]]
 ) -> None:

@@ -2928,9 +2928,11 @@ async def _dispatch_delivery(
     # for a key not yet recorded is dropped (the send would stay "queued").
     _record_message_sent(msg_key, entry.qualified_name, me or caller.kind, text)
     if kind != "ack":
-        from agent_team_backend import user_commands
+        from agent_team_backend import reply_wait, user_commands
 
         user_commands.forget_local(entry.pane_id, keep=receipt)
+        if me:
+            reply_wait.note_sent(me, entry.pane_id)
     await app.broadcast(
         make_event(
             "agent_msg.deliver",
@@ -3466,6 +3468,9 @@ async def _send(
         answer["delivered"] = False
         answer["parked"] = "placeholder"
         _mark_parked(msg_key)
+        from agent_team_backend import auto_reclaim
+
+        auto_reclaim.note_parked(target.pane_id)
         answer["warning"] = (
             "the target is a restore placeholder with no CLI running; the message "
             "waits until someone opens it (ui.pane.open, or cli_send without open_target=false)"

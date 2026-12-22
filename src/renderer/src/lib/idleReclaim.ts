@@ -422,6 +422,8 @@ export interface ReclaimProbe {
   no_session?: boolean
   /** Seconds since its PTY last printed, by the backend's clock. */
   output_idle_s?: number | null
+  /** It sent another pane a message nothing has answered yet (reply_wait.py). */
+  awaiting_reply?: boolean
 }
 
 /** Lines of the screen's bottom read for the shell hint below. */
