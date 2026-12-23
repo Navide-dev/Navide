@@ -155,6 +155,10 @@ def login_errors(t0):
 def finish(key, t0, panes, boff, precondition=None, note="", fail=None):
     """Judge, attach log excerpts for failed panes (full text in drill-logs/), write the drill.jsonl row."""
     dead = login_errors(t0)
+    # Every round keeps what the app made of the limit reports, the ones it did not believe included: they are in no log.
+    fs = {k: v for k, v in ext("cli_failover_state", {}).items() if k not in ("capabilities", "budget")}; (ROOT / "drill-logs").mkdir(exist_ok=True)
+    (ROOT / f"drill-logs/{key}-failover-state.json").write_text(DV.redact(json.dumps(fs, ensure_ascii=False, indent=1)), "utf-8")
+    say("limit reports", [(i.get("reason"), i.get("trusted"), i.get("detectedAt")) for k in ("incidents", "recentIncidents") for i in fs.get(k) or []])
     for p in panes:
         p["login_errors"] = dead.get(p["pane"], 0); p["status"], p["reason"] = DV.pane(p)
     st, why, slow = DV.scenario(panes, precondition)
@@ -224,9 +228,17 @@ def first_turns(names, off, limit=150):
     return wait_for(lambda: all(any(tok(n) in t for _, t in stub_reqs(off)) for n in names) and
                     all((status(n).get("last_activity") or {}).get("type") == "turn_complete" for n in names), limit, 5)
 
+def loginfirst():
+    """Before the app's first start (run by the host in the desktop session): the wrapper and Default's fake login. An app
+    that starts without a login remembers the miss for 5 minutes and reads no quota meanwhile."""
+    install_wrapper(); write_live(cred(), acct("drill-a@example.invalid", "Drill A"))
+    rcs = {svc: kc_set(svc, v) for svc, v in KC_JOBS.items()}; say("login first", rcs)
+    if any(rcs.values()): raise SystemExit("login first failed")
+    (ROOT / "login-first.ok").write_text("ok")
+
 def do_setup():
     install_wrapper()
-    write_live(cred(), acct("drill-a@example.invalid", "Drill A"))
+    if not (ROOT / "login-first.ok").exists(): write_live(cred(), acct("drill-a@example.invalid", "Drill A"))
     b = B(); ids = {}
     for key, name in (("B", "VM-B"), ("C", "VM-C")):
         r = b.call("cli_profiles.create", agent_key="claude", name=name)["payload"]; ids[key] = r["profile"]["id"]
@@ -244,6 +256,9 @@ def do_setup():
 
 def s1():
     # The active account must not read as spent before the panes are told: the usage poll alone then switches at once.
+    # Limit text within 180 s of a CLI's start is taken for a repaint, a missed login is remembered for 300 s: start after both.
+    left = dst.get("setup_at", 0) + 370 - time.time()
+    if left > 0: say("waiting", round(left), "s: the panes must be past the start-up windows"); time.sleep(left)
     ids = dst["accounts"]; usage("__default__", 60, 40); usage(ids["B"], 8, 8); usage(ids["C"], 70, 70)
     B().call("usage.refresh"); time.sleep(40)
     busy, told = NAMES[:2], NAMES[2:]; k = secrets.token_hex(3)
@@ -261,15 +276,19 @@ def s1():
     RULES.unlink(missing_ok=True)
     after = {n: seen.get(n, t0) + 0.5 for n in NAMES}
     # Only new requests count here: the turn that printed the limit line ends right after the trigger.
-    panes = watch(t0, after, want=[ids["B"], ids["C"]], turns=False)
+    panes = watch(t0, after, want=[ids["B"], ids["C"]], turns=False, auto_wait=280)  # no probe for 3 min after the switch
     if len({p["account"] for p in panes}) > 1:
         for p in panes: p["account_ok"] = False
-    fs = ext("cli_failover_state", {}); (ROOT / "drill-logs").mkdir(exist_ok=True)
-    (ROOT / "drill-logs/s1-failover-state.json").write_text(json.dumps(fs, ensure_ascii=False, indent=1))
+    cont = {}
+    for a, t in stub_reqs(dst["watch_off"]):
+        for n in NAMES:
+            if tok(n) in t and "請從中斷處繼續" in last_user(t): cont.setdefault(n, round(a - t0, 1))
+    say("told to go on by the app", cont); left_out = [n for n in told if n not in cont]
     dst["last_switch"] = dst["last_auto"] = time.time(); save()
     usage("__default__", 8, 8)
     finish("s1", t0, panes, boff, None if seen and working else f"沒有擺好：正在工作={bool(working)}、收到用完={sorted(seen)}",
-           note=f"用完當下 {'、'.join(busy)} 正在跑 45 秒的回合，{'、'.join(told)} 收到額度用完；換到任一個可用的備用帳號、四格同一個，就算對")
+           note=f"用完當下 {'、'.join(busy)} 正在跑 45 秒的回合，{'、'.join(told)} 收到額度用完；換到任一個可用的備用帳號、四格同一個，就算對；App 自己送出「繼續」的秒數：{cont}",
+           fail=f"被額度打斷的格沒有自動接著做：{'、'.join(left_out)}" if left_out else None)
 
 def s2():
     ids = dst["accounts"]; gap_since_switch(); now_on = {acct_of(status(n)) for n in NAMES}
@@ -578,7 +597,7 @@ def firstrun():
     with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
     rec("S7 first install to the first usable pane", None if st == DV.SKIP else st == DV.PASS, json.dumps(steps, ensure_ascii=False)[:800], why)
 
-PH = {"firstrun": firstrun, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s10": s10, "s1": s1, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
+PH = {"firstrun": firstrun, "loginfirst": loginfirst, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s10": s10, "s1": s1, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
 order = ["setup", "s9", "s1", "s2", "s3a", "s3b", "s4", "s5", "s6", "s8"] if phase == "all" else phase.split(",")
 if "," in phase: phase = "all"  # a chosen list still ends with drill-all.done
 # The host polls for drill-<phase>.done, so it is written however the run ends.

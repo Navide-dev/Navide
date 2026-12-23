@@ -82,6 +82,7 @@ c0=$(now); "$HERE/gcp.sh" macos put "${dmg[0]}" || die "copying the dmg failed";
   claude --version; python3 guest-setup.py ~/wh
   d=~/Library/'Application Support'/agent-team; mkdir -p \"\$d\"; echo '{\"enabled\":true,\"port\":9223}' > \"\$d/cdp-debug.json\"
   (nohup python3 stub.py 8951 'touch RAN.txt' \$HOME/wh/stub.log > stub.out 2>&1 < /dev/null & echo \$! > stub.pid)
+  sudo -n launchctl asuser \$(id -u) sudo -n -u \$(id -un) env PATH=\"\$PATH\" HOME=\"\$HOME\" USER=\$(id -un) python3 \$HOME/wh/drill.py \$HOME/wh loginfirst > login-first.out 2>&1; [ -f login-first.ok ] && echo 'login first: ok' || echo 'login first: FAILED'
   b4=\$(n); open -a /Applications/Navide.app
   for i in \$(seq 1 90); do curl -s -m2 http://127.0.0.1:9223/json | grep -q webSocketDebuggerUrl && break; sleep 1; done; b5=\$(n)
   python3 - \"$c0\" \"$c1\" \"\$a\" \"\$b1\" \"\$b2\" \"\$b3\" \"\$b4\" \"\$b5\" <<'PY'
@@ -98,6 +99,7 @@ PY
 
 # The app has to open before anything else is worth running.
 "$HERE/gsh.sh" macos 'curl -s -m5 http://127.0.0.1:9223/json | grep -q webSocketDebuggerUrl' || die "the app did not open: see macup.out"
+grep -q "login first: ok" <("$HERE/gsh.sh" macos 'cat macup.out') || die "the fake login was not in place before the app: see login-first.out"
 echo "the app opened"
 
 step firstrun; "$HERE/gsh.sh" macos 'export PATH=$HOME/.local/bin:/usr/local/bin:$PATH; python3 drill.py ~/wh firstrun > drill-firstrun.out 2>&1; tail -20 drill-firstrun.out'
