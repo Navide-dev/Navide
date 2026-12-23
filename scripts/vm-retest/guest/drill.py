@@ -45,7 +45,7 @@ SF = ROOT / "drill.json"; dst = json.loads(SF.read_text()) if SF.exists() else {
 def save(): SF.write_text(json.dumps(dst, indent=1))
 STUB = ROOT / "stub.log"; RULES = ROOT / "stub.log.rules.json"; CLIPIDS = ROOT / "clipids.jsonl"
 LIMIT_LINE = "You've hit your session limit · resets 4:30am (Asia/Taipei)"
-TITLES = {"s1": "額度用完自動換號", "s2": "手動換帳號", "s3a": "重開 App（訊息剛送進分格）", "s3b": "重開 App（回合中途）", "s4": "API 沒有回應 90 秒", "s5": "CLI 程序當掉",
+TITLES = {"s1": "額度用完自動換號", "s1a": "啟動 3 分鐘內額度用完", "s2": "手動換帳號", "s3a": "重開 App（訊息剛送進分格）", "s3b": "重開 App（回合中途）", "s4": "API 沒有回應 90 秒", "s5": "CLI 程序當掉",
           "s6": "原始登入（Default）切換", "s8": "換號時有 1 格停在等確認", "s9": "卡死的格自動重開、其他安靜的格不動", "s10": "換回正常帳號後，不會被舊的登入過期文字誤報", "S7": "新使用者首次安裝到第一個能用的分格"}
 
 def tok(n): return f"DRILL-{n}"
@@ -127,11 +127,23 @@ def make_busy(names, sec):
     wait_for(lambda: all(any(f"work-{k}" in last_user(t) and tok(n) in t for _, t in stub_reqs(off)) for n in names), 60, 2)
     say("busy", names, sec, "s")
 
-def watch(t0, after, want=None, limit=LIMIT, auto_wait=AUTO_WAIT, names=None, turns=True):
+MENU_RE = re.compile(r"Stop and wait for limit to reset")
+def look(n, t0, seen, was):
+    """Note when a pane moves account and when the CLI's out-of-quota menu shows; keep that screen. Nothing is pressed."""
+    el = round(time.time() - t0, 1); a = acct_of(status(n))
+    if a != was.get(n): seen.setdefault("moved_s", {}).setdefault(n, el)
+    if n in seen.get("menu_s", {}): return
+    r = ext("cli_read_log", {"target": f"wm/{n}", "workspace_path": ws, "tail_lines": 40})
+    tail = str(r.get("text") or r.get("log") or r.get("lines") or "")
+    if MENU_RE.search(tail):
+        seen.setdefault("menu_s", {})[n] = el; d = ROOT / "drill-logs"; d.mkdir(exist_ok=True)
+        (d / f"limit-menu-{n}-{int(t0)}.txt").write_text(DV.redact(tail), "utf-8")
+def watch(t0, after, want=None, limit=LIMIT, auto_wait=AUTO_WAIT, names=None, turns=True, hands_off=(), seen=None, was=None):
     """Observe each pane until it is back or limit s pass. after[n]: only stub requests later than this count."""
     names = names or NAMES; obs = {n: {"pane": n, "back_s": None, "auto_s": None} for n in names}; probed = {}
     off = dst.get("watch_off", 0)
     while time.time() - t0 < limit + 15:
+        for n in hands_off: look(n, t0, seen, was)
         reqs = stub_reqs(off, True)
         for n in names:
             o = obs[n]
@@ -147,7 +159,7 @@ def watch(t0, after, want=None, limit=LIMIT, auto_wait=AUTO_WAIT, names=None, tu
                 o["back_s"] = round(min(hits) - t0, 1)
                 if n not in probed: o["auto_s"] = o["back_s"]
                 say("back", n, o["back_s"], "s", "(probe)" if n in probed else "(by itself)")
-            elif n not in probed and time.time() - t0 > auto_wait:
+            elif n not in probed and n not in hands_off and time.time() - t0 > auto_wait:
                 probed[n] = time.time(); send(n, f"{tok(n)} probe-{secrets.token_hex(2)}: reply ok")
         if all(o["back_s"] is not None for o in obs.values()): break
         time.sleep(3)
@@ -278,17 +290,32 @@ def do_setup():
     B().call("usage.refresh"); dst["setup_at"] = time.time(); save()
     if not ok: raise SystemExit("setup failed")
 
-def s1():
+def cli_ages(k):
+    """Seconds since each of the last k interactive CLIs started (d3 and d4 are opened last)."""
+    r = [json.loads(l) for l in CLIPIDS.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+    r = [x for x in r if not {"-p", "--print"} & set(x["args"])]
+    return [round(time.time() - x["at"]) for x in r][-k:]
+def fresh_panes():
+    """Four new panes on the first account, once the app may switch by itself again (10 min after its last switch)."""
+    for n in NAMES: ext("cli_close_agent", {"target": f"wm/{n}", "workspace_path": ws})
+    wait_for(lambda: not any(status(n).get("ok") for n in NAMES), 60, 3); set_default("__default__"); off = stub_off()
+    for n in NAMES:
+        r = ext("cli_open_agent", {"agent": "claude", "name": n, "task": f"{tok(n)} start: reply with the word ready.", "workspace_path": ws})
+        say("open", n, json.dumps(r, ensure_ascii=False)[:120]); time.sleep(3)
+    first_turns(NAMES, off); dst["setup_at"] = max(time.time(), dst.get("last_auto", 0) + 610 - 370); save()
+def s1a(): s1("s1a", True)
+def s1(key="s1", early=False):
     # The active account must not read as spent before the panes are told: the usage poll alone then switches at once.
+    if not early and dst.get("early_ran"): fresh_panes()
     # Limit text within 180 s of a CLI's start is taken for a repaint, a missed login is remembered for 300 s: start after both.
     left = dst.get("setup_at", 0) + 370 - time.time()
-    if left > 0: say("waiting", round(left), "s: the panes must be past the start-up windows"); time.sleep(left)
+    if left > 0 and not early: say("waiting", round(left), "s: the panes must be past the start-up windows"); time.sleep(left)
     ids = dst["accounts"]; usage("__default__", 60, 40); usage(ids["B"], 8, 8); usage(ids["C"], 70, 70)
-    B().call("usage.refresh"); time.sleep(40)
+    B().call("usage.refresh"); time.sleep(12 if early else 40)
     busy, told = NAMES[:2], NAMES[2:]; k = secrets.token_hex(3)
     rules([{"match": f"work-{k}", "sleep": 45, "text": "work done"}, {"match": f"lim-{k}", "text": LIMIT_LINE}])
     if any(acct_of(status(n)) != "__default__" or not status(n).get("ok") for n in NAMES):
-        t0, boff = begin(); finish("s1", t0, [], boff, f"開始前分格不在原帳號上：{[acct_of(status(n)) for n in NAMES]}"); return
+        t0, boff = begin(); finish(key, t0, [], boff, f"開始前分格不在原帳號上：{[acct_of(status(n)) for n in NAMES]}"); return
     off = stub_off()
     for n in busy: send(n, f"{tok(n)} work-{k}: keep working on the task")
     working = wait_for(lambda: all(any(f"work-{k}" in last_user(t) and tok(n) in t for _, t in stub_reqs(off)) for n in busy), 60, 1)
@@ -296,11 +323,12 @@ def s1():
     for n in told: send(n, f"{tok(n)} lim-{k}: continue the task")
     seen = wait_for(lambda: (lambda r: r if all(n in r for n in told) else None)(
         {n: a for a, t in stub_reqs(dst["watch_off"]) for n in told if f"lim-{k}" in last_user(t) and tok(n) in t}), 90, 1) or {}
+    ages = cli_ages(2); say("CLI ages at the limit", ages); dst["early_ran"] = early; watched = {}; was = {n: "__default__" for n in NAMES}
     say("at the limit", {n: [(status(n).get("ui") or {}).get("status"), acct_of(status(n))] for n in NAMES})
     RULES.unlink(missing_ok=True)
     after = {n: seen.get(n, t0) + 0.5 for n in NAMES}
     # Only new requests count here: the turn that printed the limit line ends right after the trigger.
-    panes = watch(t0, after, want=[ids["B"], ids["C"]], turns=False, auto_wait=280)  # no probe for 3 min after the switch
+    panes = watch(t0, after, want=[ids["B"], ids["C"]], turns=False, auto_wait=280, hands_off=told, seen=watched, was=was)  # no probe for 3 min after the switch
     if len({p["account"] for p in panes}) > 1:
         for p in panes: p["account_ok"] = False
     cont = {}
@@ -309,10 +337,13 @@ def s1():
             if tok(n) in t and "請從中斷處繼續" in last_user(t): cont.setdefault(n, round(a - t0, 1))
     rows = limit_rows(t0); say("real limit errors", real, rows); not_real = [n for n in told if not any(r[1] == 429 for r in rows.get(n, []))]
     say("told to go on by the app", cont); left_out = [n for n in told if n not in cont]
-    dst["last_switch"] = dst["last_auto"] = time.time(); save()
+    say("menu and move", watched)
+    if any(p["account"] != "__default__" for p in panes): dst["last_switch"] = dst["last_auto"] = time.time()
+    save()
     usage("__default__", 8, 8)
-    finish("s1", t0, panes, boff, None if seen and working and real and not not_real else f"沒有擺好：正在工作={bool(working)}、收到用完={sorted(seen)}、沒有真的額度錯誤={not_real}",
-           note=f"用完當下 {'、'.join(busy)} 正在跑 45 秒的回合，{'、'.join(told)} 收到額度用完；換到任一個可用的備用帳號、四格同一個，就算對；App 自己送出「繼續」的秒數：{cont}",
+    late = early and max(ages or [999]) > 170
+    finish(key, t0, panes, boff, f"沒有擺好：CLI 已經開了 {ages} 秒" if late else None if seen and working and real and not not_real else f"沒有擺好：正在工作={bool(working)}、收到用完={sorted(seen)}、沒有真的額度錯誤={not_real}",
+           note=f"用完當下 {'、'.join(busy)} 正在跑 45 秒的回合，{'、'.join(told)} 收到額度用完；換到任一個可用的備用帳號、四格同一個，就算對；App 自己送出「繼續」的秒數：{cont}；CLI 啟動到用完 {ages} 秒；選單出現與換過去的秒數：{watched}",
            fail=f"被額度打斷的格沒有自動接著做：{'、'.join(left_out)}" if left_out else None)
 
 def s2():
@@ -622,7 +653,7 @@ def firstrun():
     with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
     rec("S7 first install to the first usable pane", None if st == DV.SKIP else st == DV.PASS, json.dumps(steps, ensure_ascii=False)[:800], why)
 
-PH = {"firstrun": firstrun, "loginfirst": loginfirst, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s10": s10, "s1": s1, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
+PH = {"firstrun": firstrun, "loginfirst": loginfirst, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s10": s10, "s1": s1, "s1a": s1a, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
 order = ["setup", "s9", "s1", "s2", "s3a", "s3b", "s4", "s5", "s6", "s8"] if phase == "all" else phase.split(",")
 if "," in phase: phase = "all"  # a chosen list still ends with drill-all.done
 # The host polls for drill-<phase>.done, so it is written however the run ends.
