@@ -67,7 +67,7 @@ def out_of_quota(pane, off=0):
         except ValueError: continue
         if d.get("auth") and tok(pane) in json.dumps(d.get("messages", []), ensure_ascii=False): fp = d["auth"]
     if fp: LIMITED.write_text(json.dumps({"auth": fp, "resets_at": int(time.time()) // 3600 * 3600 + 7200, "type": "five_hour"}))
-    return bool(fp)
+    say("the spent login", fp); return bool(fp) and fp.startswith("bearer:")
 def limit_rows(t0):
     """{pane: [error, HTTP status, window]} of the limit errors the CLI wrote into its conversations since t0."""
     out = {}; since = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t0))
@@ -264,10 +264,14 @@ def first_turns(names, off, limit=150):
     return wait_for(lambda: all(any(tok(n) in t for _, t in stub_reqs(off)) for n in names) and
                     all((status(n).get("last_activity") or {}).get("type") == "turn_complete" for n in names), limit, 5)
 
+def login_only():
+    """guest-setup.py puts a fake API key into Claude Code's settings. It outranks the account's login: every account then sends
+    that one key, a switch changes nothing on the wire, and a 429 is an API error instead of the plan's limit."""
+    f = HOME / ".claude/settings.json"; d = json.loads(f.read_text()); d.get("env", {}).pop("ANTHROPIC_API_KEY", None); f.write_text(json.dumps(d, indent=1))
 def loginfirst():
     """Before the app's first start (run by the host in the desktop session): the wrapper and Default's fake login. An app
     that starts without a login remembers the miss for 5 minutes and reads no quota meanwhile."""
-    install_wrapper(); write_live(cred(), acct("drill-a@example.invalid", "Drill A"))
+    login_only(); install_wrapper(); write_live(cred(), acct("drill-a@example.invalid", "Drill A"))
     rcs = {svc: kc_set(svc, v) for svc, v in KC_JOBS.items()}; say("login first", rcs)
     if any(rcs.values()): raise SystemExit("login first failed")
     (ROOT / "login-first.ok").write_text("ok")
@@ -306,7 +310,7 @@ def fresh_panes():
 def s1a(): s1("s1a", True)
 def s1(key="s1", early=False):
     # The active account must not read as spent before the panes are told: the usage poll alone then switches at once.
-    if not early and dst.get("early_ran"): fresh_panes()
+    if "early_ran" in dst: fresh_panes()
     # Limit text within 180 s of a CLI's start is taken for a repaint, a missed login is remembered for 300 s: start after both.
     left = dst.get("setup_at", 0) + 370 - time.time()
     if left > 0 and not early: say("waiting", round(left), "s: the panes must be past the start-up windows"); time.sleep(left)
