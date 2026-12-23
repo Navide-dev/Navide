@@ -422,7 +422,10 @@ def by_hand(n, t0, secs):
     """Settings, Accounts, the button on VM-B's card, by mouse; then secs of watching without touching anything."""
     mnote("pressed", button=press("document.querySelector('.titlebar-gear')")); time.sleep(1.5); shot(f"{n}-settings", ws)
     mnote("pressed", button=press("[...document.querySelectorAll('.s-nav .settings-nav-item')].find(e=>/(帳號|Accounts)$/.test(e.innerText.trim())&&!/本機|Local/.test(e.innerText))")); time.sleep(3)
-    card = "[...document.querySelectorAll('[data-settings-section=cli-accounts] .cli-card')].find(e=>/VM-B/.test(e.innerText)||[...e.querySelectorAll('input')].some(i=>/VM-B/.test(i.value)))"
+    shot(f"{n}-accounts-top", ws)
+    # The account list on the left picks the card shown on the right; the button is on that card.
+    mnote("pressed", button=press("[...document.querySelectorAll('.acct-row')].find(e=>/drill-b@/.test(e.innerText))")); time.sleep(1.5)
+    card = "[...document.querySelectorAll('[data-settings-section=cli-accounts] .cli-card')].find(e=>/drill-b@/.test(e.innerText)&&e.offsetParent)"
     Cdp(main_page(ws)).ev(f"({card})?.scrollIntoView({{block:'center'}})"); time.sleep(1); shot(f"{n}-accounts", ws); mnote("cards", cards=on_screen("[data-settings-section=cli-accounts] .cli-card"))
     boff = blog_off(); dst["watch_off"] = stub_off(); save(); hit = press(f"[...(({card})?.querySelectorAll('button')||[])].find(b=>/切換到此帳號|Switch to/i.test(b.innerText))"); t = time.time(); mnote("pressed", button=hit)
     for i, w in enumerate((0.4, 1.2, 3)): time.sleep(w); shot(f"{n}-after-{i}", ws); mnote("after the press", s=round(time.time() - t, 1), dialogs=on_screen("[role=dialog], [role=alertdialog], [class*=toast]"))
@@ -437,18 +440,48 @@ def sm():
     ids = dst["accounts"]; usage(ids["B"], 8, 8); usage(ids["C"], 70, 70)
     for n in NAMES: ext("cli_close_agent", {"target": f"wm/{n}", "workspace_path": ws})
     (ROOT / "resume-menu.on").touch(); (ROOT / "stub.log.tokens").write_text("120000"); t0, born = stopped_pane("m1")
-    by_hand("m1", t0, 240)
-    if at_menu("m1"):  # the user's own choice: one line down (the full session), Enter
-        mnote("a person picks on the menu", focus=press("document.querySelector('[data-pane-id=\"" + dst["pane_ids"]["m1"] + "\"] .xterm-screen')")); c = Cdp(main_page(ws)); time.sleep(0.5)
+    by_hand("m1", t0, 240); pick("m1"); (ROOT / "resume-menu.on").unlink(missing_ok=True)
+def smb():
+    """sm from the stopped m1 on."""
+    by_hand("m1", time.time() - 900, 240); pick("m1"); (ROOT / "resume-menu.on").unlink(missing_ok=True)
+def pick(n):
+    if at_menu(n):  # the user's own choice: one line down (the full session), Enter
+        mnote("a person picks on the menu", focus=press("document.querySelector('[data-pane-id=\"" + dst["pane_ids"][n] + "\"] .xterm-screen')")); c = Cdp(main_page(ws)); time.sleep(0.5)
         for key, code in (("ArrowDown", 40), ("Enter", 13)):
             for k in ("keyDown", "keyUp"): c.call("Input.dispatchKeyEvent", type=k, key=key, code=key, windowsVirtualKeyCode=code, **({"text": "\r"} if key == "Enter" and k == "keyDown" else {}))
-            time.sleep(0.6); shot(f"m1-pick-{key}", ws)
-        t = time.time(); mnote("after the pick", first=follow("m1", t, 90)); shot("m1-picked", ws)
-    (ROOT / "resume-menu.on").unlink(missing_ok=True)
+            time.sleep(0.6); shot(f"{n}-pick-{key}", ws)
+        t = time.time(); mnote("after the pick", first=follow(n, t, 90)); shot(f"{n}-picked", ws)
 def sm2():
     """2: the reading still says 60 %, the pane shows nothing; the CLI keeps its own time for the resume menu."""
     LIMITED.unlink(missing_ok=True); set_default(None); time.sleep(65); ext("cli_close_agent", {"target": "wm/m1", "workspace_path": ws})
     t0, born = stopped_pane("m2", (60, 40)); by_hand("m2", t0, 200)
+def sm3():
+    """Switching back by hand with three panes on the account, one holding words nobody sent: do all of them move, are the
+    words kept, and does the first account still answer without a new sign-in?"""
+    LIMITED.unlink(missing_ok=True); usage("__default__", 8, 8); names = ["m2", "m3", "m4"]; off = stub_off()
+    for n in names[1:]:
+        r = ext("cli_open_agent", {"agent": "claude", "name": n, "task": f"{tok(n)} start: reply with the word ready.", "workspace_path": ws}); dst["pane_ids"][n] = r.get("pane_id", ""); time.sleep(3)
+    first_turns(names[1:], off); save(); time.sleep(15); before = {n: [acct_of(status(n)), status(n).get("pane_id")] for n in names}
+    mnote("draft", focus=press("document.querySelector('[data-pane-id=\"" + dst["pane_ids"]["m4"] + "\"] .xterm-screen')")); c = Cdp(main_page(ws)); time.sleep(0.5); c.call("Input.insertText", text="my unsent words 4711"); time.sleep(3); shot("m4-draft", ws)
+    mnote("before", panes=before); boff = blog_off(); dst["watch_off"] = stub_off(); save()
+    mnote("pressed", button=press("document.querySelector('.titlebar-gear')")); time.sleep(1.5)
+    mnote("pressed", button=press("[...document.querySelectorAll('.s-nav .settings-nav-item')].find(e=>e.innerText.trim()==='帳號')")); time.sleep(3)
+    mnote("pressed", button=press("[...document.querySelectorAll('.acct-row')].find(e=>/drill-a@/.test(e.innerText))")); time.sleep(1.5); shot("back-accounts", ws); mnote("cards", cards=on_screen("[data-settings-section=cli-accounts] .cli-card"))
+    mnote("pressed", button=press("[...document.querySelectorAll('[data-settings-section=cli-accounts] .cli-card')].filter(e=>/drill-a@/.test(e.innerText)&&e.offsetParent).flatMap(e=>[...e.querySelectorAll('button')]).find(b=>/切換到此帳號/.test(b.innerText))")); t = time.time()
+    time.sleep(2); shot("back-after", ws); mnote("dialogs", dialogs=on_screen("[role=dialog], [role=alertdialog], [class*=toast]")); press("document.querySelector('.s-close')")
+    last = None
+    while time.time() - t < 75:
+        now = {n: [acct_of(st := status(n)), (st.get("ui") or {}).get("status")] for n in names}; now["starts"] = [[x.get("slot"), "resume" if any("resume" in a for a in x["args"]) else "new"] for x in cli_starts() if x["at"] > t and "--version" not in x["args"] and not {"-p", "--print"} & set(x["args"])]
+        if now != last: mnote("panes", s=round(time.time() - t, 1), **now); last = now
+        time.sleep(1.5)
+    shot("back-75s", ws)
+    for n in names[:2]: send(n, f"{tok(n)} after the way back: reply ok")
+    time.sleep(25); rows = []
+    for l in STUB.read_text(encoding="utf-8", errors="replace").splitlines():
+        try: d = json.loads(l)
+        except ValueError: continue
+        if d.get("at", 0) > t and "after the way back" in json.dumps(d.get("messages", [])[-1:]): rows.append([re.findall(r"DRILL-(m\d)", json.dumps(d["messages"]))[-1:], d.get("auth"), d.get("limited")])
+    mnote("answers", rows=rows, login_errors=login_errors(t)); shot("back-end", ws)
 def hold():
     """Keep the clone up for work by hand until ~/wh/hold.done exists."""
     while not (ROOT / "hold.done").exists(): time.sleep(3)
@@ -760,7 +793,7 @@ def firstrun():
     with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
     rec("S7 first install to the first usable pane", None if st == DV.SKIP else st == DV.PASS, json.dumps(steps, ensure_ascii=False)[:800], why)
 
-PH = {"zh": zh, "sm": sm, "sm2": sm2, "hold": hold, "firstrun": firstrun, "loginfirst": loginfirst, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s10": s10, "s1": s1, "s1a": s1a, "s1u": s1u, "s1o": s1o, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
+PH = {"zh": zh, "sm": sm, "smb": smb, "sm3": sm3, "sm2": sm2, "hold": hold, "firstrun": firstrun, "loginfirst": loginfirst, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s10": s10, "s1": s1, "s1a": s1a, "s1u": s1u, "s1o": s1o, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
 order = ["setup", "s9", "s1", "s2", "s3a", "s3b", "s4", "s5", "s6", "s8"] if phase == "all" else phase.split(",")
 if "," in phase: phase = "all"  # a chosen list still ends with drill-all.done
 # The host polls for drill-<phase>.done, so it is written however the run ends.
