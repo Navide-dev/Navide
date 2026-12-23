@@ -340,6 +340,7 @@ def s1(key="s1", early=False, reading="good"):
     after = {n: seen.get(n, t0) + 0.5 for n in NAMES}
     # Only new requests count here: the turn that printed the limit line ends right after the trigger.
     panes = watch(t0, after, want=[ids["B"], ids["C"]], turns=False, auto_wait=280, hands_off=told, seen=watched, was=was)  # no probe for 3 min after the switch
+    shot(f"{key}-end", ws)  # what the user was told
     if len({p["account"] for p in panes}) > 1:
         for p in panes: p["account_ok"] = False
     cont = {}
