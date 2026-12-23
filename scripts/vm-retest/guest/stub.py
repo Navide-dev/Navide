@@ -11,6 +11,10 @@ def limited(h):
     try: d = json.load(open(LOG + ".limited.json", encoding="utf-8"))
     except (OSError, ValueError): return None
     return d if d.get("auth") and d["auth"] == auth_fp(h) else None
+def tokens():
+    """stub.log.tokens: the size every answer reports for the conversation (default 1), for a long one without writing it."""
+    try: return int(open(LOG + ".tokens").read())
+    except (OSError, ValueError): return 1
 RULE_IDS = set()  # ids of the tool calls it answered with for rules "ask" and "cmd"
 def sse(w, name, data):
     w.write(f"event: {name}\ndata: {json.dumps(data)}\n\n".encode()); w.flush()
@@ -106,7 +110,7 @@ class H(BaseHTTPRequestHandler):
         # CLI's option menu until someone answers it; the next turn (with the tool_result) ends normally.
         if askq and any(t.get("name") == "AskUserQuestion" for t in body.get("tools", [])):
             tid = "toolu_" + __import__("secrets").token_hex(6); RULE_IDS.add(tid)
-            sse(w,"message_start",{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":model,"stop_reason":None,"stop_sequence":None,"usage":{"input_tokens":1,"output_tokens":1}}})
+            sse(w,"message_start",{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":model,"stop_reason":None,"stop_sequence":None,"usage":{"input_tokens":tokens(),"output_tokens":1}}})
             sse(w,"content_block_start",{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":tid,"name":"AskUserQuestion","input":{}}})
             sse(w,"content_block_delta",{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":json.dumps(askq)}})
             sse(w,"content_block_stop",{"type":"content_block_stop","index":0})
@@ -114,7 +118,7 @@ class H(BaseHTTPRequestHandler):
             sse(w,"message_stop",{"type":"message_stop"}); return
         # rule "cmd": answer with a foreground shell call that may run up to an hour, so the turn stays open while it runs
         if bg or cmd:
-            sse(w,"message_start",{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":model,"stop_reason":None,"stop_sequence":None,"usage":{"input_tokens":1,"output_tokens":1}}})
+            sse(w,"message_start",{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":model,"stop_reason":None,"stop_sequence":None,"usage":{"input_tokens":tokens(),"output_tokens":1}}})
             tid = "toolu_" + __import__("secrets").token_hex(6); (BG_IDS if bg else RULE_IDS).add(tid)
             call = {"command":bg,"description":"t","run_in_background":True} if bg else {"command":cmd,"description":"t","timeout":3600000}
             sse(w,"content_block_start",{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":tid,"name":shell,"input":{}}})
@@ -122,7 +126,7 @@ class H(BaseHTTPRequestHandler):
             sse(w,"content_block_stop",{"type":"content_block_stop","index":0})
             sse(w,"message_delta",{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":None},"usage":{"output_tokens":1}})
             sse(w,"message_stop",{"type":"message_stop"}); return
-        sse(w,"message_start",{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":model,"stop_reason":None,"stop_sequence":None,"usage":{"input_tokens":1,"output_tokens":1}}})
+        sse(w,"message_start",{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":model,"stop_reason":None,"stop_sequence":None,"usage":{"input_tokens":tokens(),"output_tokens":1}}})
         if pre and tool:
             sse(w,"content_block_start",{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}})
             sse(w,"content_block_delta",{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":pre}})

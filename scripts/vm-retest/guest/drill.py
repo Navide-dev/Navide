@@ -386,14 +386,24 @@ def zh():
     subprocess.run(["open", "-a", "/Applications/Navide.app"]); wait_for(cdp_up, 90, 2)
     if not wait_for(lambda: main_page(ws), 60, 3): open_ws(ws)
     time.sleep(5); shot("zh-start", ws)
-def stopped_pane(n):
-    """A new pane whose login runs out 60-120 s after its CLI started, with no usage reading; then 60 s of nobody touching it."""
-    usage("__default__", "fail", 0); off = stub_off(); n0 = len(cli_starts())
-    say("open", n, json.dumps(ext("cli_open_agent", {"agent": "claude", "name": n, "task": f"{tok(n)} start: reply with the word ready.", "workspace_path": ws}), ensure_ascii=False)[:160])
+PANE = "document.querySelector('[data-pane-id=\"%s\"]')"
+def pane_ui(n):
+    """The pane as the user sees it: every word on it outside the terminal, and its buttons."""
+    pid = status(n).get("pane_id") or (status(n).get("ui") or {}).get("pane_id") or dst.get("pane_ids", {}).get(n, "")
+    return json.loads(Cdp(main_page(ws)).ev("(()=>{let o=[];for(const e of document.querySelectorAll('[data-pane-id=\"" + pid + "\"]')){for(const b of e.querySelectorAll('button,[class*=badge],[class*=limit],[class*=relaunch],[class*=banner]'))"
+        "{if(b.offsetParent&&!b.closest('.xterm')){const t=(b.innerText||'').trim();if(t&&t.length<120)o.push(t)}}}return JSON.stringify([...new Set(o)])})()") or "[]")
+def at_menu(n):
+    r = ext("cli_read_log", {"target": f"wm/{n}", "workspace_path": ws, "tail_lines": 25}); t = json.dumps(r, ensure_ascii=False).lower()
+    return "resume from summary" in t and "resume full session" in t
+def stopped_pane(n, reading=("fail", 0)):
+    """A new pane whose login runs out 60-120 s after its CLI started; then 60 s of nobody touching it."""
+    usage("__default__", *reading); B().call("usage.refresh"); off = stub_off(); n0 = len(cli_starts())
+    r = ext("cli_open_agent", {"agent": "claude", "name": n, "task": f"{tok(n)} start: reply with the word ready.", "workspace_path": ws}); say("open", n, json.dumps(r, ensure_ascii=False)[:160])
+    dst.setdefault("pane_ids", {})[n] = r.get("pane_id", ""); save()
     first_turns([n], off); born = min([x["at"] for x in cli_starts()[n0:] if not {"-p", "--print"} & set(x["args"])] or [time.time()])
     time.sleep(max(0, born + 70 - time.time())); real = out_of_quota(n); t0 = begin()[0]; send(n, f"{tok(n)} lim: continue the task")
     wait_for(lambda: limit_rows(t0).get(n), 40, 1); mnote("stopped", pane=n, real=real, after_start_s=round(time.time() - born), rows=limit_rows(t0)); shot(f"{n}-stopped", ws)
-    time.sleep(60); st = status(n); mnote("60 s later", pane=n, account=acct_of(st), ui=(st.get("ui") or {}).get("status"), new_cli=[x for x in cli_starts() if x["at"] > t0 and not {"-p", "--print"} & set(x["args"])] != []); shot(f"{n}-60s", ws)
+    time.sleep(60); st = status(n); mnote("60 s later", pane=n, account=acct_of(st), ui=(st.get("ui") or {}).get("status"), on_pane=pane_ui(n), new_cli=[x for x in cli_starts() if x["at"] > t0 and not {"-p", "--print"} & set(x["args"])] != []); shot(f"{n}-60s", ws)
     return t0, born
 def follow(n, t, secs):
     """What the pane does in the secs after t, each change once."""
@@ -402,37 +412,43 @@ def follow(n, t, secs):
         st = status(n); ui = st.get("ui") or {}; dlg = on_screen("[role=dialog], [role=alertdialog], .nv-toast, [class*=toast]")
         new = [x for x in cli_starts() if x["at"] > t and not {"-p", "--print"} & set(x["args"])]
         asked = [a for a, x in stub_reqs(dst["watch_off"], True) if a > t and tok(n) in x]
-        now = {"account": acct_of(st), "ui": ui.get("status"), "cli_starts": [[x.get("slot"), any("resume" in a for a in x["args"])] for x in new], "answered": len(asked), "dialogs": dlg}
-        for k, v in (("account", now["account"] != "__default__"), ("reopened", bool(new)), ("answered", bool(asked))):
+        now = {"account": acct_of(st), "ui": ui.get("status"), "cli_starts": [[x.get("slot"), any("resume" in a for a in x["args"])] for x in new], "answered": len(asked), "by_app": [round(a - t, 1) for a, x in stub_reqs(dst["watch_off"], True) if a > t and tok(n) in x and "請從中斷處繼續" in last_user(x)], "resume_menu": at_menu(n), "on_pane": pane_ui(n), "dialogs": dlg}
+        for k, v in (("account", now["account"] != "__default__"), ("reopened", bool(new)), ("answered", bool(asked)), ("told_by_app", bool(now["by_app"])), ("resume_menu", now["resume_menu"]), ("continue_button", any("繼續" in x for x in now["on_pane"]))):
             if v and k not in first: first[k] = round(time.time() - t, 1)
         if now != last: mnote("pane", pane=n, s=round(time.time() - t, 1), **now); last = now
         time.sleep(1)
     return first
+def by_hand(n, t0, secs):
+    """Settings, Accounts, the button on VM-B's card, by mouse; then secs of watching without touching anything."""
+    mnote("pressed", button=press("document.querySelector('.titlebar-gear')")); time.sleep(1.5); shot(f"{n}-settings", ws)
+    mnote("pressed", button=press("[...document.querySelectorAll('.s-nav .settings-nav-item')].find(e=>/(帳號|Accounts)$/.test(e.innerText.trim())&&!/本機|Local/.test(e.innerText))")); time.sleep(3)
+    card = "[...document.querySelectorAll('[data-settings-section=cli-accounts] .cli-card')].find(e=>/VM-B/.test(e.innerText)||[...e.querySelectorAll('input')].some(i=>/VM-B/.test(i.value)))"
+    Cdp(main_page(ws)).ev(f"({card})?.scrollIntoView({{block:'center'}})"); time.sleep(1); shot(f"{n}-accounts", ws); mnote("cards", cards=on_screen("[data-settings-section=cli-accounts] .cli-card"))
+    boff = blog_off(); dst["watch_off"] = stub_off(); save(); hit = press(f"[...(({card})?.querySelectorAll('button')||[])].find(b=>/切換到此帳號|Switch to/i.test(b.innerText))"); t = time.time(); mnote("pressed", button=hit)
+    for i, w in enumerate((0.4, 1.2, 3)): time.sleep(w); shot(f"{n}-after-{i}", ws); mnote("after the press", s=round(time.time() - t, 1), dialogs=on_screen("[role=dialog], [role=alertdialog], [class*=toast]"))
+    mnote("closed settings", button=press("document.querySelector('.s-close')")); first = follow(n, t, 25); shot(f"{n}-25s", ws)
+    first = {**follow(n, t, secs), **first}; shot(f"{n}-end", ws); st = status(n)
+    mnote("result", pane=n, first=first, account=acct_of(st), ui=st.get("ui"), on_pane=pane_ui(n), limit_rows=limit_rows(t0))
+    (ROOT / "drill-logs").mkdir(exist_ok=True); (ROOT / f"drill-logs/{n}-backend.log").write_text("\n".join(DV.redact(l) for l in blog_since(boff)), "utf-8")
+    (ROOT / f"drill-logs/{n}-failover-state.json").write_text(DV.redact(json.dumps({k: v for k, v in ext("cli_failover_state", {}).items() if k not in ("capabilities", "budget")}, ensure_ascii=False)), "utf-8")
+    dst["manual_at"] = t; save(); return first
 def sm():
-    """Settings, Accounts, "switch to this account", by mouse, on a pane that stands at the limit; does it go on by itself?"""
+    """1: the pane shows that the quota is spent, in a long conversation, and switching by hand meets the resume menu."""
     ids = dst["accounts"]; usage(ids["B"], 8, 8); usage(ids["C"], 70, 70)
     for n in NAMES: ext("cli_close_agent", {"target": f"wm/{n}", "workspace_path": ws})
-    t0, born = stopped_pane("m1")
-    mnote("pressed", button=press("document.querySelector('.titlebar-gear')")); time.sleep(1.5); shot("m1-settings", ws)
-    mnote("pressed", button=press("[...document.querySelectorAll('.s-nav .settings-nav-item')].find(e=>/^(帳號|Accounts)$/.test(e.innerText.trim()))")); time.sleep(3)
-    CARD = "[...document.querySelectorAll('[data-settings-section=cli-accounts] .cli-card')].find(e=>/VM-B/.test(e.innerText)||[...e.querySelectorAll('input')].some(i=>/VM-B/.test(i.value)))"
-    BTN = f"[...(({CARD})?.querySelectorAll('button')||[])].find(b=>/切換到此帳號|Switch to/i.test(b.innerText))"
-    Cdp(main_page(ws)).ev(f"({CARD})?.scrollIntoView({{block:'center'}})"); time.sleep(1); shot("m1-accounts", ws); mnote("cards", cards=on_screen("[data-settings-section=cli-accounts] .cli-card"))
-    boff = blog_off(); dst["watch_off"] = stub_off(); save(); hit = press(BTN); t = time.time(); mnote("pressed", button=hit)
-    for i, w in enumerate((0.4, 1.2, 3)): time.sleep(w); shot(f"m1-after-{i}", ws); mnote("after the press", s=round(time.time() - t, 1), dialogs=on_screen("[role=dialog], [role=alertdialog], [class*=toast]"))
-    first = follow("m1", t, 20); Cdp(main_page(ws)).ev("0"); press("document.querySelector('.settings-close, .s-close, [data-testid=settings-close]')"); time.sleep(1); shot("m1-back", ws)
-    more = follow("m1", t, 180); first = {**more, **first}; shot("m1-end", ws)
-    mnote("result", pane="m1", first=first, account=acct_of(status("m1")), limit_rows=limit_rows(t0), pane_buttons=on_screen("[data-pane-id] button"))
-    (ROOT / "drill-logs").mkdir(exist_ok=True); (ROOT / "drill-logs/sm-backend.log").write_text("\n".join(DV.redact(l) for l in blog_since(boff)), "utf-8")
-    if "answered" not in first:
-        t2 = time.time(); send("m1", f"{tok('m1')} go on: reply ok"); mnote("after a message by hand", first=follow("m1", t2, 60)); shot("m1-message", ws)
-    dst["manual_at"] = t; save()
+    (ROOT / "resume-menu.on").touch(); (ROOT / "stub.log.tokens").write_text("120000"); t0, born = stopped_pane("m1")
+    by_hand("m1", t0, 240)
+    if at_menu("m1"):  # the user's own choice: one line down (the full session), Enter
+        mnote("a person picks on the menu", focus=press("document.querySelector('[data-pane-id=\"" + dst["pane_ids"]["m1"] + "\"] .xterm-screen')")); c = Cdp(main_page(ws)); time.sleep(0.5)
+        for key, code in (("ArrowDown", 40), ("Enter", 13)):
+            for k in ("keyDown", "keyUp"): c.call("Input.dispatchKeyEvent", type=k, key=key, code=key, windowsVirtualKeyCode=code, **({"text": "\r"} if key == "Enter" and k == "keyDown" else {}))
+            time.sleep(0.6); shot(f"m1-pick-{key}", ws)
+        t = time.time(); mnote("after the pick", first=follow("m1", t, 90)); shot("m1-picked", ws)
+    (ROOT / "resume-menu.on").unlink(missing_ok=True)
 def sm2():
-    """The control: one more message to the pane that stands at the limit, nobody switches."""
-    LIMITED.unlink(missing_ok=True); set_default(None); left = dst.get("manual_at", 0) + 620 - time.time()
-    if left > 0: say("waiting", round(left), "s"); time.sleep(left)
-    t0, born = stopped_pane("m2"); send("m2", f"{tok('m2')} again: continue"); t = time.time()
-    mnote("control", after_start_s=round(t - born), first=follow("m2", t, 60), limit_rows=limit_rows(t0)); shot("m2-again", ws)
+    """2: the reading still says 60 %, the pane shows nothing; the CLI keeps its own time for the resume menu."""
+    LIMITED.unlink(missing_ok=True); set_default(None); time.sleep(65); ext("cli_close_agent", {"target": "wm/m1", "workspace_path": ws})
+    t0, born = stopped_pane("m2", (60, 40)); by_hand("m2", t0, 200)
 def hold():
     """Keep the clone up for work by hand until ~/wh/hold.done exists."""
     while not (ROOT / "hold.done").exists(): time.sleep(3)

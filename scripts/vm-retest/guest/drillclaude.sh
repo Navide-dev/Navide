@@ -28,4 +28,7 @@ export ANTHROPIC_BASE_URL="http://127.0.0.1:8951"
 if [ -f "$W/s9.on" ]; then
   export CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true BASH_DEFAULT_TIMEOUT_MS=3600000 BASH_MAX_TIMEOUT_MS=3600000
 fi
+# The by-hand switch only: a conversation counts as old after 1 minute instead of the CLI's own (much longer) time, so
+# a long one stops on the "resume from summary / full session" menu.
+[ -f "$W/resume-menu.on" ] && export CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=1
 exec "$REAL" "$@"
