@@ -134,7 +134,7 @@ finish_round() {  # EXIT trap: evidence, report card, shut down, delete the clon
       [ "$(clone_state)" = running ] || break
       "$HERE/gsh.sh" macos 'd=~/Library/"Application Support"/agent-team
         cp "$d/logs/backend.log" backend.log 2>/dev/null; cp "$d/pane-rescue.jsonl" pane-rescue.jsonl 2>/dev/null
-        tar czf evidence.tgz macup.out drill-*.out drill.jsonl drill.json drill-logs firstrun-host.json results.jsonl stub.log clipids.jsonl backend.log pane-rescue.jsonl dns.txt shots 2>/dev/null; ls -la evidence.tgz' \
+        tar czf evidence.tgz macup.out drill-*.out drill.jsonl drill.json drill-logs firstrun-host.json results.jsonl stub.log clipids.jsonl manual-switch.jsonl limitrows.jsonl backend.log pane-rescue.jsonl dns.txt shots 2>/dev/null; ls -la evidence.tgz' \
         && "$HERE/gcp.sh" macos get evidence.tgz "$out" && break
       [ "$i" = 3 ] || sleep 40
     done
