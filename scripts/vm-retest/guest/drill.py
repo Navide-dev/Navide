@@ -74,7 +74,7 @@ def limit_rows(t0):
     for f in (HOME / ".claude/projects").glob("*/*.jsonl"):
         pane = None
         for l in f.read_text(encoding="utf-8", errors="replace").splitlines():
-            m = re.search(r"DRILL-([dh]\d+)", l) if pane is None else None; pane = m.group(1) if m else pane
+            m = re.search(r"DRILL-([dhm]\d+)", l) if pane is None else None; pane = m.group(1) if m else pane
             if '"isApiErrorMessage":true' not in l: continue
             try: d = json.loads(l)
             except ValueError: continue
@@ -362,6 +362,80 @@ def s1(key="s1", early=False, reading="good"):
            note=f"用完當下 {'、'.join(busy)} 正在跑 45 秒的回合，{'、'.join(told)} 收到額度用完；換到任一個可用的備用帳號、四格同一個，就算對；App 自己送出「繼續」的秒數：{cont}；CLI 啟動到用完 {ages} 秒；選單出現與換過去的秒數：{watched}",
            fail=f"被額度打斷的格沒有自動接著做：{'、'.join(left_out)}" if left_out else
            f"沒有自己換號：{'、'.join(helped)} 停到演練對別格送出測試訊息之後才動" if helped else None)
+
+# ---- by hand: what a person sees and gets who switches accounts in Settings after a pane stopped at the limit ----
+MLOG = ROOT / "manual-switch.jsonl"
+def mnote(what, **k):
+    d = {"at": time.strftime("%H:%M:%S"), "t": round(time.time(), 1), "what": what, **k}; say(what, json.dumps(DV.redact(json.dumps(k, ensure_ascii=False)), ensure_ascii=False)[:600])
+    with MLOG.open("a", encoding="utf-8") as f: f.write(json.dumps(d, ensure_ascii=False) + "\n")
+def press(find):
+    """A real mouse click in the middle of the element the JS expression finds; its text, or None."""
+    c = Cdp(main_page(ws)); r = c.ev("(async()=>{const e=" + find + "; if(!e) return null; e.scrollIntoView({block:'center'}); await new Promise(f=>setTimeout(f,400));"
+        "const b=e.getBoundingClientRect(); return JSON.stringify({x:b.x+b.width/2,y:b.y+b.height/2,t:(e.innerText||e.title||e.getAttribute('aria-label')||'').trim()})})()")
+    if not r: return None
+    p = json.loads(r)
+    for t in ("mouseMoved", "mousePressed", "mouseReleased"): c.call("Input.dispatchMouseEvent", type=t, x=p["x"], y=p["y"], button="none" if t == "mouseMoved" else "left", clickCount=0 if t == "mouseMoved" else 1)
+    return p["t"] or "(no text)"
+def on_screen(sel): return json.loads(Cdp(main_page(ws)).ev("JSON.stringify([...document.querySelectorAll(" + json.dumps(sel) + ")].filter(e=>e.offsetParent||getComputedStyle(e).position==='fixed').map(e=>e.innerText.trim()).filter(Boolean))") or "[]")
+def cli_starts(): return [json.loads(l) for l in CLIPIDS.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+def zh():
+    """The app in Traditional Chinese and the light theme, set while it is closed, as after a person picked them earlier."""
+    if not quit_app(): raise SystemExit("the app did not quit")
+    f = HOME / "Library/Application Support/agent-team/ui_settings.json"; d = json.loads(f.read_text())
+    d["agent-team:language"] = "zh-TW"; d["agent-team:theme"] = json.dumps("light"); f.write_text(json.dumps(d, ensure_ascii=False))
+    subprocess.run(["open", "-a", "/Applications/Navide.app"]); wait_for(cdp_up, 90, 2)
+    if not wait_for(lambda: main_page(ws), 60, 3): open_ws(ws)
+    time.sleep(5); shot("zh-start", ws)
+def stopped_pane(n):
+    """A new pane whose login runs out 60-120 s after its CLI started, with no usage reading; then 60 s of nobody touching it."""
+    usage("__default__", "fail", 0); off = stub_off(); n0 = len(cli_starts())
+    say("open", n, json.dumps(ext("cli_open_agent", {"agent": "claude", "name": n, "task": f"{tok(n)} start: reply with the word ready.", "workspace_path": ws}), ensure_ascii=False)[:160])
+    first_turns([n], off); born = min([x["at"] for x in cli_starts()[n0:] if not {"-p", "--print"} & set(x["args"])] or [time.time()])
+    time.sleep(max(0, born + 70 - time.time())); real = out_of_quota(n); t0 = begin()[0]; send(n, f"{tok(n)} lim: continue the task")
+    wait_for(lambda: limit_rows(t0).get(n), 40, 1); mnote("stopped", pane=n, real=real, after_start_s=round(time.time() - born), rows=limit_rows(t0)); shot(f"{n}-stopped", ws)
+    time.sleep(60); st = status(n); mnote("60 s later", pane=n, account=acct_of(st), ui=(st.get("ui") or {}).get("status"), new_cli=[x for x in cli_starts() if x["at"] > t0 and not {"-p", "--print"} & set(x["args"])] != []); shot(f"{n}-60s", ws)
+    return t0, born
+def follow(n, t, secs):
+    """What the pane does in the secs after t, each change once."""
+    last = None; first = {}
+    while time.time() - t < secs:
+        st = status(n); ui = st.get("ui") or {}; dlg = on_screen("[role=dialog], [role=alertdialog], .nv-toast, [class*=toast]")
+        new = [x for x in cli_starts() if x["at"] > t and not {"-p", "--print"} & set(x["args"])]
+        asked = [a for a, x in stub_reqs(dst["watch_off"], True) if a > t and tok(n) in x]
+        now = {"account": acct_of(st), "ui": ui.get("status"), "cli_starts": [[x.get("slot"), any("resume" in a for a in x["args"])] for x in new], "answered": len(asked), "dialogs": dlg}
+        for k, v in (("account", now["account"] != "__default__"), ("reopened", bool(new)), ("answered", bool(asked))):
+            if v and k not in first: first[k] = round(time.time() - t, 1)
+        if now != last: mnote("pane", pane=n, s=round(time.time() - t, 1), **now); last = now
+        time.sleep(1)
+    return first
+def sm():
+    """Settings, Accounts, "switch to this account", by mouse, on a pane that stands at the limit; does it go on by itself?"""
+    ids = dst["accounts"]; usage(ids["B"], 8, 8); usage(ids["C"], 70, 70)
+    for n in NAMES: ext("cli_close_agent", {"target": f"wm/{n}", "workspace_path": ws})
+    t0, born = stopped_pane("m1")
+    mnote("pressed", button=press("document.querySelector('.titlebar-gear')")); time.sleep(1.5); shot("m1-settings", ws)
+    mnote("pressed", button=press("[...document.querySelectorAll('.s-nav .settings-nav-item')].find(e=>/^(帳號|Accounts)$/.test(e.innerText.trim()))")); time.sleep(3)
+    CARD = "[...document.querySelectorAll('[data-settings-section=cli-accounts] .cli-card')].find(e=>/VM-B/.test(e.innerText)||[...e.querySelectorAll('input')].some(i=>/VM-B/.test(i.value)))"
+    BTN = f"[...(({CARD})?.querySelectorAll('button')||[])].find(b=>/切換到此帳號|Switch to/i.test(b.innerText))"
+    Cdp(main_page(ws)).ev(f"({CARD})?.scrollIntoView({{block:'center'}})"); time.sleep(1); shot("m1-accounts", ws); mnote("cards", cards=on_screen("[data-settings-section=cli-accounts] .cli-card"))
+    boff = blog_off(); dst["watch_off"] = stub_off(); save(); hit = press(BTN); t = time.time(); mnote("pressed", button=hit)
+    for i, w in enumerate((0.4, 1.2, 3)): time.sleep(w); shot(f"m1-after-{i}", ws); mnote("after the press", s=round(time.time() - t, 1), dialogs=on_screen("[role=dialog], [role=alertdialog], [class*=toast]"))
+    first = follow("m1", t, 20); Cdp(main_page(ws)).ev("0"); press("document.querySelector('.settings-close, .s-close, [data-testid=settings-close]')"); time.sleep(1); shot("m1-back", ws)
+    more = follow("m1", t, 180); first = {**more, **first}; shot("m1-end", ws)
+    mnote("result", pane="m1", first=first, account=acct_of(status("m1")), limit_rows=limit_rows(t0), pane_buttons=on_screen("[data-pane-id] button"))
+    (ROOT / "drill-logs").mkdir(exist_ok=True); (ROOT / "drill-logs/sm-backend.log").write_text("\n".join(DV.redact(l) for l in blog_since(boff)), "utf-8")
+    if "answered" not in first:
+        t2 = time.time(); send("m1", f"{tok('m1')} go on: reply ok"); mnote("after a message by hand", first=follow("m1", t2, 60)); shot("m1-message", ws)
+    dst["manual_at"] = t; save()
+def sm2():
+    """The control: one more message to the pane that stands at the limit, nobody switches."""
+    LIMITED.unlink(missing_ok=True); set_default(None); left = dst.get("manual_at", 0) + 620 - time.time()
+    if left > 0: say("waiting", round(left), "s"); time.sleep(left)
+    t0, born = stopped_pane("m2"); send("m2", f"{tok('m2')} again: continue"); t = time.time()
+    mnote("control", after_start_s=round(t - born), first=follow("m2", t, 60), limit_rows=limit_rows(t0)); shot("m2-again", ws)
+def hold():
+    """Keep the clone up for work by hand until ~/wh/hold.done exists."""
+    while not (ROOT / "hold.done").exists(): time.sleep(3)
 
 def s2():
     ids = dst["accounts"]; gap_since_switch(); now_on = {acct_of(status(n)) for n in NAMES}
@@ -670,7 +744,7 @@ def firstrun():
     with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
     rec("S7 first install to the first usable pane", None if st == DV.SKIP else st == DV.PASS, json.dumps(steps, ensure_ascii=False)[:800], why)
 
-PH = {"firstrun": firstrun, "loginfirst": loginfirst, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s10": s10, "s1": s1, "s1a": s1a, "s1u": s1u, "s1o": s1o, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
+PH = {"zh": zh, "sm": sm, "sm2": sm2, "hold": hold, "firstrun": firstrun, "loginfirst": loginfirst, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s10": s10, "s1": s1, "s1a": s1a, "s1u": s1u, "s1o": s1o, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
 order = ["setup", "s9", "s1", "s2", "s3a", "s3b", "s4", "s5", "s6", "s8"] if phase == "all" else phase.split(",")
 if "," in phase: phase = "all"  # a chosen list still ends with drill-all.done
 # The host polls for drill-<phase>.done, so it is written however the run ends.
