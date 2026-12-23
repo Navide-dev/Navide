@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-// "Show full reply": a reply cut at RICH_TURN_MAX_CHARS is read back whole
-// from the CLI's log on request (`rich.history` full), rendered a piece at a
-// time, and copied whole.
+// Full reply: a reply cut at RICH_TURN_MAX_CHARS is read back whole from the
+// CLI's log by itself (`rich.history` full, in segments), rendered a piece at
+// a time, and copied whole; the button is there when that read failed.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
@@ -50,19 +50,19 @@ afterEach(() => {
 })
 
 describe('RichOutputView – full reply', () => {
-  it('asks for the cut turn whole only when the button is pressed, and shows all of it', async () => {
+  it('reads the cut turn whole by itself, segment by segment, and shows all of it', async () => {
     runFrames()
-    const send = vi.fn(async (_type: string, payload: Record<string, unknown>) =>
-      payload.full ? { ok: true, payload: { ok: true, index: 0, reply: FULL } } : page
-    )
+    const half = Math.ceil(FULL.length / 2)
+    const send = vi.fn(async (_type: string, payload: Record<string, unknown>) => {
+      if (!payload.full) return page
+      const at = payload.offset as number
+      return { ok: true, payload: { ok: true, index: 0, reply: FULL.slice(at, at + half), offset: at, total: FULL.length } }
+    })
     const { w } = setup(send)
     await flushPromises()
-    expect(send).toHaveBeenCalledTimes(1)
-    const button = w.get('[data-testid="rich-show-full"]')
-    expect(button.text()).toBe('Show full reply')
-    await button.trigger('click')
-    expect(send).toHaveBeenLastCalledWith('rich.history', { pane_id: 'p1', full: true, index: 0, started_at: 't0', prompt: 'write a lot' })
-    await flushPromises()
+    expect(send).toHaveBeenCalledTimes(3)
+    expect(send).toHaveBeenNthCalledWith(2, 'rich.history', { pane_id: 'p1', full: true, offset: 0, index: 0, started_at: 't0', prompt: 'write a lot' })
+    expect(send).toHaveBeenNthCalledWith(3, 'rich.history', { pane_id: 'p1', full: true, offset: half, index: 0, started_at: 't0', prompt: 'write a lot' })
     await vi.waitFor(() => expect(w.find('[data-testid="rich-full-progress"]').exists()).toBe(false))
     const full = w.get('[data-testid="rich-full-reply"]')
     expect(full.findAll('.rich-full-piece')).toHaveLength(splitMarkdownChunks(FULL).length)
@@ -83,8 +83,6 @@ describe('RichOutputView – full reply', () => {
     )
     const { w } = setup(send)
     await flushPromises()
-    await w.get('[data-testid="rich-show-full"]').trigger('click')
-    await flushPromises()
     const pieces = () => w.findAll('.rich-full-piece').length
     expect(pieces()).toBe(1)
     expect(w.get('[data-testid="rich-full-progress"]').text()).toContain(`1/${splitMarkdownChunks(FULL).length}`)
@@ -101,8 +99,6 @@ describe('RichOutputView – full reply', () => {
       p.full ? { ok: true, payload: { ok: true, index: 0, reply: FULL } } : page
     )
     const { w } = setup(send)
-    await flushPromises()
-    await w.get('[data-testid="rich-show-full"]').trigger('click')
     await flushPromises()
     const section = w.get('[data-turn-id]').element
     const range = document.createRange()
@@ -122,9 +118,9 @@ describe('RichOutputView – full reply', () => {
     )
     const { w } = setup(send)
     await flushPromises()
-    await w.get('[data-testid="rich-show-full"]').trigger('click')
-    await flushPromises()
+    expect(send).toHaveBeenCalledTimes(2)
     expect(w.get('[data-testid="rich-truncated"]').text()).toContain("Couldn't load the full reply")
+    expect(w.get('[data-testid="rich-truncated"]').text()).not.toContain('Terminal')
     await w.get('[data-testid="rich-show-full"]').trigger('click')
     expect(send).toHaveBeenCalledTimes(3)
   })
@@ -136,7 +132,8 @@ describe('RichOutputView – full reply', () => {
       global: { plugins: [i18n], provide: { [richTurnsKey as symbol]: store } },
     })
     expect(wrapper.find('[data-testid="rich-show-full"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="rich-truncated"]').text()).toContain('Terminal')
+    expect(wrapper.get('[data-testid="rich-truncated"]').text()).toContain('showing the first 100,000 characters')
+    expect(wrapper.get('[data-testid="rich-truncated"]').text()).not.toContain('Terminal')
   })
 })
 

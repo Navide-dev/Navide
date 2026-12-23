@@ -77,15 +77,23 @@ def test_each_account_is_read_where_it_runs():
     }
 
 
+class _Reports(list):
+    ends: list
+
+
 @pytest.fixture
 def told(monkeypatch):
-    reports: list[tuple] = []
+    reports = _Reports()
 
-    async def report(kind, subject, status, label="", *, days=None, stage=""):
+    async def report(kind, subject, status, label="", *, days=None, stage="", ends_at=None):
         reports.append((kind, subject, status, label, days, stage))
+        ends.append(ends_at)
+
+    ends: list = []
 
     claude_login_expiry._reset_for_tests()
     monkeypatch.setattr(identity_notice, "report", report)
+    reports.ends = ends
     yield reports
     claude_login_expiry._reset_for_tests()
 
@@ -129,3 +137,41 @@ def test_no_token_reaches_a_notice(told, monkeypatch):
     monkeypatch.setattr(app, "cli_profiles_store", _store("a10", PROFILES[:1]), raising=False)
     asyncio.run(claude_login_expiry.check(now_ms=NOW, force=True))
     assert "at-fake" not in repr(told) and "rt-fake" not in repr(told)
+
+
+def test_check_passes_each_login_end_along(told, monkeypatch):
+    vault = Vault(live=_login(NOW + 1.5 * DAY), dirs={})
+    monkeypatch.setattr(app, "credential_vault", vault, raising=False)
+    monkeypatch.setattr(app, "cli_profiles_store", _store("a10", PROFILES[:1]), raising=False)
+    asyncio.run(claude_login_expiry.check(now_ms=NOW, force=True))
+    expiring = [end for row, end in zip(told, told.ends) if row[2] == "expiring"]
+    assert expiring == [NOW + 1.5 * DAY]
+
+
+def test_a_new_sign_in_looks_again_at_once(told, monkeypatch):
+    vault = Vault(live=_login(NOW + DAY), dirs={})
+    monkeypatch.setattr(app, "credential_vault", vault, raising=False)
+    monkeypatch.setattr(app, "cli_profiles_store", _store("a10", PROFILES[:1]), raising=False)
+    monkeypatch.setenv("NAVIDE_LOGIN_EXPIRY", "1")
+
+    async def run() -> None:
+        await claude_login_expiry.check(now_ms=NOW)
+        first = len(told)
+        await claude_login_expiry.check(now_ms=NOW)  # throttled
+        assert len(told) == first
+        claude_login_expiry.recheck()
+        await asyncio.gather(*claude_login_expiry._RECHECKS)
+        assert len(told) > first
+
+    asyncio.run(run())
+
+
+def test_a_new_sign_in_reads_nothing_outside_the_packaged_app(told, monkeypatch):
+    monkeypatch.delenv("NAVIDE_LOGIN_EXPIRY", raising=False)
+
+    async def run() -> None:
+        claude_login_expiry.recheck()
+        await asyncio.gather(*claude_login_expiry._RECHECKS)
+
+    asyncio.run(run())
+    assert told == []

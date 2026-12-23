@@ -8,7 +8,9 @@ import json, os, re, sys, time
 ROOTP = sys.argv[1]; WHICH = sys.argv[2] if len(sys.argv) > 2 else "all"; sys.argv = [sys.argv[0], ROOTP, "wm", "state"]
 exec(open(ROOTP + "/lineage.py", encoding="utf-8").read().split('if phase == "setup":')[0])
 PHASE = "macsmoke"
-FORWARD = r"^(Next|Continue|Finish|Get Started|Done|Start|Start Using Navide|Open Navide|Let's Go|Go)$"
+# Prefix match: buttons now carry a shortcut hint after the label (innerText "Next↵", "Skip for NowEsc").
+FORWARD = r"^(Next|Continue|Finish|Get Started|Done|Start|Start Using Navide|Open Navide|Let's Go|Go)"
+def has_skip(v): return any(b.startswith("Skip for Now") for b in v.get("b", []))
 def main_wizard_page():
     ps = [p for p in pages() if "window=main" in p["url"]]
     return ps[0] if ps else app_windows()[0]
@@ -20,8 +22,8 @@ def wizard():
     # The wizard renders only once the backend has answered onboarding.status (until then the shell shows the Welcome
     # screen), so wait for it to appear before judging anything.
     c = Cdp(main_wizard_page()); seen_claude = False; t0 = time.time()
-    while time.time() - t0 < 90 and "Skip for Now" not in view(c).get("b", []): time.sleep(2)
-    if "Skip for Now" not in view(c).get("b", []):
+    while time.time() - t0 < 90 and not has_skip(view(c)): time.sleep(2)
+    if not has_skip(view(c)):
         shot("wiz-missing"); st = B().call("onboarding.status").get("payload")
         rec("wizard shown on first launch", False, f"no wizard after 90 s; onboarding.status={json.dumps(st)[:300]}"); return
     rec("wizard shown on first launch", True, f"after {round(time.time() - t0)} s")
@@ -30,7 +32,7 @@ def wizard():
         say(f"step {i} headings={v.get('h')} buttons={v.get('b')}")
         if re.search(r"Claude Code", v.get("t", "")) and re.search(r"\d+\.\d+\.\d+", v.get("t", "")): seen_claude = True
         fw = [b for b in v.get("b", []) if re.match(FORWARD, b, re.I)]
-        if not fw and "Skip for Now" not in v.get("b", []):
+        if not fw and not has_skip(v):
             rec("wizard finished", True, f"after {i - 1} forward clicks; claude detected on the Agents step: {seen_claude}")
             rec("wizard: Claude Code detected", seen_claude, "the stub-configured CLI showed a version on the Agents step")
             return

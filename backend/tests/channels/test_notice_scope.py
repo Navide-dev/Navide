@@ -6,7 +6,7 @@ bot, each with a direct chat. Fake adapters and seams, no real bot."""
 from __future__ import annotations
 
 from agent_team_backend.channels import account_menu as am
-from agent_team_backend.channels import quick_menu
+from agent_team_backend.channels import notice_text, quick_menu
 from agent_team_backend.channels.base import Location
 from agent_team_backend.channels.manager import _bot_key
 
@@ -63,9 +63,10 @@ async def test_an_mcp_endpoint_notice_reaches_only_the_main_bot(env: Env) -> Non
 
 async def test_a_plugin_pause_notice_reaches_only_the_main_bot(env: Env) -> None:
     token, client = await _bots(env)
-    await env.m.notify_plugin_paused("acme.tool", "R3")
+    await env.m.notify_plugin_paused("acme.tool", "R3", 10, 10, "failures")
     text = quick_menu.text("zh-TW", "plugins_auto_paused", id="acme.tool",
                            reason=quick_menu.text("zh-TW", "plugins_rule_R3"))
+    text += "\n" + notice_text.text("zh-TW", "plugin_measure_failures", value="10", threshold="10")
     assert _told(env.tg, token, client, text=text) == [("default", ME)]
 
 
@@ -129,3 +130,16 @@ async def test_an_interrupted_switch_follows_a_binding_not_yet_rekeyed(env: Env)
     assert told == 1
     assert _told(env.tg, token, client, text=_interrupted_text("FX", "Home")) == [("bot-token", ME)]
     assert await env.m.notify_switch_interrupted(pane_ids=["", "nobody"], pane="FX", to_label="Home") == 0
+
+
+async def test_a_pane_recovery_notice_reaches_only_its_workspaces_bot(env: Env) -> None:
+    # G4 (plan 0-2-55_72703f): panes a switch or restart left stuck.
+    token, client = await _bots(env)
+    assert await env.m.notify_panes_not_recovered("2 panes did not come back", "/ws/token") == 1
+    assert _told(env.tg, token, client, text="2 panes did not come back") == [("bot-token", ME)]
+
+
+async def test_a_pane_recovery_notice_without_a_workspace_reaches_the_main_bot(env: Env) -> None:
+    token, client = await _bots(env)
+    assert await env.m.notify_panes_not_recovered("1 pane did not come back", "") == 1
+    assert _told(env.tg, token, client, text="1 pane did not come back") == [("default", ME)]

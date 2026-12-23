@@ -27,11 +27,10 @@ from urllib.parse import unquote
 import asyncio
 import base64
 import json
-import os
-import sys
 import time
 
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import (
     PlatformInstall,
     AccountSwitchSpec,
@@ -45,14 +44,11 @@ from .base import (
     simple_command_args,
 )
 from ..usage_common import (
-    HTTP_TIMEOUT,
-    _KEYCHAIN_COOLDOWN_S,
     _epoch_to_iso,
     _num,
     _snapshot,
     _window,
     communicate_or_kill as _communicate_or_kill,
-    parse_retry_after,
 )
 from ..log_readers.base import (
     ActivityEvent,
@@ -64,7 +60,7 @@ from ..log_readers.base import (
     tool_result_entry,
     user_prompt_text,
 )
-from .. import rich_images
+from .. import osplat, rich_images
 
 log = logging.getLogger("agent_team_backend.log_readers.antigravity")
 
@@ -328,6 +324,9 @@ def _step_timestamp(metadata: bytes) -> str:
 
 class AntigravityLogReader(LogReader):
     vendor: str = "antigravity"
+    #: seen_keys that make parse_activity read the store from its first row
+    #: (a fresh set skips what is there as history): rich.history's read.
+    history_seed_keys: frozenset[str] = frozenset({_IDX_PREFIX + str(-(1 << 63))})
 
     #: The log records no token usage, so there are no turns to cut.
     turns_method: str = "unsupported"
@@ -624,37 +623,20 @@ AntigravityLogReader.pane_cwd_match = _pane_cwd_match
 
 # ---- usage quota -----------------------------------------------------------
 
-# Antigravity (Google). Credentials are READ-ONLY: the refresh token comes
-# from the CLI's Keychain entry (stale-file fallback) and the minted access
-# token stays in memory — Google's refresh grant returns no new refresh token
-# (verified live), so nothing the CLI owns ever rotates. client_id/secret are
-# Antigravity's public installed-app OAuth constants (the same values ship in
-# its OSS auth plugin); an optional app-data override file can replace them.
+# Antigravity (Google). The CLI is asked for its own quota (`agy usage`); no
+# credential is read and no token is minted or refreshed on the CLI's behalf.
 ANTIGRAVITY_KEYCHAIN_SERVICE = "gemini"
 ANTIGRAVITY_KEYCHAIN_ACCOUNT = "antigravity"
 ANTIGRAVITY_KEYRING_PREFIX = "go-keyring-base64:"
 ANTIGRAVITY_TOKEN_FILE_REL = (".gemini", "antigravity-cli", "antigravity-oauth-token")
-ANTIGRAVITY_TOKEN_URL = "https://oauth2.googleapis.com/token"
-ANTIGRAVITY_API_BASE = "https://cloudcode-pa.googleapis.com"
-ANTIGRAVITY_LOAD_URL = f"{ANTIGRAVITY_API_BASE}/v1internal:loadCodeAssist"
-ANTIGRAVITY_QUOTA_URL = f"{ANTIGRAVITY_API_BASE}/v1internal:retrieveUserQuotaSummary"
-ANTIGRAVITY_LOAD_METADATA = {
-    "ideType": "ANTIGRAVITY",
-    "platform": "PLATFORM_UNSPECIFIED",
-    "pluginType": "GEMINI",
-}
-# Minting an access token needs Antigravity's own OAuth client credentials.
-# This app ships none and stores none: the values come from the environment, so
-# enabling this provider is the operator's explicit act, not something a build
-# carries. Unset (the default) means the quota read is skipped with a status
-# that says why, rather than a mystery error.
-ANTIGRAVITY_CLIENT_ID = os.environ.get("NAVIDE_ANTIGRAVITY_CLIENT_ID", "")
-ANTIGRAVITY_CLIENT_SECRET = os.environ.get("NAVIDE_ANTIGRAVITY_CLIENT_SECRET", "")
-ANTIGRAVITY_NEEDS_OAUTH_CONFIG = (
-    "signed in, but reading the quota needs Antigravity's OAuth client "
-    "credentials; set NAVIDE_ANTIGRAVITY_CLIENT_ID and "
-    "NAVIDE_ANTIGRAVITY_CLIENT_SECRET to enable it"
+# `agy usage` arrived in 1.5.22 (agy changelog).
+ANTIGRAVITY_USAGE_FAILED = (
+    "`agy usage` gave no quota; it needs Antigravity CLI 1.5.22 or newer "
+    "and a Google account sign-in"
 )
+# "Error: Please sign in to view account usage." (agy 1.5.30, exit 1)
+_AGY_SIGNED_OUT = b"please sign in"
+ANTIGRAVITY_USAGE_TIMEOUT = 20.0
 
 
 def _antigravity_refresh_token(raw: str) -> str | None:
@@ -682,17 +664,6 @@ def _antigravity_refresh_token(raw: str) -> str | None:
     return None
 
 
-def read_antigravity_credentials_file(home: Path) -> str | None:
-    """Stale-file fallback: ``~/.gemini/antigravity-cli/antigravity-oauth-token``.
-    Returns the refresh_token or None."""
-    path = home.joinpath(*ANTIGRAVITY_TOKEN_FILE_REL)
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except OSError:
-        return None
-    return _antigravity_refresh_token(raw)
-
-
 def identity_from_secret(secret):
     """A parked slot holds the vault's keychain payload (macOS) or the bare
     token file (elsewhere). Signed in when a refresh token can be read out
@@ -703,44 +674,10 @@ def identity_from_secret(secret):
     return {"email": None, "signedIn": signed_in}
 
 
-_agy_keychain_failed_at: float | None = None
-
-
-async def read_antigravity_credentials(home: Path) -> str | None:
-    """Keychain first (macOS ``security find-generic-password``, read-only),
-    then the stale token file. Returns the refresh_token or None. A failed
-    Keychain read is remembered for ``_KEYCHAIN_COOLDOWN_S`` so a denial does
-    not re-prompt every poll (mirrors ``read_claude_credentials``)."""
-    global _agy_keychain_failed_at
-    now = time.monotonic()
-    if sys.platform == "darwin" and (
-        _agy_keychain_failed_at is None
-        or now - _agy_keychain_failed_at >= _KEYCHAIN_COOLDOWN_S
-    ):
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                "/usr/bin/security", "find-generic-password",
-                "-s", ANTIGRAVITY_KEYCHAIN_SERVICE,
-                "-a", ANTIGRAVITY_KEYCHAIN_ACCOUNT, "-w",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-            out = await _communicate_or_kill(proc, timeout=2.0)
-            if proc.returncode == 0:
-                _agy_keychain_failed_at = None
-                rt = _antigravity_refresh_token(out.decode("utf-8", "replace"))
-                if rt is not None:
-                    return rt
-            else:
-                _agy_keychain_failed_at = now
-        except (OSError, asyncio.TimeoutError):
-            _agy_keychain_failed_at = now
-    return read_antigravity_credentials_file(home)
-
-
-
-
-_ANTIGRAVITY_WINDOW_KINDS = {"5h": "session", "weekly": "weekly"}
+# Each model group has its own quota, so no window speaks for the account: the
+# "-model" kinds keep one spent group from reading as a spent account (badge,
+# quota failover).
+_ANTIGRAVITY_WINDOW_KINDS = {"5h": "session-model", "weekly": "weekly-model"}
 
 
 def normalize_antigravity(data: dict) -> tuple[list[dict], str | None]:
@@ -773,119 +710,79 @@ def normalize_antigravity(data: dict) -> tuple[list[dict], str | None]:
     return [w for _, w in ranked], None
 
 
-def antigravity_plan(data: dict) -> str | None:
-    """loadCodeAssist ``currentTier`` -> plan label (name, falling back to id),
-    surfaced as-is."""
-    tier = data.get("currentTier")
-    if not isinstance(tier, dict):
-        return None
-    for key in ("name", "id"):
-        value = tier.get(key)
-        if isinstance(value, str) and value:
-            return value
-    return None
+def antigravity_cli_quota(payload: object) -> dict:
+    """``agy usage --json`` -> the ``groups[].buckets[]`` shape
+    ``normalize_antigravity`` reads. The CLI leaves ``remaining_fraction`` out
+    when it has no figure, so such a bucket is dropped, not read as untouched."""
+    for key in ("command", "data"):
+        payload = payload.get(key) if isinstance(payload, dict) else None
+    groups = payload.get("groups") if isinstance(payload, dict) else None
+    out: list[dict] = []
+    for group in groups if isinstance(groups, list) else []:
+        if not isinstance(group, dict):
+            continue
+        buckets = group.get("buckets")
+        out.append({"displayName": group.get("name"), "buckets": [
+            {
+                "bucketId": bucket.get("id"),
+                # "Weekly Limit Remaining": the window carries a used percent.
+                "displayName": str(bucket.get("name") or "").removesuffix(" Remaining"),
+                "window": bucket.get("window"),
+                "remainingFraction": bucket.get("remaining_fraction"),
+                "resetTime": bucket.get("reset_time"),
+            }
+            for bucket in (buckets if isinstance(buckets, list) else [])
+            if isinstance(bucket, dict)
+            and _num(bucket.get("remaining_fraction")) is not None
+        ]})
+    return {"groups": out}
 
 
-def antigravity_project(data: dict) -> str | None:
-    """loadCodeAssist ``cloudaicompanionProject`` is a plain string or ``{id}``."""
-    project = data.get("cloudaicompanionProject")
-    if isinstance(project, str) and project:
-        return project
-    if isinstance(project, dict):
-        pid = project.get("id")
-        if isinstance(pid, str) and pid:
-            return pid
-    return None
+async def fetch_antigravity_cli() -> dict:
+    """Quota as the CLI itself reports it: no conversation, no tokens spent.
+    The CLI uses its own sign-in, so no credential is read here. A read that
+    started ``agy`` carries the transient ``costlyRead`` flag, so the usage
+    poller waits its CLI read interval before starting it again."""
+    binary = osplat.paths.resolve_program("agy")
+    if not binary:
+        return _snapshot("antigravity", "unavailable", error="agy CLI not found")
+    snap = await _read_agy_usage(binary)
+    snap["costlyRead"] = True
+    return snap
 
 
-
-
-async def refresh_antigravity_token(refresh_token: str) -> str | None:
-    """Exchange the refresh_token for an access_token, held in memory only.
-
-    Never written back to the Keychain or ``~/.gemini``; Google's grant returns
-    no new refresh token, so nothing the CLI owns rotates. None on 400/401
-    (invalid_grant -> expired); other failures raise for the caller to map."""
-    import httpx
-
-    body = {
-        "grant_type": "refresh_token",
-        "client_id": ANTIGRAVITY_CLIENT_ID,
-        "client_secret": ANTIGRAVITY_CLIENT_SECRET,
-        "refresh_token": refresh_token,
-    }
-    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
-        resp = await client.post(ANTIGRAVITY_TOKEN_URL, data=body)
-    if resp.status_code in (400, 401):
-        return None
-    resp.raise_for_status()
-    token = resp.json().get("access_token")
-    if not isinstance(token, str) or not token:
-        raise ValueError("token response had no access_token")
-    return token
+async def _read_agy_usage(binary: str) -> dict:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *osplat.paths.launch_argv(binary, ("usage", "--json")),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        out = await _communicate_or_kill(proc, timeout=ANTIGRAVITY_USAGE_TIMEOUT)
+    except asyncio.TimeoutError:
+        return _snapshot("antigravity", "unavailable", error="`agy usage` timed out")
+    except OSError as err:
+        return _snapshot("antigravity", "unavailable", error=str(err))
+    if proc.returncode != 0 and _AGY_SIGNED_OUT in out.lower():
+        return _snapshot("antigravity", "no-credentials")
+    # The answer is one JSON line; stderr shares the pipe, so skip other lines.
+    windows: list[dict] = []
+    for line in out.splitlines():
+        try:
+            windows, _ = normalize_antigravity(antigravity_cli_quota(json.loads(line)))
+        except ValueError:
+            continue
+        if windows:
+            break
+    if not windows:
+        return _snapshot("antigravity", "unavailable", error=ANTIGRAVITY_USAGE_FAILED)
+    return _snapshot("antigravity", "ok", windows=windows)
 
 
 async def fetch_antigravity(home: Path) -> dict:
-    """Quota via Google's Code Assist API, using the CLI's stored refresh token.
-
-    The heaviest read of the set, and the only one whose enablement is a
-    deliberate act: it needs Antigravity's OAuth client credentials, which this
-    app neither ships nor stores (see ANTIGRAVITY_CLIENT_ID). Without them the
-    account still reports as signed in — that part is a local file lookup — and
-    the quota is reported as unavailable with the reason."""
-    refresh_token = await read_antigravity_credentials(home)
-    if refresh_token is None:
-        return _snapshot("antigravity", "no-credentials")
-    if not (ANTIGRAVITY_CLIENT_ID and ANTIGRAVITY_CLIENT_SECRET):
-        return _snapshot("antigravity", "unavailable",
-                         error=ANTIGRAVITY_NEEDS_OAUTH_CONFIG)
-    import httpx
-
-    try:
-        access_token = await refresh_antigravity_token(refresh_token)
-    except (httpx.HTTPError, ValueError) as err:
-        return _snapshot("antigravity", "error", error=f"token refresh: {err}")
-    if access_token is None:
-        return _snapshot("antigravity", "expired")
-
-    headers = {
-        "Authorization": f"Bearer {access_token}",
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        "User-Agent": "Navide",
-    }
-    plan: str | None = None
-    project: str | None = None
-    try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
-            # loadCodeAssist supplies the project id + tier. Best effort — a
-            # failure must not block the quota read ({} still works there).
-            try:
-                load = await client.post(
-                    ANTIGRAVITY_LOAD_URL, headers=headers,
-                    json={"metadata": ANTIGRAVITY_LOAD_METADATA})
-                if load.status_code == 200:
-                    payload = load.json()
-                    if isinstance(payload, dict):
-                        project = antigravity_project(payload)
-                        plan = antigravity_plan(payload)
-            except (httpx.HTTPError, ValueError):
-                pass
-            resp = await client.post(
-                ANTIGRAVITY_QUOTA_URL, headers=headers,
-                json={"project": project} if project else {})
-    except httpx.HTTPError as err:
-        return _snapshot("antigravity", "error", error=str(err))
-    if resp.status_code == 401:
-        return _snapshot("antigravity", "expired")
-    if resp.status_code == 429:
-        snap = _snapshot("antigravity", "rate-limited")
-        snap["retryAfterSec"] = parse_retry_after(resp.headers.get("Retry-After"))
-        return snap
-    if resp.status_code != 200:
-        return _snapshot("antigravity", "error", error=f"HTTP {resp.status_code}")
-    windows, _ = normalize_antigravity(resp.json())
-    return _snapshot("antigravity", "ok", windows=windows, plan_type=plan)
+    """Quota from ``agy usage``: the CLI answers with its own sign-in."""
+    return await fetch_antigravity_cli()
 
 
 
@@ -957,6 +854,14 @@ SPEC = VendorSpec(
     live_file=ANTIGRAVITY_TOKEN_FILE_REL,
     slot_file="credential.json",
     identity_from_secret=identity_from_secret,
+    # The CLI reads GEMINI_API_KEY only with "modelProvider": "gemini" in
+    # antigravity-cli/settings.json, so a key pane gets its own copy of it.
+    api_key=ApiKeyDelivery(
+        method=API_KEY_ENV,
+        env_vars=("GEMINI_API_KEY",),
+        shim_settings_file=("antigravity-cli", "settings.json"),
+        shim_settings=(("modelProvider", "gemini"),),
+    ),
     account_switch=AccountSwitchSpec(
         auth_scope="antigravity",
         method="restart",

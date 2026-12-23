@@ -159,6 +159,42 @@ def _hold_free_port(host: str) -> socket.socket:
     return sock
 
 
+#: Kernel send buffer of the listening socket, which every accepted connection
+#: inherits. Left to autotune, macOS grows it to 4 MB (net.inet.tcp.
+#: autosndbufmax): a window's socket then holds most of a second of a slow
+#: renderer's terminal output, and a JSON reply written after it waits all that
+#: time however the app orders its sends. Measured (0.2.55, 11 panes flooding,
+#: renderer busy 8 ms a frame): ping p50 ~500-850 ms autotuned, ~300-370 ms at
+#: 256 KB, ~140-170 ms at 64 KB; a fast renderer still took 170-210 MB/s at
+#: 64 KB (120 MB/s autotuned). Linux doubles the value it is given; Windows
+#: takes it as is. Loopback only, so the round trip it covers is microseconds.
+_LISTEN_SNDBUF_BYTES = 64 * 1024
+
+
+def _cap_send_buffer(sock: socket.socket) -> None:
+    """Fix the listening socket's send buffer (_LISTEN_SNDBUF_BYTES). Best
+    effort: a platform that refuses it keeps its default, which only costs
+    reply latency under a slow renderer."""
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, _LISTEN_SNDBUF_BYTES)
+    except OSError as err:
+        logging.getLogger("agent_team_backend.main").warning(
+            "could not set the listening socket's send buffer: %s", err
+        )
+
+
+def _bind_port(host: str, port: int) -> socket.socket:
+    """A socket bound to `port`, as uvicorn would bind it itself, so the send
+    buffer can be set before it listens. SO_REUSEADDR on POSIX only, as
+    asyncio does: on Windows it would let another process bind the port too."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    if os.name != "nt":
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind((host, port))
+    return sock
+
+
 def _watch_stdin_for_shutdown(server: "uvicorn.Server", stream=None) -> None:
     """Turn a `shutdown` line on stdin into uvicorn's cooperative exit.
 
@@ -393,7 +429,14 @@ def main() -> int:
     log.info("listening on http://%s:%s", args.host, resolved_port)
     print(f"AGENT_TEAM_BACKEND_LISTEN host={args.host} port={resolved_port}", flush=True)
 
-    server.run(sockets=[held_socket] if held_socket else None)
+    if held_socket is None:
+        try:
+            held_socket = _bind_port(args.host, resolved_port)
+        except OSError as err:
+            log.error("could not bind %s:%s: %s", args.host, resolved_port, err)
+            return 3  # uvicorn's STARTUP_FAILURE, as its own bind exits with
+    _cap_send_buffer(held_socket)
+    server.run(sockets=[held_socket])
     log.info("shutdown: server stopped")
     return 0
 

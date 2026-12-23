@@ -25,6 +25,7 @@ from pathlib import Path
 import re
 
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import AccountSwitchSpec, Dep, PlatformInstall, McpServerConfig, McpValue, McpWiring, SkillsWiring, VendorSpec, command_text
 from ..usage_common import HTTP_TIMEOUT, _epoch_to_iso, _num, _snapshot, _window, parse_retry_after
 from ..log_readers.base import (
@@ -736,6 +737,17 @@ SPEC = VendorSpec(
     # so affected panes restart and resume. The layout is read from the
     # installed CLI and exercised by the quota reader, but no A -> B -> A
     # round-trip on two real accounts is on record — "source" until then.
+    # kimi 0.39.0 (agent-core config/env-model.ts): KIMI_MODEL_NAME makes the
+    # KIMI_MODEL_* variables one in-memory provider and the default model,
+    # never written back to config.toml. The endpoint is Kimi Code's own.
+    api_key=ApiKeyDelivery(
+        method=API_KEY_ENV,
+        env_vars=("KIMI_MODEL_API_KEY",),
+        env_fixed=(
+            ("KIMI_MODEL_NAME", "kimi-for-coding"),
+            ("KIMI_MODEL_BASE_URL", "https://api.kimi.com/coding/v1"),
+        ),
+    ),
     account_switch=AccountSwitchSpec(
         auth_scope="kimi",
         method="restart",

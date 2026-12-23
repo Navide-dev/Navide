@@ -336,6 +336,11 @@
         "effort-malformed": "Mức nỗ lực phải là một từ duy nhất: không có dấu cách và không bắt đầu bằng “-”.",
         "effort-invalid": "“{agent}” chỉ chấp nhận các mức nỗ lực sau: {accepted}. Nhận được “{effort}”."
       }
+    },
+    "account": {
+      "label": "Tài khoản",
+      "follow": "Theo tài khoản hiện tại",
+      "key-option": "{name} · khóa API · tính phí theo mức dùng"
     }
   },
   "voice": {
@@ -423,6 +428,7 @@
     "hold-settling": "Đang chờ đích ổn định",
     "hold-composer": "Ô nhập vẫn còn lần đẩy trước",
     "hold-model-switch": "Pane đích đang đổi mô hình",
+    "hold-quota": "Pane đích đang ở menu hết hạn mức; tin nhắn sẽ được gửi khi menu đóng",
     "hold-pty-blocked": "Đã ghi — đang chờ đích đọc dữ liệu nhập",
     "hold-remote-ack": "Đã gửi — đang chờ cửa sổ đích báo lại",
     "hold-cancelling": "Đang rút lại — đang chờ cửa sổ đích trả lời",
@@ -435,6 +441,7 @@
     "loop-paused-title": "Đã tạm dừng vòng lặp tin nhắn",
     "loop-paused-body": "{a} và {b} cứ gửi cho nhau cùng một tin nhắn. Nội dung lặp lại giữa hai bên bị giữ {minutes} phút.",
     "reason-pane-closed": "Pane đích đã đóng trước khi gửi tới",
+    "reason-pane-exited": "CLI của pane đích đã thoát — hãy mở lại pane đó rồi gửi lại",
     "reason-dropped": "Bị loại khỏi nhật ký trước khi kịp gửi",
     "reason-inject-failed": "Không chèn được — CLI đích không bao giờ hiển thị lại tin nhắn",
     "reason-inject-timeout": "Hết thời gian gửi — backend của Navide không phản hồi kịp, kể cả sau khi thử lại",
@@ -543,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "Đã chọn: {label}",
       "unconfirmed": "Chưa xác nhận",
       "unsent": "Chưa gửi",
       "mark-tooltip": "Pane này chạy agent qua Agent Client Protocol (ACP): Navide tự vẽ cuộc trò chuyện thay vì màn hình riêng của CLI.",
@@ -551,7 +559,40 @@
       "exited": "Agent đã dừng (mã thoát {code}).",
       "placeholder": "Nhắn cho agent. Enter để gửi, Shift+Enter để xuống dòng.",
       "send": "Gửi",
-      "cancel": "Hủy lượt"
+      "cancel": "Hủy lượt",
+      "resumed": "Đã tiếp tục cuộc trò chuyện trước.",
+      "resume-unsupported": "Agent này không mở lại được cuộc trò chuyện trước, nên đã bắt đầu cuộc mới.",
+      "resume-failed": "Không mở lại được cuộc trò chuyện trước, nên đã bắt đầu cuộc mới.",
+      "reconnect": "Kết nối lại",
+      "guard-denied": "{why}. Đã chặn.",
+      "guard-ask": "{why}. Hãy kiểm tra trước khi quyết định.",
+      "guard-file": "{why} ({file})",
+      "guard-why": {
+        "secret": "Thao tác này sẽ đọc khóa hoặc mật khẩu",
+        "cloud": "Thao tác này sẽ xóa tài nguyên đám mây",
+        "system": "Thao tác này sẽ thay đổi hệ thống hoặc ổ đĩa",
+        "delete": "Thao tác này sẽ xóa tệp",
+        "discard": "Thao tác này sẽ bỏ các thay đổi chưa lưu",
+        "push": "Thao tác này sẽ đẩy mã (push)",
+        "publish": "Thao tác này sẽ phát hành một gói",
+        "run-download": "Thao tác này sẽ chạy chương trình tải từ internet",
+        "upload": "Thao tác này sẽ gửi tệp ra ngoài",
+        "settings": "Thao tác này sẽ thay đổi cài đặt công cụ hoặc tự động hóa",
+        "unclear": "Không rõ thao tác này sẽ làm gì",
+        "risky": "Thao tác này có rủi ro"
+      },
+      "plan": "Kế hoạch",
+      "mode": "Chế độ: {mode}",
+      "mode-changed": "Đã chuyển sang {mode}",
+      "file-changed": "Đã sửa",
+      "file-changing": "Đang sửa",
+      "file-failed": "Chưa sửa được",
+      "file-new": "tệp mới",
+      "diff-more": "Hiện thêm {count} dòng",
+      "status-pending": "Chưa bắt đầu",
+      "status-in-progress": "Đang làm",
+      "status-completed": "Xong",
+      "status-failed": "Thất bại"
     },
     "opened-by": "Được mở bởi {parent}",
     "git": {
@@ -613,6 +654,10 @@
       "backend-unavailable": "Backend không khả dụng — tạm dừng nhập liệu cho đến khi backend được khởi động lại.",
       "session-resumed": "Đã tiếp tục {count} session sau khi backend khởi động lại",
       "session-resume-failed": "Không tiếp tục được {count} session sau khi backend khởi động lại — hãy dùng Dựng lại để thử lại",
+      "spawn-retrying": "Đang khởi động lại (lần {attempt}/{max})…",
+      "spawn-failed-title": "CLI chưa khởi động",
+      "spawn-failed-body": "Máy tính đang quá tải, CLI vẫn chưa khởi động sau 3 lần thử.",
+      "spawn-restart": "Khởi động lại",
       "option-select-hint": "CLI này chiếm chuột — hãy giữ {key} trong lúc kéo để chọn văn bản",
       "continue": "↻ Tiếp tục",
       "continue-tooltip": "Session này đã được khôi phục và đang chờ ở dấu nhắc — gửi “continue” để làm tiếp công việc",
@@ -626,6 +671,8 @@
       "clipboard-send-failed": "Chỉ một phần nội dung dán tới được {pane} — phần còn lại bị mất trên đường đi",
       "clipboard-send-failed-all": "Nội dung dán không tới được {pane} — {chars} ký tự bị mất trên đường đi",
       "open-file-failed": "Không mở được {file} — trình soạn thảo không phản hồi",
+      "output-lost": "Một phần đầu ra của {panes} không được hiển thị — cửa sổ không theo kịp.",
+      "output-lost-more": "{count} pane khác",
       "unofficial-cli": "{cli} trong khung {pane} không phải phiên bản chính thức và có thể không hoạt động đúng.",
       "startup-not-found": "Không tìm thấy {cli}. Hãy kiểm tra xem đã cài đặt chưa.",
       "startup-busy": "Hệ thống đang bận nên bước kiểm tra khởi động {cli} bị quá thời gian. Hãy thử lại sau giây lát.",
@@ -657,6 +704,10 @@
       "close-idle-confirm-title": "Đóng pane này?",
       "close-idle-confirm-body": "Đóng sẽ kết thúc CLI này và bỏ lịch sử terminal của nó. Đóng chứ?",
       "minimize-tooltip": "Thu nhỏ vào thanh bên",
+      "more-menu": {
+        "label": "Thêm điều khiển của pane",
+        "mute": "Tắt thông báo"
+      },
       "muted-tooltip": "Thông báo của pane này đang tắt — nhấp để bật",
       "drag-to-tab-tooltip": "Kéo vào một tab phía trên để chuyển pane này sang tab khác",
       "commander-tooltip": "Quản lý chung — điều phối giữa các giai đoạn và quyết định khi nào mỗi giai đoạn hoàn tất (bằng cách gửi ---STAGE-DONE---)",
@@ -677,12 +728,6 @@
       "location-tab": "Tab: {name}",
       "location-workspace": "Dự án: {name}",
       "loop-tooltip": "Loop — gửi prompt loop đã cấu hình tới pane này",
-      "more-menu": {
-        "label": "Thêm điều khiển của pane",
-        "loop": "Bắt đầu loop",
-        "readback": "Đọc to",
-        "mute": "Đã tắt thông báo"
-      },
       "skill-cast-failed": "Không gửi được skill “{name}” tới pane này",
       "skill-cast-busy": "Loop đang gửi prompt tiếp theo — hãy dùng lại “{name}” sau giây lát",
       "loop-start-failed": "Không bắt đầu được loop với “{name}” trong pane này",
@@ -709,6 +754,11 @@
       "login-expired-badge": "⚠ Đăng nhập đã hết hạn",
       "switch-interrupted-badge": "⚠ Chuyển bị gián đoạn",
       "switch-interrupted-tooltip": "Việc chuyển sang {account} đã làm gián đoạn lượt đang chạy trong pane này; cuộc trò chuyện đã được tiếp tục, hãy kiểm tra xem có cần tiếp tục không. Nhấn để đóng.",
+      "account-copied-badge": "Đã sao chép sang {account}",
+      "account-copied-badge-other": "Đã sao chép sang tài khoản khác",
+      "account-copied-tooltip": "Cuộc trò chuyện này giờ tiếp tục trên tài khoản này. Nhấn để đóng.",
+      "account-mismatch-notify-title": "Một ô đang chờ xác nhận tài khoản",
+      "account-mismatch-notify-body": "Hãy chọn tùy chọn sao chép trong ô này để cuộc trò chuyện tiếp tục.",
       "exit-fault-badge": "⚠ Đã thoát (mã {code})",
       "exit-fault-tooltip": "CLI đã kết thúc với mã thoát {code}. Có thể nó đã gặp sự cố; mã này cũng được ghi vào sổ lỗi.",
       "stuck-badge": "⏳ Không hoạt động {minutes}+ phút",
@@ -750,8 +800,7 @@
         "unlimited": "Không giới hạn lượt",
         "is-default": "★ Skill mặc định",
         "send-once": "Gửi một lần"
-      },
-      "role-picker-tooltip": "Vai trò của pane này — chọn một vai trò để chèn prompt của nó vào CLI đang chạy"
+      }
     },
     "prep": {
       "starting": "đang khởi động CLI",
@@ -775,52 +824,56 @@
       "reload": "Tải lại cuộc trò chuyện từ nhật ký của CLI",
       "load-older": "Hiển thị các câu trả lời trước đó",
       "unavailable": {
-        "no-session": "Ô này chưa có phiên nào Navide đọc được, nên chỉ hiện các câu trả lời từ giờ trở đi. Terminal có toàn bộ lịch sử.",
-        "file-missing": "Không tìm thấy tệp nhật ký của phiên này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Terminal có toàn bộ lịch sử.",
-        "failed": "Không đọc được nhật ký của CLI này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Hãy thử ↻ hoặc chuyển về Terminal."
+        "no-session": "Ô này chưa có phiên nào Navide đọc được, nên chỉ hiện các câu trả lời từ giờ trở đi.",
+        "file-missing": "Không tìm thấy tệp nhật ký của phiên này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này.",
+        "failed": "Không đọc được nhật ký của CLI này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Hãy thử ↻."
       },
       "copy": "Sao chép",
       "copied": "Đã sao chép",
       "you": "Bạn",
-      "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)",
+      "open-path": "Bấm để mở",
+      "truncated": "… (quá dài — đang hiển thị 100.000 ký tự đầu tiên)",
       "full": {
         "truncated": "… (quá dài — đang hiển thị 100.000 ký tự đầu tiên)",
         "show": "Hiện toàn bộ câu trả lời",
         "loading": "Đang tải toàn bộ câu trả lời…",
-        "failed": "Không tải được toàn bộ câu trả lời. Hãy thử lại hoặc chuyển sang Terminal để xem.",
+        "failed": "Không tải được toàn bộ câu trả lời. Hãy thử lại.",
         "rendering": "Đang hiển thị toàn bộ câu trả lời… ({done}/{total})"
       },
       "interrupt": {
-        "running": "Đang chạy…",
-        "hint": "Esc để ngắt",
         "stop": "Dừng",
         "stop-title": "Ngắt agent — giống STOP ở thanh bên"
       },
       "input": {
-        "placeholder": "Nhập cho CLI: Enter để gửi, ⇧↩ để xuống dòng",
+        "placeholder": "Nhập cho CLI: Enter để gửi, Shift+Enter để xuống dòng",
+        "placeholder-files-commands": "Nhập cho CLI: {'@'} để chọn tệp, / để gọi lệnh, Enter để gửi, Shift+Enter để xuống dòng",
+        "placeholder-commands": "Nhập cho CLI: / để gọi lệnh, Enter để gửi, Shift+Enter để xuống dòng",
         "label": "Nhập cho CLI",
         "closed": "CLI của ô này đã thoát; không thể nhập."
       },
       "prompt": {
         "title": "Đang chờ bạn trả lời",
-        "hint": "Nhấn vào một lựa chọn, hoặc dùng ↑ ↓ và Enter như trong Terminal. Esc là chọn Không.",
+        "hint": "Nhấn vào một lựa chọn, hoặc chọn bằng ↑ ↓ và xác nhận bằng Enter; Esc là chọn Không.",
         "submit": "Gửi",
         "text-placeholder": "Nhập câu trả lời",
         "send-text": "Gửi",
         "yes": "Có",
         "no": "Không",
-        "raw": "Navide không đọc được lời nhắc này thành các lựa chọn, nên hiển thị nguyên văn như trên terminal. Phím bạn bấm vẫn được gửi tới CLI."
+        "picked": "Đã chọn: {label}",
+        "hint-menu": "Bấm vào một lựa chọn, hoặc dùng ↑ ↓ để chọn, Enter để xác nhận, Esc để hủy.",
+        "security-warning": "Cảnh báo bảo mật",
+        "more-options": "Thêm tùy chọn",
+        "show-full-command": "Xem toàn bộ lệnh",
+        "hide-full-command": "Thu gọn lệnh",
+        "destination-url": "Địa chỉ",
+        "destination-file": "Tệp",
+        "destination-service": "Dịch vụ"
       },
       "live": {
-        "title": "Màn hình trực tiếp",
-        "keys-hint": "Nhấp vào để dùng phím mũi tên và Enter như trong terminal",
-        "open": "Hiện màn hình trực tiếp",
-        "expand": "Hiện toàn bộ màn hình",
-        "collapse": "Thu gọn",
-        "dismiss": "Ẩn cho đến khi màn hình thay đổi"
+        "keys-hint": "Nhấp vào để dùng phím mũi tên và Enter như trong terminal"
       },
       "steps": {
-        "dropped": "Các bước trước của lượt này được lược bớt ở đây cho nhẹ. Terminal vẫn có đầy đủ.",
+        "dropped": "Các bước trước của lượt này được lược bớt ở đây cho nhẹ.",
         "show-earlier": "Hiện các bước trước ({count})",
         "tool": "Công cụ",
         "input": "Đầu vào",
@@ -831,10 +884,102 @@
         "no-output": "Không có đầu ra",
         "show-all": "Hiện tất cả",
         "show-less": "Thu gọn",
-        "cut": "…(cắt tại đây — Terminal có toàn văn)",
+        "cut": "…(cắt tại đây)",
         "running": "Đang chạy…",
-        "image": "Ảnh đính kèm"
+        "image": "Ảnh đính kèm",
+        "summary": {
+          "total": "{count} bước",
+          "read": "Đọc {count} tệp",
+          "changed": "Sửa {count} tệp",
+          "commands": "Chạy {count} lệnh"
+        },
+        "full-output": "Hiện toàn bộ đầu ra",
+        "full-output-loading": "Đang đọc toàn bộ đầu ra…",
+        "full-output-failed": "Không đọc được toàn bộ đầu ra; bấm để thử lại.",
+        "thinking": "Suy nghĩ",
+        "thinking-redacted": "Nhật ký chỉ lưu phần này ở dạng mã hóa nên không thể hiển thị.",
+        "take-over": "Tiếp quản",
+        "take-over-title": "Thao tác lệnh này ngay tại đây",
+        "give-back": "Trả lại",
+        "take-over-hint": "Phím được gửi thẳng tới CLI, như trong terminal. Bấm vào chỗ khác để trả lại.",
+        "key-esc": "Ngắt",
+        "key-ctrl-b": "Chuyển sang nền",
+        "shot-open": "Xem ở khung xem trước",
+        "shots-title": "Màn hình của lượt này",
+        "browser-card": "Trình duyệt",
+        "browser-working": "Đang chạy",
+        "browser-done": "Đã xong",
+        "browser-open": "Mở trình duyệt"
+      },
+      "your-prompt": {
+        "show-all": "Hiện toàn bộ",
+        "show-all-lines": "Hiện toàn bộ ({count} dòng)",
+        "show-less": "Thu gọn"
+      },
+      "relaunch": {
+        "note": "Lượt này bị gián đoạn khi Navide mở lại; cuộc trò chuyện đã được nối lại.",
+        "resumed-at": "Nối lại lúc {time}",
+        "continue": "Tiếp tục",
+        "continued": "Đã tiếp tục"
+      },
+      "progress": {
+        "screen-only": "CLI này không có nhật ký đọc được, nên đây là nội dung mới nhất trên màn hình."
+      },
+      "model": {
+        "default": "Mô hình mặc định",
+        "default-is": "Mặc định ({model})",
+        "switching": "Đang chuyển…",
+        "title": "Đổi mô hình",
+        "wait": "Đang bận: mô hình bạn chọn sẽ được đổi khi lượt này kết thúc",
+        "used": "Các mô hình đã dùng trong không gian làm việc này",
+        "available": "Các mô hình có thể dùng",
+        "none": "Chưa dùng mô hình nào",
+        "other": "Nhập tên mô hình khác rồi nhấn Enter",
+        "effort": "Mức suy luận",
+        "effort-default": "Giữ nguyên",
+        "effort-restart": "Đổi mức suy luận sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
+        "restart": "Đổi mô hình sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
+        "error": "Chưa đổi sang {model}",
+        "error-busy": "Pane đang bận; đổi sau lượt này",
+        "error-unsupported": "CLI này không dùng được {model}",
+        "queued-title": "Đổi sang {model} khi lượt này kết thúc; mở ra để hủy",
+        "queued-row": "sau lượt này",
+        "cancel-queued": "Hủy, giữ mô hình hiện tại",
+        "queue-switched": "{pane} đã đổi sang {model}",
+        "queue-failed": "{pane} chưa đổi sang {model}",
+        "queue-cleared-gone": "{pane} đã đóng hoặc được dựng lại; yêu cầu đổi sang {model} đang chờ đã bị hủy",
+        "queue-cleared-cli-changed": "{pane} đã đổi CLI; yêu cầu đổi sang {model} đang chờ đã bị hủy",
+        "queue-cleared-ended": "{pane} đã dừng; yêu cầu đổi sang {model} đang chờ đã bị hủy",
+        "queue-cancelled-chat": "Yêu cầu đổi {pane} sang {model} đang chờ đã bị hủy từ chat"
+      },
+      "process": {
+        "title": "Quá trình xử lý",
+        "working": "Đang xử lý",
+        "awaiting": "Đang chờ bạn",
+        "error": "Lỗi",
+        "stopped": "Đã dừng"
       }
+    },
+    "routing": {
+      "source-global": "Nguồn: cài đặt chung",
+      "source-project": "Nguồn: cài đặt của dự án này",
+      "source-command": "Nguồn: yêu cầu lần này",
+      "pick": "Lựa chọn thứ {rank} trong danh sách",
+      "reason": {
+        "no-cli": "Chưa cài đặt",
+        "no-quota": "Đã hết hạn mức",
+        "unknown-account": "Không tìm thấy tài khoản",
+        "account-of-another-cli": "Tài khoản thuộc CLI khác",
+        "agents-not-allowed": "Khóa API này không mở cho agent",
+        "signed-out": "Chưa đăng nhập",
+        "login-pending": "Chưa đăng nhập xong",
+        "other": "Hiện không dùng được"
+      },
+      "backup-toast": "“{pane}” ({category}) đã mở bằng {cli} dự phòng vì {skipped} hiện không dùng được"
+    },
+    "favorite": {
+      "add": "Thêm vào mục yêu thích",
+      "remove": "Bỏ khỏi mục yêu thích"
     }
   },
   "action": {
@@ -1328,6 +1473,10 @@
           "title": "Tiếp tục loop ngay sau khi chuyển tài khoản do hết hạn mức",
           "summary": "Pane đang chạy loop sẽ chuyển tài khoản và tiếp tục mà không chờ đặt lại"
         },
+        "general-quota-reset-resume": {
+          "title": "Tự tiếp tục khi có lại hạn mức",
+          "summary": "Tự động tiếp tục khi hạn mức được đặt lại"
+        },
         "general-account-follow-switch": {
           "title": "Chuyển theo các pane đã ghim khi đổi tài khoản Claude",
           "summary": "Đề nghị tiếp tục pane trong thư mục riêng của tài khoản khác sau khi chuyển hoặc khi hết hạn mức"
@@ -1401,9 +1550,20 @@
           "title": "Tài khoản cục bộ",
           "summary": "Tài khoản CLI, Git, bot chat, khóa plugin Navide và webhook trên máy này trong một danh sách: trạng thái và nơi lưu. Khóa không bao giờ lên đám mây."
         },
+        "web-credentials": {
+          "title": "Thông tin đăng nhập đã lưu",
+          "summary": "Thông tin đăng nhập đã lưu trong Navide Browser: xem trang nào đã lưu và xóa đi. Mật khẩu không bao giờ được hiển thị."
+        },
         "general-pipeline-limits": {
           "title": "Giới hạn pipeline",
           "summary": "Vòng lặp, thử lại, thời gian chờ và độ lồng pipeline con"
+        },
+        "task-routing": {
+          "summary": "Chọn theo thứ tự CLI, mô hình và tài khoản cho từng loại tác vụ."
+        },
+        "appearance-pane-text": {
+          "title": "Chữ trong khung",
+          "summary": "Cỡ chữ, phông và màu của chữ hội thoại, mã và terminal."
         }
       },
       "no-results": "Không có cài đặt phù hợp",
@@ -1507,6 +1667,8 @@
         "agents": "Pane của agent",
         "agentMessages": "Tin nhắn giữa các agent",
         "agentNotify": "Thông báo cho agent",
+        "agentConfirm": "Xác nhận thao tác",
+        "groupChat": "Trò chuyện nhóm",
         "gitAccounts": "Tài khoản Git",
         "share": "Chia sẻ lên Navide Cloud",
         "secrets": "Bí mật của plugin Navide"
@@ -1714,6 +1876,7 @@
         "endFailed": "Không thể kết thúc phiên: {error}"
       },
       "permissionDetails": "Quyền và cấp phép",
+      "permissionCounts": "{installed} đã cài · {granted} có quyền · {shellFull} có toàn quyền shell",
       "permissionDetailsWithActivity": "Quyền, cấp phép và hoạt động",
       "plansRiskNote": "Plugin Navide này có chương trình backend riêng, chạy với quyền người dùng của bạn và không có sandbox. Nó làm việc với tài liệu Plan trong dự án hiện tại, bắt đầu từ thư mục gốc của kho Git tìm thấy phía trên (kể cả các kho lồng bên trong): các thư mục plan và báo cáo trong .agent-team, .claude, .cursor và docs ở mọi cấp, .plans ở thư mục gốc và .history của chúng (chỉ đọc). Backend của nó đọc và ghi trực tiếp các tệp đó; thao tác xóa và đổi tên vẫn đi qua Navide.",
       "browserRiskNote": "Plugin Navide này có chương trình backend riêng, chạy với quyền người dùng của bạn và không có sandbox. Nó có thể mở và duyệt bất kỳ trang web nào. Thông tin đăng nhập trang web được lưu trên máy tính này. Agent có thể đọc mọi trang mà plugin Navide này mở và trạng thái đăng nhập của trang đó.",
@@ -1849,11 +2012,12 @@
           "secrets": "lưu khóa API của riêng nó đã mã hóa trên thiết bị của bạn",
           "agentNotify": "gửi thông báo tới các khung agent, khi bạn cho phép",
           "gitAccounts": "dùng tài khoản Git bạn đã lưu thông qua Navide, không bao giờ thấy token",
+          "groupChat": "tạo và điều phối các cuộc trò chuyện nhóm của riêng nó",
           "share": "đăng tài liệu kế hoạch lên tài khoản Navide Cloud của bạn và luôn hỏi bạn trước"
         },
         "intro": {
           "title": "Biến Navide thành của bạn, với các plugin Navide đã xác minh.",
-          "signed": "Gói được Registry ký",
+          "signed": "Mọi phiên bản đều được ký",
           "permissions": "Hiển thị quyền trước khi cài",
           "inApp": "Mọi lần cài đặt đều được xác nhận trong Navide"
         },
@@ -2013,12 +2177,13 @@
         "cancel": "Hủy",
         "capability": {
           "fs": "Đọc và ghi tệp trong workspace của bạn.",
-          "aiCli": "Khởi chạy các CLI agent AI đã thiết lập trong Navide, gửi dữ liệu nhập và đọc mọi thứ chúng xuất ra; cũng có thể giữ AI CLI chạy nền sau khi đóng cửa sổ của nó. Cũng có thể giao một việc cho khung agent trong cửa sổ chính; Navide luôn hỏi bạn trước mỗi lần.",
+          "aiCli": "Khởi chạy các CLI agent AI đã thiết lập trong Navide, gửi dữ liệu nhập và đọc mọi thứ chúng xuất ra; cũng có thể giữ AI CLI chạy nền sau khi đóng cửa sổ của nó. Cũng có thể giao một việc cho khung agent trong cửa sổ chính; Navide luôn hỏi bạn trước mỗi lần. Cũng có thể mở, đóng khung AI và giao việc cho chúng; Navide hỏi bạn trước khi mở, và chỉ đóng được các khung do chính nó mở.",
           "web": "Có thể mở và duyệt bất kỳ trang web nào; thông tin đăng nhập trang web được giữ trên máy tính này; agent dùng thông tin đăng nhập của bạn trong plugin Navide này (chúng có thể thay bạn gửi yêu cầu trên các trang web) và có thể đọc mọi trang nó mở cùng trạng thái đăng nhập; sau khi bạn tiếp quản, các script agent đang chạy trong trang chỉ dừng khi bạn tải lại trang; khi bạn giao một trang cho agent, chính plugin Navide này cũng có thể chạy script trong trang đó và đọc nội dung cùng trạng thái đăng nhập; nó có thể mở nhiều trang web cùng lúc và mỗi trang đều dùng bộ nhớ.",
           "agents": "Xem các pane agent của bạn, pane nào đã mở pane nào và khi nào chúng nhắn tin cho nhau, nhưng không xem được nội dung tin nhắn.",
           "agentMessages": "Đọc toàn văn tin nhắn giữa các agent của bạn; nội dung có thể chứa mã, nội dung tệp hoặc bí mật.",
           "agentNotify": "Gửi thông báo tới các khung agent khi bạn cho phép; thông báo đến dưới dạng dữ liệu, không phải chỉ dẫn.",
           "gitAccounts": "Dùng tài khoản Git bạn đã lưu thông qua Navide sau khi bạn cho phép từng tài khoản; chỉ thấy tên, máy chủ, tên người dùng và bốn ký tự cuối, không bao giờ thấy token.",
+          "groupChat": "Tạo cuộc trò chuyện nhóm và điều phối chúng: đọc mọi điều được nói trong các cuộc trò chuyện đó, chọn ai nói tiếp theo, và gửi ghi chú, lời nhắc cho các AI trong đó. Chỉ những cuộc trò chuyện do nó tạo.",
           "share": "Đăng tài liệu kế hoạch của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng.",
           "secrets": "Lưu khóa API và token của chính nó ở dạng mã hóa trên máy tính này; Navide không bao giờ tải lên hay hiển thị chúng.",
           "shell": "Chạy lệnh trên máy tính của bạn.",
@@ -2298,8 +2463,9 @@
       "language-beta-hint": "Dịch bằng máy. Đang chờ người bản ngữ duyệt.",
       "language-hint": "Ngôn ngữ là tùy chọn cấp người dùng, áp dụng cho mọi workspace.",
       "language-display": "Ngôn ngữ hiển thị",
+      "language-system": "Theo hệ thống",
       "ui-scale": "Tỷ lệ giao diện",
-      "ui-scale-hint": "Thu phóng toàn bộ giao diện — chữ, biểu tượng và khoảng cách — trong mọi cửa sổ. Tách biệt với cỡ chữ của terminal và trình soạn thảo, vốn có phím tắt ⌘= / ⌘- riêng.",
+      "ui-scale-hint": "Thu phóng toàn bộ giao diện — chữ, biểu tượng và khoảng cách — trong mọi cửa sổ. Tách biệt với cỡ chữ của khung và trình soạn thảo: {keys} chỉnh chữ hội thoại ở chế độ định dạng, còn trong terminal và trình soạn thảo thì chỉnh cỡ chữ riêng của từng nơi.",
       "restore-windows": "Khôi phục cửa sổ",
       "restore-windows-hint": "Mở lại các cửa sổ workspace bạn đang mở khi thoát lần trước.",
       "restore-windows-label": "Mở lại cửa sổ ở lần khởi chạy tới",
@@ -2318,6 +2484,11 @@
       "resume-behavior-always": "Luôn tiếp tục",
       "resume-behavior-never": "Luôn bắt đầu mới",
       "resume-behavior-ask": "Hỏi mỗi lần",
+      "resume-menu-auto": "Khi khung được đánh thức tự động",
+      "resume-menu-auto-hint": "Làm gì khi một khung được đánh thức bởi tin nhắn, lịch hẹn hoặc cuộc trò chuyện hỏi nên tiếp tục từ bản tóm tắt hay toàn bộ phiên. Khung bạn tự mở luôn được hỏi.",
+      "resume-menu-auto-ask": "Luôn hỏi tôi",
+      "resume-menu-auto-summary": "Tiếp tục từ bản tóm tắt",
+      "resume-menu-auto-full": "Tiếp tục toàn bộ phiên",
       "restore-scope": "Phạm vi tiếp tục",
       "restore-scope-hint": "Những CLI được mở lại khi Navide luôn tiếp tục. Chọn một CLI, trang Grid hiện tại, tab đang mở, mọi CLI, hoặc Tự động (các CLI đang chạy lúc đóng lần trước).",
       "restore-scope-single": "Một CLI",
@@ -2334,6 +2505,33 @@
         "dark-forest": "Rừng",
         "light": "Sáng",
         "high-contrast": "Tương phản cao"
+      },
+      "pane-text-hint": "Ở chế độ định dạng, {keys} đổi cỡ chữ hội thoại; ở thẻ Terminal, đổi cỡ chữ mã và terminal. {reset} trả về mặc định.",
+      "pane-text-chat": "Chữ hội thoại",
+      "pane-text-chat-hint": "Hội thoại và màn hình trực tiếp ở chế độ định dạng.",
+      "pane-text-code": "Mã và terminal",
+      "pane-text-code-hint": "Thẻ Terminal và mã trong hội thoại.",
+      "pane-text-size": "Cỡ chữ",
+      "pane-text-smaller": "Nhỏ hơn",
+      "pane-text-larger": "Lớn hơn",
+      "pane-text-font": "Phông chữ",
+      "pane-text-font-default": "Mặc định hệ thống",
+      "pane-text-font-other": "Phông khác…",
+      "pane-text-font-placeholder": "Nhập tên phông chữ",
+      "pane-text-color": "Màu chữ",
+      "pane-text-code-color-hint": "Màu riêng của CLI vẫn giữ nguyên.",
+      "pane-text-background": "Màu nền",
+      "pane-text-follow-theme": "Theo chủ đề",
+      "pane-text-chat-sample": "Được, mình kiểm tra cả trang giỏ hàng.",
+      "pane-text-label": {
+        "chat-size": "Cỡ chữ hội thoại",
+        "chat-font": "Phông chữ hội thoại",
+        "chat-color": "Màu chữ hội thoại",
+        "chat-background": "Màu nền hội thoại",
+        "code-size": "Cỡ chữ mã và terminal",
+        "code-font": "Phông chữ mã và terminal",
+        "code-color": "Màu chữ mã và terminal",
+        "code-background": "Màu nền mã và terminal"
       }
     },
     "roles": {
@@ -2413,8 +2611,10 @@
       "appLock": "App Lock",
       "keybindings": "Phím tắt",
       "updates": "Cập nhật",
+      "privacy": "Quyền riêng tư và mạng",
       "help": "Trợ giúp",
-      "localAccounts": "Tài khoản cục bộ"
+      "localAccounts": "Tài khoản cục bộ",
+      "webCredentials": "Thông tin đăng nhập đã lưu"
     },
     "help": {
       "settingsSystem": {
@@ -2565,6 +2765,10 @@
               "what": "Agent chạy lâu dài như Hermes Agent và OpenClaw, theo danh tính: kênh, lịch, vị trí bộ nhớ, cờ khởi chạy",
               "more": "Cũng mở được từ “Cài đặt agent…” của pane agent"
             },
+            "taskRouting": {
+              "what": "CLI, mô hình và tài khoản cho từng loại tác vụ theo thứ tự, áp dụng cho tất cả dự án hoặc chỉ dự án này",
+              "more": "Một bước pipeline cũng có thể chọn một danh mục trong cài đặt của nó."
+            },
             "mcp": {
               "what": "Thêm, bật và kiểm tra máy chủ MCP",
               "more": "chủ đề “{mcp}”"
@@ -2597,6 +2801,10 @@
               "what": "Các công tắc cho ba giai đoạn kiểm tra / tải về / cài đặt",
               "more": "mục 4 của trang này"
             },
+            "privacy": {
+              "what": "Thống kê sử dụng ẩn danh, báo cáo sự cố và công tắc cho từng kết nối của ứng dụng",
+              "more": "phần mô tả dưới mỗi công tắc"
+            },
             "help": {
               "what": "Tài liệu tham khảo chỉ đọc: các tab chủ đề ở phía trên dùng để chuyển giữa các trang hướng dẫn",
               "more": "chính tab bạn đang đọc"
@@ -2604,6 +2812,10 @@
             "localAccounts": {
               "what": "Danh sách thông tin xác thực máy này giữ: tài khoản CLI, Git, bot chat, secrets plugin Navide, khóa webhook. Chỉ tên, trạng thái và nơi lưu",
               "more": "nút của mỗi nhóm mở trang quản lý nhóm đó"
+            },
+            "webCredentials": {
+              "what": "Thông tin đăng nhập Navide Browser đã lưu cho các trang web: trang, tên người dùng đã che và ngày. Mật khẩu không bao giờ được hiển thị",
+              "more": "Khi xóa, xác nhận ở đây rồi xác nhận trên máy tính này (Touch ID, Windows Hello hoặc hộp thoại hệ thống)"
             }
           },
           "note": "Tab Trợ giúp không chứa cài đặt nào: đó là một dãy <strong>tab chủ đề</strong>, mỗi chủ đề một trang, và trang bạn đang đọc là “Cài đặt và hệ thống”. <strong>Từng tab cài đặt không có phần trợ giúp riêng</strong> — tất cả đều nằm ở đây. Khi ô tìm kiếm cài đặt khớp với một mục trợ giúp, nó sẽ chuyển sang tab Trợ giúp <strong>và nhảy tới chủ đề tương ứng</strong>; theo chiều ngược lại, cả cửa sổ chính lẫn menu hệ thống đều không có lối vào trực tiếp, nên cài đặt là đường duy nhất để vào. Việc chuyển toàn bộ cài đặt sang máy khác nằm ở <strong>Chung ▸ Quản lý cài đặt</strong> (mục 2), không phải ở cuối cửa sổ."
@@ -2855,7 +3067,7 @@
             }
           },
           "p3": "<em>Cài bản cập nhật khi bạn thoát</em> được cố ý tắt theo mặc định: <strong>cài đặt luôn khởi động lại ứng dụng</strong>, nên để tắt nghĩa là “lần nào tôi cũng tự quyết”. Trang hiển thị phiên bản hiện tại, <em>Kiểm tra cập nhật</em> và thanh tiến trình ba giai đoạn Kiểm tra → Tải về → Cài đặt. Danh sách kênh cập nhật hiện chỉ có Stable, còn Beta được đánh dấu “chưa có”.",
-          "p4": "Huy hiệu cập nhật trên thanh trạng thái thể hiện các trạng thái sau: <code>v{'{'}version{'}'} đã sẵn sàng</code>, phần trăm tải về, <code>Không cập nhật được</code> và <code>Không kiểm tra được bản cập nhật</code>. <strong>Trung tâm thông báo cũng có sẵn <em>Tải về</em> và <em>Khởi động lại để cài</em></strong> (xem mục 6 của chủ đề “Workspace và pane”).",
+          "p4": "Huy hiệu cập nhật trên thanh trạng thái thể hiện các trạng thái sau: <code>v{'{'}version{'}'} đã sẵn sàng</code>, <code>Không cập nhật được</code> và <code>Không kiểm tra được bản cập nhật</code>. Phần trăm tải về hiển thị ở vùng Tiến độ bên trái biểu tượng chuông; mở ra và bấm <em>Xem</em> để quay lại đây. <strong>Trung tâm thông báo cũng có sẵn <em>Tải về</em> và <em>Khởi động lại để cài</em></strong> (xem mục 6 của chủ đề “Workspace và pane”).",
           "h3": "Analyzer",
           "p5": "Thứ bạn cấu hình ở đây là một <strong>model cục bộ nhỏ</strong> mà Navide dùng để hiểu ý định cho pipeline; nó không liên quan gì đến các CLI agent bạn dùng trong pane. Gồm ba phần:",
           "analyzer": {
@@ -3237,7 +3449,7 @@
           "title": "Bảo mật: Navide Guard và bảo vệ lệnh terminal",
           "p1": "Cài đặt ▸ {nav} quản lý hai lớp chặn. Cả hai đều là <strong>mã cố định, không bao giờ là AI</strong>.",
           "h1": "Navide Guard",
-          "p2": "Guard xếp mỗi thao tác rủi ro của CLI vào mức {critical}, {high} hoặc bình thường, rồi xử lý theo <strong>nguồn gốc của yêu cầu</strong>: chính bạn tại máy tính này, một ứng dụng trò chuyện, một pane hay thiết bị khác, hoặc một pane đã nhận nội dung từ bên ngoài. Bảng quyết định ở trên cùng là cố định; các yêu cầu được chấp thuận từ cuộc trò chuyện sẽ bị từ chối từ mức {high} trở lên.",
+          "p2": "Guard xếp mỗi thao tác rủi ro của CLI vào mức {critical}, {high} hoặc bình thường, rồi xử lý theo <strong>nguồn gốc của yêu cầu</strong>: chính bạn tại máy tính này, một ứng dụng trò chuyện, một pane hay thiết bị khác, hoặc một pane đã nhận nội dung từ bên ngoài. Bảng quyết định ở trên cùng là cố định và chỉ áp dụng khi Guard bật: yêu cầu được chấp thuận trong trò chuyện riêng có thể được cho phép ở mọi mức (trừ khi bị quy tắc chặn do bạn tự đặt chặn lại), còn yêu cầu được chấp thuận trong nhóm trò chuyện sẽ bị từ chối từ mức {high} trở lên. Khi Guard tắt, có thể cho phép từ bất kỳ đâu.",
           "items": {
             "builtin": "<strong>{builtin}</strong>: mỗi quy tắc có thể đặt là {critical}, {high} hoặc “{off}”. Nâng mức có hiệu lực ngay; hạ mức hoặc tắt cần xác nhận, và mười quy tắc sàn (đọc, gửi hoặc tải lên qua pipe thông tin xác thực, chuỗi khóa, tải về rồi chạy, xóa thư mục gốc hoặc thư mục chính, định dạng ổ đĩa, ghi thẳng vào đĩa, ghi vào kho plugin Navide) không thể hạ dưới {high}.",
             "branches": "<strong>{branches}</strong>: force-push hoặc xóa các nhánh này là {critical}; bước kiểm tra force-push của bảo vệ lệnh terminal dùng cùng danh sách này. Gỡ một nhánh khỏi danh sách cần xác nhận.",
@@ -4749,7 +4961,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong> (chọn sẵn khi gắn mới): chỉ trả lời tin nhắn gửi từ cuộc chat; không gửi bất cứ gì bạn gõ trên máy tính.",
             "minimal": "<strong>{minimal}</strong>: thêm kết quả của mỗi lượt và các yêu cầu xác nhận.",
-            "standard": "<strong>{standard}</strong>: thêm cả thông báo về lệnh cục bộ, tiến độ và tóm tắt của sub-agent.",
+            "standard": "<strong>{standard}</strong>: thêm cả thông báo về lệnh cục bộ, tiến độ và toàn bộ kết quả của khung con.",
             "full": "<strong>{full}</strong>: gửi tất cả."
           },
           "p3": "Pane từng được gắn với cùng cuộc chat sẽ dùng lại mức trước đó. Việc che chỉ ẩn thông tin xác thực của chính bot này; mọi thứ khác được gửi nguyên văn, và hộp thoại có nói rõ điều đó. Sau khi gắn, phần đầu pane hiện một nhãn ghi mức, menu của nhãn này đổi mức và liệt kê các pane con. Các pane con nó mở sẽ tự có chủ đề riêng trong cùng cuộc chat, và khi chuyển pane sang cuộc chat khác, các chủ đề con cũng đi theo.",
@@ -4757,8 +4969,8 @@
           "answer": {
             "bare": "Các yêu cầu cấp quyền và câu hỏi được đăng lên cuộc chat từng cái một. Khi chỉ có một cái đang mở, chỉ cần gõ <code>1</code>–<code>9</code>, <code>yes</code> hoặc <code>no</code> là trả lời; khi có nhiều cái, thêm id sau câu trả lời (ví dụ <code>yes &lt;id&gt;</code>). Mọi văn bản khác sẽ nhận gợi ý ngay thay vì nằm chờ trong hàng đợi.",
             "which": "Chỉ Claude Code, Codex, Aider và Grok Build mới trả lời được từ cuộc chat; với CLI khác, câu hỏi chọn nhiều và câu hỏi văn bản tự do, bạn sẽ được nhờ trả lời trên máy tính, thay vì hiện những nút không làm gì cả.",
-            "never": "Các lựa chọn lâu dài như “không hỏi lại”, “luôn cho phép” hay “cho phép trong session này” <strong>không bao giờ được nhấn từ cuộc chat</strong>.",
-            "guard": "Yêu cầu được duyệt từ cuộc chat vẫn đi qua Navide Guard: mọi thứ bị xếp mức nghiêm trọng hoặc cao đều bị từ chối, cả những gì Guard không đánh giá được cũng vậy; cuộc chat sẽ được báo rằng hành động cần xác nhận trên máy tính."
+            "never": "Các lựa chọn lâu dài như “không hỏi lại”, “luôn cho phép” hay “cho phép trong session này” chỉ được đưa ra trong trò chuyện riêng với bạn, và chỉ khi lời nhắc của chính CLI có các lựa chọn đó; mỗi nút đều ghi rõ nó cho phép điều gì. Nhóm trò chuyện <strong>không bao giờ nhấn chúng</strong>.",
+            "guard": "Yêu cầu được duyệt từ cuộc chat vẫn đi qua Navide Guard. Trong trò chuyện riêng, mọi mức đều có thể được cho phép; chỉ các quy tắc chặn do bạn tự đặt vẫn chặn như thường. Thẻ sẽ cho biết trước mức rủi ro, phần đầu lệnh có bị cắt không và pane đã đọc nội dung bên ngoài hay chưa. Trong nhóm trò chuyện, mọi thứ bị xếp mức nghiêm trọng hoặc cao, hoặc Guard không đánh giá được, đều phải xác nhận trên máy tính. Những điều trên chỉ áp dụng khi Guard bật; khi Guard tắt, có thể cho phép từ bất kỳ đâu."
           },
           "h4": "Bộ theo dõi trên thanh tiêu đề",
           "p4": "Nút “{monitor}” trên thanh tiêu đề có một chấm trạng thái: đỏ khi có bot bị chặn, vàng khi có bot đang kết nối lại, xanh khi mọi thứ ổn, và không có chấm khi không bot nào được bật. Nó mở danh sách mọi pane đang gắn với cuộc chat, từ đó bạn có thể chuyển tới pane hoặc ngắt kết nối; các chủ đề con tự động được nhóm dưới liên kết cha của chúng.",
@@ -4960,7 +5172,7 @@
           "slots": {
             "main": "<code>main</code> luôn là khu vực CLI — không thể di chuyển hay thu gọn.",
             "left": "<code>left</code> có thể chứa: Agents, Pipeline, Explorer, Git, Plans.",
-            "right": "<code>right</code> có thể chứa: Lịch sử, Thời gian, Token, Lịch, Tin nhắn, Xem trước.",
+            "right": "<code>right</code> có thể chứa: Lịch sử, Thời gian, Token, Sơ đồ, Lịch, Tin nhắn, Xem trước.",
             "updown": "<code>up</code> và <code>down</code> có thể chứa Lịch sử, Lịch và Tin nhắn."
           },
           "p5": "Mỗi vị trí có dải tab riêng và một mũi tên thu gọn; khi thu gọn, nó thành một dải rộng 36 px (nhấp vào một biểu tượng trên dải sẽ mở rộng lại). Có thể kéo ranh giới giữa các vị trí để đổi kích thước.",
@@ -5064,12 +5276,12 @@
             "git": "Tên nhánh Git, có dấu <code>*</code> khi có thay đổi chưa commit, kèm theo số commit chậm hơn và nhanh hơn remote, dạng <code>N↓ N↑</code> (mỗi số chỉ hiện khi khác 0).",
             "backend": "<strong>Nhãn backend</strong> — đèn trạng thái cùng địa chỉ; nhấp được.",
             "resource": "<strong>Nhãn tài nguyên</strong> — CPU và bộ nhớ, chỉ hiện khi có pane đang chạy; nhấp được.",
-            "update": "<strong>Huy hiệu cập nhật</strong> — có phiên bản mới / phần trăm tải xuống / đã tải và chờ khởi động lại / kiểm tra thất bại; nhấp được."
+            "update": "<strong>Huy hiệu cập nhật</strong> — có phiên bản mới / đã tải và chờ khởi động lại / kiểm tra thất bại; nhấp được. Khi đang tải, tiến độ hiển thị ở vùng Tiến độ bên trái biểu tượng chuông ở nửa phải."
           },
           "h2": "Nửa phải: những gì đang diễn ra",
           "right": {
-            "pipeline": "Tiến độ pipeline, ví dụ <code>Giai đoạn 2 / 5</code>.",
-            "tidying": "<code>↻ đang sắp xếp lịch sử token… N tệp</code> — đang dọn dẹp ngầm.",
+            "pipeline": "Tiến độ pipeline, ví dụ <code>Giai đoạn 2 / 5</code>, hiển thị ở vùng Tiến độ bên trái biểu tượng chuông; khi đang chờ bạn duyệt sẽ ghi rõ là bước duyệt nào.",
+            "tidying": "<code>đang sắp xếp lịch sử token… N tệp</code> — đang dọn dẹp ngầm, hiển thị ở vùng Tiến độ bên trái biểu tượng chuông.",
             "leftover": "<code>⚠ còn sót N</code> — còn sót tiến trình terminal mồ côi; nhấp để dọn chúng.",
             "disconnected": "<code>⚡ N cuộc trò chuyện có thể đã mất kết nối — nhấp để khôi phục</code> — nhấp để mở bộ chọn kết nối lại, hoặc nhấn <code>✕</code> để bỏ qua.",
             "announcements": "<strong>Huy hiệu thông báo 📢</strong> kèm số phiên bản và số mục chưa đọc.",
@@ -5218,7 +5430,14 @@
             "plan_add_todo": "Thêm việc cần làm vào Plan có sẵn",
             "plan_set_block": "Thêm hoặc thay một hình (biểu đồ, lưu đồ, dòng thời gian…) theo id",
             "plan_remove_block": "Xóa một hình theo id",
-            "plan_check_blocks": "Kiểm tra dữ liệu hình mà không ghi"
+            "plan_check_blocks": "Kiểm tra dữ liệu hình mà không ghi",
+            "plan_delete": "Xóa một Plan",
+            "plan_set_archived": "Lưu trữ hoặc bỏ lưu trữ một Plan",
+            "plan_rename": "Đổi tên một Plan",
+            "plan_edit_note": "Sửa một ghi chú đánh giá",
+            "plan_delete_note": "Xóa một ghi chú đánh giá (của bất kỳ ai)",
+            "plan_edit_todo": "Sửa nội dung một việc cần làm",
+            "plan_delete_todo": "Xóa một việc cần làm"
           },
           "note1": "Plan là HTML mà agent viết bằng các công cụ này; bạn đọc và duyệt chúng trong chế độ xem Plans của Navide. Agent chỉ bắt đầu viết code khi giai đoạn đã chuyển sang “Đã duyệt”.",
           "h2": "Workspace, điều phối pipeline và cài đặt",
@@ -5271,7 +5490,7 @@
             "cli_get_status": "Kiểm tra pane khác có đang bận không và lần hoạt động gần nhất, cùng hai điều khác: danh tính <strong>lúc nó được khởi chạy</strong> (CLI nào, model nào, mức nỗ lực nào, đăng nhập đã hết hạn chưa hay đã chạm giới hạn sử dụng chưa), và ảnh chụp hạn mức của CLI đó. Hạn mức là <strong>giá trị đọc từ bộ nhớ đệm, không bao giờ được làm mới</strong> — thời điểm lấy và cờ cũ trả về cho biết chính xác nó cũ đến đâu, còn muốn có số mới thì cần công cụ hạn mức. Danh tính mô tả lúc khởi chạy: model được đổi bằng cách gõ trong CLI sẽ không thấy ở đây",
             "cli_wait_idle": "Chờ đến khi pane khác rảnh hoặc hết thời gian chờ (tối đa 120 giây); khi hết giờ sẽ cho biết nó đang kẹt ở yêu cầu cấp quyền, vẫn đang làm, hay không liên lạc được",
             "cli_interrupt": "Gửi phím ngắt của CLI đó tới một pane cục bộ; việc này không giống dừng hẳn — có thể nó chỉ xóa ô nhập, nên hãy tự kiểm tra kết quả",
-            "cli_answer_prompt": "Trả lời yêu cầu cấp quyền hoặc menu lựa chọn của một pane cục bộ bằng cách nhấn một lựa chọn; từ chối quyền vĩnh viễn, phê duyệt bị Guard gắn cờ và yêu cầu đã thay đổi, đồng thời ghi câu trả lời vào nhật ký kiểm tra Guard của pane",
+            "cli_answer_prompt": "Trả lời yêu cầu cấp quyền hoặc menu lựa chọn của một pane cục bộ bằng cách nhấn một lựa chọn, cũng có thể đánh dấu các ô trong menu chọn nhiều hoặc điền chữ vào dòng nhập tự do (chọn nhiều: Claude Code; nhập tự do: Claude Code và Antigravity); từ chối quyền vĩnh viễn, phê duyệt bị Guard gắn cờ và yêu cầu đã thay đổi, đồng thời ghi câu trả lời của AI vào nhật ký kiểm tra Guard của pane",
             "cli_close_agent": "Đóng một pane khác, phần đối ứng của cli_open_agent; việc này dừng mọi thứ nó đang làm và không thể hoàn tác, nên hãy dùng cli_get_status kiểm tra trước rằng nó không bận",
             "cli_reclaim_agent": "Thu hồi một pane đã xong việc: tiến trình CLI của nó kết thúc và pane ở lại dưới dạng thẻ nhấp để tiếp tục, tức “thu hồi ngay” trên thanh trạng thái. Pane đang bận, đang được chọn hoặc chưa thể tiếp tục sẽ bị từ chối kèm lý do; cửa sổ cũ hơn v0.2.16 sẽ trả lời reclaim-unsupported",
             "cli_message_log": "Lịch sử tin nhắn tôi đã gửi và nhận; khi đã chuyển, tin nhắn biến khỏi inbox_summary và pending_incoming, và đây là nơi duy nhất còn tìm thấy nó",
@@ -5790,8 +6009,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Đang bổ sung dữ liệu sử dụng token cũ ở chế độ nền</code>, hiển thị là <code>↻ đang sắp xếp lịch sử token… N tệp</code>",
-              "where": "Nửa phải thanh trạng thái",
+              "name": "<code>Đang bổ sung dữ liệu sử dụng token cũ ở chế độ nền</code>, hiển thị là <code>đang sắp xếp lịch sử token… N tệp</code>",
+              "where": "Vùng Tiến độ bên trái biểu tượng chuông, nửa phải thanh trạng thái",
               "what": "Chỉ hiển thị: lịch sử sử dụng đang được bổ sung ngầm. Không cần làm gì."
             },
             "leftover": {
@@ -6384,7 +6603,7 @@
               },
               "rail": {
                 "label": "Chương 7 · Dải bên phải và Tin nhắn",
-                "text": "Bảng bên phải thu gọn thành dải: Lịch sử, Token, Lịch, Tin nhắn, Xem trước."
+                "text": "Bảng bên phải thu gọn thành dải: Lịch sử, Token, Sơ đồ, Lịch, Tin nhắn, Xem trước."
               }
             }
           },
@@ -7075,10 +7294,10 @@
         "title": "Tổ chức có thể ghép đôi",
         "intro": "Tổ chức {org} của bạn đã liên kết với các tổ chức dưới đây. Chỉ liệt kê các máy mà thành viên của họ tự chọn chia sẻ. Ghép đôi vẫn dùng phép so sánh sáu chữ số và chỉ hoàn tất khi cả hai bên đều bấm “Khớp”.",
         "intro-generic": "Tổ chức của bạn đã liên kết với các tổ chức dưới đây. Chỉ liệt kê các máy mà thành viên của họ tự chọn chia sẻ. Ghép đôi vẫn dùng phép so sánh sáu chữ số và chỉ hoàn tất khi cả hai bên đều bấm “Khớp”.",
-        "manage": "Quản lý trên teams.navide.dev",
+        "manage": "Quản lý trên {site}",
         "manage-failed": "Không mở được trang tổ chức: {reason}",
         "not-joined": "Bạn chưa tham gia tổ chức nào. Sau khi tham gia hoặc tạo tổ chức, các máy do tổ chức liên kết chia sẻ sẽ hiện ở đây.",
-        "not-exposed": "Bạn chưa tham gia tổ chức nào, hoặc máy này chưa được chia sẻ với tổ chức. Bạn có thể xem và thiết lập trên teams.navide.dev.",
+        "not-exposed": "Bạn chưa tham gia tổ chức nào, hoặc máy này chưa được chia sẻ với tổ chức. Bạn có thể xem và thiết lập trên {site}.",
         "machines": "{count} máy được chia sẻ",
         "linked": "Đã liên kết",
         "owner": "Chủ sở hữu {name}",
@@ -7091,8 +7310,8 @@
         "reason-org-deleted": "Tổ chức đã bị xóa",
         "reason-lapsed": "Liên kết tổ chức đã hết hạn",
         "revoked-on": "{when} {reason}",
-        "revoked-body": "Ghép đôi với mọi máy của tổ chức này đã trở về “chưa phê duyệt” và tin nhắn họ gửi sẽ không còn được chuyển tới. Lịch sử vẫn giữ bên dưới. Để khôi phục, hãy liên kết lại các tổ chức trên teams.navide.dev rồi ghép đôi lại bằng sáu chữ số.",
-        "repair-hint": "Liên kết lại các tổ chức trên teams.navide.dev rồi ghép đôi sáu chữ số lần nữa",
+        "revoked-body": "Ghép đôi với mọi máy của tổ chức này đã trở về “chưa phê duyệt” và tin nhắn họ gửi sẽ không còn được chuyển tới. Lịch sử vẫn giữ bên dưới. Để khôi phục, hãy liên kết lại các tổ chức trên {site} rồi ghép đôi lại bằng sáu chữ số.",
+        "repair-hint": "Liên kết lại các tổ chức trên {site} rồi ghép đôi sáu chữ số lần nữa",
         "pair": "Ghép đôi",
         "unpair": "Hủy ghép đôi",
         "offline-title": "Ghép đôi cần cả hai máy đều trực tuyến",
@@ -7121,7 +7340,7 @@
         "manage-opening": "Đang mở…",
         "manage-hint-signin": "hãy kiểm tra máy này đã đăng nhập Navide Cloud rồi thử lại.",
         "manage-hint-unreachable": "hiện không kết nối được trang tổ chức; hãy thử lại sau ít phút.",
-        "reshare-hint": "Khi chủ máy chia sẻ lại máy này trên teams.navide.dev, hãy ghép đôi lại bằng sáu chữ số",
+        "reshare-hint": "Khi chủ máy chia sẻ lại máy này trên {site}, hãy ghép đôi lại bằng sáu chữ số",
         "rejoin-hint": "Khi chủ máy quay lại tổ chức và chia sẻ máy này, hãy ghép đôi lại bằng sáu chữ số"
       },
       "account": {
@@ -7165,7 +7384,7 @@
       "approval-changed": "nội dung chạy đã thay đổi",
       "approval-downloading": "đã phê duyệt — đang tải tệp",
       "approval-cwd": "chạy trong: {path}",
-      "approval-undisplayable": "Không hiển thị đầy đủ được bản ghi này ở đây, nên không phê duyệt được. Hãy từ chối nó.",
+      "approval-undisplayable": "Không thể hiển thị đầy đủ mục này; khi phê duyệt, toàn bộ nội dung sẽ được áp dụng.",
       "approval-cut": "… bản xem trước dừng ở đây; tệp còn tiếp",
       "approval-expand": "Hiện toàn bộ",
       "approval-deletes": "Sẽ xóa prompt {name} ở đây.",
@@ -7425,7 +7644,8 @@
       "other": "Khác",
       "scheduler": "Lịch chạy",
       "message-log": "Nhật ký tin nhắn",
-      "pipelines": "Pipeline"
+      "pipelines": "Pipeline",
+      "pane-text": "Chữ trong khung"
     },
     "p2p": {
       "title": "Kết nối",
@@ -7496,7 +7716,7 @@
         "failed-remote-trust-unavailable": "{device} hiện không đọc được bản ghi tin cậy của nó, nên đã từ chối lần ghép đôi này và nó đã kết thúc. Trên {device}, hãy xử lý thẻ “Navide Cloud đã dừng” trong cửa sổ tài khoản (ví dụ nhấn “Bắt đầu lại”), rồi nhấn “Ghép đôi” lần nữa.",
         "failed-remote-policy-denied": "{device} đã từ chối lần ghép đôi này, nên nó đã kết thúc. Máy này có thể nằm trong danh sách chặn trên {device}; hãy kiểm tra trong cửa sổ tài khoản ở đó, rồi nhấn “Ghép đôi” lần nữa.",
         "failed-remote-unauthenticated": "{device} không xác minh được chữ ký của lần ghép đôi này, nên đã từ chối và lần ghép đôi đã kết thúc. Hãy đảm bảo cả hai máy đều chạy Navide mới nhất, rồi nhấn “Ghép đôi” lần nữa.",
-        "failed-remote-pairing-refused": "{device} đã từ chối lần ghép đôi này, nên nó đã kết thúc. Thường là do {device} đang có một lần ghép đôi khác (ví dụ cả hai bên cùng nhấn “Ghép đôi” một lúc). Hãy chờ nó xong hoặc hủy nó trên {device}, rồi nhấn “Ghép đôi” lần nữa. Cũng có thể hai máy thuộc hai tài khoản khác nhau và chưa liên kết qua tổ chức; hãy liên kết chúng trên teams.navide.dev trước.",
+        "failed-remote-pairing-refused": "{device} đã từ chối lần ghép đôi này, nên nó đã kết thúc. Thường là do {device} đang có một lần ghép đôi khác (ví dụ cả hai bên cùng nhấn “Ghép đôi” một lúc). Hãy chờ nó xong hoặc hủy nó trên {device}, rồi nhấn “Ghép đôi” lần nữa. Cũng có thể hai máy thuộc hai tài khoản khác nhau và chưa liên kết qua tổ chức; hãy liên kết chúng trên {site} trước.",
         "failed-remote-other": "{device} đã từ chối lần ghép đôi này ({reason}), nên nó đã kết thúc. Nhấn “Ghép đôi” để thử lại.",
         "busy": "Một lần ghép đôi với {device} vẫn đang diễn ra và sẽ tự kết thúc sau khoảng {minutes} phút. Để bắt đầu lại ngay, hãy nhấn “Hủy yêu cầu” trong phần Ghép đôi ở trên, rồi nhấn “Ghép đôi” lần nữa.",
         "trust-unavailable-start": "Máy này hiện không đọc được bản ghi tin cậy của nó, nên không ghép đôi được. Hãy xử lý thẻ “Navide Cloud đã dừng” bên dưới trước (ví dụ nhấn “Bắt đầu lại”), rồi nhấn “Ghép đôi”."
@@ -7683,7 +7903,44 @@
         "paused": "Đã tắt",
         "paused-body": "Thiết bị này không giao tiếp với mạng. Tài khoản và cài đặt của bạn được giữ lại.",
         "server": "Máy chủ"
-      }
+      },
+      "mobile": {
+        "title": "Ứng dụng di động",
+        "intro": "Ghép nối điện thoại với máy này để theo dõi các pane trong ứng dụng Navide.",
+        "sees-title": "Điện thoại này thấy được gì",
+        "sees": "Tên các pane, CLI đang chạy trong từng pane, trạng thái, pane đó có đang chờ bạn không (phê duyệt hoặc câu hỏi) và tên workspace. Không bao giờ có đầu ra terminal, đường dẫn tệp, thông tin đăng nhập hay khóa API.",
+        "add": "Thêm điện thoại",
+        "scan": "Mở ứng dụng Navide trên điện thoại và quét mã này.",
+        "expires-in": "Hết hạn sau {time}",
+        "expired": "Mã này đã hết hạn. Hãy tạo mã mới để ghép nối điện thoại.",
+        "new-code": "Mã mới",
+        "qr-label": "Mã QR ghép nối",
+        "request-title": "{device} muốn kết nối",
+        "unnamed-phone": "Một điện thoại",
+        "code-label": "Mã ghép nối",
+        "compare": "Kiểm tra điện thoại có hiển thị đúng sáu chữ số này không.",
+        "trust": "Tin cậy điện thoại này",
+        "decline": "Từ chối",
+        "trusted-title": "Điện thoại đã tin cậy",
+        "none": "Chưa có điện thoại nào.",
+        "last-seen": "Kết nối lần cuối {time}",
+        "never-seen": "Chưa kết nối",
+        "remove": "Gỡ điện thoại này",
+        "remove-hint": "Điện thoại bị gỡ sẽ không còn thấy máy này ngay lập tức. Bạn có thể ghép nối lại bất cứ lúc nào.",
+        "legacy-banner": "Điện thoại cần cập nhật ứng dụng Navide: {n}. Cho đến khi cập nhật, các lời nhắc và phản hồi gửi tới những điện thoại này sẽ không được mã hóa.",
+        "unencrypted": "Chưa mã hóa",
+        "unencrypted-hint": "Hãy cập nhật ứng dụng Navide trên điện thoại này",
+        "e2e-paused": "Điện thoại này đã được mã hóa nhưng máy chủ đang kết nối không hỗ trợ mã hóa, nên tạm dừng gửi đến điện thoại này",
+        "needs-repair": "Điện thoại này cần được ghép nối lại.",
+        "pairing-rebuilt": "Không đọc được dữ liệu ghép nối điện thoại nên đã tạo lại. Nếu điện thoại không nhận được nội dung, hãy ghép nối lại.",
+        "pairing-rebuilt-dismiss": "Đã hiểu",
+        "not-configured": "Máy này chưa thiết lập máy chủ Navide Cloud nên chưa thể ghép nối điện thoại.",
+        "unreachable": "Hiện không kết nối được Navide Cloud nên điện thoại chưa thể ghép nối hoặc kết nối. {reason}",
+        "err-generic": "Thao tác chưa thành công.",
+        "save-failed": "Navide Cloud đã tin cậy điện thoại này nhưng máy này chưa lưu được. Hãy lưu lại, hoặc từ chối để thu hồi lần tin cậy này.",
+        "retry-save": "Lưu lại"
+      },
+      "token-own-device": "Đừng dán token của máy tính khác."
     },
     "cliAgents": {
       "title": "CLI agent",
@@ -7929,12 +8186,12 @@
           "cloud": "Kết nối dịch vụ đám mây",
           "cloud-desc": "Amazon Bedrock, Google Vertex hoặc Microsoft Foundry.",
           "endpoint": "Kết nối endpoint tùy chỉnh",
-          "endpoint-desc": "Cổng nối của công ty hoặc dịch vụ tương thích khác.",
-          "coming-soon": "Sắp ra mắt"
+          "endpoint-desc": "Cổng nối của công ty hoặc dịch vụ tương thích khác."
         },
         "form": {
           "title": "Dán khóa API",
           "billing": "Tài khoản này tính phí theo mức dùng và không dùng hạn mức của gói đăng ký.",
+          "store-unavailable": "Hiện không thể lưu khóa trên máy này, nên lưu sẽ thất bại.",
           "name": "Tên",
           "key": "Khóa API",
           "key-new": "Khóa API mới",
@@ -7946,7 +8203,11 @@
           "test-ok": "Khóa hoạt động.",
           "test-rejected": "Nhà cung cấp đã từ chối khóa này.",
           "test-unknown": "Không thể kiểm tra khóa. Bạn vẫn có thể lưu.",
-          "save": "Lưu tài khoản"
+          "save": "Lưu tài khoản",
+          "env-disclosure": "CLI này đọc khóa từ biến môi trường, nên các chương trình khác chạy dưới tài khoản của bạn trên máy này cũng đọc được khóa.",
+          "provider": "Nhà cung cấp",
+          "key-ignored-now": "{agent} đang được đặt dùng cách đăng nhập khác, nên khóa này sẽ không được dùng.",
+          "key-ignored-scope": "Bạn đã đăng nhập nhà cung cấp này. Đăng nhập được dùng trước, nên khóa này sẽ không được dùng."
         },
         "safe": {
           "local": "Chỉ lưu trên máy tính này",
@@ -7964,11 +8225,20 @@
           "use-for-new-panes": "Dùng cho khung mới",
           "stop-using": "Ngừng dùng cho khung mới",
           "switch-hint": "Các khung mới sẽ khởi động bằng tài khoản này. Các khung đang mở giữ tài khoản cũ cho đến khi khởi động lại.",
-          "pane-unavailable": "Các khung chưa thể dùng tài khoản này."
+          "pane-unavailable": "Các khung chưa thể dùng tài khoản này.",
+          "allow-agents": "Cho phép agent mở khung bằng khóa này",
+          "allow-agents-hint": "Khi bật, chỉ huy hoặc agent mở khung mới có thể chọn khóa này. Chi phí tính vào khóa này.",
+          "offer-use": "Đã lưu “{name}”. Dùng khóa này cho các khung {agent} mới?",
+          "offer-later": "Để sau",
+          "offer-use-confirm": "Dùng"
         },
         "error": {
           "subscription-token": "Đây là token gói đăng ký, không phải khóa API. Hãy tạo khóa API trong bảng điều khiển của nhà cung cấp.",
           "wrong-vendor": "Khóa này thuộc về nhà cung cấp khác.",
+          "classic-token": "Copilot không nhận token cổ điển. Hãy tạo token chi tiết có quyền Copilot Requests.",
+          "not-gemini-key": "Hãy dán khóa API Gemini. Khóa bắt đầu bằng AIza.",
+          "not-coding-plan-key": "Hãy dán khóa API Coding Plan. Khóa bắt đầu bằng sk-sp-.",
+          "invalid-scope": "Hãy chọn nhà cung cấp cho khóa này.",
           "invalid-secret": "Đây có vẻ không phải là khóa API.",
           "invalid-name": "Nhập tên tối đa 60 ký tự.",
           "invalid-reminder": "Nhập số tiền ghi chú ngân sách hằng tháng lớn hơn 0.",
@@ -8001,8 +8271,10 @@
       "delete-confirm": "Xóa tài khoản này?",
       "cli": {
         "title": "Tài khoản CLI",
-        "hint": "Nhấp “Đăng nhập” hoặc “+ Tài khoản mới” để mở một pane đăng nhập tạm thời; pane sẽ đóng khi bạn ủy quyền trong trình duyệt. “Chuyển sang tài khoản này” chuyển đăng nhập hiện tại của CLI này sang tài khoản đó, và các pane mới sẽ dùng nó. Nếu có pane đang chạy bằng đăng nhập hiện tại, Navide sẽ hỏi trước, rồi khởi động lại chúng bằng tài khoản mới và tiếp tục các cuộc trò chuyện.",
+        "hint": "Nhấp “Đăng nhập” hoặc “+ Tài khoản mới” để mở một pane đăng nhập tạm thời; pane sẽ đóng khi bạn ủy quyền trong trình duyệt. “Chuyển sang tài khoản này” chuyển đăng nhập hiện tại của CLI này sang tài khoản đó, và các pane mới sẽ dùng nó. Các pane đang chạy sẽ làm xong lượt hiện tại, rồi khởi động lại bằng tài khoản mới và tiếp tục các cuộc trò chuyện.",
         "hint-detail": "Mọi tài khoản dùng chung thư mục home của bạn, nên session và lịch sử được giữ nguyên; khi chuyển tài khoản, thông tin xác thực đã lưu được hoán đổi tại chỗ và việc đăng nhập không bao giờ đụng tới tài khoản đang hoạt động.",
+        "plain-file-notice": "Máy tính này không có kho mật khẩu hệ thống, nên dữ liệu tài khoản chỉ được lưu thành tệp trên máy.",
+        "sign-ins-trashed": "Các bản sao đăng nhập cũ đã được chuyển vào thùng rác. Hãy dọn sạch thùng rác để xóa hẳn chúng.",
         "hint-more": "Chi tiết",
         "login-no-workspace": "Hãy mở một workspace trước — đăng nhập sẽ khởi chạy một pane đăng nhập tạm thời.",
         "login-spawn-failed": "Không khởi động được pane đăng nhập.",
@@ -8023,7 +8295,7 @@
         "agent-switch-pane-queued": "{agent} sẽ chuyển ô {pane} sang {to} khi lượt hiện tại kết thúc. Lý do: {reason}",
         "agent-switch-not-done": "Yêu cầu chuyển đang chờ của {agent} ({vendor} → {to}) đã không thực hiện ({status}).",
         "switch-log-title": "Nhật ký chuyển tài khoản",
-        "switch-log-hint": "Các lần chuyển do agent (cli_account_switch) hoặc nút trò chuyện thực hiện, không cần bấm ở đây. Lưu 90 ngày.",
+        "switch-log-hint": "Các lần chuyển do agent hoặc nút trò chuyện thực hiện, không cần bấm ở đây. Lưu 90 ngày.",
         "switch-log-empty": "Chưa có lần chuyển nào.",
         "switch-log-refresh": "Làm mới",
         "switch-log-col-time": "Thời gian",
@@ -8095,7 +8367,8 @@
         "login-in-progress-error": "Một lần đăng nhập cho tài khoản này vẫn đang chạy. Hãy hoàn tất hoặc đóng pane đăng nhập của nó trước.",
         "account-dir-in-use-error": "{count} pane đang chạy dùng thư mục riêng của tài khoản này. Hãy đóng chúng trước khi xóa tài khoản.",
         "portable-removed-title": "Đã gỡ bỏ “Dán thông tin xác thực”",
-        "portable-removed-text": "Navide không còn truyền thông tin xác thực đã dán cho các pane mới, và những gì đã lưu trên thiết bị này đã bị xóa khi cập nhật. Các pane Claude mới giờ dùng đăng nhập riêng của Claude, có thể là một tài khoản khác và sẽ trừ hạn mức của tài khoản đó."
+        "portable-removed-text": "Navide không còn truyền thông tin xác thực đã dán cho các pane mới, và những gì đã lưu trên thiết bị này đã bị xóa khi cập nhật. Các pane Claude mới giờ dùng đăng nhập riêng của Claude, có thể là một tài khoản khác và sẽ trừ hạn mức của tài khoản đó.",
+        "login-ends": "Hết hạn sau {days} ngày"
       }
     },
     "color": {
@@ -8247,6 +8520,48 @@
         "safeStorage": "Tệp mã hóa · không lên đám mây"
       }
     },
+    "webCredentials": {
+      "intro": "Thông tin đăng nhập bạn đã lưu trong Navide Browser. Chúng chỉ nằm trong chuỗi khóa của máy tính này.",
+      "loading": "Đang tải…",
+      "empty": "Chưa có thông tin đăng nhập nào được lưu.",
+      "unavailable": "Chuỗi khóa của máy tính này hiện không dùng được nên chưa thể xóa.",
+      "loadFailed": "Không tải được thông tin đăng nhập đã lưu.",
+      "saved": "Đã lưu {date}",
+      "used": "Dùng lần cuối {date}",
+      "risk": {
+        "normal": "Thông thường",
+        "high": "Rủi ro cao"
+      },
+      "filter": {
+        "all": "Tất cả",
+        "label": "Lọc theo mức rủi ro"
+      },
+      "filterEmpty": {
+        "normal": "Không có thông tin đăng nhập thông thường nào.",
+        "high": "Không có thông tin đăng nhập rủi ro cao nào."
+      },
+      "add": "Thêm",
+      "edit": "Sửa",
+      "delete": "Xóa",
+      "confirm": {
+        "title": "Xóa thông tin đăng nhập này?",
+        "subtitle": "Lần sau bạn sẽ cần nhập lại.",
+        "site": "Trang web",
+        "username": "Tên người dùng",
+        "cancel": "Hủy",
+        "delete": "Xóa",
+        "verifying": "Hãy xác nhận trên máy tính…",
+        "close": "Đóng"
+      },
+      "error": {
+        "notVerified": "Chưa được xác nhận. Không có gì bị xóa.",
+        "unavailable": "Chuỗi khóa hiện không dùng được. Không có gì bị xóa.",
+        "busy": "Hãy hoàn tất bước xác nhận đang mở trước.",
+        "failed": "Không xóa được thông tin đăng nhập này. Hãy thử lại.",
+        "notChanged": "Chưa xác nhận. Không có gì thay đổi.",
+        "saveFailed": "Không lưu được. Vui lòng thử lại."
+      }
+    },
     "pipelineLimits": {
       "max-loops": "Số lần gửi lại tối đa mỗi vòng",
       "max-loops-hint": "Một liên kết gửi lại được lặp tối đa bao nhiêu lần trong một lần chạy.",
@@ -8259,6 +8574,77 @@
       "no-cap": "Không giới hạn",
       "unit-minutes": "phút",
       "save-failed": "Không lưu được cài đặt pipeline"
+    },
+    "privacy": {
+      "intro": "Theo mặc định, Navide không thu thập dữ liệu sử dụng của bạn. Bên dưới liệt kê mọi nơi ứng dụng kết nối tới, và bạn có thể tắt từng mục.",
+      "section": {
+        "share": "Chia sẻ với Navide (mặc định tắt)",
+        "connections": "Kết nối",
+        "other": "Kết nối khác"
+      },
+      "usage-enabled": "Thống kê sử dụng ẩn danh",
+      "usage": {
+        "desc": "Mỗi tuần gửi một lần số lần dùng từng tính năng. Không gồm nội dung, đường dẫn, tài khoản hay thông tin thiết bị."
+      },
+      "crash-enabled": "Báo cáo sự cố",
+      "crash": {
+        "desc": "Sau khi ứng dụng gặp sự cố, lần mở tiếp theo sẽ gửi mã lỗi và phiên bản ứng dụng."
+      },
+      "sent": {
+        "title": "Dữ liệu đã gửi",
+        "last": "Lần gửi gần nhất: {date} ({kind})",
+        "none": "Chưa gửi dữ liệu nào.",
+        "pending": "Đang xóa. Sẽ hoàn tất khi bạn có mạng lần tới."
+      },
+      "preview-button": "Xem Nội Dung",
+      "delete-button": "Xóa Dữ Liệu Đã Gửi",
+      "updates": {
+        "title": "Tự động kiểm tra cập nhật",
+        "desc": "Định kỳ kết nối tới trang tải xuống của Navide để kiểm tra phiên bản mới."
+      },
+      "trust": {
+        "title": "Làm mới trạng thái tin cậy của Navide Marketplace",
+        "desc": "Cứ 15 phút kiểm tra trạng thái tin cậy của các plugin Navide đã cài. Khi tắt, việc cài hoặc cập nhật plugin Navide vẫn kiểm tra ngay một lần."
+      },
+      "cloud": {
+        "desc": "Đồng bộ kết nối thiết bị sau khi đăng nhập. Đăng xuất là dừng.",
+        "go": "Đến Navide Cloud"
+      },
+      "manual": {
+        "title": "Khi bạn tự thao tác",
+        "desc": "Tìm kiếm trên Navide Marketplace, tạo liên kết chia sẻ và cài Skills chỉ kết nối khi bạn bấm."
+      },
+      "consent": {
+        "usage-title": "Bật thống kê sử dụng ẩn danh",
+        "crash-title": "Bật báo cáo sự cố",
+        "usage-text": "Sau khi bật, nội dung bên dưới được gửi cho Navide mỗi tuần một lần. Bạn có thể tắt bất cứ lúc nào và xóa dữ liệu đã gửi.",
+        "crash-text": "Sau khi bật, khi ứng dụng gặp sự cố, lần mở tiếp theo sẽ gửi nội dung như bên dưới. Bạn có thể tắt bất cứ lúc nào và xóa dữ liệu đã gửi.",
+        "agree": "Đồng Ý và Bật"
+      },
+      "cancel": "Hủy",
+      "off": {
+        "usage-title": "Đã tắt thống kê sử dụng ẩn danh",
+        "crash-title": "Đã tắt báo cáo sự cố",
+        "text": "Từ giờ sẽ không gửi nữa. Xóa luôn dữ liệu đã gửi?",
+        "keep": "Giữ Lại",
+        "delete": "Xóa Luôn"
+      },
+      "preview": {
+        "title": "Xem trước nội dung sẽ gửi",
+        "text": "Chỉ có số lần và phiên bản ứng dụng, không gồm nội dung, đường dẫn, tên repo, tài khoản, email hay mã định danh thiết bị.",
+        "tab-usage": "Thống kê sử dụng",
+        "tab-crash": "Báo cáo sự cố",
+        "footer": "Đây chính xác là nội dung sẽ được gửi, không sai một chữ. ID bên trong được tạo ngẫu nhiên, không liên quan đến tài khoản hay thiết bị của bạn, và có thể đặt lại bất cứ lúc nào.",
+        "next": "Lần gửi tiếp theo: {date}",
+        "copy": "Sao Chép",
+        "close": "Đóng"
+      },
+      "delete": {
+        "title": "Xóa dữ liệu đã gửi?",
+        "text": "Navide sẽ xóa mọi thống kê sử dụng và báo cáo sự cố mà máy tính này đã gửi, rồi dùng một ID ngẫu nhiên mới. Các công tắc giữ nguyên.",
+        "ok": "Xóa"
+      },
+      "unknown": "Không đọc được"
     }
   },
   "label": {
@@ -8563,6 +8949,7 @@
     "backend-pill-title-no-url": "Trạng thái backend: {state}",
     "backend-popover-title": "Backend",
     "backend-working": "đang xử lý…",
+    "processing": "Đang xử lý…",
     "backend-restart": "Khởi động lại",
     "backend-start": "Khởi động",
     "backend-stop": "Dừng",
@@ -8619,7 +9006,9 @@
     "region-unavailable": "{title} không khả dụng",
     "view-mode-persona": "Nhân vật — mỗi ô là một người trong văn phòng; tư thế cho biết ô đang làm gì",
     "plugin-backend-crash-loop": "Plugin Navide “{name}” liên tục bị lỗi. Navide vẫn tiếp tục khởi động lại nó.",
-    "all-types": "mọi loại"
+    "all-types": "mọi loại",
+    "confirm-title": "Xác nhận",
+    "flow": "Sơ đồ"
   },
   "layout": {
     "expand": "Mở rộng bảng",
@@ -8700,7 +9089,9 @@
     "remove-panes": "Gỡ các CLI của nhóm này ({count})",
     "move-to-group": "Chuyển sang nhóm khác",
     "close-all-panes": "Đóng mọi pane",
-    "free-mode-untouched": "Chỉ workspace hiện tại bị ảnh hưởng: {count} pane của workspace khác được giữ nguyên."
+    "free-mode-untouched": "Chỉ workspace hiện tại bị ảnh hưởng: {count} pane của workspace khác được giữ nguyên.",
+    "favorites": "Yêu thích",
+    "favorites-tooltip": "Chỉ hiện các pane yêu thích"
   },
   "hint": {
     "pipelines-stored-locally": "Được lưu trên máy này cùng cài đặt của Navide, không nằm trong không gian làm việc. Để chuyển sang máy khác, hãy xuất gói cài đặt trong Cài đặt.",
@@ -8814,7 +9205,116 @@
     "download-now": "Tải bản cập nhật",
     "later": "Để sau",
     "restart-confirm-title": "Khởi động lại để cài bản cập nhật?",
-    "restart-confirm-body": "Đã tải Navide v{version}. Ứng dụng sẽ đóng và mở lại để hoàn tất cài đặt. Khởi động lại ngay?"
+    "restart-confirm-body": "Đã tải Navide v{version}. Ứng dụng sẽ đóng và mở lại để hoàn tất cài đặt. Khởi động lại ngay?",
+    "versions": {
+      "title": "Cài phiên bản khác",
+      "loading": "Đang tải danh sách phiên bản…",
+      "list-failed": "Không tải được danh sách phiên bản.",
+      "retry": "Thử lại",
+      "cached": "Đang ngoại tuyến. Hiển thị danh sách lấy lần trước.",
+      "col": {
+        "version": "Phiên bản",
+        "date": "Ngày phát hành",
+        "compat": "Tương thích",
+        "action": "Thao tác"
+      },
+      "current": "Đang dùng",
+      "preview": "Bản xem trước",
+      "install": "Cài đặt",
+      "download": "Tải xuống",
+      "not-on-platform": "Không có cho nền tảng này",
+      "grade": {
+        "green": "Dùng được ngay",
+        "yellow": "Một số tính năng có thể bị ảnh hưởng",
+        "red": "Bản cũ; dùng dữ liệu riêng",
+        "red-manual": "Bản cũ; tự cài đặt"
+      },
+      "impact": {
+        "relogin-claude": "Cần đăng nhập lại Claude",
+        "finished-schedules-may-rerun": "Lịch đã kết thúc có thể chạy lại"
+      },
+      "show-all": "Hiện tất cả {count} phiên bản",
+      "show-recent": "Chỉ hiện {count} bản mới nhất",
+      "backup-note": "Trước khi đổi phiên bản, dữ liệu được sao lưu đầy đủ. Bản sao lưu được giữ 30 ngày.",
+      "backup-synced": "Dữ liệu hoặc bản sao lưu nằm trong thư mục đồng bộ lên đám mây, nên bản sao lưu cũng sẽ được đồng bộ.",
+      "open-backups": "Mở thư mục sao lưu",
+      "open-backups-failed": "Không mở được thư mục sao lưu.",
+      "cancel": "Hủy",
+      "still-usable": "Không có gì thay đổi. Bạn vẫn dùng được phiên bản này.",
+      "skip-project": "Chuyển phiên bản mà không sao lưu dự án này",
+      "skipped-cloud": "Dữ liệu của dự án này nằm trên đám mây và chưa được tải về máy này, nên lần này chưa được sao lưu: {projects}",
+      "last-failure": "Việc đổi sang {version} chưa hoàn tất. Phiên bản và dữ liệu gốc không thay đổi.",
+      "last-failure-aside": "Việc đổi sang {version} chưa hoàn tất. Một phần dữ liệu gốc vẫn đang để riêng; hãy dùng Nối lại dữ liệu gốc để lấy lại.",
+      "last-failure-reattach": "Việc nối lại dữ liệu gốc chưa hoàn tất. Dữ liệu vẫn đang để riêng; hãy thử lại.",
+      "phase": {
+        "backing-up": "Đang sao lưu dữ liệu…",
+        "downloading": "Đang tải {version}… {percent}%",
+        "verifying": "Đang kiểm tra tệp…",
+        "separating-data": "Đang chuẩn bị dữ liệu riêng…",
+        "installing": "Đang cài {version}…",
+        "restarting": "Đang khởi động lại…",
+        "revealed": "Đã tải và kiểm tra {version}.",
+        "cancelled": "Đã hủy. Không có gì thay đổi.",
+        "cancelling": "Đang hủy…"
+      },
+      "failure": {
+        "busy": "Đang có một phiên bản khác được cài.",
+        "update-pending": "Đã tải xong một bản cập nhật đang chờ cài khi thoát. Hãy khởi động lại Navide để hoàn tất, hoặc tắt “{setting}”, rồi mới đổi phiên bản.",
+        "unknown-version": "Không tìm thấy phiên bản này.",
+        "no-installer-for-platform": "Phiên bản này không có cho nền tảng này.",
+        "not-acknowledged": "Hãy xác nhận cảnh báo trước.",
+        "insufficient-space": "Không đủ dung lượng đĩa. Chưa cài gì.",
+        "backup-failed": "Không sao lưu được dữ liệu. Chưa cài gì.",
+        "project-database-busy": "Không sao lưu được dữ liệu của dự án “{project}”. Hãy mở dự án đó trong Navide một lần, rồi quay lại đổi phiên bản.",
+        "download-failed": "Tải xuống thất bại. Hãy kiểm tra kết nối rồi thử lại.",
+        "checksum-mismatch": "Tệp đã tải không khớp với tệp chính thức. Chưa cài gì.",
+        "separate-data-failed": "Không chuẩn bị được dữ liệu riêng. Chưa cài gì.",
+        "install-failed": "Cài đặt thất bại."
+      },
+      "manual": {
+        "title": "Tự cài {version}",
+        "saved": "Đã lưu tại:",
+        "quit": "Thoát Navide.",
+        "deb-run": "Trong terminal, tại thư mục tải xuống, chạy:",
+        "reopen": "Mở lại Navide.",
+        "mac-replace": "Giải nén tệp và kéo Navide vào thư mục Ứng dụng để thay bản hiện tại.",
+        "dmg": "Mở tệp .dmg và kéo Navide vào thư mục Ứng dụng để thay bản hiện tại.",
+        "mac-open": "Mở Navide. Nếu macOS chặn, vào Cài đặt hệ thống › Quyền riêng tư & Bảo mật và bấm Vẫn mở.",
+        "exe": "Chạy trình cài đặt đã tải xuống."
+      },
+      "dialog": {
+        "title": "Cài {version}?",
+        "red-title": "{version} quá cũ so với dữ liệu hiện tại",
+        "download-title": "Tải xuống {version}?",
+        "restart": "Navide sẽ khởi động lại sau khi cài.",
+        "panes": "Mọi pane đang chạy sẽ bị gián đoạn.",
+        "backup": "Dữ liệu hiện tại được sao lưu đầy đủ trước và vẫn tiếp tục dùng.",
+        "red-kept": "Dữ liệu hiện tại được giữ nguyên. Không xóa hay sửa gì.",
+        "red-blank": "{version} bắt đầu trống, không có cài đặt, tài khoản và cuộc trò chuyện hiện tại.",
+        "red-relogin": "Sau khi đổi phiên bản, cần đăng nhập lại Claude và các tài khoản khác.",
+        "red-reattach": "Khi cập nhật lại lên bản mới, bạn có thể nối lại dữ liệu gốc chỉ bằng một lần bấm. Dữ liệu tạo trong {version} được lưu riêng, không gộp.",
+        "impact": {
+          "relogin-claude": "Phiên bản này cần đăng nhập lại tài khoản Claude.",
+          "finished-schedules-may-rerun": "Lịch đã kết thúc có thể chạy lại. Hãy tắt trước những lịch không cần."
+        },
+        "manual-backup": "Dữ liệu hiện tại được sao lưu đầy đủ trước.",
+        "manual-current-data": "Bạn tự cài phiên bản này, và sau khi cài nó dùng trực tiếp dữ liệu hiện tại.",
+        "manual-red": "Phiên bản này quá cũ, có thể đọc sai hoặc làm hỏng dữ liệu hiện tại. Muốn quay lại dữ liệu hiện tại, hãy khôi phục từ bản sao lưu.",
+        "no-auto-update": "Bạn sẽ được báo khi có bản mới, nhưng bản đó không tự cài.",
+        "ack": "Tôi hiểu. Cài {version}.",
+        "cancel": "Hủy",
+        "ok": "Cài {version}",
+        "download-ok": "Tải xuống {version}"
+      },
+      "reattach": {
+        "prompt": "Bạn đã dùng dữ liệu riêng khi ở {version}. Nối lại dữ liệu gốc?",
+        "later": "Để sau",
+        "ok": "Nối lại dữ liệu gốc",
+        "failed": "Không nối lại được dữ liệu. Dữ liệu hiện tại không thay đổi.",
+        "kept": "Dữ liệu của giai đoạn đó sẽ được lưu tại:",
+        "restarting": "Navide sẽ khởi động lại để nối lại dữ liệu, và mọi pane đang chạy sẽ bị gián đoạn."
+      }
+    }
   },
   "announce": {
     "title": "Thông báo",
@@ -8845,6 +9345,9 @@
     "scheduler-not-sent": "Tác vụ theo lịch “{name}” lần này chưa được gửi: không tìm thấy pane đích",
     "scheduler-not-sent-note": "Pane đích không còn nên lần chạy này chưa được gửi. Bấm “Chọn lại đích” để chọn một pane.",
     "scheduler-not-sent-wake-note": "Pane đích chưa mở và không đánh thức được ({code}) nên lần chạy này chưa được gửi. Bấm “Chọn lại đích” để chọn một pane, hoặc mở pane đó trước.",
+    "scheduler-model-quota": "Lịch \"{name}\" lần này chưa hoàn tất",
+    "scheduler-model-quota-note": "Đã dùng hết hạn mức {model}; đặt lại lúc {time}.",
+    "scheduler-model-quota-note-no-reset": "Đã dùng hết hạn mức {model}.",
     "scheduler-retarget": "Chọn lại đích",
     "quota": {
       "status": {
@@ -8873,6 +9376,7 @@
         "no-candidate": "Không có tài khoản nào để chuyển sang. Hãy đăng nhập tài khoản khác hoặc chờ đặt lại.",
         "auto_budget_exhausted": "Các lần tự động chuyển cách nhau ít nhất 10 phút. Hãy chuyển thủ công hoặc thử lại sau vài phút.",
         "chained-exhaustion": "{target} cũng đã hết. Không thử thêm tài khoản nào khác.",
+        "current-usable": "Tài khoản đang dùng vẫn còn hạn mức nên không chuyển.",
         "pane-unowned": "Một pane trong lần chuyển này không thuộc cửa sổ nào đang mở.",
         "pane-no-session": "Một pane không có session để tiếp tục, nên không chuyển gì cả.",
         "pane-not-resumable": "Một pane không tiếp tục được, nên không chuyển gì cả.",
@@ -8939,6 +9443,7 @@
       },
       "excluded": {
         "current": "tài khoản hiện tại",
+        "same-account": "cùng tài khoản với tài khoản hiện tại",
         "signed-out": "chưa đăng nhập",
         "expired": "phiên đăng nhập đã hết hạn",
         "login-pending": "đang đăng nhập",
@@ -8964,6 +9469,10 @@
       "switch-refused": "Chuyển tài khoản bị từ chối ({code}): {message}",
       "pane-not-switched": "Ô \"{pane}\" chưa được đổi tài khoản: thông tin đăng nhập của nó lấy từ biến môi trường. Hãy xử lý thủ công.",
       "stuck": "Việc tự động tiếp tục cho {agent} đã dừng ({reason}) và đã chờ {minutes} phút. Hãy đổi tài khoản.",
+      "stuck-awaiting": "Việc tự động tiếp tục cho {agent} đang tạm dừng: pane \"{pane}\" đang chờ bạn trả lời đã {minutes} phút. Hãy trả lời trong pane đó hoặc đổi tài khoản.",
+      "held-unanswered": "Pane \"{pane}\" chưa được trả lời nên vẫn ở tài khoản cũ. Sau khi trả lời, hãy đổi tài khoản trong cửa sổ tài khoản.",
+      "held-no-account": "Không có tài khoản nào để chuyển sang, nên pane \"{pane}\" vẫn ở tài khoản cũ.",
+      "held-failed": "Đổi tài khoản không thành công, nên pane \"{pane}\" vẫn ở tài khoản cũ. Hãy đổi thủ công trong cửa sổ tài khoản.",
       "stuck-expired": "Lượt tiếp tục bị dừng của {agent} đã hết hạn ({reason}); lần tới khi hết hạn mức sẽ lại tự động tiếp tục.",
       "confirm-new-conversation-title": "Mở cuộc hội thoại mới?",
       "confirm-new-conversation-body": "{agent} không tiếp tục cuộc hội thoại trên tài khoản khác được. Chuyển sang {target} sẽ giữ nguyên pane này (trên tài khoản cũ, không tiếp tục) và mở một cuộc hội thoại mới trên {target}. Thông tin xác thực chỉ thay đổi nếu bạn xác nhận.",
@@ -9111,7 +9620,20 @@
     "age-minutes": "{n} phút",
     "age-hours": "{n} giờ",
     "age-days": "{n} ngày",
-    "foreign-workspace": "workspace khác"
+    "foreign-workspace": "workspace khác",
+    "image-prev": "Trước",
+    "image-next": "Sau",
+    "browser": {
+      "title": "Trình duyệt",
+      "working": "Đang chạy",
+      "done": "Đã xong",
+      "taken": "Bạn đang điều khiển",
+      "stop": "Dừng",
+      "take-over": "Tiếp quản",
+      "give-back": "Trả lại",
+      "live": "Trực tiếp · cập nhật mỗi giây",
+      "taken-hint": "Bạn đang dùng trang này; chọn Trả lại để agent tiếp tục"
+    }
   },
   "restore": {
     "dialog-title": "Khôi phục phiên trước?",
@@ -9211,10 +9733,6 @@
     "panes-running": "Có {count} pane CLI đang chạy dùng tài khoản này — hãy đóng chúng trước khi chuyển.",
     "live-changed": "Tài khoản {agent} đang đăng nhập đã thay đổi sau thông báo này, nên không chuyển gì cả. Hãy kiểm tra Cài đặt → Tài khoản.",
     "switch-rate-limited": "Chuyển tài khoản quá nhiều lần — hãy thử lại sau {seconds} giây.",
-    "switch-restart-confirm-title": "Khởi động lại các pane đang chạy",
-    "switch-restart-confirm-body": "Chuyển tài khoản sẽ khởi động lại {count} pane {agent} đang chạy. Tiếp tục?",
-    "switch-restart-confirm-confirm": "Chuyển và khởi động lại",
-    "switch-restart-confirm-cancel": "Hủy",
     "switch-restart-partial": "Các pane không được khởi động lại sau khi chuyển tài khoản: {failed} trên {total} — xem nhật ký để biết chi tiết.",
     "switch-interrupted": "Việc chuyển tài khoản đã làm gián đoạn lượt đang chạy trong pane \"{pane}\"; pane giờ chạy trên {account} và đã tiếp tục cuộc trò chuyện cũ.",
     "needs-login": "Tài khoản này đã đăng xuất — đang bắt đầu đăng nhập.",
@@ -9343,11 +9861,23 @@
     "dont-ask": "Đừng hỏi về {label} nữa"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "Yêu cầu nhiều hơn thẻ trước đã liệt kê. Đây là danh sách đầy đủ",
+      "revoked": "Chữ ký của nhà phát hành này đã bị thu hồi: không xác nhận được nguồn gốc",
+      "unsigned": "Không có chữ ký: không xác nhận được ai đã phát hành",
+      "unlisted": "Không lấy được danh sách quyền của phiên bản này",
+      "unlisted-rollback": "Không lấy được danh sách quyền của phiên bản cũ nên không thể so sánh"
+    },
+    "replaces": {
+      "local": "Sẽ thay thế {name} đang cài đặt (từ tệp cục bộ)",
+      "marketplace": "Sẽ thay thế {name} đang cài đặt (từ Navide Marketplace)",
+      "staged": "Sẽ thay thế phiên bản {version} từ tệp cục bộ đang chờ khởi động lại"
+    },
     "file": {
       "path": "Tệp",
       "folder": "Thư mục",
       "digest": "SHA-256 của tệp",
-      "unreviewed": "Một agent đã yêu cầu cài tệp này. Navide chưa xem xét nó. Phê duyệt sẽ mở cùng hộp thoại cài đặt như “Cài từ tệp”, và thứ được cài là bản sao Navide đã đọc lúc agent yêu cầu, có SHA-256 ở trên.",
+      "unreviewed": "Một agent đã yêu cầu cài tệp này. Navide chưa xem xét nó. Phê duyệt sẽ cài bản sao Navide đã đọc lúc agent yêu cầu, có SHA-256 ở trên.",
       "unreviewed-folder": "Một agent đã yêu cầu tải thư mục nhà phát triển này. Navide chưa xem xét nó và nội dung của nó có thể thay đổi bất cứ lúc nào. Phê duyệt sẽ mở cùng hộp thoại như khi bạn tự tải một thư mục.",
       "digestChanged": "Tệp Navide giữ cho yêu cầu này không phải tệp hiển thị trên yêu cầu; không cài gì cả. Hãy nhờ agent gửi lại.",
       "card": "Những gì gói này khai báo (từ tệp cục bộ, không phải từ Navide Marketplace)",
@@ -9361,6 +9891,7 @@
       "rollback": "Đưa plugin Navide {plugin} từ {from} về lại {version}?",
       "remove": "Gỡ plugin Navide {plugin}?",
       "enable": "Bật lại plugin Navide {plugin}?",
+      "disable": "Tắt plugin Navide {plugin}?",
       "clear-secrets": "Xóa các bí mật plugin Navide {plugin} đã lưu?"
     },
     "desc": "Một agent đã yêu cầu thay đổi này. Không có gì thay đổi cho đến khi bạn phê duyệt ở đây; agent không thể phê duyệt thay bạn.",
@@ -9388,7 +9919,41 @@
     "failed": "Chưa xong: {error}",
     "not-appliable": "Phiên bản Navide này chưa thực hiện được loại yêu cầu này; bạn có thể từ chối nó.",
     "clear-secrets-note": "Thao tác này xóa khóa API và token mà plugin Navide {plugin} lưu ở dạng mã hóa trên thiết bị này. Không thể hoàn tác, và {plugin} sẽ hỏi lại chúng.",
-    "unavailable": "Các thao tác plugin Navide không có trong cửa sổ này."
+    "unavailable": "Các thao tác plugin Navide không có trong cửa sổ này.",
+    "auto": {
+      "done": {
+        "install": "Đã cài plugin Navide “{plugin}”",
+        "update": "Đã cập nhật plugin Navide “{plugin}”",
+        "rollback": "Đã đưa plugin Navide “{plugin}” về phiên bản trước",
+        "remove": "Đã gỡ plugin Navide “{plugin}”",
+        "enable": "Đã bật plugin Navide “{plugin}”",
+        "disable": "Đã tắt plugin Navide “{plugin}”",
+        "install-file": "Đã cài plugin Navide “{plugin}” từ tệp cục bộ",
+        "clear-secrets": "Đã xóa các khóa plugin Navide “{plugin}” lưu"
+      },
+      "failed": {
+        "install": "Không cài được plugin Navide “{plugin}”: {reason}",
+        "update": "Không cập nhật được plugin Navide “{plugin}”: {reason}",
+        "rollback": "Không đưa được plugin Navide “{plugin}” về phiên bản trước: {reason}",
+        "remove": "Không gỡ được plugin Navide “{plugin}”: {reason}",
+        "enable": "Không bật được plugin Navide “{plugin}”: {reason}",
+        "disable": "Không tắt được plugin Navide “{plugin}”: {reason}",
+        "install-file": "Không cài được plugin Navide “{plugin}” từ tệp cục bộ: {reason}",
+        "clear-secrets": "Không xóa được các khóa plugin Navide “{plugin}” lưu: {reason}"
+      },
+      "reason": {
+        "cancelled": "bạn đã hủy trong Navide",
+        "interrupted": "Navide đã đóng trước khi xong",
+        "consent-required": "quay về phiên bản đó cần bạn đồng ý lại trong Navide",
+        "version-gone": "phiên bản được giữ không còn là phiên bản bạn đã duyệt",
+        "incomplete": "yêu cầu thiếu thông tin cần thiết",
+        "download-failed": "tải xuống thất bại, hãy thử lại sau",
+        "signature": "không xác minh được chữ ký hoặc nội dung",
+        "disclosure-changed": "yêu cầu nhiều quyền hơn thẻ đã liệt kê; đã gửi thẻ mới",
+        "disclosure-unconfirmed": "không xác nhận được quyền; đã gửi thẻ mới",
+        "unknown": "đã xảy ra lỗi nên chưa hoàn tất"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "Yêu cầu cài skill",
@@ -9631,6 +10196,8 @@
     "failover-hint": "Navide làm gì khi tài khoản CLI hết hạn mức: không làm gì, liệt kê tài khoản có thể chuyển (mặc định), hoặc tự chuyển, cách nhau ít nhất 10 phút.",
     "failover-loop-title": "Tiếp tục loop ngay sau khi chuyển do hết hạn mức",
     "failover-loop-hint": "Khi pane đang chạy loop hết hạn mức, chuyển sang tài khoản còn hạn mức và tiếp tục ngay; cần bật \"Tự động chuyển\".",
+    "quota-reset-resume-title": "Tự tiếp tục khi có lại hạn mức",
+    "quota-reset-resume-hint": "Pane bị dừng vì hết hạn mức sẽ tiếp tục công việc khi hạn mức được đặt lại.",
     "follow-switch-title": "Kéo theo các pane đã ghim khi chuyển tài khoản Claude",
     "follow-switch-hint": "Khi chuyển tài khoản, đưa các pane Claude dùng thư mục đăng nhập riêng của tài khoản sang tài khoản mới và tiếp tục hội thoại của chúng.",
     "failover-mode-off": "Tắt",
@@ -9651,6 +10218,7 @@
     "auto-switch-cancel": "Hủy chờ",
     "auto-switch-tag-queued": "Đang chờ → {to}",
     "auto-switch-tag-next": "Tiếp theo",
+    "auto-switch-tag-same": "Cùng tài khoản",
     "auto-switch-goto-accounts": "Xem trạng thái và nhật ký chuyển ở trang Tài khoản ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "Chuyển",
@@ -9673,7 +10241,45 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "Lưu",
     "settings-signing-saved": "Đã lưu ✓",
-    "settings-signing-error": "Lỗi"
+    "settings-signing-error": "Lỗi",
+    "api-key-chip": "Khóa API",
+    "api-key-chip-tooltip": "Khung này chạy bằng khóa API. Chi phí tính vào khóa.",
+    "key-reopen": "Mở lại ›",
+    "key-reopen-tooltip": "Mở lại khung này bằng {account} và tiếp tục cuộc trò chuyện",
+    "reset-at-weekday": "Đặt lại {weekday} {date} lúc {time} ({city})",
+    "window-unlimited-note": "Tài khoản này không có giới hạn 5 giờ",
+    "duration-hours": "{n} giờ",
+    "duration-minutes": "{n} phút",
+    "acct-resets-in": "Đặt lại sau {time}",
+    "acct-resets-at": "Đặt lại {date} lúc {time} ({city})",
+    "acct-recovers-in": "Đã hết · có lại sau {time}",
+    "acct-recovers-at": "Đã hết · có lại {date} lúc {time} ({city})",
+    "acct-used-up": "Đã hết",
+    "acct-reset-passed": "Đã qua giờ đặt lại · lẽ ra đã có lại",
+    "acct-reset-signed-out": "Đăng nhập để xem khi nào đặt lại",
+    "tz-city": {
+      "Asia-Taipei": "Đài Bắc",
+      "Asia-Tokyo": "Tokyo",
+      "Asia-Seoul": "Seoul",
+      "Asia-Shanghai": "Thượng Hải",
+      "Asia-Hong_Kong": "Hồng Kông",
+      "Asia-Singapore": "Singapore",
+      "Asia-Bangkok": "Bangkok",
+      "Asia-Ho_Chi_Minh": "TP. Hồ Chí Minh",
+      "Asia-Kolkata": "Kolkata",
+      "Asia-Dubai": "Dubai",
+      "Europe-London": "Luân Đôn",
+      "Europe-Paris": "Paris",
+      "Europe-Berlin": "Berlin",
+      "Europe-Madrid": "Madrid",
+      "Europe-Moscow": "Mát-xcơ-va",
+      "America-New_York": "New York",
+      "America-Chicago": "Chicago",
+      "America-Los_Angeles": "Los Angeles",
+      "America-Sao_Paulo": "São Paulo",
+      "Australia-Sydney": "Sydney"
+    },
+    "login-ends": "Đăng nhập hết hạn sau {days} ngày"
   },
   "onboard": {
     "step": {
@@ -10007,6 +10613,20 @@
     "limit": {
       "meter": "Tác vụ agent đang bật {n}",
       "create-burst": "{name} đã tạo {n} tác vụ trong 10 phút ({time})"
+    },
+    "tab": {
+      "jobs": "Lịch chạy",
+      "deleted": "Đã xóa"
+    },
+    "deleted": {
+      "empty": "Không có lịch chạy nào đã xóa",
+      "restore": "Khôi phục",
+      "hours-left": "Còn {n} giờ để khôi phục",
+      "minutes-left": "Còn {n} phút để khôi phục",
+      "toast-one": "Đã xóa lịch chạy \"{name}\"",
+      "toast-many": "Đã xóa {n} lịch chạy",
+      "restore-failed": "Không thể khôi phục \"{name}\"",
+      "restore-failed-many": "Không thể khôi phục {n} lịch chạy"
     }
   },
   "turn-stats": {
@@ -10190,6 +10810,8 @@
     "disk-low-body": "Ổ đĩa chứa {path} chỉ còn trống {free} (trên {total}). Hãy dọn những tệp không còn cần.",
     "disk-low-growth": "Các thư mục trong thư mục tạm tăng nhiều nhất gần đây:\n{folders}",
     "disk-low-settings": "Mở cài đặt",
+    "disk-recovered-title": "Dung lượng đĩa đã trở lại",
+    "disk-recovered-body": "Ổ đĩa chứa {path} hiện còn trống {free}.",
     "statusbar-title": "Tài nguyên CLI",
     "close": "Đóng",
     "cpu": "CPU",
@@ -10241,9 +10863,13 @@
     "reclaim-blocked": "Vẫn đang bận — bỏ qua thu hồi.",
     "pane-gone": "Pane đó không còn mở.",
     "disk-free": "Còn trống {free} trên {total}",
+    "reclaim-confirm-title": "Đóng các ô rảnh ngay bây giờ?",
     "disk-scanning": "Đang quét…",
     "disk-failed": "Không chạy được việc quét.",
     "reclaimable-hint": "{count} có thể thu hồi",
+    "reclaim-confirm": "Đóng {count} pane nhàn rỗi ngay bây giờ?",
+    "reclaim-confirm-ok": "Đồng ý",
+    "reclaim-confirm-cancel": "Hủy",
     "unnamed-pane": "Terminal",
     "storage": {
       "title": "Lưu trữ",
@@ -10410,7 +11036,85 @@
     "err-offline": "Hiện không kết nối được tới máy chủ. Hãy kiểm tra kết nối rồi thử lại.",
     "err-generic": "Đã xảy ra lỗi. Hãy thử lại.",
     "token-stored": "Thiết bị này đang lưu một token",
-    "token-linked": "Đã liên kết bằng token"
+    "token-linked": "Đã liên kết bằng token",
+    "nav": {
+      "overview": "Tổng quan",
+      "computers": "Máy tính",
+      "phones": "Điện thoại",
+      "security": "Tài khoản và bảo mật",
+      "attention": "Cần bạn xem"
+    },
+    "overview": {
+      "subtitle": "Một tài khoản cho mọi thiết bị.",
+      "computers-count": "{count} máy tính",
+      "computers-online": "{count} máy đang trực tuyến",
+      "panes-count": "{count} pane CLI",
+      "panes-running": "đang chạy",
+      "phones-count": "{count} điện thoại",
+      "phones-label": "tin cậy",
+      "needs-count": "{count} việc cần bạn xử lý",
+      "needs-pair": "{device} muốn ghép đôi với bạn",
+      "needs-access": "{device} muốn truy cập một pane của bạn"
+    },
+    "recovery": {
+      "title": "Lưu mã khôi phục mới",
+      "body": "Bạn cần mã này trên máy tính mới để tiếp tục xem tiện ích điện thoại. Sau khi xác nhận đã lưu, mã này sẽ không hiện lại.",
+      "copy": "Sao chép",
+      "copied": "Đã sao chép",
+      "download": "Tải tệp văn bản",
+      "print": "In",
+      "confirm-label": "Để xác nhận, nhập 4 ký tự cuối của mã",
+      "placeholder": "ví dụ AB12",
+      "confirm": "Tôi đã lưu",
+      "mismatch": "Không khớp với 4 ký tự cuối. Hãy kiểm tra mã và thử lại.",
+      "file-heading": "Mã khôi phục Navide Cloud"
+    },
+    "remove": {
+      "row": "Gỡ",
+      "title": "Gỡ {device}?",
+      "effect-signout": "Máy tính này sẽ đăng xuất khỏi Navide Cloud và phải đăng nhập lại để tham gia lại.",
+      "effect-widgets": "Máy sẽ không còn thấy tiện ích điện thoại và nội dung đã đồng bộ.",
+      "effect-new-code": "Khi xong sẽ có một mã khôi phục mới. Nhớ lưu lại.",
+      "lost-note": "Cũng dùng cách này khi máy tính bị mất hoặc bị đánh cắp.",
+      "cancel": "Hủy",
+      "confirm": "Gỡ",
+      "progress-title": "Đang gỡ {device}",
+      "step-signout": "Đăng xuất {device}",
+      "step-update": "Cập nhật các máy tính và điện thoại khác",
+      "step-new-code": "Tạo mã khôi phục mới",
+      "keep-open": "Hãy để Navide mở. Mất khoảng một phút.",
+      "removing": "Đang gỡ…",
+      "password": "Mật khẩu tài khoản",
+      "password-placeholder": "Nhập mật khẩu để xác nhận",
+      "err-password": "Mật khẩu không đúng",
+      "err-rate-limited": "Thử quá nhiều lần. Vui lòng thử lại sau.",
+      "no-password": "Tài khoản này chưa có mật khẩu. Hãy đặt mật khẩu trước khi gỡ máy tính.",
+      "no-password-effect": "Sau khi đặt, mọi máy tính và điện thoại đều phải đăng nhập lại.",
+      "set-password": "Đặt mật khẩu"
+    },
+    "widgets": {
+      "title": "Tiện ích Agent",
+      "toggle": "Cho agent tạo tiện ích điện thoại",
+      "toggle-body": "Agent có thể tạo tiện ích cho màn hình chính điện thoại. Thêm chúng từ \"Thêm tiện ích\" trên điện thoại.",
+      "count": "Hiện có {count} tiện ích",
+      "off-note": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. Các tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng.",
+      "off-note-count": "Đã tắt: agent không thể thêm hoặc cập nhật tiện ích. {count} tiện ích đã có trên điện thoại vẫn giữ và hiện nội dung cuối cùng."
+    },
+    "stale": {
+      "tag": "Lâu không kết nối",
+      "last-seen": "Lần cuối {ago}",
+      "note": "Máy tính lâu không kết nối vẫn chiếm chỗ trong giới hạn. Nếu không dùng nữa, hãy gỡ nó."
+    },
+    "logout-pending": {
+      "title": "Máy tính này vẫn còn trong tài khoản",
+      "body": "Trên một máy tính khác, mở trang Máy tính trong cửa sổ tài khoản và gỡ “{device}”.",
+      "notify": "Trên một máy tính khác, mở cửa sổ tài khoản và gỡ “{device}”."
+    },
+    "recovery-hint": {
+      "title": "Nhập mã khôi phục để kết nối lại tiện ích điện thoại",
+      "body": "Bạn vừa đăng nhập lại máy tính này. Nhập mã khôi phục đã lưu để tiếp tục cập nhật tiện ích điện thoại.",
+      "action": "Nhập mã khôi phục"
+    }
   },
   "channels": {
     "model-switched": "{who} đã đổi {pane} sang {model} từ cuộc trò chuyện ({method})",
@@ -10435,6 +11139,12 @@
       "title": "Tin nhắn mỗi phút",
       "desc": "Số tin một thành viên trò chuyện có thể gửi vào cùng một pane mỗi phút. Cùng một tin được gửi lặp lại nhiều lần trong thời gian ngắn sẽ tự động tạm dừng.",
       "no-cap": "Không giới hạn",
+      "save-failed": "Không lưu được cài đặt"
+    },
+    "chatLanguage": {
+      "title": "Ngôn ngữ tin nhắn trò chuyện",
+      "desc": "Ngôn ngữ của tin nhắn, nút và menu mà bot gửi trong cuộc trò chuyện.",
+      "same-as-app": "Giống App ({language})",
       "save-failed": "Không lưu được cài đặt"
     },
     "nav": "Kênh",
@@ -10496,8 +11206,11 @@
       "search-placeholder": "Tìm tên, {'@'}tài khoản, id, pane hoặc workspace",
       "search-empty": "Không có bot phù hợp",
       "search-clear": "Xóa",
-      "bound-none": "Chưa liên kết pane nào",
+      "bound-none": "Chưa liên kết pane hay trò chuyện nhóm nào",
       "bound-many": "{n} pane ({workspaces})",
+      "bound-group": "Trò chuyện nhóm: {name}",
+      "bound-groups": "{n} trò chuyện nhóm",
+      "bound-mixed": "{panes} pane, {groups} trò chuyện nhóm",
       "flag-running": "Đang chạy",
       "flag-unbound": "Chưa liên kết",
       "flag-pane-closed": "Pane đã đóng",
@@ -10520,7 +11233,9 @@
       "section-chats": "Cuộc trò chuyện và pane",
       "chats-empty": "Chưa có cuộc trò chuyện. Liên kết một cuộc ở đây sau khi bot kết nối.",
       "choose-platform": "Chọn nền tảng cho bot mới.",
-      "remove-ask": "Gỡ bot này? {n} pane kết nối qua nó sẽ bị ngắt kết nối."
+      "remove-ask": "Gỡ bot này? {n} pane kết nối qua nó sẽ bị ngắt kết nối.",
+      "remove-ask-groups": "Gỡ bot này? {n} trò chuyện nhóm kết nối qua nó sẽ bị ngắt kết nối.",
+      "remove-ask-mixed": "Gỡ bot này? Mọi thứ kết nối qua nó sẽ bị ngắt kết nối ({panes} pane, {groups} trò chuyện nhóm)."
     },
     "platform-summary": "Bot: {bots} · Cuộc trò chuyện: {chats} · Pane đã gắn: {panes}",
     "menu": {
@@ -10550,6 +11265,7 @@
       "batch-note": "Mỗi cuộc trò chuyện trong {n} cuộc sẽ được báo là đã bị ngắt kết nối.",
       "partial": "{n} không gỡ gắn được:",
       "bound-at": "gắn lúc {at}",
+      "group-chat": "Trò chuyện nhóm",
       "focus-no-window": "“{name}” không mở trong cửa sổ nào.",
       "focus-failed": "Không đi tới pane được: {error}"
     },
@@ -10651,8 +11367,12 @@
       "verbosity-full": "Đầy đủ",
       "verbosity-replies-hint": "Chỉ các câu trả lời cho tin nhắn gửi từ cuộc trò chuyện. Không gửi gì về những việc bạn làm trên máy này.",
       "verbosity-minimal-hint": "Gửi thêm kết quả của mỗi lượt và các lời nhắc xác nhận, kể cả lượt bạn bắt đầu trên máy này",
-      "verbosity-standard-hint": "Báo thêm khi bạn gõ tại máy, cùng tiến độ và tóm tắt sub-agent",
+      "verbosity-standard-hint": "Báo thêm khi bạn gõ tại máy, cùng tiến độ và toàn bộ kết quả của khung con",
       "verbosity-full-hint": "Gửi mọi thứ vào cuộc trò chuyện: những gì bạn gõ trên máy này, mọi kết quả và nội dung giao việc",
+      "group-verbosity-replies-hint": "Chỉ gửi kết luận và câu trả lời đầu tiên của mỗi thành viên sau khi bạn nhắn",
+      "group-verbosity-minimal-hint": "Chỉ gửi kết luận và tóm tắt; không gửi tin nhắn của thành viên",
+      "group-verbosity-standard-hint": "Gửi mọi tin nhắn của thành viên, nội dung bạn nhập trong Navide, kết luận và tóm tắt",
+      "group-verbosity-full-hint": "Gửi tất cả, kể cả khi thành viên không có gì thêm, tin nhắn hệ thống và thông báo của các đoạn điều phối",
       "redact-note": "Văn bản phản chiếu được gửi nguyên trạng: việc che chỉ che thông tin xác thực bot của chính kênh này, không che khóa API hay bí mật khác trong prompt hoặc kết quả.",
       "children": "Sub-agent",
       "child-topic": "Chủ đề sub-agent"
@@ -10700,7 +11420,6 @@
     },
     "monitor": {
       "title": "Kết nối kênh",
-      "tagline": "Mọi pane đã liên kết với một cuộc trò chuyện. Trạng thái là của bot: Đã kết nối nghĩa là bot đang trực tuyến, không có nghĩa mọi cuộc trò chuyện đều liên lạc được.",
       "open": "Kết nối kênh",
       "close": "Đóng",
       "empty": "Chưa có pane nào liên kết với kênh.",
@@ -10725,10 +11444,6 @@
   "guard": {
     "nav": "Bảo mật",
     "unavailable": "Backend này chưa có Navide Guard. Hãy khởi động lại Navide sau khi cập nhật.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Dừng hoặc hỏi trước các hành động nguy hiểm của CLI, theo quy tắc cố định (không bao giờ là AI) dựa trên mức rủi ro và ai đã yêu cầu. Kể cả khi mục này tắt, việc phê duyệt hành động rủi ro cao từ kênh trò chuyện vẫn bị từ chối, còn bảo vệ lệnh terminal và việc kiểm tra câu trả lời lời nhắc qua MCP vẫn hoạt động."
-    },
     "counts": {
       "critical": "Nghiêm trọng {n}",
       "high": "Cao {n}",
@@ -10742,7 +11457,8 @@
       "levels": "Nghiêm trọng: xóa bên ngoài workspace hoặc thư mục chính, lệnh ổ đĩa/hệ thống, sudo, curl {'|'} sh, động tới thông tin xác thực, force-push lên main, gỡ bỏ hạ tầng đám mây. Cao: rm -rf bên trong workspace, git push / reset --hard, phát hành gói, sửa CI hoặc git hook.",
       "row": {
         "local": "Bạn, trên máy tính này",
-        "relay": "Được phê duyệt từ ứng dụng trò chuyện",
+        "relay_dm": "Được phê duyệt trong trò chuyện riêng",
+        "relay": "Được phê duyệt trong nhóm trò chuyện",
         "remote": "Thiết bị từ xa, pane khác hoặc agent khác",
         "tainted": "Pane chịu ảnh hưởng bên ngoài"
       }
@@ -10762,20 +11478,23 @@
     "source": {
       "local": "Cục bộ",
       "relay": "Ứng dụng trò chuyện",
+      "relay_group": "Nhóm trò chuyện",
+      "relay_dm": "Trò chuyện riêng",
+      "mcp_answer": "AI trả lời thay bạn",
       "remote": "Từ xa",
       "agent": "Agent khác",
       "plugin": "Công cụ của plugin Navide"
     },
     "vendors": {
       "title": "Guard chặn được những CLI nào",
-      "hint": "Guard chỉ dừng được hành động trong các CLI cho phép Navide kiểm tra từng hành động trước khi chạy. Các CLI khác chỉ được bảo vệ bằng cách từ chối yêu cầu phê duyệt gửi từ trò chuyện và giữ bật lời nhắc cấp quyền của chúng.",
+      "hint": "Guard chỉ dừng được hành động trong các CLI cho phép Navide kiểm tra từng hành động trước khi chạy. Các CLI khác được bảo vệ bằng lời nhắc cấp quyền của chính chúng: hãy giữ lời nhắc bật. Khi Guard bật, các yêu cầu được phê duyệt từ nhóm trò chuyện hoặc do AI trả lời thay bạn vẫn được kiểm tra.",
       "block": "Chặn được",
       "none": "Không chặn được",
       "unknown": "Không rõ"
     },
     "builtin": {
       "title": "Quy tắc tích hợp sẵn",
-      "hint": "Cách Guard chấm mức cho từng mẫu nó nhận ra. Nâng mức có hiệu lực ngay; hạ mức hoặc tắt cần xác nhận. Các quy tắc được đánh dấu là mức sàn an toàn chỉ hạ được tối đa xuống Cao. Bảng ở trên (điều gì được hỏi, điều gì bị từ chối) giữ cố định.",
+      "hint": "Cách Guard chấm mức cho từng mẫu nó nhận ra. Nâng mức có hiệu lực ngay; hạ mức hoặc tắt cần xác nhận. Các quy tắc được đánh dấu là mức sàn an toàn chỉ hạ được tối đa xuống Cao. Bảng ở trên (điều gì được hỏi, điều gì bị từ chối) giữ cố định. Mức quyết định Guard sẽ hỏi điều gì; trong trò chuyện riêng, bạn có thể cho phép mọi mức, nhưng các quy tắc chặn do bạn tự đặt vẫn chặn như thường.",
       "group": {
         "critical": "Mặc định là Nghiêm trọng",
         "high": "Mặc định là Cao",
@@ -10951,7 +11670,35 @@
     "error": {
       "generic": "Đã xảy ra lỗi. Hãy thử lại."
     },
-    "cancel": "Hủy"
+    "cancel": "Hủy",
+    "master": {
+      "title": "Công tắc chính của Guard",
+      "descOn": "Khi bật, mỗi lớp bảo vệ bên dưới chạy theo cài đặt riêng; tắt thì tất cả dừng lại. Chỉ chuyển được trên máy tính này. Kể cả khi tắt, bảo vệ lệnh terminal vẫn hoạt động.",
+      "descOff": "Đang tắt nên không lớp bảo vệ nào bên dưới có tác dụng. Bật lại sẽ dùng lại các cài đặt bên dưới. Kể cả khi tắt, bảo vệ lệnh terminal vẫn hoạt động."
+    },
+    "commands": {
+      "title": "Kiểm tra lệnh nguy hiểm",
+      "desc": "Chặn hoặc hỏi trước các thao tác CLI nguy hiểm, theo quy tắc cố định (không dùng AI), dựa trên mức rủi ro và ai yêu cầu."
+    },
+    "network": {
+      "title": "Mạng của plugin Navide",
+      "hint": "Plugin Navide được bật ở đây chỉ kết nối được tới các máy chủ nó khai báo; mọi kết nối khác bị từ chối và ghi lại.",
+      "empty": "Không có plugin Navide nào để cài đặt."
+    },
+    "webhooks": {
+      "title": "Webhook không người giám sát",
+      "hint": "Trình kích hoạt được bật ở đây sẽ chạy mà không dừng lại hỏi bạn.",
+      "empty": "Chưa có trình kích hoạt webhook nào."
+    },
+    "place": {
+      "on": "Bật",
+      "off": "Tắt",
+      "masterOff": "Công tắc chính của Guard đang tắt nên mục này hiện không có tác dụng",
+      "link": "Cài đặt trong Guard"
+    },
+    "upgrade": {
+      "keptNetwork": "Giới hạn mạng của plugin Navide vẫn có hiệu lực và kiểm tra lệnh nguy hiểm vẫn tắt. Bạn có thể đổi trong Cài đặt › Bảo mật."
+    }
   },
   "tour": {
     "progress": "Bước {n} / {total}",
@@ -11661,6 +12408,8 @@
     "unpin-body": "Cho một pane đi theo sẽ mở lại nó trên lần đăng nhập hiện tại và tiếp tục cuộc hội thoại. Hãy chờ các pane này xong, hoặc bỏ qua chúng lần này. Các pane rảnh chuyển ngay.",
     "pin-default-refused": "Tài khoản Mặc định tích hợp sẵn không có thư mục riêng, nên không thể cố định pane vào nó. Hãy chuyển sang tài khoản khác trước.",
     "pin-needs-dir-login": "Để cố định pane này vào {account}, hãy đăng nhập một lần trong thư mục riêng của nó. Màn hình đăng nhập đã mở.",
+    "pin-released": "{pane} đã hết hạn mức của {account} và giờ tiếp tục với tài khoản đang đăng nhập.",
+    "account-substituted": "{pane}: {requested} chưa đăng nhập nên đang chạy bằng {account}.",
     "fix-children-title": "Cố định các pane con vào {account}?",
     "fix-children-body": "Các pane con Claude đã chọn sẽ mở lại trong thư mục riêng của {account} và tiếp tục cuộc trò chuyện. Việc chuyển tài khoản sẽ không di chuyển chúng nữa. Pane rảnh mở lại ngay; pane bận chờ hết lượt và không bao giờ bị ngắt.",
     "fix-children-parent-follows": "Bản thân pane này vẫn đi theo khi chuyển tài khoản.",
@@ -11813,9 +12562,8 @@
     },
     "monitor": {
       "headless": "Chế độ xem ẩn đang chạy nền ({count})",
-      "title": "Tổng quan Activity",
-      "intro": "Mọi plugin Navide đã cài trong một bảng, cập nhật vài giây một lần. Chỉ là bản ghi; ở đây không thay đổi những gì một plugin Navide được làm. Mở một hàng để xem toàn bộ Activity.",
-      "empty": "Chưa cài plugin Navide nào.",
+      "title": "Tổng quan hoạt động",
+      "intro": "Những gì các plugin Navide đã cài làm gần đây. Nhấp vào một hàng để xem toàn bộ bản ghi.",
       "open": "Hiện Activity của {id}",
       "builtin": "tích hợp sẵn",
       "noHosts": "Không có",
@@ -11837,7 +12585,7 @@
       }
     },
     "autoPauses": {
-      "heading": "Các lần tự tạm dừng",
+      "heading": "Thông báo hoạt động bất thường",
       "item": "{date} {rule} ({reason}): {value}, ngưỡng {threshold} · {detail} · {version}"
     }
   },
@@ -11850,7 +12598,7 @@
     "failed": "Không thể dừng {id}: {error}",
     "column": "Dừng",
     "via": {
-      "settings": "tổng quan Activity trong Cài đặt",
+      "settings": "tổng quan hoạt động trong Cài đặt",
       "status-bar": "thanh trạng thái",
       "telegram": "một lệnh trong chat",
       "mcp": "một agent (plugins_disable)",
@@ -11890,9 +12638,9 @@
       "R5": "thông báo cho khung agent quá nhiều"
     },
     "autoPause": {
-      "label": "Tự tạm dừng plugin Navide khi nó hoạt động bất thường",
-      "thresholds": "R1 hơn {toolCallsPerMinute} lệnh gọi công cụ hoặc {capabilityCallsPerMinute} lệnh gọi capability mỗi phút · R2 một view kết nối tới máy chủ chưa khai báo hoặc bị từ chối · R3 {consecutiveFailures} lệnh gọi công cụ lỗi liên tiếp, hoặc backend khởi động lại {restartsInTenMinutes} lần trong 10 phút · R4 backend vượt ngưỡng tài nguyên · R5 hơn {notificationsPerMinute} thông báo mỗi phút. Tạm dừng cũng là dừng; bật lại plugin Navide tại đây.",
-      "toast": "Navide đã tạm dừng plugin Navide {id}: {reason}. Xem trong Cài đặt → Plugin Navide.",
+      "label": "Báo cho tôi khi plugin Navide hoạt động bất thường",
+      "thresholds": "R1 hơn {toolCallsPerMinute} lệnh gọi công cụ hoặc {capabilityCallsPerMinute} lệnh gọi capability mỗi phút · R2 một view kết nối tới máy chủ chưa khai báo hoặc bị từ chối · R3 {consecutiveFailures} lệnh gọi công cụ lỗi liên tiếp, hoặc backend khởi động lại {restartsInTenMinutes} lần trong 10 phút · R4 backend vượt ngưỡng tài nguyên · R5 hơn {notificationsPerMinute} thông báo mỗi phút. Chỉ báo cho bạn; plugin Navide vẫn tiếp tục chạy. Cùng một quy tắc của cùng một plugin Navide chỉ được báo tối đa một lần mỗi 10 phút.",
+      "toast": "Plugin Navide {id} đang hoạt động bất thường: {reason}. Nó vẫn đang chạy; hãy xem trong Cài đặt → Plugin Navide và tắt nếu cần.",
       "badge": "Đã tạm dừng ({rule})",
       "because": "Tạm dừng theo quy tắc {rule}: {reason}"
     },
@@ -11900,7 +12648,7 @@
       "label": "Plugin Navide {running}",
       "title": "Plugin Navide: dừng ngay một plugin Navide",
       "heading": "Plugin Navide bên thứ ba",
-      "openSettings": "Mở tổng quan Activity",
+      "openSettings": "Mở tổng quan hoạt động",
       "allStopped": "Plugin Navide đã dừng",
       "allStoppedTitle": "Mọi plugin Navide bên thứ ba đều đã dừng; tiếp tục chúng trong Cài đặt",
       "resumeInSettings": "Mọi plugin Navide bên thứ ba đều đã dừng. Tiếp tục bằng \"Tiếp tục tất cả\" trong Cài đặt."
@@ -12063,11 +12811,13 @@
       "pluginCalls": "Gọi các plugin Navide này: {plugins}",
       "api": "Cho phép các plugin Navide khác gọi {count} phương thức của nó",
       "pipelineNodes": "Thêm {count} bước pipeline; các pipeline do agent, lịch hẹn hoặc webhook khởi chạy cũng chạy chúng",
-      "aiCli": "Khởi chạy các session AI CLI và đọc đầu ra của chúng",
+      "aiCli": "Khởi chạy các session AI CLI và đọc đầu ra của chúng; có thể mở, đóng khung AI và giao việc cho chúng",
       "web": "Có thể mở và duyệt bất kỳ trang web nào; đăng nhập trang web được lưu trên máy tính này; agent dùng các lần đăng nhập của bạn trong plugin Navide này (agent có thể thay bạn gửi yêu cầu trên các trang web) và có thể đọc mọi trang nó mở cùng trạng thái đăng nhập; sau khi bạn giành quyền điều khiển, script của agent đang chạy trong trang chỉ dừng khi bạn tải lại trang; khi bạn giao một trang cho agent, chính plugin Navide này cũng có thể chạy script trong trang đó và đọc nội dung cùng trạng thái đăng nhập; nó có thể mở nhiều trang web cùng lúc, và mỗi trang đều tốn bộ nhớ.",
       "agents": "Xem các pane agent trong dự án này, pane nào đã mở pane nào, nhật ký gửi tin nhắn (không có nội dung) và danh sách phiên (không có nội dung hội thoại)",
       "agentMessages": "Đọc toàn văn tin nhắn giữa các agent trong dự án này; nội dung có thể chứa mã, nội dung tệp hoặc bí mật",
       "agentNotify": "Có thể gửi thông báo tới các khung agent của dự án này khi bạn bật trong Cài đặt; thông báo đến dưới dạng dữ liệu, không phải chỉ dẫn",
+      "agentConfirm": "Có thể nhờ bạn xác nhận các thao tác của nó trên máy tính này",
+      "groupChat": "Có thể tạo cuộc trò chuyện nhóm và điều phối chúng: đọc mọi điều được nói trong các cuộc trò chuyện đó, chọn ai nói tiếp theo, và gửi ghi chú, lời nhắc cho các AI trong đó. Chỉ những cuộc trò chuyện do nó tạo.",
       "gitAccounts": "Có thể push và pull bằng tài khoản Git bạn đã lưu trong Navide sau khi bạn cho phép từng tài khoản; Navide gửi yêu cầu nên không bao giờ thấy token",
       "share": "Có thể đăng tài liệu kế hoạch của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng và cho thấy kết quả quét thông tin xác thực",
       "channelAdapters": "Có thể thay bạn gửi và nhận tin nhắn {platforms}: chuyển tin nhắn trò chuyện vào các ô agent bạn liên kết và đọc những gì các ô đó trả lời. Plugin Navide này quyết định ai đang nói trong các cuộc trò chuyện đó, nên không thể phê duyệt yêu cầu quyền từ đó. Token của bot được gửi đến: {hosts}",
@@ -12325,7 +13075,7 @@
         "publish": "Tiếp theo: phát hành một phiên bản; sau khi xét duyệt, nó sẽ xuất hiện trên Navide Marketplace."
       },
       "guide": "Mở Build for Navide",
-      "console": "Mở developers.navide.dev",
+      "console": "Mở {site}",
       "template": "Mở mẫu",
       "copy": "Sao chép",
       "copied": "Đã sao chép",
@@ -12352,6 +13102,7 @@
     },
     "application": {
       "title": "Đơn đăng ký nhà phát triển",
+      "terms": "điều khoản nhà phát triển của Navide Marketplace",
       "open": "Điền đơn đăng ký",
       "reclaimed": {
         "title": "Các không gian tên đã bị thu hồi khỏi tài khoản này",
@@ -12376,7 +13127,7 @@
         "country": "Quốc gia (mã ISO, ví dụ TW)",
         "intended_namespace": "Không gian tên bạn muốn",
         "description": "Bạn định phát hành gì",
-        "agreed_terms": "Tôi đồng ý với điều khoản nhà phát triển của Navide Marketplace",
+        "agreed_terms": "Tôi đồng ý với {terms}",
         "organization_name": "Tên tổ chức",
         "organization_id": "Số đăng ký tổ chức",
         "website": "Trang web",
@@ -12627,7 +13378,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "Hãy bật Navide Guard trong Cài đặt → Bảo mật trước. Nếu không, webhook vẫn tắt và các yêu cầu đến sẽ bị từ chối.",
     "portTaken": "Navide không thể bắt đầu lắng nghe: {error}. Hãy giải phóng cổng này rồi bật lại. Navide không đổi cổng vì bên gọi đang dùng cổng này.",
     "enabled": {
       "title": "Nhận webhook",
@@ -12713,14 +13463,14 @@
     "unattended": {
       "chip": "Không giám sát",
       "title": "Chạy không giám sát",
-      "desc": "Mặc định tắt. Các pane của lượt chạy từ trigger này bỏ qua hỏi quyền. Khi bật sẽ giải thích ý nghĩa.",
       "unsupported": "Chưa có trên Windows.",
       "confirmTitle": "Trước khi chạy không giám sát",
       "skips": "Agent bỏ qua hỏi quyền. Không ai xác nhận các lệnh gọi công cụ của nó.",
       "external": "Nó làm việc với nội dung bên ngoài, và nội dung đó có thể tìm cách điều khiển nó.",
-      "scripts": "Guard chỉ chặn lệnh mà nó nhận ra. Nó không thể chặn agent viết script rồi chạy script đó.",
+      "scripts": "Guard không từ chối ngay một lệnh mà nó xếp mức Nghiêm trọng. Lệnh sẽ chờ phê duyệt mà không ai đưa ra, nên không chạy, và cả lượt chạy dừng sau thời gian chờ của trình kích hoạt này (mặc định 30 phút). Lệnh Guard không nhận ra vẫn được cho qua, kể cả script do agent viết rồi chạy.",
       "hook": "Nếu hook của Guard không trả lời được, lệnh gọi bị từ chối. Nếu chính tiến trình hook bị kill hoặc treo, lệnh gọi sẽ được cho qua.",
-      "tick": "Tôi hiểu agent xử lý nội dung bên ngoài mà không cần xác nhận."
+      "tick": "Tôi hiểu agent xử lý nội dung bên ngoài mà không cần xác nhận.",
+      "guardOff": "Khi Guard tắt, công việc do webhook khởi chạy sẽ không qua bất kỳ bước kiểm tra nào"
     },
     "weakKey": {
       "title": "Trên Linux, secret này được bảo vệ yếu hơn",
@@ -12737,7 +13487,6 @@
       "pipeline-missing": "Pipeline của trigger này không còn tồn tại."
     },
     "error": {
-      "GUARD_OFF": "Hãy bật Navide Guard trước.",
       "KEY_UNAVAILABLE": "Không kết nối được kho khóa của hệ thống. Hãy mở khóa rồi thử lại.",
       "UNATTENDED_UNSUPPORTED": "Chưa có trên Windows.",
       "NOT_FOUND": "Trigger này không còn tồn tại.",
@@ -13470,6 +14219,9 @@
       "account": "Tài khoản",
       "account-live": "Phiên đăng nhập hiện tại",
       "account-note": "Chỉ Claude Code chạy được một pane bằng tài khoản khác; các CLI khác dùng phiên đăng nhập hiện tại.",
+      "current-tag": "Hiện tại",
+      "account-current": "{name} (hiện tại)",
+      "unchanged-note": "Đây là CLI và tài khoản đang dùng. Hãy chọn CLI hoặc tài khoản khác để chuyển.",
       "carry": "Mang theo",
       "carry-name": "Tên và trách nhiệm",
       "carry-memory": "Bộ nhớ, {count} dòng",
@@ -13489,7 +14241,11 @@
       "cancel": "Hủy",
       "done": "Đang chạy trên {agent} trong “{name}”.",
       "done-truncated": "Bộ nhớ khá dài; toàn văn đã được lưu để pane mới đọc.",
-      "retire-failed": "Không cất được pane cũ; hãy tự đóng nó khi bạn xong việc."
+      "retire-failed": "Không cất được pane cũ; hãy tự đóng nó khi bạn xong việc.",
+      "mode-inplace": "Đổi ngay trong pane này (khuyên dùng)",
+      "mode-new": "Mở pane mới",
+      "how-text-inplace": "{agent} tiếp quản trong cùng pane, nhận bàn giao công việc gần đây, vai trò và bộ nhớ. Trò chuyện và lịch giữ nguyên. Nếu {agent} không khởi động, cuộc trò chuyện cũ sẽ tiếp tục.",
+      "done-inplace": "Đã đổi sang {agent} trong cùng pane và bàn giao công việc."
     },
     "create": {
       "title": "Tạo Navide bot",
@@ -13514,7 +14270,7 @@
       "account-default": "Tài khoản mặc định của CLI",
       "machine": "Chạy trên",
       "machine-local": "Máy tính này",
-      "machine-remote-next": "Thiết bị khác trên Navide Cloud (phiên bản sau)",
+      "machine-remote-next": "Thiết bị khác trên Navide Cloud",
       "bindings": "Liên kết",
       "bindings-later": "Có thể đặt chat Telegram và lịch chạy ở tab Liên kết của bot sau khi tạo.",
       "template": "Mẫu",
@@ -13628,19 +14384,27 @@
       "conclusion": "Kết luận",
       "save-plan": "Lưu thành plan",
       "saved": "Đã lưu thành plan: {path} (mở trong khung Plan)",
-      "round-open": "Vòng {round}"
+      "round-open": "Vòng {round}",
+      "your-turn": "Đến lượt bạn",
+      "skip": "Bỏ qua",
+      "plugin-offline": "Plugin Navide điều phối chưa được mở",
+      "plugin-offline-hint": "Phần này đã xong, đang chờ plugin Navide điều phối viết kết luận.",
+      "open-plugin": "Mở plugin Navide",
+      "end": "Kết thúc phần này"
     },
     "panel": {
       "members": "{count} thành viên",
       "commander": "Người điều phối: {name}",
-      "close": "Đóng"
+      "close": "Đóng",
+      "moderated-by": "Do {name} điều phối"
     },
     "member": {
       "focus": "Chuyển đến khung này",
       "mention-only": "Chỉ nhận tin nhắc tên bằng {'@'}",
       "mode-all": "Mọi tin nhắn",
       "mode-mention": "Chỉ khi được {'@'}",
-      "used": "Đã dùng {tokens} token"
+      "used": "Đã dùng {tokens} token",
+      "brief": "Ghi chú riêng"
     },
     "settings": {
       "title": "Cài đặt cuộc trò chuyện",
@@ -13648,6 +14412,8 @@
       "budget": "Ngân sách mỗi giờ (token)",
       "offline": "Khi người điều phối ngoại tuyến",
       "modes": "Mỗi thành viên nhận gì",
+      "channel": "Ứng dụng nhắn tin",
+      "channel-hint": "Sau khi kết nối, tin nhắn ở đây sẽ hiện trong cuộc trò chuyện đó, và tin bạn gửi ở đó sẽ được đăng vào đây.",
       "delete": "Xóa cuộc trò chuyện",
       "delete-confirm": "Tin nhắn của cuộc trò chuyện sẽ bị xóa. Các khung thành viên không bị ảnh hưởng.",
       "cancel": "Hủy",
@@ -13660,6 +14426,7 @@
     "thread": {
       "you": "Bạn",
       "system": "Hệ thống",
+      "plugin": "Plugin Navide {name}",
       "summary": "Tóm tắt",
       "empty": "Chưa có tin nhắn. Hãy nói gì đó hoặc {'@'} một thành viên.",
       "pass": "{name} không có gì thêm",
@@ -13762,5 +14529,237 @@
     "on": "Bật",
     "off": "Tắt",
     "auto": "Tự động"
+  },
+  "taskRouting": {
+    "nav": "Phân công tác vụ",
+    "scope": {
+      "global": "Tất cả dự án",
+      "project": "Dự án này"
+    },
+    "name": "Danh mục",
+    "hint": "Mô tả",
+    "hint-placeholder": "ví dụ: hình ảnh và video",
+    "rank": "Lựa chọn {rank}",
+    "add-category": "Thêm danh mục",
+    "add-pick": "Thêm lựa chọn",
+    "customize": "Đặt riêng cho dự án này",
+    "use-global": "Dùng cài đặt của tất cả dự án",
+    "tag-project": "Chỉ dự án này",
+    "tag-global": "Tất cả dự án",
+    "move-up": "Lên",
+    "move-down": "Xuống",
+    "empty": "Chưa có danh mục. Thêm một danh mục, mỗi tác vụ sẽ bắt đầu bằng lựa chọn đầu tiên dùng được.",
+    "saved": "Đã lưu",
+    "no-category": "Không",
+    "error": {
+      "invalid-name": "Hãy đặt tên cho mỗi danh mục.",
+      "duplicate-name": "Mỗi danh mục cần một tên khác nhau.",
+      "invalid-hint": "Mô tả quá dài.",
+      "invalid-pick": "Mô hình hoặc tài khoản quá dài.",
+      "too-many-categories": "Quá nhiều danh mục.",
+      "generic": "Không lưu được. Hãy thử lại."
+    }
+  },
+  "pane-check": {
+    "title": "{count} pane chưa quay lại",
+    "separator": ": ",
+    "problem-exited": "CLI đã thoát và không mở lại được",
+    "problem-still-starting": "chưa khởi động xong",
+    "problem-account-dialog": "đang kẹt ở màn hình tài khoản",
+    "problem-limit-menu": "đang kẹt ở menu hết hạn mức",
+    "problem-login-expired": "phiên đăng nhập đã hết hạn; hãy đăng nhập lại",
+    "problem-wrong-account": "chưa chuyển sang tài khoản hiện tại",
+    "problem-queue-stuck": "tin nhắn đang chờ không gửi vào được"
+  },
+  "rescue": {
+    "menu": {
+      "open": "Kiểm tra khung"
+    },
+    "panel": {
+      "title": "Kiểm tra khung",
+      "checking": "Đang kiểm tra…",
+      "check-again": "Kiểm tra lại",
+      "rescue-all": "Khôi phục tất cả ({count})",
+      "all-fine": "Không có khung nào bị dừng.",
+      "show-pane": "Hiện khung này",
+      "missed": "{count} tin nhắn bị lỡ",
+      "work-done": "Công việc có vẻ đã xong",
+      "keep": "Khôi phục",
+      "close": "Đóng",
+      "rescue": "Khôi phục",
+      "rescuing": "Đang khôi phục…",
+      "needs-you": "Cần bạn xử lý",
+      "waiting": "Sẽ tự hết",
+      "held": "Vẫn còn tác vụ đang chạy",
+      "failed": "Không khôi phục được {name}: {reason}"
+    },
+    "problem": {
+      "exited": "CLI đã thoát",
+      "still-starting": "Đang khởi động",
+      "account-dialog": "Hộp chọn tài khoản",
+      "limit-menu": "Menu giới hạn sử dụng",
+      "login-expired": "Đăng nhập hết hạn",
+      "wrong-account": "Sai tài khoản",
+      "queue-stuck": "Tin nhắn chưa gửi được",
+      "update-prompt": "Thông báo cập nhật",
+      "trust-folder": "Hỏi tin cậy thư mục",
+      "hung-busy": "Lâu không có đầu ra",
+      "quota": "Hết hạn mức, chờ đặt lại",
+      "resume-menu": "Dừng ở menu, chờ trả lời"
+    },
+    "fail": {
+      "no-conversation": "Không tìm thấy cuộc trò chuyện ban đầu",
+      "live-work": "Vẫn còn tác vụ đang chạy trong đó",
+      "in-progress": "Đang được khôi phục",
+      "busy": "Đang bận",
+      "not-started": "CLI không khởi động",
+      "pane-gone": "Ô không còn mở",
+      "generic": "Hãy thử lại"
+    },
+    "handoff": {
+      "resumed": "Khung này đã dừng và vừa được khôi phục. Hãy tiếp tục từ chỗ đã dừng.",
+      "intro": "Trong lúc dừng, có {count} tin nhắn chưa đến được bạn. Mỗi tin chỉ liệt kê một lần. Trước khi làm, hãy kiểm tra từng tin còn hiệu lực không và bỏ qua tin đã xử lý.",
+      "stale": "(có thể đã cũ)",
+      "repeated": "(đã gửi {count} lần)"
+    },
+    "list-separator": ", ",
+    "setting": {
+      "auto": "Tự khôi phục khung bị dừng",
+      "auto-hint": "Khung bị dừng sẽ được khôi phục và được nhắc tiếp tục. Bạn sẽ được báo khi có khung cần bạn xử lý."
+    }
+  },
+  "paneCliSwitch": {
+    "menu": "Đổi CLI…",
+    "button": "Đổi CLI",
+    "button-tooltip": "Chuyển pane này cho CLI khác",
+    "title": "Đổi CLI · {name}",
+    "current": "Hiện tại: {agent}",
+    "current-chip": "{label} (hiện tại)",
+    "how": "{agent} tiếp quản trong cùng pane, nhận bàn giao công việc gần đây. Trò chuyện, lịch và tin nhắn đang chờ vẫn ở pane này. Nếu {agent} không khởi động, cuộc trò chuyện cũ sẽ tiếp tục.",
+    "failed": "Không tải được danh sách CLI.",
+    "restored": "Không đổi được ({reason}); đã quay lại {agent}.",
+    "refused": "Không thể đổi: {reason}",
+    "reason": {
+      "busy": "pane đang bận, hãy thử lại sau ít phút",
+      "spawn-failed": "CLI mới không khởi động",
+      "not-installed": "máy này chưa cài CLI này",
+      "same-cli": "pane đã dùng CLI này rồi",
+      "unknown-account": "không tìm thấy tài khoản",
+      "in-progress": "pane này đang được đổi",
+      "not-open": "pane chưa được mở",
+      "locked": "pane đang được dựng lại, hãy thử lại sau ít phút",
+      "unsupported": "loại pane này không đổi CLI được",
+      "gone": "pane đã đóng",
+      "unknown-cli": "không có CLI này",
+      "generic": "việc đổi chưa hoàn tất"
+    }
+  },
+  "update-restart": {
+    "continue": "Navide đã được cập nhật và khởi động lại. Hãy tiếp tục công việc đang làm dở.",
+    "title": "Navide đã được cập nhật",
+    "panes-back": "Đã mở lại {back}/{total} khung",
+    "problem": "{name}: {reason}",
+    "reason-manual": "cần mở thủ công",
+    "reason-fresh": "không mở lại được cuộc trò chuyện cũ",
+    "reason-failed-detail": "không khởi động được: {detail}",
+    "reason-failed": "không khởi động được"
+  },
+  "change-card": {
+    "approve-count": "Thực hiện ({n})",
+    "reject": "Không",
+    "hide-list": "Ẩn danh sách",
+    "show-list": "Hiện danh sách",
+    "just-now": "Vừa xong",
+    "minutes-ago": "{n} phút trước",
+    "error-failed": "Thay đổi chưa được thực hiện.",
+    "error-send": "Không gửi được. Hãy thử lại.",
+    "reason-plugin-update-required": "Chưa áp dụng: cần cập nhật plugin Navide “Plans”. Hãy cập nhật trên trang Plugin Navide rồi thử lại.",
+    "reason-plugin-tool-unavailable": "Chưa áp dụng: plugin Navide “Plans” đang tắt. Hãy bật trên trang Plugin Navide rồi thử lại.",
+    "open-document": "Mở tài liệu",
+    "security-warning": "Cảnh báo bảo mật",
+    "requested-by": "{pane} yêu cầu"
+  },
+  "pipelineFlow": {
+    "parallel": "{count} bước chạy song song",
+    "load-failed": "Không tải được các bước của pipeline này",
+    "reload": "Thử lại",
+    "empty-starting": "Đang bắt đầu chạy",
+    "empty-title": "Chưa có pipeline nào chạy ở đây",
+    "empty-hint": "Hãy bắt đầu từ thẻ Pipeline, các bước sẽ hiện ở đây.",
+    "retry": "Chạy lại bước này",
+    "retry-wait": "Có thể chạy lại sau khi lượt chạy đã dừng.",
+    "open-pane": "Mở pane của bước",
+    "open-graph": "Mở sơ đồ đầy đủ",
+    "next-failure": "Bước thất bại tiếp theo",
+    "view": "Chế độ xem",
+    "view-graph": "Các bước",
+    "view-time": "Thời gian",
+    "minutes": "phút",
+    "headline": {
+      "gate": "{name} cần bạn phê duyệt",
+      "failed-one": "{name} thất bại",
+      "failed-in": "{name}: {count} mục thất bại",
+      "failed-many": "{count} bước thất bại",
+      "done": "Đã xong tất cả",
+      "stopped": "Lượt chạy dừng trước khi kết thúc",
+      "finishing": "Đang hoàn tất",
+      "running": "{name} đang chạy"
+    },
+    "sub": {
+      "done": "{total} bước trong {time}.",
+      "longest": "Lâu nhất: {name}.",
+      "total": "{total} bước.",
+      "step": "Bước {n} trên {total}.",
+      "passed": "Đã xong {ok} trên {count}.",
+      "gate-elsewhere": "Hãy phê duyệt trong cửa sổ đang chạy pipeline này."
+    },
+    "count": {
+      "bad": "{n} thất bại",
+      "live": "{n} đang chạy",
+      "await": "{n} chờ phê duyệt",
+      "todo": "{n} chưa bắt đầu",
+      "ok": "{n} đã xong",
+      "off": "{n} bỏ qua"
+    },
+    "detail": {
+      "status": "Trạng thái",
+      "tries": "Số lần thử",
+      "took": "Thời gian chạy",
+      "error": "Lỗi đầy đủ",
+      "output": "Đầu ra",
+      "summary": "Tóm tắt"
+    }
+  },
+  "progressIsland": {
+    "heading": "Tiến độ",
+    "running": "{count} việc đang chạy",
+    "failedCount": "{count} việc chưa xong",
+    "view": "Xem",
+    "dismiss": "Bỏ qua",
+    "close": "Đóng",
+    "job": {
+      "updateRestart": "Đang mở lại các khung · {workspace}",
+      "backendRestart": "Đang mở lại các khung",
+      "rebuild": "Đang dựng lại các khung",
+      "rebuildDone": "Đã dựng lại {count} khung",
+      "rebuildFailed": "Không dựng lại được {count} khung",
+      "pluginInstall": "Đang cài {name}",
+      "pluginInstalled": "Đã cài {name}",
+      "pluginInstallFailed": "Không cài được {name}",
+      "skillUpload": "Đang tải lên skill {name}",
+      "skillDownload": "Đang tải xuống skill {name}",
+      "voiceModel": "Đang tải mô hình giọng nói",
+      "voiceModelDone": "Đã tải xong mô hình giọng nói",
+      "voiceModelFailed": "Không tải được mô hình giọng nói",
+      "ollamaModel": "Đang tải {name}",
+      "ollamaModelDone": "Đã tải xong {name}",
+      "ollamaModelFailed": "Không tải được {name}",
+      "appUpdate": "Đang tải bản cập nhật",
+      "appUpdateVersion": "Đang tải v{version}"
+    }
+  },
+  "windowName": {
+    "tooltip": "Nhấp đúp để đặt tên cho cửa sổ này",
+    "placeholder": "Tên cửa sổ"
   }
 }

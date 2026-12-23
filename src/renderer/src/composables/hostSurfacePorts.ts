@@ -4,6 +4,7 @@ import type { KeybindingsPort } from '@navide/plugin-ui/shared'
 import { encodeReason } from './useAgentMessaging'
 import { hasReplyRoute, isExternalDelivery, renderEnvelope } from '../lib/agentMessaging'
 import { pinFreshSessionAtLaunch } from '../lib/sessionHeal'
+import { copyOnAccountMismatch } from '../lib/accountMismatch'
 import { dockRestoreFromResponse } from '../lib/dockWindow'
 import type {
   DockAgentMessage,
@@ -55,6 +56,9 @@ export function createHostTerminalDockPort(backend: HostBackend): TerminalDockPo
       login_profile_id: request.loginProfileId,
       is_login: request.isLogin,
       ...(request.accountDirLogin ? { account_dir_login: true } : {}),
+      // The user turned off carrying a Claude conversation over to the account
+      // a pane switches to: the backend leaves its owner, so Claude asks.
+      ...(request.agentKey === 'claude' && !copyOnAccountMismatch() ? { keep_session_owner: true } : {}),
       ...(request.remote ? { remote: request.remote } : {}),
       replaces_terminal_id: request.replacesTerminalId,
       ...(request.quotaTransactionId ? { quota_transaction_id: request.quotaTransactionId } : {}),
@@ -89,6 +93,8 @@ export function createHostTerminalDockPort(backend: HostBackend): TerminalDockPo
       backend.on('terminal.output' as never, (payload) => callback(payload as TerminalOutputEvent)),
     onExit: (callback: (payload: TerminalExitEvent) => void) =>
       backend.on('terminal.exit' as never, (payload) => callback(payload as TerminalExitEvent)),
+    onOutputLost: (callback: (payload: { terminal_session_id: string; bytes: number }) => void) =>
+      backend.on('terminal.output_lost' as never, (payload) => callback(payload as { terminal_session_id: string; bytes: number })),
     onCreateProgress: (callback: (payload: TerminalCreateProgressEvent) => void) =>
       backend.on('terminal.create.progress' as never, (payload) => callback(payload as TerminalCreateProgressEvent)),
     listFiles: (workspacePath, query, maxResults) => send<TerminalFileListResult>('fs.list_files_flat', {

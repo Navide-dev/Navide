@@ -1,7 +1,7 @@
 // Opening the organisation site already signed in, from the app.
 //
 // Triggered by the `navide://org/login` deep link (the site's "open from the
-// Navide app" button) and by "Manage on teams.navide.dev" in Settings. Steps:
+// Navide app" button) and by the organisation site's Manage button in Settings. Steps:
 //   1. a PKCE verifier is made here and never leaves this process except in the
 //      exchange below; its S256 challenge goes to the server with
 //      `auth.assertion.issue` (aud "org"), which returns a short-lived assertion;
@@ -11,8 +11,9 @@
 // The assertion and the ticket are never logged and never put in a query
 // string: the ticket rides in the fragment, which the browser does not send.
 import { createHash, randomBytes } from 'crypto'
+import { ORG_SITE_URL } from '../shared/accountSite'
 
-export const ORG_SITE_DEFAULT = 'https://teams.navide.dev'
+export const ORG_SITE_DEFAULT = ORG_SITE_URL
 /** Overrides the site address (the site is not live yet; tests and staging). */
 export const ORG_SITE_ENV = 'NAVIDE_ORG_SITE_URL'
 export const ORG_EXCHANGE_TIMEOUT_MS = 15_000
@@ -40,8 +41,9 @@ function base64Url(bytes: Buffer): string {
 }
 
 /**
- * The site origin to use, or null when the configured value is not one.
- * https anywhere; plain http only on loopback, for local development.
+ * The site base URL to use (origin plus any path, no trailing slash), or null
+ * when the configured value is not one. https anywhere; plain http only on
+ * loopback, for local development.
  */
 export function resolveOrgSite(configured: string | undefined): string | null {
   const raw = (configured ?? '').trim() || ORG_SITE_DEFAULT
@@ -54,7 +56,7 @@ export function resolveOrgSite(configured: string | undefined): string | null {
   if (url.username || url.password) return null
   const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]'
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) return null
-  return url.origin
+  return url.origin + url.pathname.replace(/\/+$/, '')
 }
 
 export function createOrgHandoff(deps: OrgHandoffDeps) {

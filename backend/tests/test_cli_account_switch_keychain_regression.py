@@ -1,5 +1,7 @@
-"""CLI account switching: what fits `security -i` is written as at v0.2.19;
-what does not goes through a hex-encoded argv write instead.
+"""CLI account switching: what fits `security -i` is written as at v0.2.19.
+Past the line, Navide's own slot item splits a login over part items (stdin
+only); Claude Code's own live item, which it reads verbatim, is the one write
+allowed a hex-encoded argv (commander decision, 2026-12-16).
 
 Sizes measured on the reporting machine (2026-10-11, lengths only): Claude
 slots 504-2361 B of secret (624-2624 B of command); the larger ones carry
@@ -158,12 +160,13 @@ def test_an_antigravity_switch_round_trips_a_real_sized_item(tmp_path, with_id_t
 
 def _argv_hex_writes(sec: RecordingSecurity, service: str) -> list[str]:
     return [c[c.index("-X") + 1] for c in sec.calls
-            if c and c[0] == "add-generic-password" and c[c.index("-s") + 1] == service]
+            if c and c[0] == "add-generic-password" and "-X" in c and c[c.index("-s") + 1] == service]
 
 
 def test_a_credential_past_the_line_switches_through_argv(tmp_path):
     """Past the 4095-byte line `security -i` would store a truncated head, so
-    the write moves to argv, hex-encoded — what Claude Code itself does."""
+    Claude Code's own live item — and only it (commander decision,
+    2026-12-16) — is written on the argv, hex-encoded, as Claude Code does."""
     vault, sec = _vault(tmp_path)
     huge = _claude_secret(14)
     assert len(_pre_change_command(CLAUDE_LIVE_KEYCHAIN_SERVICE, huge).encode()) > SECURITY_LINE_MAX_BYTES
@@ -184,5 +187,5 @@ def test_a_very_long_claude_credential_is_written_whole(tmp_path):
     huge = _claude_secret(40)
     assert 10_000 <= len(huge.encode()) <= 20_000
     vault.write_slot("claude", "huge", LiveCredentials(secret=huge))
-    assert sec.commands == []
+    assert not any("-X" in call for call in sec.calls)  # stdin only, split into parts
     assert vault.read_slot("claude", "huge").secret == huge

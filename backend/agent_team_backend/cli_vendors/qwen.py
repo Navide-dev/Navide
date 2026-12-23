@@ -46,6 +46,7 @@ from ..log_readers.base import (
 from .. import rich_images
 from ..log_readers.base import encode_claude_cwd
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import (
     AccountSwitchSpec,
     Dep,
@@ -760,6 +761,25 @@ def read_qwen_credentials(home: Path, env: dict | None = None) -> str | None:
 
 
 QWEN_ACCOUNT_SCOPE = "coding-plan"
+#: The sign-in a Coding Plan key runs under: the provider is OpenAI-compatible.
+_QWEN_CODING_PLAN_AUTH_TYPE = "openai"
+
+
+def qwen_login_ignores_key(home: Path) -> bool:
+    """Whether ``~/.qwen/settings.json`` picks a sign-in other than the one a
+    Coding Plan key runs under. qwen 0.22.2 takes the selected type over what
+    the environment implies, so a key pane would not use its key. Only the
+    selected type is read."""
+    try:
+        settings = json.loads((home / ".qwen" / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(settings, dict):
+        return False
+    security = settings.get("security")
+    auth = security.get("auth") if isinstance(security, dict) else None
+    selected = auth.get("selectedType") if isinstance(auth, dict) else None
+    return isinstance(selected, str) and selected != _QWEN_CODING_PLAN_AUTH_TYPE
 
 
 def _qwen_env_file(home: Path) -> Path:
@@ -1116,6 +1136,13 @@ SPEC = VendorSpec(
     live_file_resolver=_qwen_credential_file,
     slot_file="credential.json",
     identity_from_secret=identity_from_secret,
+    # An API key account: a Coding Plan key in the pane's environment, which
+    # qwen 0.22.2 prefers over ~/.qwen/.env and settings.json "env".
+    api_key=ApiKeyDelivery(
+        method=API_KEY_ENV,
+        env_vars_by_scope=((QWEN_ACCOUNT_SCOPE, ("BAILIAN_CODING_PLAN_API_KEY",)),),
+        key_ignored=qwen_login_ignores_key,
+    ),
     account_switch=AccountSwitchSpec(
         auth_scope="qwen",
         method="restart",

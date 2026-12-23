@@ -91,10 +91,16 @@ async def _dispatch(m: ChannelManager, msg_type: str, p: dict) -> dict[str, Any]
         if p.get("all") is True:
             return m.all_locations()
         return m.locations(_s(p, "platform"), _account(p))
+    if msg_type == "channels.bind" and _s(p, "group_chat_id"):
+        return await m.group_chats.bind(_s(p, "group_chat_id"), _s(p, "platform"), _s(p, "mode"), _s(p, "chat_id"),
+                                        _s(p, "thread_id"), _s(p, "title"), verbosity=_s(p, "verbosity"),
+                                        account=_account(p))
     if msg_type == "channels.bind":
         return await m.bind(_s(p, "pane_id"), _s(p, "pane_name"), _s(p, "platform"), _s(p, "mode"),
                             _s(p, "chat_id"), _s(p, "thread_id"), _s(p, "title"), verbosity=_s(p, "verbosity"),
                             account=_account(p))
+    if msg_type == "channels.unbind" and _s(p, "group_chat_id"):
+        return await m.group_chats.unbind(_s(p, "group_chat_id"))
     if msg_type == "channels.unbind":
         return await m.unbind(_s(p, "pane_id"), reason=_s(p, "reason"), pane_name=_s(p, "pane_name"))
     if msg_type == "channels.park":
@@ -104,6 +110,8 @@ async def _dispatch(m: ChannelManager, msg_type: str, p: dict) -> dict[str, Any]
         return await m.wake_from_app(_s(p, "pane_id"), fresh=bool(p.get("fresh")))
     if msg_type == "channels.rebind":
         return await m.rebind(_s(p, "from_pane_id"), _s(p, "to_pane_id"))
+    if msg_type == "channels.set_binding_options" and _s(p, "group_chat_id"):
+        return await m.group_chats.set_verbosity(_s(p, "group_chat_id"), _s(p, "verbosity"))
     if msg_type == "channels.set_binding_options":
         return await m.set_binding_options(_s(p, "pane_id"), _s(p, "verbosity"))
     if msg_type == "channels.bindings":
@@ -130,6 +138,14 @@ async def _dispatch(m: ChannelManager, msg_type: str, p: dict) -> dict[str, Any]
             return {"ok": False, "error": f"max must be null or a whole number from 1 to {CHAT_RATE_SETTING_MAX}"}
         await run_in_db_thread(m.store.set_chat_rate_max, value)
         return {"ok": True, "max": m.store.chat_rate_max()}
+    if msg_type == "channels.get_chat_language":
+        return {"ok": True, "language": m.store.chat_language()}
+    if msg_type == "channels.set_chat_language":
+        try:
+            await m.set_chat_language(p.get("language"))
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "language": m.store.chat_language()}
     if msg_type == "channels.set_share_open_notify":
         await run_in_db_thread(m.store.set_share_open_notify, bool(p.get("enabled")))
         return await _share_open_notify(m)
@@ -146,6 +162,7 @@ MESSAGE_TYPES = (
     "channels.overview", "channels.unbind_many", "channels.focus_pane",
     "channels.get_share_open_notify", "channels.set_share_open_notify", "channels.share_targets",
     "channels.get_chat_rate", "channels.set_chat_rate",
+    "channels.get_chat_language", "channels.set_chat_language",
     "channels.agent_request.list", "channels.agent_request.decide", "channels.agent_request.finish",
 )
 

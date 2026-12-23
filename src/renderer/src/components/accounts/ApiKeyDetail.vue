@@ -13,12 +13,17 @@ const props = defineProps<{
   agentLabel: string
   /** New panes start on this account. */
   inUse: boolean
+  /** Chosen for new panes rather than swapped in for every pane. */
+  perPane: boolean
   switching: boolean
+  /** Just saved: ask whether new panes should use it. */
+  offerUse?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'switch'): void
   (e: 'stop-using'): void
   (e: 'deleted'): void
+  (e: 'dismiss-offer'): void
 }>()
 const { t } = i18n.global
 const { confirm } = useNotify()
@@ -34,9 +39,9 @@ const errorCode = ref<string | null>(null)
 // Which test may still report: an answer is about the key it was asked about.
 let testRun = 0
 
-// A Claude API key account is chosen per pane; a Codex one replaces the live
-// login like any other account, so "stop" has no meaning there.
-const perPane = computed(() => props.row.agentKey === 'claude')
+// An API key account is chosen for new panes where the CLI allows it; else it
+// replaces the live login like any other account, so "stop" has no meaning.
+const perPane = computed(() => props.perPane)
 
 function dropTest(): void {
   testRun += 1
@@ -86,6 +91,10 @@ function saveReminder(): void {
 
 function setAutoSwitch(autoSwitch: boolean): void {
   void run(props.calls.update(props.row.id, { autoSwitch }))
+}
+
+function setAllowAgents(allowAgents: boolean): void {
+  void run(props.calls.update(props.row.id, { allowAgents }))
 }
 
 async function testStored(): Promise<void> {
@@ -148,6 +157,24 @@ async function remove(): Promise<void> {
       <span class="key-last4">{{ t('settings.accounts.api-keys.detail.ends-with', { last4: row.last4 }) }}</span>
     </p>
 
+    <div v-if="offerUse && perPane && !inUse" class="key-offer" role="status" data-testid="api-key-offer">
+      <p>{{ t('settings.accounts.api-keys.detail.offer-use', { name: row.name, agent: agentLabel }) }}</p>
+      <div class="ak-actions">
+        <button type="button" class="ak-btn" data-testid="api-key-offer-later" @click="emit('dismiss-offer')">
+          {{ t('settings.accounts.api-keys.detail.offer-later') }}
+        </button>
+        <button
+          type="button"
+          class="ak-btn primary"
+          data-testid="api-key-offer-use"
+          :disabled="switching"
+          @click="emit('switch'); emit('dismiss-offer')"
+        >
+          {{ t('settings.accounts.api-keys.detail.offer-use-confirm') }}
+        </button>
+      </div>
+    </div>
+
     <div class="key-section">
       <div class="key-row">
         <div class="key-row-text">
@@ -166,6 +193,18 @@ async function remove(): Promise<void> {
           aria-labelledby="api-key-auto-switch"
           data-testid="api-key-auto-switch"
           @update:model-value="setAutoSwitch"
+        />
+      </div>
+      <div class="key-row">
+        <div class="key-row-text">
+          <span id="api-key-allow-agents" class="key-row-title">{{ t('settings.accounts.api-keys.detail.allow-agents') }}</span>
+          <p class="ak-hint">{{ t('settings.accounts.api-keys.detail.allow-agents-hint') }}</p>
+        </div>
+        <ToggleSwitch
+          :model-value="row.allowAgents === true"
+          aria-labelledby="api-key-allow-agents"
+          data-testid="api-key-allow-agents"
+          @update:model-value="setAllowAgents"
         />
       </div>
     </div>
@@ -244,6 +283,9 @@ async function remove(): Promise<void> {
 .key-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 6px 0 0; font-size: var(--font-2xs); color: var(--text-secondary); }
 .key-last4 { font-variant-numeric: tabular-nums; }
 .key-pill { flex: none; padding: 0 8px; border: 1px solid var(--border-default); border-radius: 999px; background: var(--bg-muted); color: var(--text-primary); font-size: var(--font-2xs); font-weight: 600; line-height: 1.6; }
+.key-offer { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--accent-fg); border-radius: 8px; background: var(--bg-subtle); }
+.key-offer p { margin: 0; font-size: var(--font-xs); line-height: 1.45; color: var(--text-primary); }
+.key-offer .ak-actions { margin-top: 8px; }
 .key-section { margin-top: 14px; border-top: 1px solid var(--border-muted); }
 .key-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--border-muted); }
 .key-row-text { flex: 1; min-width: 0; }

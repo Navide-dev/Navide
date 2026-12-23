@@ -26,6 +26,9 @@ _DEFAULT_SLOT_ID = "__default__"
 
 _remove: Callable[[], None] | None = None
 _remove_stuck: Callable[[], None] | None = None
+_remove_confirmation: Callable[[], None] | None = None
+# transaction id -> the chat requests asking about it.
+_asked: dict[str, list[str]] = {}
 
 
 def account_name(app: Any, agent_key: str, profile_id: str) -> str:
@@ -121,27 +124,69 @@ async def on_stuck(event: dict[str, Any]) -> None:
         except ValueError:
             expires_in = ""
     pane_ids = event.get("paneIds")
+    blocked = event.get("blockedPane")
+    held = event.get("heldPane")
     await manager.notify_failover_stuck(
         agent_key=str(event.get("agentKey") or ""),
         pane_ids=[str(p) for p in pane_ids] if isinstance(pane_ids, list) else [],
         reason=str(event.get("reason") or "unknown"),
         minutes=max(0, int(event.get("stoppedForSec") or 0) // 60),
         expires_in=expires_in, final=bool(event.get("final")),
+        blocked_pane=blocked if isinstance(blocked, dict) else None,
+        held_pane=held if isinstance(held, dict) else None,
     )
 
 
+async def on_confirmation(event: dict[str, Any]) -> None:
+    """A switch onto a CLI that cannot resume waits for the user to accept a new
+    conversation: the bound direct chats of its panes are asked too, besides the
+    window's dialog; the first answer wins. Once it stops waiting, the cards still
+    open stop answering."""
+    from . import app, change_gate
+    from .channels import get_manager
+
+    tx_id = str(event.get("transactionId") or "")
+    if not tx_id:
+        return
+    if event.get("state") != "awaiting-confirmation":
+        for request_id in _asked.pop(tx_id, []):
+            await change_gate.settle(request_id, "completed")
+        return
+    manager = get_manager()
+    if manager is None:
+        return
+    agent_key = str(event.get("agentKey") or "")
+    to_label, _ = chat_name(app, agent_key, str(event.get("toSlotId") or _DEFAULT_SLOT_ID))
+
+    async def confirm() -> None:
+        await app.quota_failover.confirm(tx_id)
+
+    async def cancel() -> None:
+        await app.quota_failover.cancel_confirmation(tx_id)
+
+    ids = await manager.ask_new_conversation(agent_key=agent_key, pane_ids=list(event.get("paneIds") or []),
+                                             to_label=to_label, confirm=confirm, cancel=cancel)
+    if ids:
+        _asked[tx_id] = list(ids)
+
+
 def install() -> None:
-    global _remove, _remove_stuck
-    from .quota_failover import add_commit_listener, add_stuck_listener
+    global _remove, _remove_stuck, _remove_confirmation
+    from .quota_failover import add_commit_listener, add_confirmation_listener, add_stuck_listener
 
     if _remove is None:
         _remove = add_commit_listener(on_commit)
     if _remove_stuck is None:
         _remove_stuck = add_stuck_listener(on_stuck)
+    if _remove_confirmation is None:
+        _remove_confirmation = add_confirmation_listener(on_confirmation)
 
 
 def uninstall() -> None:
-    global _remove, _remove_stuck
+    global _remove, _remove_stuck, _remove_confirmation
+    if _remove_confirmation is not None:
+        _remove_confirmation()
+        _remove_confirmation = None
     if _remove is not None:
         _remove()
         _remove = None

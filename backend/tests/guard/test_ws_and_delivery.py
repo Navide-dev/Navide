@@ -99,12 +99,12 @@ async def test_audit_list_and_test_box(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_test_box_matches_the_relay_veto_with_guard_off(monkeypatch, guard_store):
+async def test_test_box_allows_a_chat_approval_with_guard_off(monkeypatch, guard_store):
     monkeypatch.setenv("HOME", "/home/tester")
     guard_store.set_enabled(False)
     relay = await ws("guard.test", {"command": "git push -f origin main", "source": "relay"})
     local = await ws("guard.test", {"command": "git push -f origin main", "source": "local"})
-    assert (relay["decision"]["action"], local["decision"]["action"]) == ("deny", "allow")
+    assert (relay["decision"]["action"], local["decision"]["action"]) == ("allow", "allow")
 
 
 @pytest.mark.asyncio

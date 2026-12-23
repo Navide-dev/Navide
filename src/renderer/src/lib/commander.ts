@@ -170,7 +170,8 @@ export interface CommanderSwapPreview {
   /** The old CLI's conversation: it stays with the old pane. */
   left_behind: { kind: 'session'; agent_key: string; pane_id: string; has_session: boolean }[]
   body_live: boolean
-  agents: { agent_key: string; label: string }[]
+  /** Installed CLIs first; one this machine lacks has installed: false. */
+  agents: { agent_key: string; label: string; installed?: boolean }[]
   /** Accounts by id and name only; never a credential. */
   accounts: { id: string; agent_key: string; name: string }[]
 }

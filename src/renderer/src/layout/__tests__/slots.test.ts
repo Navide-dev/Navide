@@ -31,8 +31,10 @@ describe('clampSlotSize', () => {
   it('keeps the shipped left/right limits, so a stored width still fits', () => {
     // These are the values the three-column shell dragged between; changing
     // them would move panels on upgrade for anyone sitting at an extreme.
+    // The right max grew (520 -> 960) for the browser panel's half-window
+    // width: a wider range moves no stored width.
     expect(SLOT_LIMITS.left).toMatchObject({ min: 240, max: 560, initial: 360 })
-    expect(SLOT_LIMITS.right).toMatchObject({ min: 180, max: 520, initial: 300 })
+    expect(SLOT_LIMITS.right).toMatchObject({ min: 180, max: 960, initial: 300 })
   })
 
   it('rounds, so a track never carries sub-pixel drift from a drag', () => {

@@ -1,0 +1,56 @@
+Navide patch 0004 for winpty-rs 1.0.6 (crate source, CRLF line endings).
+Give PTYProcess ownership of hProcess and close it after its alive thread is joined, not in ConPTY::drop while that thread may still be about to wait on it.
+
+diff --git a/src/pty/base.rs b/src/pty/base.rs
+index db2407d..08a1c6f 100644
+--- a/src/pty/base.rs
++++ b/src/pty/base.rs
+@@ -947,14 +947,15 @@ impl Drop for PTYProcess {
+                 let _ = CloseHandle(Into::<HANDLE>::into(self.conout));
+             }
+ 
+-            if self.close_process && !self.process.is_invalid() {
+-                let _ = CloseHandle(Into::<HANDLE>::into(self.process));
+-            }
+-
+             if let Some(thread_handle) = self.alive_thread.take() {
+                 thread_handle.join().unwrap_or(());
+             }
+ 
++            // Only once the alive thread is down: it waits on this handle.
++            if self.close_process && !self.process.is_invalid() {
++                let _ = CloseHandle(Into::<HANDLE>::into(self.process));
++            }
++
+             if !self.reader_exit_event.is_invalid() {
+                 let _ = CloseHandle(exit_handle);
+             }
+diff --git a/src/pty/conpty/pty_impl.rs b/src/pty/conpty/pty_impl.rs
+index 2dfca26..a4ec1fc 100644
+--- a/src/pty/conpty/pty_impl.rs
++++ b/src/pty/conpty/pty_impl.rs
+@@ -594,7 +594,9 @@ impl PTYImpl for ConPTY {
+                 return Err(string);
+             }
+ 
+-            self.process.set_process(self.process_info.hProcess, false);
++            // `PTYProcess` owns the process handle from here on: its reader and
++            // alive threads use it, so it must stay open until they are joined.
++            self.process.set_process(self.process_info.hProcess, true);
+             self.release_info_tx
+                 .send((
+                     self.process_info.hProcess.0 as isize,
+@@ -680,9 +682,10 @@ impl Drop for ConPTY {
+                 let _ = CloseHandle(self.process_info.hThread);
+             }
+ 
+-            if !self.process_info.hProcess.is_invalid() {
+-                let _ = CloseHandle(self.process_info.hProcess);
+-            }
++            // `hProcess` is closed by `PTYProcess::drop`, after the threads
++            // that wait on it have been joined. Closing it here, before those
++            // threads are down, left them waiting on a handle value Windows
++            // could already have handed to an unrelated object.
+ 
+             DeleteProcThreadAttributeList(self.startup_info.lpAttributeList);
+             let mut guard =  self.handle.lock().unwrap();

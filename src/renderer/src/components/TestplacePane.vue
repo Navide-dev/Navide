@@ -208,6 +208,7 @@ onMounted(() => {
       v-if="installFlow.pendingConfirm.value"
       :pending="installFlow.pendingConfirm.value"
       :step="installFlow.pendingStep.value"
+      :busy="installFlow.busy.value"
       @confirm-replace="installFlow.confirmReplace"
       @confirm-publisher="installFlow.confirmPublisher"
       @confirm-risk="installFlow.confirmRisk"

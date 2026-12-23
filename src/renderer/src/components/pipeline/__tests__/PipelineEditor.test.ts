@@ -632,6 +632,35 @@ describe('PipelineInspector', () => {
     expect(w.find('.pi-kind').text()).not.toContain('pipelineEditor.')
   })
 
+  it('edits a step\'s task category, model and effort; an empty choice clears the field', async () => {
+    const mock = createMockBackend('connected')
+    ;(mock.backend as { send: unknown }).send = async (type: string) => ({
+      id: 't', type, ok: true, error: null, timestamp: '',
+      payload: type === 'task_routing.get' ? { global: { categories: [] }, project: { categories: [] }, categories: [{ name: 'Images' }, { name: 'Code' }] } : null,
+    })
+    scope = effectScope()
+    const node = slot('fe', 'Frontend')
+    node.slot = { ...node.slot!, category: 'Old' }
+    const w = scope.run(() => mount(PipelineInspector, {
+      props: {
+        backend: mock.backend, graph: seedGraph(), node, stage: null, roles, agentOptions: [{ key: 'claude', label: 'Claude' }],
+        run: EMPTY_RUN, now: Date.now(), locked: false, workspacePath: '/ws',
+      },
+      global: { plugins: [i18n] },
+    }))!
+    await flushPromises()
+    const options = w.findAll('[data-field="slot-category"] option').map((o) => o.text())
+    expect(options).toEqual([i18n.global.t('taskRouting.no-category'), 'Images', 'Code', 'Old'])
+    await w.find('[data-field="slot-category"]').setValue('Images')
+    expect(w.emitted('edit')?.at(-1)?.[1]).toEqual([{ op: 'update_node', id: 'fe', slot: { category: 'Images' } }])
+    await w.find('[data-field="slot-model"]').setValue(' opus ')
+    expect(w.emitted('edit')?.at(-1)?.[1]).toEqual([{ op: 'update_node', id: 'fe', slot: { model: 'opus' } }])
+    await w.find('[data-field="slot-effort"]').setValue('high')
+    expect(w.emitted('edit')?.at(-1)?.[1]).toEqual([{ op: 'update_node', id: 'fe', slot: { effort: 'high' } }])
+    await w.find('[data-field="slot-category"]').setValue('')
+    expect(w.emitted('edit')?.at(-1)?.[1]).toEqual([{ op: 'update_node', id: 'fe', slot: { category: '' } }])
+  })
+
   it('shows why a failed step failed in its Output tab', async () => {
     const run: RunSnapshot = { pipelineId: 'p1', state: 'aborted', gate: null, nodes: { fe: { status: 'failed', error: 'kickoff never reached the agent' } } }
     const w = mountInspector(slot('fe', 'Frontend'), { run })

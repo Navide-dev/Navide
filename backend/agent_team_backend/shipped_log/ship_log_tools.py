@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 from typing import Any
 
 from mcp.server.fastmcp import Context
@@ -56,7 +57,8 @@ async def ship_log_record(
     for config the setting's key from ship_log_config_register, a migration
     name, a ticket id. One token, never a value.
     at: optional ISO 8601 time it went live; default now.
-    sensitive: shown only as a count when the log is pushed to a chat.
+    sensitive: pushed to a chat as its time and setting name only, never
+    its summary or ref.
 
     The ledger lives in the workspace's local .agent-team/navide.db, which
     never leaves the machine. workspace_path defaults to your own pane's
@@ -190,7 +192,81 @@ async def ship_log_config_list(ctx: Context, include_removed: bool = False, work
     return answer
 
 
-SHIP_LOG_TOOLS = (ship_log_record, ship_log_report, ship_log_config_register, ship_log_config_list)
+async def ship_log_detection(
+    detection_id: int,
+    action: str,
+    ctx: Context,
+    summary: str = "",
+    user_instruction: str = "",
+    workspace_path: str = "",
+) -> dict[str, Any]:
+    """Confirm or ignore a deploy command a CLI hook detected, as the Shipped Log panel does.
+
+    The chat list of the log numbers the detected commands awaiting
+    confirmation, oldest first; the user replies e.g. 「記 1：修好登入」 or
+    「忽略 2」. ship_log_report(format="json") lists the same commands in the
+    same order as its kind "detected" items, each with its detection_id.
+
+    action: confirm (records summary in the Shipped Log at the command's
+    time, as the panel's Confirm does) or dismiss (as its Ignore does).
+    summary: required for confirm — the user's one plain-language line
+    saying what shipped, never a value.
+    user_instruction: the user's own words asking for this (their reply);
+    with them it is done at once, otherwise the user is asked to confirm.
+    A command already confirmed or ignored is left as it is and says so.
+
+    Returns the change gate's answer: {ok, status, ...} once done,
+    {ok: true, status: "pending_confirmation", request_id} while the user
+    is asked, or {ok: false, error, error_code}.
+    """
+    from agent_team_backend.mcp_server.gated_admin_tools import _bad, _caller, _gated
+    from agent_team_backend.shipped_log import ui_api
+    from agent_team_backend.shipped_log.ledger import secret_findings
+
+    caller, refused = _caller(ctx)
+    if refused:
+        return refused
+    if action not in ("confirm", "dismiss"):
+        return _bad("action must be confirm or dismiss")
+    summary = " ".join((summary or "").split())
+    if action == "confirm" and not summary:
+        return _bad("confirm needs summary: the user's one line saying what shipped")
+    if action == "confirm" and secret_findings(summary):
+        return _bad("refused: summary looks like it carries a secret; record what changed, never the value")
+    workspace_path = await caller_workspace(caller, workspace_path)
+    found = await asyncio.to_thread(ledger.detections, workspace_path, 0)
+    detection = next((d for d in found["detections"] if d["id"] == detection_id), None)
+    if detection is None:
+        return _bad(f"no detected command {detection_id} in this workspace", "not_found")
+    if detection["status"] != "pending":
+        return _bad(f"detected command {detection_id} was already {detection['status']}; nothing was changed",
+                    "already_handled")
+    detail = {"command": ship_report.chat_text(detection["excerpt"]),
+              "shipped_line": summary if action == "confirm" else "",
+              "detected_at": ship_report._time(detection["at"])}
+
+    async def apply_one() -> dict[str, Any]:
+        # The panel's own requests, recorded by "Navide" as the panel does;
+        # the gate's audit names the agent that asked.
+        if action == "confirm":
+            at = datetime.fromtimestamp(detection["at"]).astimezone().isoformat()
+            out = await ui_api.handle("ship_log.record", {"workspace": workspace_path, "summary": summary,
+                                                          "source_kind": "other", "at": at,
+                                                          "detection_id": detection_id})
+        else:
+            out = await ui_api.handle("ship_log.detection", {"workspace": workspace_path, "id": detection_id,
+                                                             "status": "dismissed"})
+        return {"ok": bool(out.get("ok")), **({"error": out["error"]} if out.get("error") else {})}
+
+    return await _gated(caller, f"ship_log.detection_{action}",
+                        f"{'Confirm' if action == 'confirm' else 'Ignore'} detected deploy command {detection_id}",
+                        {"id": str(detection_id), "label_key": "detected_deploy", "workspace": workspace_path,
+                         "detail": detail},
+                        workspace_path, user_instruction, apply_one)
+
+
+SHIP_LOG_TOOLS = (ship_log_record, ship_log_report, ship_log_config_register, ship_log_config_list,
+                  ship_log_detection)
 
 
 def install(server: Any) -> None:
@@ -198,7 +274,8 @@ def install(server: Any) -> None:
     from agent_team_backend.mcp_server.server import hide_tools_while_plugin_disabled
 
     for tool, read_only in ((ship_log_record, False), (ship_log_report, True),
-                            (ship_log_config_register, False), (ship_log_config_list, True)):
+                            (ship_log_config_register, False), (ship_log_config_list, True),
+                            (ship_log_detection, False)):
         server.tool(annotations=ToolAnnotations(
             readOnlyHint=read_only, destructiveHint=False, idempotentHint=True, openWorldHint=False,
         ))(tool)

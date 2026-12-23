@@ -45,6 +45,7 @@ from pathlib import Path
 import re
 
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
+from .base import API_KEY_ENV, ApiKeyDelivery, KeyHome
 from .base import (
     AccountSwitchSpec,
     Dep,
@@ -655,6 +656,17 @@ PiLogReader.pane_cwd_match = _pane_cwd_match
 # here and never refreshed (pi rotates its own refresh tokens): an expired
 # oauth entry maps to status=expired.
 PI_AGENT_DIR_ENV = "PI_CODING_AGENT_DIR"
+#: The account scopes that take a plain API key (the others sign in).
+PI_API_KEY_SCOPES = ("anthropic", "openrouter", "xai", "kimi-coding")
+PI_API_KEY_ENV = "NAVIDE_PI_API_KEY"
+
+
+def _pi_key_auth(user: str | None, key: str, scope: str | None) -> str:
+    """A key pane's ``auth.json``: the account's provider only, its key a
+    ``$VAR`` reference (resolve-config-value.js), so the file holds no key.
+    The user's other entries stay out: a copied OAuth entry would rotate
+    apart from theirs."""
+    return json.dumps({scope: {"type": "api_key", "key": "$" + PI_API_KEY_ENV}})
 PI_AUTH_FILE_REL = (".pi", "agent", "auth.json")
 # The OAuth flows pi-ai 0.84 bundles (auth/oauth/load.js), keyed by the
 # provider id the entry is stored under. Each is a subscription login of its
@@ -951,6 +963,21 @@ SPEC = VendorSpec(
     login_home_secret_file=("auth.json",),
     login_home_env=PI_AGENT_DIR_ENV,
     identity_from_secret=provider_entry_identity,
+    # An API key account. A stored auth.json entry owns its provider and the
+    # environment is read only when nothing is stored (pi-ai auth/resolve.js),
+    # so a key pane gets an agent folder of its own (KeyHome) whose auth.json
+    # names the variable carrying the key; sessions stay the user's.
+    api_key=ApiKeyDelivery(
+        method=API_KEY_ENV,
+        env_vars_by_scope=tuple((scope, (PI_API_KEY_ENV,)) for scope in PI_API_KEY_SCOPES),
+        key_home=KeyHome(
+            env_var=PI_AGENT_DIR_ENV,
+            real_dir=(".pi", "agent"),
+            key_file="auth.json",
+            write=_pi_key_auth,
+            shared_env=(("PI_CODING_AGENT_SESSION_DIR", ("sessions",)),),
+        ),
+    ),
     account_switch=AccountSwitchSpec(
         auth_scope="pi",
         method="restart",

@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { useBackend } from '../useBackend'
 import { platformId, setPlatformId } from '../../../../shared/osplat'
 import { createHostTerminalDockPort } from '../hostSurfacePorts'
+import { COPY_ON_ACCOUNT_MISMATCH_KEY } from '../../lib/accountMismatch'
 import {
   runTerminalDockContract,
   type TerminalDockContractHarness,
@@ -95,5 +96,35 @@ describe('Host terminal dock adapter – remote container panes', () => {
     const harness = createHarness()
     await harness.port.create(base, 10)
     expect(harness.sent[0].payload).not.toHaveProperty('remote')
+  })
+})
+
+describe('Host terminal dock adapter – carrying a Claude conversation to another account', () => {
+  const base = {
+    paneId: 'pane-1', createGeneration: 'g-1', agentKey: 'claude', command: 'claude --resume x', cwd: '/w', env: null,
+    cols: 80, rows: 24, metadata: null, outputLogFile: null, loginProfileId: null, isLogin: false, replacesTerminalId: null,
+  }
+  const stored = new Map<string, string>()
+  const storage = { getItem: (k: string) => stored.get(k) ?? null }
+  afterEach(() => {
+    stored.clear()
+    vi.unstubAllGlobals()
+  })
+
+  it('lets the backend carry it over by default', async () => {
+    vi.stubGlobal('localStorage', storage)
+    const harness = createHarness()
+    await harness.port.create(base, 10)
+    expect(harness.sent[0].payload).not.toHaveProperty('keep_session_owner')
+  })
+
+  it('asks the backend to keep the owner when the user turned auto-copy off', async () => {
+    vi.stubGlobal('localStorage', storage)
+    stored.set(COPY_ON_ACCOUNT_MISMATCH_KEY, 'false')
+    const harness = createHarness()
+    await harness.port.create(base, 10)
+    expect(harness.sent[0].payload.keep_session_owner).toBe(true)
+    await harness.port.create({ ...base, agentKey: 'codex' }, 10)
+    expect(harness.sent[1].payload).not.toHaveProperty('keep_session_owner')
   })
 })

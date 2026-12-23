@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { leaveLimitMenuAndResume, LIMIT_MENU_DISMISS_KEY, paneParkedOnLimitMenu, screenShowsLimitMenu } from '../claudeLimitMenu'
+import { leaveLimitMenuAndResume, LIMIT_MENU_DISMISS_KEY, paneParkedOnLimitMenu, quotaHoldsMessages, screenShowsLimitMenu } from '../claudeLimitMenu'
 
 // The real screen, as backend/tests/channels/test_manager.py records it.
 const MENU = [
@@ -106,5 +106,24 @@ describe('paneParkedOnLimitMenu', () => {
   it('is not parked on the menu text alone when no limit was flagged', () => {
     expect(paneParkedOnLimitMenu(null, MENU)).toBe(false)
     expect(paneParkedOnLimitMenu(undefined, MENU)).toBe(false)
+  })
+})
+
+// G5 (plan 0-2-55_72703f): the menu's rows are numbered, so a queued message
+// starting with "3" could pick "Switch to usage credits".
+describe('quotaHoldsMessages', () => {
+  it("holds while Claude's limit menu is the live thing on screen", () => {
+    expect(quotaHoldsMessages({ agentKey: 'claude', screen: MENU })).toBe(true)
+  })
+
+  // Review 12-09: a flag alone held every message, a chat user's too, until
+  // the reset, and a wrong flag held them for good where no check could see.
+  it('lets messages through at a free prompt, whatever the quota flag says', () => {
+    expect(quotaHoldsMessages({ agentKey: 'claude', screen: PROMPT })).toBe(false)
+    expect(quotaHoldsMessages({ agentKey: 'claude', screen: `${MENU}\n${PROMPT}` })).toBe(false)
+  })
+
+  it("reads the menu only on Claude's screen", () => {
+    expect(quotaHoldsMessages({ agentKey: 'codex', screen: MENU })).toBe(false)
   })
 })

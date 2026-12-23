@@ -29,7 +29,8 @@ export {
 } from './composables/useTheme'
 export type { ThemeMeta } from './composables/useTheme'
 
-export { useNotify } from './composables/useNotify'
+export { setErrorToastListener, useNotify } from './composables/useNotify'
+export type { ToastReport } from './composables/useNotify'
 export type { DialogState, Toast, ToastType, ToastVariant } from './composables/useNotify'
 
 export {

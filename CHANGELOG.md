@@ -8,6 +8,299 @@ All notable released changes to Navide will be documented in this file. The form
 
 - CLI runtime: an experimental `rustCliRuntime` setting, off by default, that reads qwen's token usage, activity and turns through a Rust helper, `navide-cli-runtime`, instead of the Python reader; every other CLI stays on Python. Off, nothing changes and nothing starts; on, a missing or failing helper sends the call back to the Python reader. There is no Settings toggle yet; see `native/navide-cli-runtime/DESIGN.md`.
 
+## [0.2.59] — 2026-12-22
+
+### Added
+
+- The account window has **Overview**, **Computers**, **Phones** and **Account & security** pages. **Remove** takes a computer off your account after you enter the account password, also when it is lost or stolen. A computer not seen for 30 days is marked, and when signing out does not reach Navide Cloud, Navide tells you to remove that computer from another one.
+- Settings → System → **Privacy & network**: **Anonymous usage statistics** and **Crash reports**, both off by default and sent only after you agree. You see exactly what will be sent before turning one on, **Preview Content** shows it any time, and **Delete Sent Data** removes it from the server. The same page also turns off **Check for updates automatically** and **Navide Marketplace trust refresh**, which stay on by default. See [Privacy and Data Flows](docs/en-US/privacy.md).
+- Pick a model for a busy pane and it switches when the current turn ends; the model menu shows the queued switch and lets you cancel it.
+- Name a window: double-click the name at the top of the window. The name shows above the window's path, stays after a reload or a restart, and agents see it in `window_list`.
+- A Navide plugin can ask you to confirm what an agent wants it to do on this computer before it does it. The card appears in Navide's window only, never in a chat, and if you don't answer within a minute nothing runs.
+- A Navide plugin with the new **Group chats** permission can create its own group chats and moderate them, and asks you before it adds panes to one.
+- Navide plugin developers: an agent tool call now tells the plugin where the agent's instruction came from (typed on this computer, a chat app, or unknown), so a plugin can treat a request from a chat with more care. The new `agentConfirm` permission lets a plugin's agent tool ask the user to confirm a batch of actions on that card, optionally with the batch's risk and where it acts, and read the answer. The plugin API is now 1.6.0.
+- Prompts sent to a paired phone that supports it are end-to-end encrypted, and the Phones section says when a phone needs to be paired again.
+
+### Fixed
+
+- A scheduled job stopped by a used-up model quota now tells you, with the reset time when known, and the schedule keeps its pace.
+- A pane is told when its change request expires instead of waiting on it.
+- The low disk space notice goes away once the disk has room again.
+- Automatic account switching moves panes off a spent account instead of stopping, moves only the panes that follow the active account, and no longer treats a limit message redrawn after a switch or a pane restart as a new one.
+- Signing in on the built-in Default account of a CLI no longer changes another account's sign-in, and Claude Code with one sign-in per account no longer follows `~/.claude`.
+- Telegram messages handled before a restart are not handled a second time.
+- Navide tells you when an old Navide Cloud link token stops working, and replaces a pasted token with a new one.
+- Messages between chats and panes no longer wait in the queue until a window reload after one message held a broken character.
+- After a restart, panes fixed to spent accounts no longer make automatic account switching move every pane off an account that still has quota.
+- A chat is told a pane is out of quota only while the pane is stopped at the limit, and once per limit.
+- Installing another version skips a project that exists only in the cloud (such as a Google Drive placeholder) and names it in Settings, and offers to go on without a project whose backup fails.
+- Lines a Navide plugin writes in a group chat are labeled with the plugin's name.
+
+## [0.2.58] — 2026-12-20
+
+### Added
+
+- Connect a group chat to a Telegram topic (or a whole group) from the group chat's settings. Its messages appear there, each headed by who said it, at one of the same four levels as a pane's chat (standard by default: every member's message, no PASS or system lines); you can change the level later from the same place or with **/verbosity** in the topic. What someone you let in writes there is posted as you, sent on by @-mention like a message typed in the window.
+
+- The right panel has a **Flow** tab: the running pipeline as one column of linked steps, with a headline that says what needs you. A layer of many parallel steps is a block of cells, one per step, with the failed ones and their reasons listed under it. Open a step to read its error and output, retry it or approve it; once the run is over, the tab shows how long each step took.
+
+- A sign-in vault for Navide Browser: you type a password in Navide's own dialog and Navide fills it in; agents get only a handle, never the password, and each fill needs your approval and Touch ID or Windows Hello.
+- Settings → Accounts & Agents → **Saved sign-ins** lists the sign-ins Navide Browser saved, by site, masked account and date, and deletes one after a confirmation and Touch ID.
+- Each saved sign-in is **Normal** or **High risk**, chosen in the save dialog and shown in Saved sign-ins; sign-ins saved before are Normal. **Add** saves a sign-in by hand (Normal by default) and **Edit** changes its password or risk level; both ask for Touch ID or Windows Hello first, and the password is typed only in Navide's own dialog, always masked when editing.
+- Saved sign-ins can be filtered by risk level: **All**, **Normal** or **High risk**.
+- **/sync** in Telegram lists every synced skill, MCP server and prompt waiting for you in one message, to apply or skip one by one or all at once.
+- After you answer a menu, the rich view and ACP panes keep a "Picked: …" line, and Telegram and Discord cards quote the option you chose.
+- The rich view is one chat: a **Process** card shows the live output (working, waiting for you, failed, stopped) with the CLI's thinking and **Show full output**, menus and interactive screens become cards you can click, and **Take over** on a running command sends your keys straight to the CLI.
+- Favorite panes: a heart on the pane header, the left list and the right cards, and a **♥ Favorites** filter in the group bar.
+- Settings → Appearance → **Pane text** sets the size, font, text colour and background for chat text and for code and terminal, in step with ⌘= / ⌘-.
+- The quota panel says when each window resets, with weekday and city, and keeps reset times across a restart. Settings → Accounts and the quota panel show how many days a sign-in has left, with one reminder per launch when it is about to expire.
+- When an agent uses the browser, its latest step is a large card; **Open browser** shows the agent's browser in the right panel, live, where you can stop it, take over and work right in the panel, and hand it back.
+- A progress island next to the bell in the status bar shows long jobs and their progress: panes reopening after an update, Rebuild all, Marketplace installs, skill sync, model downloads, the update download, token history tidying and pipeline runs. A failed job stays until you dismiss it.
+- A **Guard master switch** in Settings → Security over three protections: the dangerous-command check, Navide plugin network limits and unattended webhooks. The plugin and webhook pages show a read-only status with a link to it, and none of the three can be turned off from a chat.
+- Settings → General → **When a pane is woken automatically** chooses what happens at the resume menu: ask every time (the default), resume from the summary, or resume the full session. A pane you open yourself always asks.
+- **/account** in Telegram shows on each account button the window that runs out first and when it resets, and **/revoke all** in your direct chat revokes every share link after a confirmation.
+
+### Fixed
+
+- A run that has ended no longer shows as running in the Pipeline Manager and in other windows.
+- A run whose current stage lost every pane is now recorded as stopped, so Executions shows it and it can be resumed. It used to stay "running" until the next start.
+- An automatic account switch no longer marks the new account as spent because the old account's limit message was redrawn.
+- Claude Code 2.1.347 starts again on macOS; Navide no longer hands it a path with a space.
+- Picking a menu card in the rich view no longer puts the number in the message box or blocks other messages to the pane.
+- An account that is not signed in keeps its name visible in the quota panel's switch list and in Settings → Accounts, with Sign in and "Not signed in" on the line below.
+- The installed app verifies outbound HTTPS with its own trust store, so creating a share link and syncing skills no longer fail with CERTIFICATE_VERIFY_FAILED.
+- Wake and rescue cards no longer loop, answer every press with what really happened and keep working after a restart; a pane stuck on the resume menu can be answered or reclaimed from the chat, and a reclaimed pane's card offers **Bring back now**.
+- Chat notices say what actually happened, such as a pane losing its Navide tools or a system event, in the chat's language, and only to the pane's own chats.
+- An awaiting prompt is shown from the top of its box in /status, on the phone and in the rich view, not from the message above it.
+- Telegram keeps showing "typing…" while Navide downloads a large file you sent.
+- A notification that asks you nothing no longer counts as work, so idle panes can be reclaimed.
+- A rebuilt Codex pane binds the session it resumed.
+- On Windows on ARM, installing for all users puts Navide in Program Files instead of Program Files (x86). An existing installation keeps its folder when it updates; `/D=`, per-user installs and the x64 installer are unchanged.
+- A low-disk warning no longer also tells the chat that what you just did may not have finished; the chat gets only the low-disk notice, in its language.
+
+### Changed
+
+- Navide Cloud account pages moved to cloud.navide.dev; the old teams and developers addresses redirect there.
+- The CLI sign-in copies Navide keeps now live in the macOS Keychain or the Linux secret store in the installed app. They move once, after a read-back check, and the old files go to the Trash. Without secret-tool on Linux they stay in a file only you can read. Windows is unchanged.
+- Codex and Kimi get one folder per account; switching account swaps a link instead of copying sign-in files, and codex or kimi started outside Navide follows the current account.
+- Antigravity quota is always read through agy itself, at most every 30 minutes (Refresh reads it now), and shown per model group; Navide no longer reads Antigravity credentials.
+- Taking over Navide Browser pauses the agent, and handing it back clears or masks password fields.
+- Filling a High-risk sign-in can only be approved in the window, with Touch ID or Windows Hello every time; Telegram and other chats get a notice without buttons. Changing a sign-in from High risk to Normal also asks for Touch ID or Windows Hello. Normal sign-ins work as before.
+- Reclaim now (status bar resources and Settings → General), the project and run-group menus and Reclaim selected ask before closing idle panes.
+- After an update, panes come back in batches, working ones first, and the notice names them.
+- The pane header puts the account, quota, CLI and model in the first row and role, Ask several and Mute notifications under "⋯"; hints show in a second row only when there is something to say, and a narrow pane wraps instead of hiding buttons.
+- The update download, token history tidying and pipeline progress moved from the status bar into the progress island; a pipeline waiting at a gate names the gate.
+- An agent asks you before it creates or revokes a share link, and a document from another project is marked as such on the card.
+- A card asked for from a chat goes only to a direct chat on that chat's platform, or shows only in the window. Unasked cards and notices go only to chats related to the pane, and unasked settings, Marketplace, channel and skill cards also reach your direct chat.
+- The critical-memory card is sent once while memory stays critical, at least 30 minutes apart.
+- Muse Code support follows 1.5.0: the model menu adds the models `muse exec --list-models` reports, a custom `MUSE_SESSIONS_DIR` is read, and `MUSE_SHELL_DROP_META_API_KEY=1` is set by default so commands an agent runs do not see the Meta API key.
+- The off state of toggle switches is darker in the light theme.
+- Navide Browser plugin (bundled) 1.2.0, which the Navide Browser sign-in vault needs.
+- Navide plugin developers: the public packages are now `plugin-packages-1.0.4`, which makes public what Navide 0.2.53 and later already run (plugin API 1.5.0):
+  - The validator and schemas know the API 1.5.0 manifest fields: `backend.channelAdapters` (a plugin that provides a chat platform), `permissions.network.backend`, `backend.sandbox`, `agentInstructions`, the `share` system permission, and `sidebar` / `launcher` placement for views. The capability catalog adds the public `aiCli.dispatch`, the Git sidebar capabilities and Host-reviewed keybinding writes.
+  - `navide.plans` may declare its seven newer core tools (`plan_delete`, `plan_set_archived`, `plan_rename`, `plan_edit_note`, `plan_delete_note`, `plan_edit_todo`, `plan_delete_todo`), so the Plans package passes `navide-plugin check` again.
+  - Agent tool names now also reserve the `change_`, `devices_`, `guard_` and `settings_` prefixes and the core tool names added since 1.0.3; a package that used one of them must rename that tool.
+  - plugin-sdk adds `navide-plugin dev <folder>`, which loads a plugin folder into the running Navide through its Developer Mode consent dialog, without packaging or installing it.
+  - plugin-ui keeps a terminal view at least 24 columns by 12 rows, keeps the truncation tooltip below the window controls, and adds the `--commander-accent` token.
+  - The Developer page's command, the guides, `examples/hello-plugin`, the bundled `plugin-authoring` skill and the Navide Marketplace website's commands name 1.0.4 and its SHA-256 sums. The Python SDK wheel stays at `plugin-packages-1.0.0`.
+
+## [0.2.57] — 2026-12-15
+
+### Added
+
+- Confirm an agent's changes on a card. When an agent asks to change something for you (settings, plugins, chat bots, skills, schedules, plans, share links, accounts, devices or Marketplace publishing), a card appears on top of the pane that asked, or in the notification bell, and in your own direct chat on Telegram, Slack or Discord. It says in plain words what will change, lets you untick items, and a decision in one place closes it everywhere. What you asked for yourself, typed into the pane or sent from your direct chat, runs at once; a deletion that cannot be undone always asks. Afterwards a short summary appears on the desktop and in the chat.
+- Agents can now do more of what the window offers, with your approval: rename and reorder accounts and panes, rename a project, extend or revoke share links, change plugin settings, pin plans, turn the built-in plugins off and on, create a commander, change Guard's rules, publish or withdraw a plugin version, sign in as a Marketplace developer, and block, unblock or unpair devices.
+- A skill, MCP server or prompt synced in from another of your devices gets a confirmation card in your direct chat, showing which device it came from and everything that decides what it runs, so you can approve it from Telegram.
+- Answer more CLI prompts from a chat:
+  - Codex's trust and update menus, Antigravity's questionnaire one question at a time, and the questions and approvals of Goose, OpenCode, Kilo, Copilot, Qwen, Kimi and MCode, including multiple choice and typed answers.
+  - In your private chat you can pick the CLI's own "don't ask again" choices and approve a command at any Guard level, with the whole command shown. What a group chat may not allow is confirmed in your private chat.
+  - Approval prompts from Cursor, Droid, Muse, Pi, Hermes, Kiro, Devin and OpenClaw are recognized, so a pane waiting on one shows as waiting, is relayed to your chat and is not put away.
+  - An agent answering a prompt for you can tick boxes and type into a free-text row; Guard checks the typed text.
+- Chat commands:
+  - **/cli** opens a button menu to switch CLI, and **/account** links to it.
+  - **/account** shows every account's quota and reset times, switches any CLI that can switch accounts, and can switch only the pane bound to that chat.
+  - **/reconnect** reconnects a pane to Navide's tools and **/restart_tools** restarts them; both also work without the leading "/". A CLI that cannot reconnect in place is offered a restart.
+  - **/diff** sends the bound pane's uncommitted changes, **/pending** in your direct chat lists everything waiting for you with its buttons, and **/verbosity** sets how much of a pane the chat receives.
+- Buttons on chat notices: reconnect, restart, rescue or reclaim a pane; Continue, Approve or Send back at a pipeline step; download or retry an update; reopen a paused webhook; pick a pane or turn a schedule back on; and turn off a plugin that tripped an anomaly rule, then turn it back on.
+- Waking and switching from a chat: **/wake** opens a Navide window when none is open, you can pick what to restore from the chat when Navide asks each time, and the wake button says when it uses a paid API key. A switch that would start new conversations asks in the chat first, an interrupted or stuck switch offers a button to carry on, and a sign-in Navide cannot verify is confirmed on a card.
+- Letting someone talk to your bot is now a card you press in your own direct messages.
+- Settings → Channels → **Chat message language** sets the language of chat messages, buttons and the Telegram "/" menu, separately from the App.
+- Telegram shows pictures and videos inline, files can be sent to Mattermost, Matrix, DingTalk and Feishu, and iMessage says when it cannot send a file. Chat messages that fail to send are kept and sent again.
+- Error notices and a crashed window are reported to the main bot's direct chat, and your chat is told when an agent puts a plan up for review.
+- Confirm or ignore a detected deploy command from the Shipped Log by replying in the chat.
+- Switch CLI and Switch model from a pane's title bar, in the terminal view too. The model is named with its version.
+- A message sent to a pane that was put away opens it first, from another pane, Ask several, a group chat @-mention or **Resend** in the Messages panel.
+- The Schedule panel has a **Deleted** tab: deleted schedules can be restored for 24 hours, and an **Undo** notice appears right after a deletion.
+
+### Changed
+
+- Guard can be turned on or off only on this computer, never from a chat. Turning on YOLO or one CLI's permission bypass, or allowing more commands in Guard, needs your approval; narrowing them applies at once.
+- A plugin install or update you approved on the chat card does not ask again in the window. If the package asks for more permissions than the card listed, nothing is installed and you get a new card listing them.
+- A plugin that trips an anomaly rule keeps running: you are told, with a **Disable this plugin** button.
+- The Formatted view is restyled: tool steps, question cards, the input box and tables, with plain state bars and a lighter failed step. The pane header uses icon buttons and, below 560px wide, moves the less used ones into a menu. **Continue** sits in the input box's row.
+- Sidebar cards show the status beside the name and the CLI's mark, and the project you are viewing is marked.
+- Each commander is a card with counts per dispatch state, stalled first; the detail page leads with the dispatch status.
+- The Navide Marketplace and plugin pages use a card grid and simpler detail pages, and the channel monitor is restyled.
+- Questions in Skills, Memory, Keyboard Shortcuts and the quota badge use Navide's own dialog, so the window no longer freezes while one is open.
+- Long chat replies arrive in full as ordered messages instead of a preview with an attached file, and a long prompt is sent whole as a .txt file.
+- The "pane has reported nothing for 15 minutes" chat notice is gone.
+- With Guard off, webhooks can be turned on, reopened and triggered, and their unattended runs go through.
+- A setting change approved from a chat is applied even when no Navide window is open.
+- The approve button on an agent's plugin request shows a spinner while it applies.
+
+### Fixed
+
+- After an update restart, panes in every open workspace come back, not only the one on screen; panes that were put away before the update stay put away.
+- The update restart notice counts a pane only once its CLI keeps running, so a CLI that exits right after resuming is no longer counted as reconnected.
+- Reloading the window keeps each pane's working state and background tasks, so a busy pane is no longer treated as idle and restarted.
+- After several quick account switches from a chat, panes stopped at the usage limit come back, and messages to a pane waiting to switch wait until it has switched instead of hitting the limit again. The usage-limit notice waits while an automatic switch carries on.
+- Claude's resume-from-summary menu and "Resume this conversation?" are shown as waiting for you.
+- A pane is no longer held as working for up to 30 minutes after its turn ended.
+- Chat replies are labelled with the chat, replies written just before a turn ends reach the chat, a mirrored reply names the pane that wrote it, and messages wait in order while the window reconnects.
+- A chat message to a pane that was put away offers a wake instead of waiting forever.
+- **/reconnect** never guesses between panes with the same name.
+- Passwords, secrets and tokens in chat messages are always masked.
+- The chat account giving instructions cannot remove itself from the allowed list.
+- A Slack or Discord direct message is no longer taken for a group when binding, and approving or declining a pairing in Settings closes its chat card.
+- Copilot's folder-trust prompt is recognized in a narrow pane.
+- A Telegram photo or video that timed out is no longer sent again as a document.
+- The Git recovery panel's **Reinstall** works again.
+- An agent's web view keeps running when a page refuses to be attached.
+- On Windows, an update installs on its own and the app opens again, instead of stopping on the installer's options page until someone clicks Next.
+
+### Known limitations
+
+- Windows installers are still unsigned.
+- If you updated to the first 0.2.57 build (published 2026-12-15 08:46 UTC+8), the fixes for put-away panes after an update and background tasks after a reload reach you with the next version: an update does not offer the same version again.
+- On Windows, an installation for all users asks once for Windows' permission when it updates; if nobody answers, that update is cancelled and the app opens again on the version you had.
+
+## [0.2.56] — 2026-12-11
+
+### Added
+
+- The Formatted view is now one conversation: status shows only in the pane header, and the live screen appears only when the CLI needs you to act. While the CLI works, the last card shows what it is writing and for how long, and a **Stop** button appears under the input box.
+- Switch models from the Formatted view: pick one from the model label under the input box. For CLIs whose model list cannot be read, the models you have used are listed and you can type another.
+- Devin, Kilo, Kiro, MCode and remote panes keep no readable conversation log, so Navide now records the prompts you send and each reply, and shows them in the Formatted view as plain monospaced text.
+- Approve an update from Telegram: reply "approve" and Navide installs the new version, then reconnects every pane so it carries on. After any update restart, a notice at the top right says how many panes reconnected and lists the ones that did not, with the reason.
+- Language has a **Follow system** option, and an agent in a pane can change the language for you. Notifications use Chinese when your system language includes Chinese.
+- ACP panes (experimental, off by default; terminal panes are unchanged):
+  - Plans, file diffs and the current mode are drawn in the conversation, in the same design as the Formatted view. Changes are collapsed until you open them, and very long diffs load in parts.
+  - A reopened ACP pane resumes its conversation, and tells you when it cannot; restoring a workspace brings ACP panes back too.
+  - ACP panes can use Navide's tools, and permission requests go through the safety check first. The request shows the reason in a short sentence, without full file paths, and says when an action was declined.
+  - Gemini, Copilot and OpenCode can run as ACP panes, besides Claude Code.
+  - An ACP pane can switch to another CLI, carrying a summary of the conversation.
+
+### Changed
+
+- The Formatted view has no turn limit: scroll up all the way to the start of the conversation. Very long replies load in parts instead of being cut off, and the view no longer asks you to switch to the terminal to read them.
+- Pane and commander headers share one layout, in a fixed order: name, labels, status, then the terminal/formatted switch. Headers collapse into "…" only below 600px wide, and in a narrow pane they wrap instead of hiding buttons.
+- The CLI switch list on a commander's page marks the current CLI and account, and does not offer switching to the one already in use.
+- Question cards in the Formatted view can answer boxed menus directly, and a question no longer opens a second input box.
+- The input box hint reads "Shift+Enter for a new line", which every font displays correctly.
+- Switching accounts no longer asks for confirmation. A pane that is working finishes its current turn before it switches, and work that starts while the switch waits for a free slot queues instead of being cut off. The Accounts description in Settings explains this.
+- Switching to another of your own accounts no longer shows the "this conversation belongs to another account" menu: the conversation continues directly. API key accounts still answer that menu automatically.
+- Notifications are back at the top right, stacking downward.
+- Installing a plugin: the approve button shows a spinner and "Processing…" and cannot be pressed twice.
+
+### Fixed
+
+- The Formatted view now reads back the conversation from before the pane opened for Antigravity, Cursor, OpenCode, Goose and Hermes.
+- A forced pane rebuild no longer loses the last turn of CLIs that write their log only when they exit.
+- Updates no longer download the same version again every 30 minutes, so the **Restart to update** button no longer disappears briefly.
+- Updating from 0.2.55 reconnects your panes: when the previous run was an older version that quit normally, Navide treats the start as an update restart.
+- The update restart notice counts a pane only once its CLI has really reconnected, so it no longer reports every pane as reconnected when some were not.
+- Ordinary menus relayed to Telegram are no longer blocked when an option contains a file path or a key hint.
+- Reading a cloud credential file directly, or a dangerous command after a menu number, now asks you first.
+- A signed-in Claude pane always uses its own sign-in, even when `~/.claude/settings.json` holds a token.
+- A pane that opens slowly is retried instead of shown as failed, and you can retry it in one click. Messages sent to it wait until it is ready instead of being lost, and no stray processes are left behind.
+- Panes no longer vanish after restarting Navide: restore waits until the backend is ready, retries on failure, and keeps at least a placeholder.
+- The main window no longer stops responding for seconds when many panes are open: panes you cannot see are no longer redrawn.
+- A window that only paused for a few seconds no longer triggers a "pane stalled" warning, and stall notices in Telegram follow your language.
+- Permission prompts raised by a subagent inside a pane are recognized, so you can answer them from Telegram or another pane.
+- An automatic account switch no longer exits the pane by stepping past "copy" to "exit Claude Code".
+- The approve button for a plugin could be pressed several times, an error message stayed on screen, and reinstalling an installed version was refused; all three are fixed.
+- A plugin update that needs your approval is no longer downloaded again every 15 minutes.
+- If a plugin update fails, you can retry it by approving it again.
+- On a busy machine, the plugin startup check no longer reports a timeout by mistake.
+- A tab added with **+** the first time a new folder is opened is now saved.
+- Panes starting at the same time no longer occasionally show "navide skills not wired".
+
+### Known limitations
+
+- In an ACP pane, only CLIs that support it can use Navide's tools.
+- Restoring a workspace while opening the same kind of ACP pane by hand can, rarely, attach the wrong conversation.
+- When an ACP pane fails to switch CLI, it reopens as a terminal pane, not an ACP pane; Claude in ACP cannot switch directly to Claude in a terminal pane.
+- Formatted view records and ACP conversations made in this version are not shown after going back to 0.2.55.
+- If a Mac loses power at the moment of an update, the Applications folder may be missing Navide; your data is not affected.
+- Windows installers are still unsigned.
+
+## [0.2.55] — 2026-12-09
+
+### Added
+
+- Install any released version: Settings → Updates → **Install another version** lists every published Navide version, each marked by how well it works with your current data. Your data is fully backed up before switching, and the backups are kept for 30 days. Versions with known differences list what is affected before you confirm; versions too old for your current data warn you and need an explicit "I understand". Those installed in one click run on separate data while your original data is kept untouched, ready to reattach in one click when you update back. After a switch, new versions are announced but not installed on their own. If the switch cannot go ahead because the project database is busy or the backup folder is inside a synced folder, Navide tells you why.
+- Versions you install yourself (macOS versions before 0.1.50, and every version on a Linux .deb install) are downloaded, checked and shown in your Downloads folder. They do not get separate data: once installed, they open your current data directly, so the full backup taken first is the way back.
+- Task assignment: Settings → Accounts & Agents → **Task assignment** lets you name kinds of work, such as images and video or coding, and list in order which CLI, model and account each kind opens on, for all projects or just this one. A new pane opens on the first choice that can be used right now; when it falls back to a later choice, a notice says why, and a chat bound to the pane is told too. Commanders and pipeline steps open their panes through the same list, a pipeline step can pick a category in its settings, and agents can open a pane by category. A pane opened this way shows its category in its header, also after a reload.
+- API key accounts for more CLIs:
+  - Grok, Kimi, Cursor, Droid, Kilo, Muse, Copilot, Antigravity, OpenCode, Aider, Qwen, MiniMax Code, Pi, Goose, OpenClaw and Hermes can now run on an API key, billed by usage. A key goes only to the panes that use it. A key that belongs to another vendor is refused when you paste it.
+  - When you paste a key, you choose the provider it is for. If you are already signed in to that provider, Navide tells you the sign-in is used first, so the key will not be used. CLIs that only work with a key list only keys.
+  - A Codex pane can run on its own API key while your other Codex panes stay on your sign-in.
+  - Claude Code API key accounts now work on Windows.
+- Pick the account when you open a pane: the **+** menu and opening a pane by hand let you choose the account, API keys included. A pane running on a key shows an **API key** label in its header.
+- **Let agents open panes with this key**, off by default: when you turn it on for a key, a commander or agent opening a new pane can pick that key, and in a chat `/account` lists the allowed Claude keys and moves only that chat's pane to the one you pick. Usage is billed to the key. Agents cannot reach a key you have not allowed, including through **Use for new panes**, which now works for panes of every CLI.
+- Agents can rebuild panes: the `cli_rebuild_pane` tool restarts the panes you name, all at once, without taking focus. About 45 seconds after an automatic account switch, a pane still showing an error or still on the wrong account is rebuilt once on its own.
+- Switch a pane to another CLI without opening a new one: a commander or any CLI pane can move from, say, Claude Code to Codex in the same place, keeping its name, role, chat bindings, schedules and waiting messages. The new CLI starts with a handoff of the recent work, written by the old CLI when it still can and by Navide otherwise, with credentials removed. If the new CLI does not start, the old one picks up its conversation again. Start it from the pane's menu, a commander's page, `/cli` in a chat, or the `cli_set_cli` tool.
+
+### Changed
+
+- Switching a CLI account from Telegram now works like the switch button in the Navide window: the account changes at once and every pane of that CLI restarts on it, including panes that are working. It no longer waits for all panes to go idle, which could hold the switch indefinitely while a pane sat at its usage limit. An agent's switch (`cli_account_switch`) still waits for working panes. In a chat, `/account` also lists the Claude API keys you allowed agents to use.
+- Notifications now appear at the bottom right, above the status bar, so they no longer cover the buttons in the title bar.
+- A new account is named after the email it signed in with instead of "Account N", and the usage and account lists agents read name each account.
+- The Formatted view's input box now says you can type `@` to pick a file and `/` for a command, for the CLIs that support them.
+- File and folder names in the Formatted view show as small labels with an icon for the kind of file. Hover one to see the whole path; a click opens it as before.
+- Formatted view, easier to read back:
+  - A long prompt shows its first four lines; **Show all** opens the rest and **Show less** folds it again.
+  - Once a turn ends, its steps fold into one line, such as "23 steps · Read 9 files · Changed 4 files · Ran 6 commands". Click it to see every step. Failed steps stay in view.
+  - A turn cut off when Navide reopened is marked at its end with the time it was resumed and a **Continue** button. After you press it, the mark says **Continued** and the new turn appears below.
+
+### Fixed
+
+- Reloading the window no longer closes panes that are still working. Panes with commands running in the background, or with a message you have not sent yet, stay open after a reload. Other panes are reclaimed again once they have been idle for your full idle time after the reload; before, every pane that came back was treated as never used and stayed open until its agent printed something or you typed in it.
+- Updates no longer bring back an older version on their own: after switching the update channel, or while the download site still lists an older release, Navide stays on the version you have.
+- `/model` in a chat now lists the exact models the pane's Claude Code offers, the current one ticked, and switches to the one you pick. Picking `opus` on a pane running an older Opus no longer restarts it, and when a switch does need a restart, the chat asks first. To read the list, the pane's model menu opens and closes once, so you may see it flash in the pane.
+- A pane that ran out of usage no longer stays stuck after the account is switched:
+  - Switching accounts, from Settings, a chat or an agent, brings a pane that stopped at its usage limit back on the new account, and it carries on where it stopped. The pane that opened it is told it is back.
+  - Its old usage-limit message no longer makes the new account look used up.
+  - An automatic switch no longer gives up when a pane starts working just before the switch: it waits for that pane, as it already did before asking.
+  - A pane stopped by its usage limit counts as finished, so it no longer looks busy while it waits.
+  - A switch an agent or a chat asked for is recorded as done once it happens, with the account names, instead of staying "queued".
+  - A pane that stops after a switch with "This session belongs to another account" no longer stays stuck: Navide copies the conversation to the account you are signed in to now and carries on. This hands the history of that conversation to the other sign-in. The pane is marked **Copied to** and the account name until you dismiss it. This message is no longer mistaken for the new account running out of usage, so later automatic switches keep working.
+- Busy panes no longer slow the rest of the window: while several panes stream a lot of output, clicks, status updates and replies from Navide no longer wait for that output to be drawn first, so the window stays responsive. Each pane's output still arrives in the same order. Output shows up just as fast as before.
+- Windows: opening and closing many panes no longer makes Navide's background process slowly use more memory over a long session.
+- Remote panes: Claude in a remote container or SSH pane now starts with spinner tips off, as local panes already did, so the "Tip" line no longer wraps and stalls a narrow pane mid-turn. If your own Claude settings on that machine turn tips on or off, Navide leaves them alone.
+- Windows and Linux: the full-text tooltip on shortened names no longer covers the window's minimise, maximise and close buttons. It still shows above dialogs, menus and notifications.
+- Webhook triggers: the Unattended explanation in Settings and in the manual now says what really happens to a command Guard rates Critical: it is not refused at once, it waits for an approval nobody gives and does not run, and the run stops after the trigger's wait (30 minutes by default).
+- Pane commands and messages:
+  - A message sent to a pane whose CLI has ended no longer waits forever: it fails at once with the error `pane-exited` ("the pane's CLI has ended"), and the sender is told to reopen that pane and send again. While Navide is still bringing the pane back after a restart, the message waits and is delivered once the pane is back.
+  - Closing, checking or otherwise acting on a pane id that does not exist now fails with the error `unknown-pane-id` ("no pane has that id"), instead of reporting success (closing) or an error with no code. `cli_close_agent`, the tool an agent uses to close a pane, no longer says a pane was closed when it was not.
+  - `cli_read_incoming`, the tool an agent uses to read the messages sent to it, marks as read only the messages it actually returned.
+- Idle pane reclaim:
+  - A pane whose agent started a long job that kept running on its own, after the command that started it had finished, is no longer reclaimed while that job runs.
+  - Other work the agent left running, such as a download, a build or an `ssh` session, keeps the pane from being reclaimed only while it is really working: it uses the processor or moves data. A dev server or file watcher that sits idle no longer keeps the pane open. On Linux, network traffic counts too, so an `ssh` session waiting on its connection is no longer mistaken for idle.
+  - After the computer wakes from sleep, a pane is judged by what its work does now, not by readings taken before the sleep.
+  - Windows: reclaiming or closing one pane can no longer end the processes of another pane.
+  - A pane with text typed or pasted in its input box but not sent is no longer reclaimed, however long ago the text was typed. Before, the protection stopped a minute after the last key, so the timed reclaim and "reclaim now" could take a pane together with its unsent text.
+- Finished panes no longer show as working:
+  - When the computer is busy and several panes print at once, a pane whose turn has ended no longer goes back to RUNNING while the end of its output is still arriving, so it can be reclaimed and given its next message.
+  - A background pane whose last lines were still on their way when the turn ended no longer shows as working for another 10 seconds.
+  - When a pane cannot be reclaimed because it looks busy, the answer says how long after its turn ended the last output came and how long ago that was.
+- Messages to a short pane: a message or task sent while the agent is working is no longer reported as failed just because the pane did not redraw during the turn.
+- Lost output is shown: when part of a pane's output could not be shown because the window could not keep up, one notice tells you which panes it happened to, and the log records how much was lost in total.
+
+### Known limitations
+
+- macOS: if the Mac loses power at the exact moment Navide swaps in the other version, Navide may be missing from Applications. Your data is not affected; download Navide again from navide.dev.
+
 ## [0.2.54] — 2026-12-06
 
 ### Added

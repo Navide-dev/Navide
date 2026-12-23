@@ -139,8 +139,9 @@ async def test_a_run_sends_the_masked_chat_rendering(env) -> None:
     assert scopes == [digest._canonical(env.ws)]  # only that workspace's chats
     assert text.startswith("📋 proj｜每日上線摘要")
     assert _fake_email() not in text and "o***@dealpilot.example" in text
-    assert "SMTP relay switched" not in text and "正式機設定變更 1 筆" in text
-    assert "npm publish" not in text and "1 筆偵測到的部署指令待確認" in text
+    assert "SMTP relay switched" not in text and "正式機設定變更｜config" in text
+    assert "1 筆偵測到的部署指令待確認" in text and "  1. " in text and "npm publish" in text
+    assert "請在 Navide" not in text and "記 1：" in text
     assert "Too old" not in text
 
 
@@ -175,7 +176,7 @@ async def test_the_manager_sends_each_direct_chat_of_the_workspace_once() -> Non
 
     sent: list[str] = []
 
-    async def send(location: Any, text: str) -> None:
+    async def send(location: Any, text: str, **_: Any) -> None:
         if location.name == "broken":
             raise RuntimeError("down")
         sent.append(location.name)
@@ -192,3 +193,16 @@ async def test_the_manager_sends_each_direct_chat_of_the_workspace_once() -> Non
     fake._workspace_chats = MethodType(ChannelManager._workspace_chats, fake)
     assert await ChannelManager.notify_shipped_digest(fake, "digest", "/ws/a") == 2
     assert sent == ["a", "b"]  # never "x", another workspace's chat
+
+
+def test_the_digest_is_in_the_chat_language(monkeypatch):
+    # The digest is sent to chats, so it follows Settings → Channels → "Chat message language".
+    from agent_team_backend import channels
+
+    class Manager:
+        def chat_language(self, settings: dict) -> str:
+            return "ja-JP" if settings.get("agent-team:language") == "en-US" else "?"
+
+    monkeypatch.setattr(app_module.ui_settings_store, "get", lambda: {"agent-team:language": "en-US"})
+    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    assert digest._language() == "ja-JP"

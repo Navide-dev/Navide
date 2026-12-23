@@ -1472,7 +1472,9 @@ class EvolveService:
         cards = [r for r in runs if r["mode"] == "auto" and r["pane_id"] and r.get("reclaimed")]
         for old in cards[CARDS_KEPT:]:
             answer = await self.host.pane_action(workspace, "ui.pane.close", old["pane_id"])
-            if answer.get("ok"):
+            # A window with no pane under that id (unknown-pane-id) means it is
+            # already closed: let go of it, or every prune would ask again.
+            if answer.get("ok") or answer.get("error_code") == "unknown-pane-id":
                 await asyncio.to_thread(self.store.update, workspace, old["id"], {"pane_id": ""})
 
     # ── the watchdog ─────────────────────────────────────────────────────

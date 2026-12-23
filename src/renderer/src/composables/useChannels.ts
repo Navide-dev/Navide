@@ -176,6 +176,8 @@ export interface ChannelBinding {
   state?: 'active' | 'dormant'
   /** When the pane was closed (seconds); 0 while active. */
   closed_at?: number
+  /** Set on a binding that follows a group chat instead of a pane. */
+  group_chat_id?: string
 }
 
 /** What the window knows of a pane it closes, for its parked binding's later wake. */
@@ -330,6 +332,19 @@ export interface BindRequest {
   account?: string
 }
 
+/** Bind a chat to a group chat: its messages go there, an allowed sender's words come back. */
+export interface GroupChatBindRequest {
+  group_chat_id: string
+  platform: ChannelPlatform
+  mode: 'new' | 'existing'
+  chat_id: string
+  thread_id?: string
+  title?: string
+  /** The backend uses standard when it is missing. */
+  verbosity?: ChannelVerbosity
+  account?: string
+}
+
 type Backend = Pick<ReturnType<typeof useBackend>, 'send' | 'on' | 'status'>
 
 function emptyStatus(): ChannelStatus {
@@ -353,6 +368,8 @@ function createChannelsStore(backend: Backend) {
   let shareOpenNotifyOff: (() => void) | null = null
   const platforms = ref<ChannelPlatformState[]>([])
   const bindings = ref<ChannelBinding[]>([])
+  // Chats that follow a group chat; kept apart from the pane bindings above.
+  const groupChatBindings = ref<ChannelBinding[]>([])
   const pairing = ref<ChannelPairingRequest[]>([])
   const allow = ref<ChannelAllowEntry[]>([])
   const loaded = ref(false)
@@ -407,7 +424,7 @@ function createChannelsStore(backend: Backend) {
     if (overviewWanted) void fetchOverview()
     const [list, binds, reqs, allowed] = await Promise.all([
       call<{ enabled: boolean; platforms: ChannelPlatformState[] }>('channels.list'),
-      call<{ bindings: ChannelBinding[] }>('channels.bindings'),
+      call<{ bindings: ChannelBinding[]; group_chat_bindings?: ChannelBinding[] }>('channels.bindings'),
       call<{ requests: ChannelPairingRequest[] }>('channels.pairing.list'),
       call<{ entries: ChannelAllowEntry[] }>('channels.allow.list'),
     ])
@@ -437,7 +454,10 @@ function createChannelsStore(backend: Backend) {
         }
       })
     }
-    if (binds.ok && binds.data) bindings.value = binds.data.bindings ?? []
+    if (binds.ok && binds.data) {
+      bindings.value = binds.data.bindings ?? []
+      groupChatBindings.value = binds.data.group_chat_bindings ?? []
+    }
     if (reqs.ok && reqs.data) pairing.value = reqs.data.requests ?? []
     if (allowed.ok && allowed.data) allow.value = allowed.data.entries ?? []
     error.value = [list, binds, reqs, allowed].find((r) => !r.ok)?.error ?? ''
@@ -537,6 +557,7 @@ function createChannelsStore(backend: Backend) {
     shareOpenNotify,
     platforms,
     bindings,
+    groupChatBindings,
     pairing,
     allow,
     loaded,
@@ -653,6 +674,12 @@ function createChannelsStore(backend: Backend) {
     setBindingOptions: (paneId: string, verbosity: ChannelVerbosity) =>
       mutate('channels.set_binding_options', { pane_id: paneId, verbosity }),
     unbind: (paneId: string, paneName = '') => mutate('channels.unbind', { pane_id: paneId, pane_name: paneName }),
+    bindingForGroupChat: (groupChatId: string): ChannelBinding | null =>
+      groupChatBindings.value.find((b) => b.group_chat_id === groupChatId) ?? null,
+    bindGroupChat: ({ account, ...req }: GroupChatBindRequest) => mutate('channels.bind', { ...req, ...acct(account) }),
+    setGroupChatVerbosity: (groupChatId: string, verbosity: ChannelVerbosity) =>
+      mutate('channels.set_binding_options', { group_chat_id: groupChatId, verbosity }),
+    unbindGroupChat: (groupChatId: string) => mutate('channels.unbind', { group_chat_id: groupChatId }),
     rebind: (fromPaneId: string, toPaneId: string) =>
       mutate('channels.rebind', { from_pane_id: fromPaneId, to_pane_id: toPaneId }),
     /** A pane really closed. Its binding is parked, not released: the chat keeps it to

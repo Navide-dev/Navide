@@ -83,6 +83,9 @@ export function usePipelineDag(deps: PipelineDagDeps) {
   /** Reactive mirror of the run's node states, for the canvas. */
   const nodeStates = ref<Record<string, NodeRunState>>({})
   let run: DagRunState | null = null
+  /** Runs begun so far. The object above is not enough to tell them apart: it
+   *  is also cleared for a run that then cannot be prepared. */
+  let begun = 0
   let outputs: Record<string, NodeOutput> = {}
   let pendingOutputs: Record<string, NodeOutput> = {}
   /** The parent runs suspended under this run (project run_stack): this is
@@ -168,6 +171,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
       startLayer = point.layer
     }
     plan.value = built
+    begun++
     run = createRunState(built, startIndex, startLayer ?? built.stageLayer[startIndex] ?? Infinity)
     settleCalls(built)
     nonces = new Map()
@@ -232,6 +236,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
       return null
     }
     plan.value = built
+    begun++
     run = createRunState(built, nextIndex, built.nodeLayer[gateId])
     settleCalls(built)
     nonces = new Map()
@@ -618,9 +623,11 @@ export function usePipelineDag(deps: PipelineDagDeps) {
   /** Close the run: anything still running or awaiting takes the outcome.
    *  `reason` is recorded as their `error` when the run failed because of
    *  something else (#448: another slot's kickoff), so they do not look broken
-   *  themselves. */
-  async function end(outcome: 'completed' | 'aborted' | 'failed', reason?: string): Promise<void> {
-    if (!run) return
+   *  themselves. Resolves to whether that run is still the last one: false
+   *  when another began while this was being recorded. */
+  async function end(outcome: 'completed' | 'aborted' | 'failed', reason?: string): Promise<boolean> {
+    const ended = begun
+    if (!run) return true
     const final: NodeRunState['status'] = outcome === 'completed' ? 'done' : outcome === 'failed' ? 'failed' : 'aborted'
     // An abort is a pause: the gate it paused on stays recorded so a resume
     // goes back to waiting on it. Any other ending clears it.
@@ -632,6 +639,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     }
     awaitingGate.value = null
     await report(keptGate)
+    return begun === ended
   }
 
   return {

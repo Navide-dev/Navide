@@ -10,7 +10,7 @@ It is not another chat panel inside the traditional IDE. Navide is being built a
 
 English | [繁體中文](README.zh-TW.md) | [日本語](README.ja-JP.md)
 
-[Download v0.2.54](https://github.com/Navide-dev/Navide/releases/tag/v0.2.54) | [Getting started](docs/en-US/getting-started.md) | [Documentation](docs/en-US/README.md) | [Roadmap](docs/en-US/roadmap.md)
+[Download v0.2.59](https://github.com/Navide-dev/Navide/releases/tag/v0.2.59) | [Getting started](docs/en-US/getting-started.md) | [Documentation](docs/en-US/README.md) | [Roadmap](docs/en-US/roadmap.md)
 
 [![Latest release](https://img.shields.io/github/v/release/Navide-dev/Navide?sort=semver&label=release&logo=github)](https://github.com/Navide-dev/Navide/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Navide-dev/Navide/total?label=downloads&logo=github&color=2ea043)](https://github.com/Navide-dev/Navide/releases)
@@ -115,7 +115,7 @@ Commits per week over the last eight weeks - never fewer than 130:
 | 2 weeks ago | █████████████ | 293 |
 | last week | █████████ | 204 |
 
-Counts as of 2026-10-27 (v0.2.54). The badges at the top track the live numbers.
+Counts as of 2026-10-27 (v0.2.59). The badges at the top track the live numbers.
 
 ## Available today
 
@@ -145,7 +145,7 @@ Product direction describes intent, not currently shipped behavior or a delivery
 
 ## Private by default, honest about boundaries
 
-Navide's orchestration process, private project intelligence, and workspace state run locally. Navide does not operate a project telemetry service or require a Navide account.
+Navide's orchestration process, private project intelligence, and workspace state run locally. By default Navide collects nothing; anonymous usage statistics and error codes are sent only after you agree (see [Privacy and Data Flows](docs/en-US/privacy.md)), and no Navide account is required.
 
 Local-first does not mean universally offline. External agent CLIs, cloud AI providers, Context7, search, Git hosting, MCP servers, and update checks may communicate with third parties when used. Agents normally inherit the current user's operating-system permissions, and Navide does not yet provide a complete workspace sandbox.
 
@@ -153,13 +153,13 @@ Read [Privacy and Data Flows](docs/en-US/privacy.md) and the [Security Policy](S
 
 ## Try Navide
 
-Navide supports macOS 13+ on Apple silicon, Windows 10 22H2 (build 19045) or later, including Windows 11, on x64 or Arm, and Linux x64 with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+). The v0.2.54 release ships macOS builds signed with a Developer ID certificate and notarized by Apple, plus Windows x64 and Arm64 installers and Linux x64 packages:
+Navide supports macOS 13+ on Apple silicon, Windows 10 22H2 (build 19045) or later, including Windows 11, on x64 or Arm, and Linux x64 with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+). The v0.2.59 release ships macOS builds signed with a Developer ID certificate and notarized by Apple, plus Windows x64 and Arm64 installers and Linux x64 packages:
 
-- [Download DMG](https://dl.navide.dev/releases/v0.2.54/Navide-0.2.54-arm64.dmg) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.54/Navide-0.2.54-arm64.dmg))
-- [Download ZIP](https://dl.navide.dev/releases/v0.2.54/Navide-0.2.54-arm64.zip) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.54/Navide-0.2.54-arm64.zip))
-- [Download Windows x64 installer](https://dl.navide.dev/releases/v0.2.54/Navide-0.2.54-win-x64.exe) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.54/Navide-0.2.54-win-x64.exe))
-- [Download Windows Arm64 installer](https://dl.navide.dev/releases/v0.2.54/Navide-0.2.54-win-arm64.exe) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.54/Navide-0.2.54-win-arm64.exe))
-- [Download Linux AppImage](https://dl.navide.dev/releases/v0.2.54/Navide-0.2.54-x86_64.AppImage) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.54/Navide-0.2.54-x86_64.AppImage)) · [Download Linux .deb](https://dl.navide.dev/releases/v0.2.54/Navide-0.2.54-amd64.deb) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.54/Navide-0.2.54-amd64.deb))
+- [Download DMG](https://dl.navide.dev/releases/v0.2.59/Navide-0.2.59-arm64.dmg) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.59/Navide-0.2.59-arm64.dmg))
+- [Download ZIP](https://dl.navide.dev/releases/v0.2.59/Navide-0.2.59-arm64.zip) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.59/Navide-0.2.59-arm64.zip))
+- [Download Windows x64 installer](https://dl.navide.dev/releases/v0.2.59/Navide-0.2.59-win-x64.exe) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.59/Navide-0.2.59-win-x64.exe))
+- [Download Windows Arm64 installer](https://dl.navide.dev/releases/v0.2.59/Navide-0.2.59-win-arm64.exe) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.59/Navide-0.2.59-win-arm64.exe))
+- [Download Linux AppImage](https://dl.navide.dev/releases/v0.2.59/Navide-0.2.59-x86_64.AppImage) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.59/Navide-0.2.59-x86_64.AppImage)) · [Download Linux .deb](https://dl.navide.dev/releases/v0.2.59/Navide-0.2.59-amd64.deb) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.59/Navide-0.2.59-amd64.deb))
 
 Links go to dl.navide.dev, the same host the app updates itself from; the *GitHub* link beside each one is the same file, byte for byte, on the GitHub Release (the release workflow publishes both and checks their checksums match).
 
@@ -191,7 +191,7 @@ The onboarding wizard checks runtimes, detects agent CLIs, and explains relevant
 
 ## Build for Navide
 
-Make your own Navide plugin and list it on the [Navide Marketplace](https://marketplace.navide.dev/). `navide-plugin init --template vue` gives you a buildable plugin in five minutes (Navide 0.2.39 or later), Developer Mode loads it without publishing, and one real-name application at [developers.navide.dev](https://developers.navide.dev/developer) lets you publish after review.
+Make your own Navide plugin and list it on the [Navide Marketplace](https://marketplace.navide.dev/). `navide-plugin init --template vue` gives you a buildable plugin in five minutes (Navide 0.2.39 or later), Developer Mode loads it without publishing, and one real-name application at [cloud.navide.dev](https://cloud.navide.dev/developer) lets you publish after review.
 Start with [Build for Navide](docs/en-US/build-for-navide.md), the one page for the whole flow; ask in [GitHub Discussions](https://github.com/Navide-dev/Navide/discussions).
 
 ## Documentation and deeper reading

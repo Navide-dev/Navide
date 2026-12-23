@@ -10,7 +10,8 @@ import pytest
 
 from agent_team_backend import prompt_skills as ps
 from agent_team_backend.channels import (
-    account_menu, held, inbound, media, mirror, model_menu, notices, quick_menu, relay, resend, status_card, telegram, wake,
+    account_menu, cli_menu, held, inbound, media, mirror, model_menu, notice_text, notices, quick_menu, relay, resend, status_card,
+    sync_menu, telegram, wake,
 )
 
 _SEED = ps.load_seed()
@@ -21,12 +22,15 @@ TABLES: dict[str, dict[str, dict[str, str]]] = {
     "quick_menu": quick_menu.STRINGS,
     "model_menu": model_menu.STRINGS,
     "account_menu": account_menu.STRINGS,
+    "cli_menu": cli_menu.STRINGS,
     "media": media.STRINGS,
     "mirror": mirror.STRINGS,
     "status_card": status_card.STRINGS,
     "notices": notices.STRINGS,
+    "notice_text": notice_text.STRINGS,
     "relay": relay.STRINGS,
     "resend": resend.STRINGS,
+    "sync_menu": sync_menu.STRINGS,
     "telegram": telegram.BOT_COMMAND_DESCRIPTIONS,
     "telegram_errors": telegram.ERROR_STRINGS,
     "seed": {lang: {"name": _SEED["name"][lang], "description": _SEED["description"][lang]}
@@ -94,7 +98,6 @@ def test_each_language_renders_with_its_own_text() -> None:
     # A turn typed at the computer is named in the chat's language, a chat sender as is.
     assert mirror.result_text(mirror.SRC_LOCAL, "x", lang="en-US") == "✅ Done · 🖥 Computer\nx"
     assert mirror.result_text("💬 alice", "x", lang="ja-JP") == "✅ 完了 · 💬 alice\nx"
-    assert mirror.summarize("ok", "en-US") == "ok\nSee the full text in Navide"
     assert mirror.status_word("awaiting", "en-US") == "⚠️ Awaiting confirmation"
     assert mirror.source_chat("", "ja-JP") == "💬 チャット"
     # An error keeps the English original it can be looked up and matched by.

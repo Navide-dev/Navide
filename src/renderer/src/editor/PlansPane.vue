@@ -754,7 +754,8 @@ async function deleteCompleted(): Promise<void> {
       rel_path: item.relPath,
     })
     if (resp.payload?.ok) deleted++
-    else toast(resp.payload?.error || t('pane.plans.delete-item-failed', { name: item.name }), { type: 'error' })
+    else if (resp.payload?.error) toast(resp.payload.error, { type: 'error' })
+    else toast(t('pane.plans.delete-item-failed', { name: item.name }), { type: 'error', report: { key: 'pane.plans.delete-item-failed' } })
   }
   toast(t('pane.plans.deleted-count', { count: deleted }), { type: 'success' })
   await loadPlans()
@@ -795,7 +796,8 @@ async function archiveAllDone(): Promise<void> {
       archivedAt: new Date().toISOString(),
     }))
     if (resp.ok) archived++
-    else toast(resp.error || t('pane.plans.archive-item-failed', { name: item.name }), { type: 'error' })
+    else if (resp.error) toast(resp.error, { type: 'error' })
+    else toast(t('pane.plans.archive-item-failed', { name: item.name }), { type: 'error', report: { key: 'pane.plans.archive-item-failed' } })
   }
   toast(t('pane.plans.archived-count', { count: archived }), { type: 'success' })
   await loadPlans()

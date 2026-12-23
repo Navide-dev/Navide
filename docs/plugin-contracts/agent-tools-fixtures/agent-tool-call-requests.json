@@ -1,5 +1,5 @@
 {
-  "description": "Backend -> Host agent tool call requests (contract 4.2). Shared by the Host parser (B1-b, frontendPluginManager.parseAgentToolCallRequest) and the core proxy (B1-c). `caller.verifiedTo` is optional on the wire; when present it must match the caller kind. The Host always derives its own label (`hostVerifiedTo`) and never trusts the sent one.",
+  "description": "Backend -> Host agent tool call requests (contract 4.2). Shared by the Host parser (B1-b, frontendPluginManager.parseAgentToolCallRequest) and the core proxy (B1-c). `caller.verifiedTo` is optional on the wire; when present it must match the caller kind. The Host always derives its own label (`hostVerifiedTo`) and never trusts the sent one. 0.2.59: `origin` and `channel` come together or not at all (absent means `unknown`); only a pane can be `local` or `chat`, and only `chat` names a channel.",
   "valid": [
     {
       "name": "pane-without-label",
@@ -133,6 +133,130 @@
           "kind": "host",
           "paneId": null,
           "workspace": null
+        },
+        "payload": {
+          "arguments": {
+            "block_id": "b1",
+            "status": "done"
+          }
+        }
+      },
+      "hostVerifiedTo": "caller-kind"
+    },
+    {
+      "name": "pane-origin-local",
+      "request": {
+        "request_id": "mcp:3f2a",
+        "operation": "agentTool",
+        "target": {
+          "plugin_id": "nerdtechnic.devmap",
+          "workspace_path": "/Users/me/project"
+        },
+        "tool": {
+          "name": "devmap_set_status",
+          "plugin_version": "0.2.0",
+          "sync_revision": 12
+        },
+        "caller": {
+          "kind": "pane",
+          "paneId": "p-41",
+          "workspace": "/Users/me/project",
+          "verifiedTo": "pane",
+          "origin": "local",
+          "channel": null
+        },
+        "payload": {
+          "arguments": {
+            "block_id": "b1",
+            "status": "done"
+          }
+        }
+      },
+      "hostVerifiedTo": "pane"
+    },
+    {
+      "name": "pane-origin-chat",
+      "request": {
+        "request_id": "mcp:3f2a",
+        "operation": "agentTool",
+        "target": {
+          "plugin_id": "nerdtechnic.devmap",
+          "workspace_path": "/Users/me/project"
+        },
+        "tool": {
+          "name": "devmap_set_status",
+          "plugin_version": "0.2.0",
+          "sync_revision": 12
+        },
+        "caller": {
+          "kind": "pane",
+          "paneId": "p-41",
+          "workspace": "/Users/me/project",
+          "verifiedTo": "pane",
+          "origin": "chat",
+          "channel": "telegram"
+        },
+        "payload": {
+          "arguments": {
+            "block_id": "b1",
+            "status": "done"
+          }
+        }
+      },
+      "hostVerifiedTo": "pane"
+    },
+    {
+      "name": "pane-origin-unknown",
+      "request": {
+        "request_id": "mcp:3f2a",
+        "operation": "agentTool",
+        "target": {
+          "plugin_id": "nerdtechnic.devmap",
+          "workspace_path": "/Users/me/project"
+        },
+        "tool": {
+          "name": "devmap_set_status",
+          "plugin_version": "0.2.0",
+          "sync_revision": 12
+        },
+        "caller": {
+          "kind": "pane",
+          "paneId": "p-41",
+          "workspace": "/Users/me/project",
+          "verifiedTo": "pane",
+          "origin": "unknown",
+          "channel": null
+        },
+        "payload": {
+          "arguments": {
+            "block_id": "b1",
+            "status": "done"
+          }
+        }
+      },
+      "hostVerifiedTo": "pane"
+    },
+    {
+      "name": "host-origin-unknown",
+      "request": {
+        "request_id": "mcp:3f2a",
+        "operation": "agentTool",
+        "target": {
+          "plugin_id": "nerdtechnic.devmap",
+          "workspace_path": "/Users/me/project"
+        },
+        "tool": {
+          "name": "devmap_set_status",
+          "plugin_version": "0.2.0",
+          "sync_revision": 12
+        },
+        "caller": {
+          "kind": "host",
+          "paneId": null,
+          "workspace": null,
+          "verifiedTo": "caller-kind",
+          "origin": "unknown",
+          "channel": null
         },
         "payload": {
           "arguments": {
@@ -389,6 +513,155 @@
           "kind": "pane",
           "paneId": "p-41",
           "workspace": "relative/project"
+        },
+        "payload": {
+          "arguments": {
+            "block_id": "b1",
+            "status": "done"
+          }
+        }
+      }
+    },
+    {
+      "name": "host-claims-local",
+      "request": {
+        "request_id": "mcp:3f2a",
+        "operation": "agentTool",
+        "target": {
+          "plugin_id": "nerdtechnic.devmap",
+          "workspace_path": "/Users/me/project"
+        },
+        "tool": {
+          "name": "devmap_set_status",
+          "plugin_version": "0.2.0",
+          "sync_revision": 12
+        },
+        "caller": {
+          "kind": "host",
+          "paneId": null,
+          "workspace": null,
+          "verifiedTo": "caller-kind",
+          "origin": "local",
+          "channel": null
+        },
+        "payload": {
+          "arguments": {
+            "block_id": "b1",
+            "status": "done"
+          }
+        }
+      }
+    },
+    {
+      "name": "chat-without-channel",
+      "request": {
+        "request_id": "mcp:3f2a",
+        "operation": "agentTool",
+        "target": {
+          "plugin_id": "nerdtechnic.devmap",
+          "workspace_path": "/Users/me/project"
+        },
+        "tool": {
+          "name": "devmap_set_status",
+          "plugin_version": "0.2.0",
+          "sync_revision": 12
+        },
+        "caller": {
+          "kind": "pane",
+          "paneId": "p-41",
+          "workspace": "/Users/me/project",
+          "verifiedTo": "pane",
+          "origin": "chat",
+          "channel": null
+        },
+        "payload": {
+          "arguments": {
+            "block_id": "b1",
+            "status": "done"
+          }
+        }
+      }
+    },
+    {
+      "name": "local-with-channel",
+      "request": {
+        "request_id": "mcp:3f2a",
+        "operation": "agentTool",
+        "target": {
+          "plugin_id": "nerdtechnic.devmap",
+          "workspace_path": "/Users/me/project"
+        },
+        "tool": {
+          "name": "devmap_set_status",
+          "plugin_version": "0.2.0",
+          "sync_revision": 12
+        },
+        "caller": {
+          "kind": "pane",
+          "paneId": "p-41",
+          "workspace": "/Users/me/project",
+          "verifiedTo": "pane",
+          "origin": "local",
+          "channel": "telegram"
+        },
+        "payload": {
+          "arguments": {
+            "block_id": "b1",
+            "status": "done"
+          }
+        }
+      }
+    },
+    {
+      "name": "origin-without-channel",
+      "request": {
+        "request_id": "mcp:3f2a",
+        "operation": "agentTool",
+        "target": {
+          "plugin_id": "nerdtechnic.devmap",
+          "workspace_path": "/Users/me/project"
+        },
+        "tool": {
+          "name": "devmap_set_status",
+          "plugin_version": "0.2.0",
+          "sync_revision": 12
+        },
+        "caller": {
+          "kind": "pane",
+          "paneId": "p-41",
+          "workspace": "/Users/me/project",
+          "verifiedTo": "pane",
+          "origin": "local"
+        },
+        "payload": {
+          "arguments": {
+            "block_id": "b1",
+            "status": "done"
+          }
+        }
+      }
+    },
+    {
+      "name": "origin-not-a-value",
+      "request": {
+        "request_id": "mcp:3f2a",
+        "operation": "agentTool",
+        "target": {
+          "plugin_id": "nerdtechnic.devmap",
+          "workspace_path": "/Users/me/project"
+        },
+        "tool": {
+          "name": "devmap_set_status",
+          "plugin_version": "0.2.0",
+          "sync_revision": 12
+        },
+        "caller": {
+          "kind": "pane",
+          "paneId": "p-41",
+          "workspace": "/Users/me/project",
+          "verifiedTo": "pane",
+          "origin": "phone",
+          "channel": null
         },
         "payload": {
           "arguments": {

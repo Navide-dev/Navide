@@ -453,3 +453,49 @@ def test_redact_secrets_covers_pat_and_unseparated_api_key_names() -> None:
         "PATH": "/usr/bin",
         "LOG_LEVEL": "debug",
     }
+
+
+_posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits; Windows is left as is")
+
+
+def _server_with_token() -> dict:
+    token = "-".join(["fake", "token", str(os.getpid())])
+    return {"name": "mine", "transport": "http", "url": "https://mcp.example.com/mcp",
+            "headers": {"Authorization": "Bearer " + token}}
+
+
+@_posix_only
+def test_config_is_written_owner_only(tmp_path: Path) -> None:
+    path = tmp_path / "mcp_servers.json"
+    store = MCPSettingsStore(path)
+
+    store.list_servers()
+    assert path.stat().st_mode & 0o777 == 0o600
+
+    store.replace_servers([_server_with_token()], expected_revision=store.revision)
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["mcp_servers.json"]
+
+
+@_posix_only
+def test_existing_wide_config_is_narrowed_on_start_without_changing_it(tmp_path: Path) -> None:
+    path = tmp_path / "mcp_servers.json"
+    content = json.dumps([_server_with_token()], indent=2)
+    path.write_text(content, encoding="utf-8")
+    os.chmod(path, 0o644)
+    revision = path.stat().st_mtime_ns
+
+    store = MCPSettingsStore(path)
+
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.read_text(encoding="utf-8") == content
+    assert store.revision == revision
+    assert store.list_servers()[0]["headers"] == _server_with_token()["headers"]
+
+
+def test_store_starts_without_a_config_file(tmp_path: Path) -> None:
+    path = tmp_path / "missing" / "mcp_servers.json"
+
+    MCPSettingsStore(path)
+
+    assert not path.exists()

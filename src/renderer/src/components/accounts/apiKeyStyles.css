@@ -3,6 +3,7 @@
 .ak-lead { margin: 0 0 12px; font-size: var(--font-xs); line-height: 1.5; color: var(--text-secondary); max-width: 60ch; }
 .ak-label { display: block; margin: 12px 0 4px; font-size: var(--font-xs); font-weight: 600; color: var(--text-primary); }
 .ak-hint { margin: 4px 0 0; font-size: var(--font-2xs); color: var(--text-secondary); }
+.ak-warn { color: var(--attention-fg); }
 .ak-input {
   box-sizing: border-box;
   width: 100%;

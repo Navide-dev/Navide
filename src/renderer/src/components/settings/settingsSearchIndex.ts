@@ -12,7 +12,7 @@ export interface SettingsRowEntry {
   description?: string
 }
 
-export type SettingsRowTab = 'general' | 'appearance' | 'language' | 'notifications' | 'voice' | 'appLock' | 'updates' | 'mcp' | 'channels' | 'webhooks' | 'security' | 'localAccounts' | 'cross-device' | 'extensions'
+export type SettingsRowTab = 'general' | 'appearance' | 'language' | 'notifications' | 'voice' | 'appLock' | 'updates' | 'privacy' | 'mcp' | 'channels' | 'webhooks' | 'security' | 'localAccounts' | 'webCredentials' | 'cross-device' | 'extensions'
 
 export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'general', section: 'settings.section.general-behavior', title: 'confirm-close.setting-title', description: 'confirm-close.setting-hint' },
@@ -21,6 +21,7 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.idle-reclaim', description: 'settings.general.idle-reclaim-moved' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.idle-reclaim-now' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.resume-behavior', description: 'settings.appearance.resume-behavior-hint' },
+  { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.resume-menu-auto', description: 'settings.appearance.resume-menu-auto-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.restore-scope', description: 'settings.appearance.restore-scope-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.auto-resume-reconnect', description: 'settings.general.auto-resume-reconnect-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.resume-interrupted-on-launch', description: 'settings.general.resume-interrupted-on-launch-hint' },
@@ -29,7 +30,9 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.settings-title', description: 'usage.settings-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.failover-title', description: 'usage.failover-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.failover-loop-title', description: 'usage.failover-loop-hint' },
+  { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.quota-reset-resume-title', description: 'usage.quota-reset-resume-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.follow-switch-title', description: 'usage.follow-switch-hint' },
+  { tab: 'general', section: 'settings.section.general-behavior', title: 'rescue.setting.auto', description: 'rescue.setting.auto-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.settings-signing-title', description: 'usage.settings-signing-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.environment', description: 'settings.appearance.environment-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.backend-timeout', description: 'settings.appearance.backend-timeout-hint' },
@@ -123,15 +126,25 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'updates', section: 'updater.group.download', title: 'updater.download-retry-count', description: 'updater.download-retry-count-hint' },
   { tab: 'updates', section: 'updater.group.install', title: 'updater.auto-install', description: 'updater.auto-install-hint' },
   { tab: 'updates', section: 'updater.group.install', title: 'updater.install-timeout', description: 'updater.install-timeout-hint' },
+  { tab: 'privacy', section: 'settings.privacy.section.share', title: 'settings.privacy.usage-enabled', description: 'settings.privacy.usage.desc' },
+  { tab: 'privacy', section: 'settings.privacy.section.share', title: 'settings.privacy.crash-enabled', description: 'settings.privacy.crash.desc' },
+  { tab: 'privacy', section: 'settings.privacy.section.share', title: 'settings.privacy.sent.title', description: 'settings.privacy.sent.none' },
+  { tab: 'privacy', section: 'settings.privacy.section.connections', title: 'settings.privacy.updates.title', description: 'settings.privacy.updates.desc' },
+  { tab: 'privacy', section: 'settings.privacy.section.connections', title: 'settings.privacy.trust.title', description: 'settings.privacy.trust.desc' },
+  { tab: 'privacy', section: 'settings.privacy.section.other', title: 'settings.nav.crossDevice', description: 'settings.privacy.cloud.desc' },
+  { tab: 'privacy', section: 'settings.privacy.section.other', title: 'settings.privacy.manual.title', description: 'settings.privacy.manual.desc' },
   { tab: 'mcp', section: 'settings.mcp.external-access-title', title: 'settings.mcp.allow-external', description: 'settings.mcp.external-access-hint' },
   { tab: 'mcp', section: 'settings.mcp.external-access-title', title: 'settings.mcp.cdp-title', description: 'settings.mcp.cdp-hint' },
   { tab: 'channels', title: 'channels.global.title', description: 'channels.global.desc' },
   { tab: 'channels', title: 'channels.shareOpenNotify.title', description: 'channels.shareOpenNotify.desc' },
   { tab: 'channels', title: 'channels.chatRate.title', description: 'channels.chatRate.desc' },
+  { tab: 'channels', title: 'channels.chatLanguage.title', description: 'channels.chatLanguage.desc' },
   { tab: 'webhooks', title: 'webhooks.enabled.title', description: 'webhooks.enabled.desc' },
   { tab: 'webhooks', title: 'webhooks.host.title', description: 'webhooks.host.desc' },
-  { tab: 'webhooks', section: 'webhooks.triggers', title: 'webhooks.unattended.title' },
-  { tab: 'security', title: 'guard.enabled.title', description: 'guard.enabled.desc' },
+  { tab: 'security', title: 'guard.master.title', description: 'guard.master.descOn' },
+  { tab: 'security', title: 'guard.commands.title', description: 'guard.commands.desc' },
+  { tab: 'security', section: 'guard.network.title', title: 'settings.extensions.networkStrict', description: 'guard.network.hint' },
+  { tab: 'security', section: 'guard.webhooks.title', title: 'webhooks.unattended.title', description: 'guard.webhooks.hint' },
   { tab: 'extensions', title: 'settings.extensions.developerMode.switch', description: 'settings.extensions.developerMode.hint' },
   { tab: 'extensions', title: 'settings.extensions.nativeBackends.enable' },
   { tab: 'extensions', title: 'settings.extensions.nativeBackends.agentTools.firstParty', description: 'settings.extensions.nativeBackends.agentTools.firstPartyDescription' },

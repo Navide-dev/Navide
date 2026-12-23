@@ -556,6 +556,24 @@ def test_reminder_snooze_dismiss_and_expiry(tmp_path):
             svc.reminder_set(*bad)
 
 
+@pytest.mark.asyncio
+async def test_latest_serves_a_stale_result_without_scanning_again(tmp_path, monkeypatch):
+    svc = _service(tmp_path)
+    scans = []
+    real = svc._scan_blocking
+
+    def counted():
+        scans.append(1)
+        return real()
+
+    monkeypatch.setattr(svc, "_scan_blocking", counted)
+    first = await svc.latest()
+    assert first["ok"] is True and len(scans) == 1
+    monkeypatch.setattr(cs, "CACHE_SECONDS", 0)
+    await svc.latest()
+    assert len(scans) == 1
+
+
 # ── WS / MCP / KV end to end ────────────────────────────────────────────────
 
 

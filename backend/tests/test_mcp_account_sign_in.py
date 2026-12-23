@@ -68,15 +68,31 @@ class _UiRequests:
 
     async def __call__(self, workspace_path: str, op: str, **kw: Any) -> dict[str, Any]:
         self.calls.append({"workspace_path": workspace_path, "op": op, **kw})
-        return self.answers.get(str(kw.get("action")), {"ok": True, "result": None})
+        answer = self.answers.get(str(kw.get("action")), {"ok": True, "result": None})
+        if (kw.get("args") or {}).get("check") is True:
+            # T12: the window's check refuses what it would refuse, else names the account.
+            result = answer.get("result") if isinstance(answer.get("result"), dict) else {}
+            if answer.get("ok") and result.get("status") in ("started", "declined", None):
+                return {"ok": True, "result": {"status": "ok", "accountLabel": "Work account"}}
+        return answer
 
 
 @pytest.fixture
-def ui(monkeypatch: pytest.MonkeyPatch) -> _UiRequests:
+def ui(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from agent_team_backend import change_gate
+
     fake = _UiRequests({})
     monkeypatch.setattr(plan_mcp, "_ui_request", fake)
     monkeypatch.setattr(backend_app, "credential_vault", _Untouchable())
-    return fake
+    change_gate._reset_for_test()
+    announced: list[dict] = []
+
+    async def announce(req: dict) -> None:
+        announced.append(req)
+
+    monkeypatch.setattr(change_gate, "announce_request", announce)
+    yield fake
+    change_gate._reset_for_test()
 
 
 def _terminals(monkeypatch: pytest.MonkeyPatch, rows: dict[str, dict[str, Any]]) -> None:
@@ -127,6 +143,8 @@ def test_a_sign_in_pane_that_exited_stays_unreadable(monkeypatch: pytest.MonkeyP
 
 @pytest.mark.asyncio
 async def test_sign_in_asks_the_callers_own_window_and_reports_the_login_pane(ui: _UiRequests) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
     agent_messaging.register("pa", "builder", "/ws/alpha", agent_key="claude")
     ui.answers["ui.accounts.signIn"] = {
         "ok": True, "result": {"status": "started", "loginPaneId": "login-1"},
@@ -136,21 +154,40 @@ async def test_sign_in_asks_the_callers_own_window_and_reports_the_login_pane(ui
         _ctx(), agent="Codex", profile_id="p-2", reason="quota ran out on the active account",
     )
 
-    assert result == {
-        "ok": True, "status": "started", "agent": "codex", "profile_id": "p-2",
-        "mode": "isolated", "login_pane_id": "login-1",
-    }
-    [call] = ui.calls
-    assert call["op"] == "invoke"
-    assert call["action"] == "ui.accounts.signIn"
-    assert call["workspace_path"] == "/ws/alpha"
-    assert call["caller"].kind == "pane" and call["caller"].pane_id == "pa"
-    args = dict(call["args"])
+    # T12: checked first, then asked on the confirmation card, not in a dialog.
+    assert result["ok"] is True and result["status"] == "pending_confirmation"
+    assert (result["agent"], result["profile_id"], result["mode"]) == ("codex", "p-2", "isolated")
+    [check] = ui.calls
+    assert check["op"] == "invoke"
+    assert check["action"] == "ui.accounts.signIn"
+    assert check["workspace_path"] == "/ws/alpha"
+    assert check["caller"].kind == "pane" and check["caller"].pane_id == "pa"
+    args = dict(check["args"])
     args.pop("confirmBy")
     assert args == {
         "agentKey": "codex", "profileId": "p-2", "mode": "isolated",
-        "reason": "quota ran out on the active account", "reasonTruncated": False,
+        "reason": "quota ran out on the active account", "reasonTruncated": False, "check": True,
     }
+    [rec] = change_gate.requests.pending()
+    assert rec.kind == "account.sign_in" and rec.expires_at - rec.created_at == change_gate.REQUEST_TTL_S
+    card = change_gate_text.card_text(rec.public(), "zh-TW")
+    assert "Work account" in card and "quota ran out on the active account" in card
+
+    decided = await change_gate.decide(result["request_id"], True)
+    assert decided["status"] == "completed"
+    assert ui.calls[1]["args"]["confirmed"] is True and "check" not in ui.calls[1]["args"]
+    assert change_gate.requests.get(result["request_id"]).result[0]["after"] == {"login_pane_id": "login-1"}
+
+
+@pytest.mark.asyncio
+async def test_dont_on_the_card_opens_nothing(ui: _UiRequests) -> None:
+    from agent_team_backend import change_gate
+
+    agent_messaging.register("pa", "builder", "/ws/alpha", agent_key="claude")
+    ui.answers["ui.accounts.signIn"] = {"ok": True, "result": {"status": "started", "loginPaneId": "l"}}
+    result = await plan_mcp.cli_account_sign_in(_ctx(), agent="codex", profile_id="p-2", reason="x")
+    await change_gate.decide(result["request_id"], False)
+    assert len(ui.calls) == 1
 
 
 @pytest.mark.asyncio
@@ -176,14 +213,12 @@ async def test_sign_in_gives_the_user_until_the_window_must_still_open_the_pane(
     ui.answers["ui.accounts.signIn"] = {"ok": True, "result": {"status": "declined", "message": "no"}}
 
     before = time.time() * 1000
-    result = await plan_mcp.cli_account_sign_in(_ctx(), agent="codex", profile_id="p-2", reason="x")
+    await plan_mcp.cli_account_sign_in(_ctx(), agent="codex", profile_id="p-2", reason="x")
     after = time.time() * 1000
 
     confirm_ms = (plan_mcp._UI_INVOKE_SLOW_TIMEOUT_S - plan_mcp._UI_INVOKE_TIMEOUT_S) * 1000
     [call] = ui.calls
     assert int(before + confirm_ms) <= call["args"]["confirmBy"] <= after + confirm_ms
-    assert result["ok"] is False
-    assert result["error_code"] == "declined"
 
 
 @pytest.mark.asyncio

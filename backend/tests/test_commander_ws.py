@@ -102,6 +102,26 @@ async def test_upgrade_and_downgrade_over_ws(env):
     assert svc.store.commander_of_body("p1") == ""
 
 
+async def test_upgrade_puts_the_chosen_model_on_the_pane_without_a_restart(env, monkeypatch):
+    from agent_team_backend.mcp_server import pane_model_tool
+
+    world, svc, events = env
+    world.add(pane("p1", "Worker"))
+    world.add(pane("p2", "Other"))
+    calls: list[tuple[str, str, bool]] = []
+
+    async def fake_switch(p, model, effort, *, caller, who, source, restart=True):
+        calls.append((p.pane_id, model, restart))
+        return {"ok": True}
+
+    monkeypatch.setattr(pane_model_tool, "switch_pane_model", fake_switch)
+    up = await call("commander.upgrade_pane", pane_id="p1", model="opus")
+    assert up["payload"]["commander"]["id"]
+    assert calls == [("p1", "opus", False)]
+    await call("commander.upgrade_pane", pane_id="p2")
+    assert calls == [("p1", "opus", False)]
+
+
 async def test_errors(env):
     assert (await call("commander.get", id="nope"))["error"]["code"] == "NOT_FOUND"
     assert (await call("commander.create", name="X", pane_id="ghost"))["error"]["code"] == "BAD_REQUEST"

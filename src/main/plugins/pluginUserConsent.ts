@@ -160,6 +160,36 @@ export interface PluginUserConsentText {
   fullText?: string
 }
 
+const CARD_KINDS: Record<PluginUserConsentRequest['kind'], string> = {
+  gitAccountAdd: 'plugin.git_account_add',
+  gitAccountBind: 'plugin.git_account_bind',
+  gitAccountUse: 'plugin.git_account_use',
+  dispatchIssue: 'plugin.issue_dispatch',
+  spawnForIssue: 'plugin.issue_spawn',
+}
+
+/** T4: the same request on the confirmation card (desktop and chat): the
+ *  change gate kind, the plugin as the dialog named it, and the dialog's
+ *  lines. The issue text is there in full; the card carries all of it, so
+ *  there is no "view full text". */
+export function pluginUserConsentCard(
+  request: PluginUserConsentRequest,
+  locale: string,
+): { kind: string; label: string; lines: string[] } {
+  const text = request.kind === 'dispatchIssue'
+    ? pluginUserConsentText({ ...request, fullText: '' }, locale)
+    : pluginUserConsentText(request, locale)
+  let detail = text.detail
+  if (request.kind === 'dispatchIssue') {
+    const s = hostStrings(CONSENT_STRINGS, locale)
+    detail = [s.issueText(request.commentCount), request.fullText, s.issueDetail].join('\n\n')
+  }
+  const label = request.publisher
+    ? `${request.pluginName} — ${request.publisher} (${request.pluginId})`
+    : `${request.pluginName} (${request.pluginId})`
+  return { kind: CARD_KINDS[request.kind], label, lines: [text.message, ...detail.split('\n')] }
+}
+
 /** The dialog for one request, in the user's language. */
 export function pluginUserConsentText(
   request: PluginUserConsentRequest,

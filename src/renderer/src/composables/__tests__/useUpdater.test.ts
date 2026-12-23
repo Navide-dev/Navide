@@ -140,10 +140,28 @@ describe('useUpdater', () => {
     await nextTick()
     await nextTick()
     expect(updater.settings.value).toEqual({ autoCheck: true, autoDownload: false, channel: 'stable' })
+    expect(updater.settingsRead.value).toBe('read')
 
     await updater.updateSettings({ channel: 'beta', autoCheck: false })
     expect(setSettings).toHaveBeenCalledWith({ channel: 'beta', autoCheck: false })
     expect(updater.settings.value).toEqual({ autoCheck: false, autoDownload: true, channel: 'beta' })
+  })
+
+  it('marks the settings unread when the main process cannot answer', async () => {
+    window.agentTeam = {
+      version: '1.0.0',
+      updater: {
+        getState: vi.fn().mockResolvedValue({ status: 'idle', currentVersion: '1.0.0' }),
+        onStateChanged: vi.fn(() => vi.fn()),
+        getSettings: vi.fn().mockRejectedValue(new Error('gone')),
+      },
+    } as unknown as typeof window.agentTeam
+
+    const updater = mountUpdater()
+    expect(updater.settingsRead.value).toBe('loading')
+    await nextTick()
+    await nextTick()
+    expect(updater.settingsRead.value).toBe('failed')
   })
 
   it('exposes a run of failed checks pushed from the main process', async () => {

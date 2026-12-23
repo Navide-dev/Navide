@@ -1,0 +1,23 @@
+Navide patch 0003 for winpty-rs 1.0.6 (crate source, CRLF line endings).
+Close the writer's OVERLAPPED event in PTYProcess::drop. Fixes 1 event handle leaked per PTY.
+
+diff --git a/src/pty/base.rs b/src/pty/base.rs
+index db2407d..19233e9 100644
+--- a/src/pty/base.rs
++++ b/src/pty/base.rs
+@@ -939,6 +939,15 @@ impl Drop for PTYProcess {
+                 thread_handle.join().unwrap();
+             }
+ 
++            // The writer's OVERLAPPED event is created once per PTY in `new`
++            // and was never closed. `drop` has `&mut self`, so no write can be
++            // in flight here.
++            if let Some(write_overlapped) = self.write_overlapped.take() {
++                if !write_overlapped.hEvent.is_invalid() {
++                    let _ = CloseHandle(write_overlapped.hEvent);
++                }
++            }
++
+             if !self.conin.is_invalid() {
+                 let _ = CloseHandle(Into::<HANDLE>::into(self.conin));
+             }

@@ -90,7 +90,7 @@ def test_acp_launches_is_empty_while_the_switch_is_off() -> None:
     from agent_team_backend.acp_vendors import ACP_LAUNCHES, VERIFIED_LAUNCHES
 
     assert ACP_LAUNCHES == {}
-    assert set(VERIFIED_LAUNCHES) == {"claude"}
+    assert set(VERIFIED_LAUNCHES) == {"claude", "opencode", "copilot", "gemini"}
     try:
         acp_switch.apply(True)
         assert ACP_LAUNCHES == VERIFIED_LAUNCHES

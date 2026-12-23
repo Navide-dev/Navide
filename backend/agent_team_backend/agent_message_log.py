@@ -96,6 +96,7 @@ _COLUMNS = (
     "correlation_id",
     "sender_workspace",
     "recipient_workspace",
+    "envelope_flags",
 )
 
 # Final at the uid's first insert, NULL included: a re-append must neither
@@ -211,6 +212,29 @@ def _add_workspaces(cur: sqlite3.Cursor) -> None:
     """
     cur.execute("ALTER TABLE agent_message_log ADD COLUMN sender_workspace TEXT")
     cur.execute("ALTER TABLE agent_message_log ADD COLUMN recipient_workspace TEXT")
+
+
+#: Tokens ``envelope_flags`` may hold; anything else is dropped on write.
+_ENVELOPE_FLAGS = ("routed", "external", "no-reply-route")
+
+
+def _add_envelope_flags(cur: sqlite3.Cursor) -> None:
+    """v9: how the renderer fenced a routed row's envelope.
+
+    Space-separated tokens from ``_ENVELOPE_FLAGS``: ``routed`` on every row the
+    backend routed, plus ``external`` (fenced as outside content) and
+    ``no-reply-route`` (the sender has no inbox). A renderer that revives a
+    row it left queued before an App restart rebuilds the same envelope from
+    them. NULL on older rows, which the renderer then fences as external.
+    """
+    cur.execute("ALTER TABLE agent_message_log ADD COLUMN envelope_flags TEXT")
+
+
+def _coerce_envelope_flags(value: Any) -> str | None:
+    if value is None:
+        return None
+    tokens = [t for t in str(value).split() if t in _ENVELOPE_FLAGS]
+    return " ".join(dict.fromkeys(tokens)) or None
 
 
 def _add_lookup_indexes(cur: sqlite3.Cursor) -> None:
@@ -367,6 +391,7 @@ def _normalize(row: Any) -> dict[str, Any] | None:
         "correlation_id": _optional_text(row.get("correlation_id")),
         "sender_workspace": _optional_text(row.get("sender_workspace")),
         "recipient_workspace": _optional_text(row.get("recipient_workspace")),
+        "envelope_flags": _coerce_envelope_flags(row.get("envelope_flags")),
     }
 
 
@@ -393,6 +418,7 @@ class AgentMessageLog:
         self._db.migrate(_COMPONENT, 6, _add_workspaces)
         self._db.migrate(_COMPONENT, 7, _add_lookup_indexes)
         self._db.migrate(_COMPONENT, 8, _guard_rows_from_old_prune)
+        self._db.migrate(_COMPONENT, 9, _add_envelope_flags)
         self._seq = self._read_max_seq()
 
     def _read_max_seq(self) -> int:

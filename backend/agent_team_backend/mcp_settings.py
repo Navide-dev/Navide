@@ -17,6 +17,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .applog import app_data_dir
+from .osplat import secret_files
 
 log = logging.getLogger("agent_team_backend.mcp_settings")
 
@@ -148,9 +149,10 @@ class MCPStdioServerSetting(_MCPServerBase):
     @classmethod
     def validate_env(cls, value: dict[str, str]) -> dict[str, str]:
         clean: dict[str, str] = {}
-        for key, env_value in value.items():
+        for n, (key, env_value) in enumerate(value.items(), 1):
             if not _ENV_KEY_RE.match(key):
-                raise ValueError(f"invalid env key: {key}")
+                # By position: a key pasted into the name would be quoted.
+                raise ValueError(f"invalid env key at #{n}")
             if not isinstance(env_value, str):
                 raise ValueError("env values must be strings")
             if len(env_value) > 4096 or _CONTROL_CHARS_RE.search(env_value):
@@ -179,9 +181,10 @@ class _MCPRemoteServerSetting(_MCPServerBase):
     @classmethod
     def validate_headers(cls, value: dict[str, str]) -> dict[str, str]:
         clean: dict[str, str] = {}
-        for key, header_value in value.items():
+        for n, (key, header_value) in enumerate(value.items(), 1):
             if not _HEADER_KEY_RE.match(key):
-                raise ValueError(f"invalid header name: {key}")
+                # By position: a key pasted into the name would be quoted.
+                raise ValueError(f"invalid header name at #{n}")
             if not isinstance(header_value, str):
                 raise ValueError("header values must be strings")
             if len(header_value) > 4096 or _CONTROL_CHARS_RE.search(header_value):
@@ -365,6 +368,13 @@ def unfilled_mcp_secrets(
 class MCPSettingsStore:
     def __init__(self, path: Path | None = None) -> None:
         self._path = path or (app_data_dir() / MCP_CONFIG_FILE)
+        # Server env and headers hold tokens: a file an older build wrote with
+        # the umask's mode is narrowed to owner-only. Windows is left as is.
+        if os.name != "nt":
+            try:
+                secret_files.harden_file(self._path)
+            except FileNotFoundError:
+                pass
 
     @property
     def path(self) -> Path:
@@ -434,14 +444,19 @@ class MCPSettingsStore:
         if expected_revision is not None and expected_revision != actual_revision:
             raise MCPSettingsConflictError(expected_revision, actual_revision)
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(self._path.suffix + ".tmp")
         payload = [server.model_dump() for server in document.servers]
-        try:
-            tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self._path)
-        except Exception:
-            tmp.unlink(missing_ok=True)
-            raise
+        text = json.dumps(payload, indent=2, ensure_ascii=False)
+        if os.name != "nt":
+            # Atomic and owner-only from creation: server env and headers hold tokens.
+            secret_files.write_private_plain(self._path, text.encode("utf-8"))
+        else:
+            tmp = self._path.with_suffix(self._path.suffix + ".tmp")
+            try:
+                tmp.write_text(text, encoding="utf-8")
+                os.replace(tmp, self._path)
+            except Exception:
+                tmp.unlink(missing_ok=True)
+                raise
         # The revision is the file's mtime, which Linux advances per kernel tick
         # (milliseconds), so a rewrite inside the tick that stamped
         # `actual_revision` would leave it unchanged and a stale writer could

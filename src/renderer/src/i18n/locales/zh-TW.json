@@ -42,7 +42,7 @@
     "project-plugins": "建議的 Navide 外掛",
     "project-layout": "版面：{mode}",
     "project-apply": "套用",
-    "project-open-plugin": "在 Navide Marketplace 開啟",
+    "project-open-plugin": "在 Navide 市集開啟",
     "project-accept": "接受",
     "project-revoke": "停止套用",
     "project-refused": "無法執行",
@@ -336,6 +336,11 @@
         "effort-malformed": "effort 只能是單一個字 — 不可含空白，也不可用「-」開頭",
         "effort-invalid": "「{agent}」的 effort 只接受：{accepted}，收到的是「{effort}」"
       }
+    },
+    "account": {
+      "label": "帳號",
+      "follow": "跟隨目前帳號",
+      "key-option": "{name} · API 金鑰 · 依用量計費"
     }
   },
   "voice": {
@@ -423,6 +428,7 @@
     "hold-settling": "等待目標靜置",
     "hold-composer": "輸入框仍握著上一次推送的文字",
     "hold-model-switch": "目標分格正在切換模型",
+    "hold-quota": "目標分格停在額度用完的選單，選單離開後送出",
     "hold-pty-blocked": "已寫入，等待目標讀取輸入",
     "hold-remote-ack": "已送出，等待對方視窗回報",
     "hold-cancelling": "撤回中，等待對方視窗回應",
@@ -435,6 +441,7 @@
     "loop-paused-title": "訊息迴圈已暫停",
     "loop-paused-body": "{a} 和 {b} 一直互傳相同的訊息，兩者之間重複的內容暫停 {minutes} 分鐘。",
     "reason-pane-closed": "目標分格在投遞前已關閉",
+    "reason-pane-exited": "目標分格的 CLI 已結束，請重新開啟該分格後再傳送",
     "reason-dropped": "訊息在投遞前已從記錄中移除",
     "reason-inject-failed": "注入失敗 — 目標 CLI 沒有回應這則訊息",
     "reason-inject-timeout": "送達逾時 — Navide 後端多次重試仍未及時回應",
@@ -543,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "已選：{label}",
       "unconfirmed": "未確認",
       "unsent": "未送出",
       "mark-tooltip": "這個分格透過 Agent Client Protocol（ACP）執行 agent：對話由 Navide 繪製，不是 CLI 自己的畫面。",
@@ -551,7 +559,40 @@
       "exited": "agent 已停止（結束碼 {code}）。",
       "placeholder": "傳訊息給 agent。Enter 送出，Shift+Enter 換行。",
       "send": "送出",
-      "cancel": "取消這一回合"
+      "cancel": "取消這一回合",
+      "resumed": "已接回先前的對話。",
+      "resume-unsupported": "這個 agent 無法接回先前的對話，已改開新的對話。",
+      "resume-failed": "無法接回先前的對話，已改開新的對話。",
+      "reconnect": "接回",
+      "guard-denied": "{why}，已擋下",
+      "guard-ask": "{why}，請確認後再決定",
+      "guard-file": "{why}（{file}）",
+      "guard-why": {
+        "secret": "這個動作會讀取金鑰或密碼",
+        "cloud": "這個動作會刪除雲端資源",
+        "system": "這個動作會改動系統或磁碟",
+        "delete": "這個動作會刪除檔案",
+        "discard": "這個動作會丟掉還沒存的改動",
+        "push": "這個動作會推送程式碼",
+        "publish": "這個動作會發佈套件",
+        "run-download": "這個動作會執行從網路下載的程式",
+        "upload": "這個動作會把檔案傳到外部",
+        "settings": "這個動作會改動工具或自動化設定",
+        "unclear": "看不出這個動作會做什麼",
+        "risky": "這個動作有風險"
+      },
+      "plan": "計畫",
+      "mode": "模式：{mode}",
+      "mode-changed": "切換為{mode}",
+      "file-changed": "已改",
+      "file-changing": "正在改",
+      "file-failed": "沒改成",
+      "file-new": "新檔案",
+      "diff-more": "再顯示 {count} 行",
+      "status-pending": "尚未開始",
+      "status-in-progress": "進行中",
+      "status-completed": "完成",
+      "status-failed": "失敗"
     },
     "opened-by": "由「{parent}」開啟",
     "git": {
@@ -613,6 +654,10 @@
       "backend-unavailable": "後端無法使用 — 重新啟動前暫停輸入。",
       "session-resumed": "後端重啟後已接回 {count} 個工作階段",
       "session-resume-failed": "後端重啟後有 {count} 個工作階段無法接回 — 可用「重建」重試",
+      "spawn-retrying": "正在重新啟動（第 {attempt}/{max} 次）…",
+      "spawn-failed-title": "CLI 沒有啟動",
+      "spawn-failed-body": "電腦目前負載較高，自動重試 3 次後仍未啟動。",
+      "spawn-restart": "重新啟動",
       "option-select-hint": "此 CLI 接管了滑鼠 — 按住 {key} 再拖曳即可劃選文字",
       "continue": "↻ 繼續",
       "continue-tooltip": "這個工作階段是恢復回來的，正停在提示字元等待 — 送出「繼續」讓它接續未完成的工作",
@@ -626,6 +671,8 @@
       "clipboard-send-failed": "只有部分內容送達 {pane} — 其餘在傳送途中遺失",
       "clipboard-send-failed-all": "貼上的內容完全沒有送達 {pane} — {chars} 個字元在傳送途中遺失",
       "open-file-failed": "無法開啟 {file} — 編輯器沒有回應",
+      "output-lost": "{panes} 有部分輸出沒有顯示出來：視窗當時來不及接收。",
+      "output-lost-more": "另外 {count} 個分格",
       "unofficial-cli": "「{pane}」用的 {cli} 不是官方版本，可能無法正常運作。",
       "startup-not-found": "找不到 {cli}，請確認已經安裝。",
       "startup-busy": "系統忙碌，{cli} 的啟動檢查逾時，請稍後再試。",
@@ -657,6 +704,10 @@
       "close-idle-confirm-title": "關閉這個分格？",
       "close-idle-confirm-body": "關閉後這個 CLI 會結束，終端機內容也會消失。確定要關閉嗎？",
       "minimize-tooltip": "縮到側邊欄",
+      "more-menu": {
+        "label": "更多分格控制項",
+        "mute": "通知靜音"
+      },
       "muted-tooltip": "此分格的通知已靜音——點一下取消",
       "drag-to-tab-tooltip": "拖曳到上方分頁可移動到其他分頁",
       "commander-tooltip": "全域管理者 — 跨階段協調，並決定每個階段何時算完成（送出 ---STAGE-DONE---）",
@@ -677,12 +728,6 @@
       "location-tab": "分頁：{name}",
       "location-workspace": "工作區：{name}",
       "loop-tooltip": "Loop — 將設定的 Loop 提示詞送入此分格",
-      "more-menu": {
-        "label": "更多分格控制項",
-        "loop": "開始 Loop",
-        "readback": "朗讀",
-        "mute": "通知已靜音"
-      },
       "skill-cast-failed": "無法將技能「{name}」送入此分格",
       "skill-cast-busy": "Loop 正在送出下一則提示詞 — 請稍後再施放「{name}」",
       "loop-start-failed": "無法在此分格以「{name}」啟動 Loop",
@@ -709,6 +754,11 @@
       "login-expired-badge": "⚠ 登入過期",
       "switch-interrupted-badge": "⚠ 切換中斷",
       "switch-interrupted-tooltip": "切換到 {account} 時，這個分格正在進行的那一輪被中斷了；對話已接回，請確認要不要繼續。點一下關閉。",
+      "account-copied-badge": "已複製到 {account} 續跑",
+      "account-copied-badge-other": "已複製到其他帳號續跑",
+      "account-copied-tooltip": "這段對話已改在這個帳號繼續。點一下關閉。",
+      "account-mismatch-notify-title": "分格停在帳號確認",
+      "account-mismatch-notify-body": "請在這個分格選擇複製的選項，對話才會繼續。",
       "exit-fault-badge": "⚠ 已結束（代碼 {code}）",
       "exit-fault-tooltip": "CLI 以結束代碼 {code} 結束，可能是當掉了；這個代碼也記錄在錯誤帳本裡。",
       "stuck-badge": "⏳ 超過 {minutes} 分鐘沒有動靜",
@@ -750,8 +800,7 @@
         "unlimited": "無輪次上限",
         "is-default": "★ 預設技能",
         "send-once": "單次送出"
-      },
-      "role-picker-tooltip": "這個分格的角色——選一個就把它的提示詞注入正在執行的 CLI"
+      }
     },
     "prep": {
       "starting": "啟動 CLI 中",
@@ -775,52 +824,56 @@
       "reload": "從 CLI 的紀錄重新載入對話",
       "load-older": "顯示更早的回覆",
       "unavailable": {
-        "no-session": "這個分格還沒有 Navide 讀得到的對話，只會顯示接下來的回覆；完整歷史請切回終端。",
-        "file-missing": "找不到這段對話的紀錄檔，只會顯示這個視窗開啟後的回覆；完整歷史請切回終端。",
-        "failed": "讀不到這個 CLI 的紀錄，只會顯示這個視窗開啟後的回覆；可按 ↻ 重試，或切回終端看完整歷史。"
+        "no-session": "這個分格還沒有 Navide 讀得到的對話，只會顯示接下來的回覆。",
+        "file-missing": "找不到這段對話的紀錄檔，只會顯示這個視窗開啟後的回覆。",
+        "failed": "讀不到這個 CLI 的紀錄，只會顯示這個視窗開啟後的回覆；可按 ↻ 重試。"
       },
       "copy": "複製",
       "copied": "已複製",
       "you": "你",
-      "truncated": "…（內容過長已截斷，完整內容請切回終端）",
+      "open-path": "點一下開啟",
+      "truncated": "…（內容過長，這裡只顯示前 10 萬字）",
       "full": {
         "truncated": "…（內容過長，先顯示前 10 萬字）",
         "show": "顯示全文",
         "loading": "正在讀取全文…",
-        "failed": "讀不到全文；可再按一次重試，或切回終端查看。",
+        "failed": "讀不到全文；可再按一次重試。",
         "rendering": "正在顯示全文…（{done}/{total}）"
       },
       "interrupt": {
-        "running": "執行中…",
-        "hint": "Esc 中斷",
         "stop": "中斷",
         "stop-title": "中斷 agent，和側欄的 STOP 相同"
       },
       "input": {
-        "placeholder": "輸入要給 CLI 的內容：Enter 送出，⇧↩ 換行",
+        "placeholder": "輸入要給 CLI 的內容：Enter 送出，Shift+Enter 換行",
+        "placeholder-files-commands": "輸入要給 CLI 的內容：{'@'} 引用檔案，/ 指令，Enter 送出，Shift+Enter 換行",
+        "placeholder-commands": "輸入要給 CLI 的內容：/ 指令，Enter 送出，Shift+Enter 換行",
         "label": "給 CLI 的輸入",
         "closed": "這個分格的 CLI 已結束，無法輸入。"
       },
       "prompt": {
         "title": "等你回答",
-        "hint": "點選項，或像在 Terminal 一樣用 ↑ ↓ 和 Enter 選。Esc 等於選「否」。",
+        "hint": "點選項，或用 ↑ ↓ 選、Enter 確認；Esc 等於選「否」。",
         "submit": "送出",
         "text-placeholder": "輸入你的回答",
         "send-text": "送出",
         "yes": "是",
         "no": "否",
-        "raw": "Navide 讀不出這個提示的選項，下面是 Terminal 畫面上的原文。你按的鍵照樣會送給 CLI。"
+        "picked": "已選：{label}",
+        "hint-menu": "點選項，或用 ↑ ↓ 選、Enter 確認、Esc 取消。",
+        "security-warning": "安全警告",
+        "more-options": "更多選項",
+        "show-full-command": "查看完整指令",
+        "hide-full-command": "收合指令",
+        "destination-url": "網址",
+        "destination-file": "檔案",
+        "destination-service": "服務"
       },
       "live": {
-        "title": "即時畫面",
-        "keys-hint": "點一下即可像在終端一樣用方向鍵與 Enter 操作",
-        "open": "顯示即時畫面",
-        "expand": "顯示整個畫面",
-        "collapse": "縮小",
-        "dismiss": "收起，畫面有變化時再顯示"
+        "keys-hint": "點一下即可像在終端一樣用方向鍵與 Enter 操作"
       },
       "steps": {
-        "dropped": "這個回合較早的步驟已省略，以免畫面過重。Terminal 有完整內容。",
+        "dropped": "這個回合較早的步驟已省略，以免畫面過重。",
         "show-earlier": "顯示較早的步驟（{count}）",
         "tool": "工具",
         "input": "參數",
@@ -831,10 +884,102 @@
         "no-output": "沒有輸出",
         "show-all": "顯示全部",
         "show-less": "收起",
-        "cut": "…（到此截斷，完整內容請看 Terminal）",
+        "cut": "…（到此截斷）",
         "running": "執行中…",
-        "image": "附圖"
+        "image": "附圖",
+        "summary": {
+          "total": "{count} 個步驟",
+          "read": "讀 {count} 個檔案",
+          "changed": "改 {count} 個檔案",
+          "commands": "執行 {count} 個指令"
+        },
+        "full-output": "顯示完整輸出",
+        "full-output-loading": "正在讀取完整輸出…",
+        "full-output-failed": "讀不到完整輸出；可再按一次重試。",
+        "thinking": "想法",
+        "thinking-redacted": "紀錄裡這段只有加密內容，無法顯示。",
+        "take-over": "接手",
+        "take-over-title": "直接操作這個指令",
+        "give-back": "交還",
+        "take-over-hint": "按鍵會直接送給 CLI，跟在終端操作一樣。點旁邊任何地方就交還。",
+        "key-esc": "中斷",
+        "key-ctrl-b": "移到背景",
+        "shot-open": "在右側預覽",
+        "shots-title": "這一回合的畫面",
+        "browser-card": "瀏覽器",
+        "browser-working": "執行中",
+        "browser-done": "已完成",
+        "browser-open": "開啟瀏覽器"
+      },
+      "your-prompt": {
+        "show-all": "顯示全文",
+        "show-all-lines": "顯示全文（共 {count} 行）",
+        "show-less": "收起"
+      },
+      "relaunch": {
+        "note": "這一輪在 Navide 重新開啟時中斷，對話已接回。",
+        "resumed-at": "{time} 接回",
+        "continue": "繼續",
+        "continued": "已繼續"
+      },
+      "progress": {
+        "screen-only": "這個 CLI 沒有可讀的處理紀錄，以下是畫面上最新的內容。"
+      },
+      "model": {
+        "default": "預設模型",
+        "default-is": "預設（{model}）",
+        "switching": "切換中…",
+        "title": "切換模型",
+        "wait": "正在忙：選好的模型會在這一輪結束後換上",
+        "used": "這個工作區用過的模型",
+        "available": "可用的模型",
+        "none": "還沒有用過的模型",
+        "other": "輸入其他模型名稱後按 Enter",
+        "effort": "推理強度",
+        "effort-default": "不變",
+        "effort-restart": "換強度會重新啟動分格，對話會接著進行。",
+        "restart": "換模型會重新啟動分格，對話會接著進行。",
+        "error": "沒有換成 {model}",
+        "error-busy": "分格正在忙，等這一輪結束再換",
+        "error-unsupported": "這個 CLI 不能用 {model}",
+        "queued-title": "這一輪結束後換成 {model}，點開可以取消",
+        "queued-row": "這一輪結束後換",
+        "cancel-queued": "取消，不換了",
+        "queue-switched": "{pane} 已換成 {model}",
+        "queue-failed": "{pane} 沒有換成 {model}",
+        "queue-cleared-gone": "{pane} 已關閉或重建，排隊要換的 {model} 已取消",
+        "queue-cleared-cli-changed": "{pane} 換了 CLI，排隊要換的 {model} 已取消",
+        "queue-cleared-ended": "{pane} 已結束，排隊要換的 {model} 已取消",
+        "queue-cancelled-chat": "排隊要把 {pane} 換成 {model} 的請求，已從聊天室取消"
+      },
+      "process": {
+        "title": "處理過程",
+        "working": "處理中",
+        "awaiting": "等你確認",
+        "error": "出錯",
+        "stopped": "已停止"
       }
+    },
+    "routing": {
+      "source-global": "來源：全域設定",
+      "source-project": "來源：這個專案的設定",
+      "source-command": "來源：這次的指令",
+      "pick": "第 {rank} 順位",
+      "reason": {
+        "no-cli": "沒有安裝這個 CLI",
+        "no-quota": "額度用完",
+        "unknown-account": "找不到這個帳號",
+        "account-of-another-cli": "帳號屬於其他 CLI",
+        "agents-not-allowed": "這把 API 金鑰沒開放給 agent 使用",
+        "signed-out": "沒有登入",
+        "login-pending": "登入還沒完成",
+        "other": "目前不能用"
+      },
+      "backup-toast": "分格「{pane}」（{category}）改用備用的 {cli}，因為 {skipped} 目前不能用"
+    },
+    "favorite": {
+      "add": "加入我的最愛",
+      "remove": "從我的最愛移除"
     }
   },
   "action": {
@@ -1328,6 +1473,10 @@
           "title": "迴圈遇到額度耗盡時，切換後立即繼續",
           "summary": "跑迴圈的分格切換帳號後直接繼續，不等額度重置"
         },
+        "general-quota-reset-resume": {
+          "title": "額度恢復後自動繼續",
+          "summary": "額度重置後，停下的分格自動繼續"
+        },
         "general-account-follow-switch": {
           "title": "切換 Claude 帳號時，固定帳號的分格一起換",
           "summary": "切換後或額度用完時，讓在其他帳號資料夾裡執行的分格換帳號並接回對話"
@@ -1401,9 +1550,20 @@
           "title": "本機帳號",
           "summary": "一頁看完這台電腦上的 CLI 帳號、Git、聊天室 bot、Navide 外掛與 Webhook 金鑰：狀態與存放位置，金鑰不上雲。"
         },
+        "web-credentials": {
+          "title": "已存帳密",
+          "summary": "Navide Browser 儲存的網站帳密：查看哪些網站有存、刪除不要的。不會顯示密碼。"
+        },
         "general-pipeline-limits": {
           "title": "流程上限",
           "summary": "迴圈、重試、重試等待與子流程層數"
+        },
+        "task-routing": {
+          "summary": "設定每類工作照順序用哪個 CLI、模型和帳號。"
+        },
+        "appearance-pane-text": {
+          "title": "分格文字",
+          "summary": "對話文字，以及程式碼與終端的大小、字型和顏色。"
         }
       },
       "no-results": "找不到相符設定",
@@ -1507,6 +1667,8 @@
         "agents": "agent 分格",
         "agentMessages": "agent 訊息",
         "agentNotify": "Agent 通知",
+        "agentConfirm": "動作確認",
+        "groupChat": "群組對話",
         "gitAccounts": "Git 帳號",
         "share": "分享到 Navide Cloud",
         "secrets": "Navide 外掛金鑰"
@@ -1714,6 +1876,7 @@
         "endFailed": "無法結束工作階段：{error}"
       },
       "permissionDetails": "權限與授予",
+      "permissionCounts": "已安裝 {installed} 個・{granted} 個有權限・{shellFull} 個有完整 shell 權限",
       "permissionDetailsWithActivity": "權限、授予與活動",
       "plansRiskNote": "此 Navide 外掛有自己的後端程式，以您的使用者權限執行，沒有沙盒。它處理目前專案的計畫文件：從往上找到的 Git 儲存庫根目錄起（含其下的巢狀儲存庫），任何深度的 .agent-team、.claude、.cursor 與 docs 底下的 plans／reports 類資料夾、根目錄的 .plans，以及這些資料夾的 .history（只讀）。讀取與寫入計畫文件都由此 Navide 外掛的後端直接進行；刪除與改名仍經由 Navide 進行。",
       "browserRiskNote": "此 Navide 外掛有自己的後端程式，以您的使用者權限執行，沒有沙盒。它可開啟並瀏覽任何網站；網站登入資料會保存在本機；agent 可讀取此 Navide 外掛開啟的所有網頁內容與登入狀態。",
@@ -1849,11 +2012,12 @@
           "secrets": "在你的裝置上加密保存自己的 API 金鑰",
           "agentNotify": "經你同意後通知你的代理分格",
           "gitAccounts": "經由 Navide 使用你儲存的 Git 帳號，看不到 token",
+          "groupChat": "建立並主持它自己的群組對話",
           "share": "會把計畫文件發佈到你的 Navide Cloud 帳號，每次都會先問你"
         },
         "intro": {
           "title": "讓 Navide 更合你用，每個 Navide 外掛都經過驗證。",
-          "signed": "Registry 簽章套件",
+          "signed": "每個版本都有簽章",
           "permissions": "安裝前揭露權限",
           "inApp": "每次安裝都在 Navide 內確認"
         },
@@ -2013,12 +2177,13 @@
         "cancel": "取消",
         "capability": {
           "fs": "讀寫工作區中的檔案。",
-          "aiCli": "啟動 Navide 中已設定的 AI CLI 代理、傳送輸入，並讀取它們輸出的所有內容；也可以讓 AI CLI 在視窗關閉後繼續在背景執行。還可以把工作交給主視窗中的代理分格；每次都會先由 Navide 詢問你。",
+          "aiCli": "啟動 Navide 中已設定的 AI CLI 代理、傳送輸入，並讀取它們輸出的所有內容；也可以讓 AI CLI 在視窗關閉後繼續在背景執行。還可以把工作交給主視窗中的代理分格；每次都會先由 Navide 詢問你。也可以開啟和關閉 AI 分格，並交給它們任務；開啟前 Navide 會先問你，而且只能關閉它自己開的分格。",
           "web": "可開啟並瀏覽任何網站；網站登入資料會儲存在本機；agent 會使用你在此 Navide 外掛中的登入身分（可代你在網頁上發送請求），並可讀取它開啟的所有網頁內容與登入狀態；你接手後，頁面內已經在跑的 agent 腳本要重新載入才會停止；交給 agent 操作的網頁，此 Navide 外掛本身也能在其中執行腳本並讀取內容與登入狀態；可同時開啟多個網頁，每個網頁都會占用記憶體。",
           "agents": "查看你的 agent 分格、哪個分格開了哪個，以及它們何時互傳訊息——但看不到訊息內容。",
           "agentMessages": "讀取 agent 之間訊息的完整內文；內文可能包含程式碼、檔案內容或機密。",
           "agentNotify": "在你允許後通知你的 agent 分格；通知是資料，不會當成指令。",
           "gitAccounts": "在你逐一允許後，經由 Navide 使用你儲存的 Git 帳號；只看得到名稱、主機、使用者名稱與末四碼，看不到 token。",
+          "groupChat": "建立群組對話並擔任主持人：讀取這些群組裡的完整對話、替成員排發言順序、把說明和提醒送給群組裡的 AI。只能操作它自己建立的群組。",
           "share": "透過你的 Navide Cloud 帳號發佈這個專案的計畫文件，並把連結貼到你的聊天；每次發佈前 Navide 都會先問你。",
           "secrets": "Navide 外掛會在本機加密保存它自己的金鑰與 token；Navide 不會上傳、不會顯示。",
           "shell": "在你的電腦上執行指令。",
@@ -2298,8 +2463,9 @@
       "language-beta-hint": "機器翻譯，尚待母語者審閱。",
       "language-hint": "語言是使用者層級的偏好設定，對所有工作區生效。",
       "language-display": "介面語言",
+      "language-system": "跟隨系統",
       "ui-scale": "介面縮放",
-      "ui-scale-hint": "整體放大或縮小介面——文字、圖示與間距——並套用到所有視窗。與終端機、編輯器的字級無關，那兩者仍各自使用 ⌘= / ⌘- 快捷鍵。",
+      "ui-scale-hint": "整體放大或縮小介面——文字、圖示與間距——並套用到所有視窗。與分格、編輯器的字級無關；在美化檢視按 {keys} 調對話文字，在終端與編輯器調各自的字級。",
       "restore-windows": "還原視窗",
       "restore-windows-hint": "下次啟動時，自動開回你上次結束前開著的工作區視窗。",
       "restore-windows-label": "下次啟動時重新開啟視窗",
@@ -2318,6 +2484,11 @@
       "resume-behavior-always": "總是恢復",
       "resume-behavior-never": "一律開新對話",
       "resume-behavior-ask": "每次詢問",
+      "resume-menu-auto": "自動叫醒時的接續方式",
+      "resume-menu-auto-hint": "分格被訊息、排程或聊天叫醒時，遇到「從摘要接續／完整接續」的選擇要怎麼做。你自己打開的分格一律會問你。",
+      "resume-menu-auto-ask": "每次都問我",
+      "resume-menu-auto-summary": "自動從摘要接續",
+      "resume-menu-auto-full": "自動完整接續",
       "restore-scope": "恢復範圍",
       "restore-scope-hint": "一律接續時要重新開啟哪些 CLI。可選一個 CLI、目前的 Grid 頁、目前的分頁、所有 CLI，或自動（上次關閉時正在執行的 CLI）。",
       "restore-scope-single": "單一 CLI",
@@ -2334,6 +2505,33 @@
         "dark-forest": "森林",
         "light": "淺色",
         "high-contrast": "高對比"
+      },
+      "pane-text-hint": "在美化檢視按 {keys} 調整對話文字，在終端分頁調整程式碼與終端；{reset} 恢復預設。",
+      "pane-text-chat": "對話文字",
+      "pane-text-chat-hint": "美化檢視的對話和即時畫面。",
+      "pane-text-code": "程式碼與終端",
+      "pane-text-code-hint": "終端分頁，以及對話裡的程式碼。",
+      "pane-text-size": "大小",
+      "pane-text-smaller": "縮小",
+      "pane-text-larger": "放大",
+      "pane-text-font": "字型",
+      "pane-text-font-default": "系統預設",
+      "pane-text-font-other": "其他字型…",
+      "pane-text-font-placeholder": "輸入字型名稱",
+      "pane-text-color": "文字顏色",
+      "pane-text-code-color-hint": "CLI 自己的彩色字照原樣。",
+      "pane-text-background": "背景色",
+      "pane-text-follow-theme": "跟隨主題",
+      "pane-text-chat-sample": "好，購物車頁也一起檢查。",
+      "pane-text-label": {
+        "chat-size": "對話文字大小",
+        "chat-font": "對話文字字型",
+        "chat-color": "對話文字顏色",
+        "chat-background": "對話背景色",
+        "code-size": "程式碼與終端文字大小",
+        "code-font": "程式碼與終端字型",
+        "code-color": "程式碼與終端文字顏色",
+        "code-background": "程式碼與終端背景色"
       }
     },
     "roles": {
@@ -2413,8 +2611,10 @@
       "appLock": "App Lock",
       "keybindings": "快捷鍵",
       "updates": "更新",
+      "privacy": "隱私與網路",
       "help": "說明",
-      "localAccounts": "本機帳號"
+      "localAccounts": "本機帳號",
+      "webCredentials": "已存帳密"
     },
     "help": {
       "settingsSystem": {
@@ -2565,6 +2765,10 @@
               "what": "長駐型 Agent（Hermes Agent、OpenClaw），依身分列出：頻道、排程、記憶位置、啟動旗標",
               "more": "也可從 Agent 分格的「Agent 設定…」開啟"
             },
+            "taskRouting": {
+              "what": "每類工作照順序用哪個 CLI、模型和帳號，可套用到所有專案或只限這個專案",
+              "more": "Pipeline 步驟也可以在設定裡選一個類別"
+            },
             "mcp": {
               "what": "MCP server 的新增、啟用與檢視",
               "more": "本面板的「{mcp}」分頁"
@@ -2597,6 +2801,10 @@
               "what": "檢查／下載／安裝三段開關",
               "more": "本頁第 4 章"
             },
+            "privacy": {
+              "what": "匿名使用統計、當機回報，以及 App 各項連線的開關",
+              "more": "各開關下方的說明"
+            },
             "help": {
               "what": "唯讀參考：用上方的主題頁籤切換本面板的每一篇說明",
               "more": "就是你現在看的這個分頁"
@@ -2604,6 +2812,10 @@
             "localAccounts": {
               "what": "一頁列出這台電腦保管的憑證：CLI 帳號、Git、聊天室 bot、Navide 外掛 secrets、Webhook 金鑰；只顯示名稱、狀態與存放位置",
               "more": "各項旁的按鈕直接前往原本的管理頁"
+            },
+            "webCredentials": {
+              "what": "Navide Browser 為網站儲存的帳密：網站、遮罩後的帳號與日期，不會顯示密碼",
+              "more": "刪除時先在這裡確認，再到這台電腦上確認（Touch ID、Windows Hello 或系統對話框）"
             }
           },
           "note": "說明分頁自己沒有任何設定項：它只有一排<strong>主題頁籤</strong>，一個主題一頁，你現在看的就是其中的「設定與系統」。<strong>不是每個設定分頁各自有說明</strong>——全部集中在這裡。設定搜尋命中說明類條目時，會切到說明分頁<strong>並自動跳到對應主題</strong>；反過來，主視窗與原生選單都<strong>沒有</strong>直達說明分頁的入口，只能從設定進來。至於把整包設定搬到另一台機器，入口在 <strong>一般 ▸ 設定管理</strong>（見第 2 章），不在視窗底部。"
@@ -2855,7 +3067,7 @@
             }
           },
           "p3": "<em>結束 App 時安裝更新</em> 預設關是刻意的：<strong>安裝一定會重開 app</strong>，所以留著關就是「每次自己決定」。頁面上有目前版本、<em>檢查更新</em>，以及一條 Check → Download → Install 的三段進度軌。更新頻道下拉目前只有 Stable 可選，Beta 標著「not available yet」。",
-          "p4": "狀態列的更新徽章對應這幾種狀態：<code>v{'{'}版本{'}'} ready</code>、下載中的百分比、<code>更新失敗</code>、<code>更新檢查失敗</code>。<strong>公告中心裡也能直接按 <em>下載</em> 或 <em>重新啟動以安裝</em></strong>（見本面板的「工作區與分格」分頁第 6 章）。",
+          "p4": "狀態列的更新徽章對應這幾種狀態：<code>v{'{'}版本{'}'} ready</code>、<code>更新失敗</code>、<code>更新檢查失敗</code>。下載中的百分比顯示在鈴鐺左邊的進度區，點開後按「查看」會回到這裡。<strong>公告中心裡也能直接按 <em>下載</em> 或 <em>重新啟動以安裝</em></strong>（見本面板的「工作區與分格」分頁第 6 章）。",
           "h3": "分析器",
           "p5": "這裡設定的是<strong>本機小模型</strong>，Navide 拿它做 pipeline 的意圖判讀，跟你在分格裡用的 CLI agent 無關。三段：",
           "analyzer": {
@@ -3237,7 +3449,7 @@
           "title": "安全：Navide Guard 與終端機指令防護",
           "p1": "設定 ▸ {nav} 管兩道關卡。兩者都是<strong>寫死的程式判斷，不經過 AI</strong>。",
           "h1": "Navide Guard",
-          "p2": "Guard 把 CLI 每一個有風險的動作分成 {critical}、{high}、一般三級，再依請求<strong>從哪裡來</strong>決定怎麼處理：你在這台電腦前、聊天軟體、別的分格或裝置，或是一個吃進過外部內容的分格。上方的決策表固定不變；從聊天核准的請求，高以上一律拒絕。",
+          "p2": "Guard 把 CLI 每一個有風險的動作分成 {critical}、{high}、一般三級，再依請求<strong>從哪裡來</strong>決定怎麼處理：你在這台電腦前、聊天軟體、別的分格或裝置，或是一個吃進過外部內容的分格。上方的決策表固定不變，只在 Guard 開著時適用：在私訊核准的請求每一級都可以允許（你自己設定的禁止規則除外），在群組核准的請求，高以上一律拒絕。Guard 關閉時，從任何地方都可以允許。",
           "items": {
             "builtin": "<strong>{builtin}</strong>：每一條可設成 {critical}、{high} 或「{off}」。調高立即生效，調低或關閉要確認；十條安全底線（憑證讀取、外送與透過管線上傳、Keychain、下載後直接執行、刪除根目錄或家目錄、格式化、直接寫磁碟、寫入 Navide 外掛存放區）最低只能到 {high}。",
             "branches": "<strong>{branches}</strong>：對這些分支 force-push 或刪除屬於 {critical}；終端機指令防護的 force-push 檢查用的也是這份清單。移除分支要確認。",
@@ -4749,7 +4961,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong>（新綁定預選）：只回覆從聊天送來的訊息，你在電腦上打的字一律不送。",
             "minimal": "<strong>{minimal}</strong>：再加上每一回合的結果與確認提示。",
-            "standard": "<strong>{standard}</strong>：再加上本機指令的通知、進度與子代理摘要。",
+            "standard": "<strong>{standard}</strong>：再加上本機指令的通知、進度與子分格的完整結果。",
             "full": "<strong>{full}</strong>：全部都送。"
           },
           "p3": "同一個分格以前綁過同一個聊天時，沿用上次的等級。遮蔽只會遮掉這個 bot 自己的憑證，其他內容照原樣送出——對話框也會這樣寫。綁定之後標題列會出現一個顯示等級的 chip，點開可以改等級、看子分格。由它開出的子分格會在同一個聊天底下自動開子主題；分格換到別的聊天，子主題一起搬過去。",
@@ -4757,8 +4969,8 @@
           "answer": {
             "bare": "權限提示與問題會一則一則貼到聊天。只有一則還沒回答時，直接回 <code>1</code>–<code>9</code>、<code>yes</code> 或 <code>no</code> 就行；有好幾則時，在答案後面加上編號（例如 <code>yes &lt;id&gt;</code>）。其他文字會立刻收到提示，不會排隊。",
             "which": "能從聊天代答的只有 Claude Code、Codex、Aider 與 Grok Build；其他 CLI、多選題與自由輸入的問題，會請你回到電腦前回答，而不是顯示按了也沒用的按鈕。",
-            "never": "「不要再問」「一律允許」「這個 session 都允許」這類永久選項，<strong>從聊天永遠不會被按下</strong>。",
-            "guard": "從聊天核准的請求仍要經過 Navide Guard：被判為嚴重或高的一律拒絕，Guard 判斷不了的也拒絕，聊天會收到「這個動作需要在電腦前確認」。"
+            "never": "「不要再問」「一律允許」「這個 session 都允許」這類永久選項，只會在你的私訊裡、而且電腦上的 CLI 本身有這個選項時才提供，按鈕會寫出它放行的範圍；<strong>群組裡永遠不會按下</strong>。",
+            "guard": "從聊天核准的請求仍要經過 Navide Guard。在私訊裡每一級都可以允許，只有你自己設定的禁止規則照樣擋下；卡片會先寫出風險等級、指令開頭有沒有被截掉、分格是否讀過外部內容。在群組裡，被判為嚴重或高、或 Guard 判斷不了的，要在電腦前確認。以上只在 Guard 開著時適用；Guard 關閉時，從任何地方都可以允許。"
           },
           "h4": "標題列的監控按鈕",
           "p4": "標題列的「{monitor}」按鈕帶一個狀態點：有 bot 被擋是紅、重新連線中是黃、正常是綠，沒有啟用的 bot 就沒有點。點開列出每個綁了聊天的分格，可以跳到那個分格或直接斷開；自動開出的子主題收在它的父綁定底下。",
@@ -4960,7 +5172,7 @@
           "slots": {
             "main": "<code>main</code> 永遠是 CLI 舞台，不能搬、不能收。",
             "left": "<code>left</code> 可放：代理、流程、檔案、Git、計畫。",
-            "right": "<code>right</code> 可放：歷史記錄、時間、Tokens、排程、訊息、預覽。",
+            "right": "<code>right</code> 可放：歷史記錄、時間、Tokens、流程圖、排程、訊息、預覽。",
             "updown": "<code>up</code> 與 <code>down</code> 可收歷史記錄、排程、訊息。"
           },
           "p5": "每一槽有自己的分頁條和一顆收合箭頭，收起來會變成 36px 寬的細軌（點細軌上的圖示可以再展開）。槽的邊界可以拖曳改大小。",
@@ -5064,12 +5276,12 @@
             "git": "Git 分支名，有未提交變更時加 <code>*</code>，後面接落後與超前遠端的數量 <code>N↓ N↑</code>（各自為 0 時不顯示）。",
             "backend": "<strong>Backend 藥丸</strong>——狀態燈加上位址，可點開。",
             "resource": "<strong>資源藥丸</strong>——CPU 與記憶體，有分格在跑時才出現，可點開。",
-            "update": "<strong>更新徽章</strong>——有新版／下載中百分比／已下載待重啟／檢查失敗，可點。"
+            "update": "<strong>更新徽章</strong>——有新版／已下載待重啟／檢查失敗，可點。下載中的進度顯示在右半鈴鐺左邊的進度區。"
           },
           "h2": "右半：進行中的事",
           "right": {
-            "pipeline": "流程進度，例如 <code>Stage 2 / 5</code>。",
-            "tidying": "<code>↻ 整理 token 歷史… 剩 N 檔</code>——背景整理中。",
+            "pipeline": "流程進度，例如 <code>Stage 2 / 5</code>，顯示在鈴鐺左邊的進度區；等待核准時會寫出是哪個關卡。",
+            "tidying": "<code>整理 token 歷史… 剩 N 檔</code>——背景整理中，顯示在鈴鐺左邊的進度區。",
             "leftover": "<code>⚠ N 殘留</code>——殘留的孤兒終端機行程，點一下清掉。",
             "disconnected": "<code>⚡ 偵測到 N 段對話可能已斷開，點此復原</code>——點開重連挑選器，或按 <code>✕</code> 忽略。",
             "announcements": "<strong>📢 公告徽章</strong>＋版本號＋未讀數。",
@@ -5218,7 +5430,14 @@
             "plan_add_todo": "在既有計畫裡新增一項待辦",
             "plan_set_block": "依 id 新增或取代一張圖（圖表、流程、時間軸…）",
             "plan_remove_block": "依 id 移除一張圖",
-            "plan_check_blocks": "只驗證圖的資料，不寫入"
+            "plan_check_blocks": "只驗證圖的資料，不寫入",
+            "plan_delete": "刪除一份計畫",
+            "plan_set_archived": "封存或取消封存一份計畫",
+            "plan_rename": "重新命名一份計畫",
+            "plan_edit_note": "修改一則審查留言",
+            "plan_delete_note": "刪除一則審查留言（任何人留的都可以）",
+            "plan_edit_todo": "修改一項待辦的內容",
+            "plan_delete_todo": "刪除一項待辦"
           },
           "note1": "計畫是 agent 用這些工具寫出來的 HTML，你在 Navide 的「計畫」視圖裡閱讀與核准。agent 只有在階段推進到「已核准」之後才會開始寫程式。",
           "h2": "工作區、Pipeline 編排與設定",
@@ -5271,7 +5490,7 @@
             "cli_get_status": "查另一個分格是否忙碌、最近一次活動，外加兩樣東西：這個分格是<strong>被啟動時</strong>帶的身分（哪家 CLI、哪個模型、哪個思考強度、有沒有登入過期或撞到額度上限），以及那家 CLI 的額度快照。額度是<strong>唯讀快取、絕不重新整理</strong>，回傳裡的取得時間與過期旗標就是在講它有多舊；要新數字得另外呼叫查額度的工具。身分講的是啟動當下：在 CLI 裡自己打指令換模型，這裡看不到",
             "cli_wait_idle": "等到另一個分格閒置或逾時（最長 120 秒）；逾時會說明是卡在權限提示、還在做事、還是連不上",
             "cli_interrupt": "送出該 CLI 的中斷鍵給本機分格；這不等於停止，可能只是清空輸入框，結果要自己去確認",
-            "cli_answer_prompt": "替本機分格的權限確認或選單按下一個選項；永久允許、被 Guard 判定高風險的核准、題目已換都會拒絕，並把代答記進該分格的 Guard 稽核紀錄",
+            "cli_answer_prompt": "替本機分格的權限確認或選單按下一個選項，也能勾選多選題、在自由輸入列填字（多選題只支援 Claude Code；自由輸入支援 Claude Code 和 Antigravity）；永久允許、被 Guard 判定高風險的核准、題目已換都會拒絕，並把這次 AI 代為回答記進該分格的 Guard 稽核紀錄",
             "cli_close_agent": "關掉另一個分格，補上 cli_open_agent 的另一半；這會終止對方正在做的事且無法復原，先用 cli_get_status 確認它不忙",
             "cli_reclaim_agent": "回收做完的分格：CLI 行程結束、分格留成可點擊接續的卡片，等同狀態列的「立即回收」；忙碌、被聚焦或無法接續的分格會附理由拒絕，早於 v0.2.16 的視窗回 reclaim-unsupported",
             "cli_message_log": "自己收送過的訊息歷史；訊息一旦送達就從 inbox_summary 與 pending_incoming 消失，這裡是唯一還查得到的地方",
@@ -5304,7 +5523,7 @@
             "preview_clear": "清空變更記錄軌；刪掉的是使用者在「預覽」面板上看到的那些行，含檔案監看與使用者自己的操作，無法復原。可以只清某個時間點以前的"
           },
           "note9": "<strong>跨裝置只有四個工具走得通</strong>：傳訊、傳訊並等待、查狀態、等對方閒下來。讀對方的對話紀錄、送中斷鍵、關掉對方的分格都需要那台機器自己來，所以一律拒絕。而且遠端分格 <strong>沒有本機 id</strong>，三段式名稱是唯一的把手；它的狀態是對方視窗最後一次上傳給 Navide Cloud 的字，接近即時但不是即時，也沒有額度快照（本機的額度快照講的是本機的登入，對別台機器上的分格是錯的答案）。",
-          "note10": "這裡沒列出、但一樣有內建的還有：聊天頻道（<code>channels_*</code>）、Navide Marketplace 與 Navide 外掛管理（<code>marketplace_*</code>、<code>plugins_*</code>）、視窗（<code>window_*</code>、<code>workspace_close</code>）、分享連結（<code>share_*</code>）、<code>evolve_report</code> / <code>evolve_retro</code>，以及 <code>pipeline_import_n8n</code>。每個工具在 agent 工具清單裡都有自己的說明。"
+          "note10": "這裡沒列出、但一樣有內建的還有：聊天頻道（<code>channels_*</code>）、Navide 市集與 Navide 外掛管理（<code>marketplace_*</code>、<code>plugins_*</code>）、視窗（<code>window_*</code>、<code>workspace_close</code>）、分享連結（<code>share_*</code>）、<code>evolve_report</code> / <code>evolve_retro</code>，以及 <code>pipeline_import_n8n</code>。每個工具在 agent 工具清單裡都有自己的說明。"
         },
         "s2": {
           "title": "方向二：Navide 取用外部 MCP",
@@ -5790,8 +6009,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>背景整理歷史 token 用量</code>，顯示 <code>↻ 整理 token 歷史… 剩 N 檔</code>",
-              "where": "狀態列右半",
+              "name": "<code>背景整理歷史 token 用量</code>，顯示 <code>整理 token 歷史… 剩 N 檔</code>",
+              "where": "狀態列右半，鈴鐺左邊的進度區",
               "what": "純顯示：背景正在回填歷史用量。不必理它。"
             },
             "leftover": {
@@ -6384,7 +6603,7 @@
               },
               "rail": {
                 "label": "第 7 章 · 右側欄與訊息",
-                "text": "收合成軌道的右側面板：歷史、Token、排程、訊息、預覽。"
+                "text": "收合成軌道的右側面板：歷史、Token、流程圖、排程、訊息、預覽。"
               }
             }
           },
@@ -7075,10 +7294,10 @@
         "title": "可配對的組織",
         "intro": "你的組織 {org} 已和下面這些組織互連。這裡只列出對方成員自己選擇公開的機器。配對仍然走六碼比對，兩邊都按「一致」才算配對完成。",
         "intro-generic": "你的組織已和下面這些組織互連。這裡只列出對方成員自己選擇公開的機器。配對仍然走六碼比對，兩邊都按「一致」才算配對完成。",
-        "manage": "在 teams.navide.dev 管理",
+        "manage": "在 {site} 管理",
         "manage-failed": "無法開啟組織網站：{reason}",
         "not-joined": "尚未加入組織。加入或建立組織後，互連組織公開的機器會列在這裡。",
-        "not-exposed": "尚未加入組織，或這台機器尚未對組織公開。可以到 teams.navide.dev 檢視與設定。",
+        "not-exposed": "尚未加入組織，或這台機器尚未對組織公開。可以到 {site} 檢視與設定。",
         "machines": "{count} 台機器公開",
         "linked": "已互連",
         "owner": "擁有者 {name}",
@@ -7091,8 +7310,8 @@
         "reason-org-deleted": "組織已刪除",
         "reason-lapsed": "組織連結已失效",
         "revoked-on": "{when} {reason}",
-        "revoked-body": "這個組織所有機器的配對已一起改回「未核准」，它們送來的訊息不會再送達。紀錄保留在下面。要恢復，先在 teams.navide.dev 重新互連，再走一次六碼配對。",
-        "repair-hint": "先在 teams.navide.dev 重新互連，再走一次六碼配對",
+        "revoked-body": "這個組織所有機器的配對已一起改回「未核准」，它們送來的訊息不會再送達。紀錄保留在下面。要恢復，先在 {site} 重新互連，再走一次六碼配對。",
+        "repair-hint": "先在 {site} 重新互連，再走一次六碼配對",
         "pair": "配對",
         "unpair": "解除配對",
         "offline-title": "配對需要兩台機器都在線上",
@@ -7121,7 +7340,7 @@
         "manage-opening": "正在開啟…",
         "manage-hint-signin": "請確認這台機器已登入 Navide Cloud，再試一次。",
         "manage-hint-unreachable": "組織網站暫時連不上，請稍後再試。",
-        "reshare-hint": "擁有者在 teams.navide.dev 重新公開這台機器後，再走一次六碼配對",
+        "reshare-hint": "擁有者在 {site} 重新公開這台機器後，再走一次六碼配對",
         "rejoin-hint": "擁有者重新加入組織並公開這台機器後，再走一次六碼配對"
       },
       "account": {
@@ -7165,7 +7384,7 @@
       "approval-changed": "執行內容有變",
       "approval-downloading": "已核准——檔案下載中",
       "approval-cwd": "執行位置：{path}",
-      "approval-undisplayable": "這筆無法在此完整顯示，因此不能核准，請拒絕。",
+      "approval-undisplayable": "這一項的內容無法完整顯示；核准會套用完整內容。",
       "approval-cut": "……預覽到此為止，檔案還有後續內容",
       "approval-expand": "顯示完整內容",
       "approval-deletes": "會刪除這台的提示詞 {name}。",
@@ -7425,7 +7644,8 @@
       "other": "其他",
       "scheduler": "排程",
       "message-log": "訊息紀錄",
-      "pipelines": "流程"
+      "pipelines": "流程",
+      "pane-text": "分格文字"
     },
     "p2p": {
       "title": "連線",
@@ -7496,7 +7716,7 @@
         "failed-remote-trust-unavailable": "{device} 的信任紀錄目前讀不出來，所以拒收了這次配對，這一輪已結束。請到 {device} 的帳號視窗處理「Navide Cloud 已停止」卡片（例如按「重新開始」），再重新按「配對」。",
         "failed-remote-policy-denied": "{device} 拒收了這次配對，這一輪已結束。這台機器可能在 {device} 的封鎖清單裡，請到 {device} 的帳號視窗確認後，再重新按「配對」。",
         "failed-remote-unauthenticated": "{device} 無法驗證這次配對的簽章，所以拒收了，這一輪已結束。請確認兩台都更新到最新版，再重新按「配對」。",
-        "failed-remote-pairing-refused": "{device} 拒收了這次配對，這一輪已結束。通常是 {device} 那邊已經有一輪配對在進行（例如兩邊同時按了「配對」）。請等那一輪結束或在 {device} 上取消，再重新按「配對」。也可能是兩台機器不在同一個帳號，也沒有透過組織互連，這種情況要先在 teams.navide.dev 互連。",
+        "failed-remote-pairing-refused": "{device} 拒收了這次配對，這一輪已結束。通常是 {device} 那邊已經有一輪配對在進行（例如兩邊同時按了「配對」）。請等那一輪結束或在 {device} 上取消，再重新按「配對」。也可能是兩台機器不在同一個帳號，也沒有透過組織互連，這種情況要先在 {site} 互連。",
         "failed-remote-other": "{device} 拒收了這次配對（{reason}），這一輪已結束。請重新按「配對」再試一次。",
         "busy": "與 {device} 的配對還在進行中，約 {minutes} 分鐘後會自動結束。想現在重來，請在上方「配對」區塊按「取消請求」，再重新按「配對」。",
         "trust-unavailable-start": "這台機器的信任紀錄目前讀不出來，配對不會成功。請先處理下方「Navide Cloud 已停止」卡片（例如按「重新開始」），再按「配對」。"
@@ -7683,7 +7903,44 @@
         "paused": "已關閉",
         "paused-body": "這台裝置沒有在跟網路通訊。帳號與設定都保留著。",
         "server": "伺服器"
-      }
+      },
+      "mobile": {
+        "title": "行動 App",
+        "intro": "把手機和這台電腦配對，就能在 Navide App 上關注各個分格。",
+        "sees-title": "這台手機看得到什麼",
+        "sees": "分格名稱、每個分格跑的是哪個 CLI、它的狀態、是否在等你（核准或提問），以及工作區名稱。絕不包含終端機輸出、檔案路徑、憑證或 API 金鑰。",
+        "add": "新增手機",
+        "scan": "在手機上打開 Navide App，掃描這個 QR Code。",
+        "expires-in": "{time} 後失效",
+        "expired": "這個 QR Code 已失效。要配對手機請重新產生一個。",
+        "new-code": "重新產生",
+        "qr-label": "配對 QR Code",
+        "request-title": "{device} 想要連線",
+        "unnamed-phone": "一台手機",
+        "code-label": "配對碼",
+        "compare": "確認手機上顯示的是同樣這六位數字。",
+        "trust": "信任這台手機",
+        "decline": "拒絕",
+        "trusted-title": "已信任的手機",
+        "none": "還沒有手機。",
+        "last-seen": "最後連線：{time}",
+        "never-seen": "尚未連線",
+        "remove": "移除這台手機",
+        "remove-hint": "移除後，這台手機會立刻看不到這台電腦。之後隨時可以再配對。",
+        "legacy-banner": "有 {n} 台手機的 Navide App 需要更新。更新前，傳到這些手機的提示和回覆不會加密。",
+        "unencrypted": "未加密",
+        "unencrypted-hint": "請在這台手機上更新 Navide App",
+        "e2e-paused": "這台手機已加密，目前連線的伺服器不支援加密，暫停傳送到這台手機",
+        "needs-repair": "這台手機需要重新配對。",
+        "pairing-rebuilt": "手機配對資料無法讀取，已重新建立。如果手機收不到內容，請重新配對。",
+        "pairing-rebuilt-dismiss": "知道了",
+        "not-configured": "這台電腦還沒有設定 Navide Cloud 伺服器，所以還不能配對手機。",
+        "unreachable": "目前連不上 Navide Cloud，手機暫時無法配對或連線。{reason}",
+        "err-generic": "這個動作沒有完成。",
+        "save-failed": "Navide Cloud 已經信任這台手機，但這台電腦沒能存下來。可以再存一次，或按「拒絕」撤回這次信任。",
+        "retry-save": "再存一次"
+      },
+      "token-own-device": "不要貼上別台電腦的權杖。"
     },
     "cliAgents": {
       "title": "CLI Agents",
@@ -7929,12 +8186,12 @@
           "cloud": "連接雲端服務",
           "cloud-desc": "Amazon Bedrock、Google Vertex 或 Microsoft Foundry。",
           "endpoint": "連接自訂端點",
-          "endpoint-desc": "公司閘道或其他相容服務。",
-          "coming-soon": "即將推出"
+          "endpoint-desc": "公司閘道或其他相容服務。"
         },
         "form": {
           "title": "貼上 API key",
           "billing": "這個帳號依用量計費，不會使用訂閱額度。",
+          "store-unavailable": "這台電腦現在無法儲存金鑰，按儲存會失敗。",
           "name": "名稱",
           "key": "API 金鑰",
           "key-new": "新的 API key",
@@ -7946,7 +8203,11 @@
           "test-ok": "金鑰可以使用。",
           "test-rejected": "廠商拒絕了這組金鑰。",
           "test-unknown": "無法檢查金鑰，但仍可儲存。",
-          "save": "儲存帳號"
+          "save": "儲存帳號",
+          "env-disclosure": "這個 CLI 從環境變數讀金鑰，這台電腦上以你身分執行的其他程式也讀得到這把金鑰。",
+          "provider": "供應商",
+          "key-ignored-now": "{agent} 目前設定為其他登入方式，這把金鑰不會生效。",
+          "key-ignored-scope": "這家已有登入資料，會優先使用登入，這把金鑰不會生效。"
         },
         "safe": {
           "local": "只存放在這台電腦",
@@ -7964,11 +8225,20 @@
           "use-for-new-panes": "用於新分格",
           "stop-using": "新分格不再使用",
           "switch-hint": "新開的分格會用這個帳號。已開的分格要重開才會換。",
-          "pane-unavailable": "分格目前還不能使用這個帳號。"
+          "pane-unavailable": "分格目前還不能使用這個帳號。",
+          "allow-agents": "允許 Agent 用這把金鑰開分格",
+          "allow-agents-hint": "開啟後，指揮或 Agent 開新分格時可以選這把金鑰，費用算在這把金鑰。",
+          "offer-use": "已儲存「{name}」。新開的 {agent} 分格要用這把金鑰嗎？",
+          "offer-later": "先不要",
+          "offer-use-confirm": "使用"
         },
         "error": {
           "subscription-token": "這是訂閱權杖，不是 API key。請到廠商的主控台建立 API key。",
           "wrong-vendor": "這組金鑰屬於其他廠商。",
+          "classic-token": "Copilot 不接受傳統權杖，請建立具「Copilot Requests」權限的細粒度權杖。",
+          "not-gemini-key": "請貼上 Gemini API 金鑰，開頭是 AIza。",
+          "not-coding-plan-key": "請貼上 Coding Plan API 金鑰，開頭是 sk-sp-。",
+          "invalid-scope": "請選擇這把金鑰要用的供應商。",
           "invalid-secret": "這看起來不是 API key。",
           "invalid-name": "請輸入 60 個字元以內的名稱。",
           "invalid-reminder": "請輸入大於零的每月預算備註金額。",
@@ -8001,8 +8271,10 @@
       "delete-confirm": "確定刪除此帳號？",
       "cli": {
         "title": "CLI 帳號",
-        "hint": "按「登入」或「＋ 新增帳號」會開一個暫時的登入分格，在瀏覽器授權後自動關閉。「切換到此帳號」會把這個 CLI 的現用登入換成該帳號，新開的分格就用它。若有分格正在用目前的登入執行，Navide 會先詢問，同意後把它們重啟到新帳號並接回原本的對話。",
+        "hint": "按「登入」或「＋ 新增帳號」會開一個暫時的登入分格，在瀏覽器授權後自動關閉。「切換到此帳號」會把這個 CLI 的現用登入換成該帳號，新開的分格就用它。正在執行的分格會等這一輪做完，再重啟到新帳號並接回原本的對話。",
         "hint-detail": "所有帳號共用你的家目錄，session 與歷史互通；切換時就地替換儲存的憑證，登入也不會動到使用中的帳號。",
+        "plain-file-notice": "這台電腦沒有系統密碼庫，帳號資料只存成本機檔案。",
+        "sign-ins-trashed": "舊的登入副本已移到垃圾桶，清空垃圾桶後才會完全刪除。",
         "hint-more": "詳細說明",
         "login-no-workspace": "請先開啟工作區 — 登入需要啟動暫時的登入分格。",
         "login-spawn-failed": "無法啟動登入分格。",
@@ -8023,7 +8295,7 @@
         "agent-switch-pane-queued": "{agent} 會在分格 {pane} 這一輪結束後，把它移到 {to}。理由：{reason}",
         "agent-switch-not-done": "{agent} 排隊中的切換（{vendor} → {to}）沒有執行（{status}）。",
         "switch-log-title": "帳號切換紀錄",
-        "switch-log-hint": "由 agent（cli_account_switch）或聊天室按鈕發起、不經這裡點選的切換。保存 90 天。",
+        "switch-log-hint": "由 agent 或聊天室按鈕發起、不經這裡點選的切換。保存 90 天。",
         "switch-log-empty": "目前沒有切換紀錄。",
         "switch-log-refresh": "重新整理",
         "switch-log-col-time": "時間",
@@ -8095,7 +8367,8 @@
         "login-in-progress-error": "此帳號的登入程序仍在進行中，請先完成或關閉其登入分格。",
         "account-dir-in-use-error": "有 {count} 個執行中的分格正在使用這個帳號自己的資料夾，請先關閉它們再刪除帳號。",
         "portable-removed-title": "「貼入憑證」已移除",
-        "portable-removed-text": "Navide 不再把貼入的憑證交給新開的分格，這台裝置上存著的憑證也已在更新時清除。新的 Claude 分格改用 Claude 自己的登入，可能是另一個帳號，並扣用那個帳號的額度。"
+        "portable-removed-text": "Navide 不再把貼入的憑證交給新開的分格，這台裝置上存著的憑證也已在更新時清除。新的 Claude 分格改用 Claude 自己的登入，可能是另一個帳號，並扣用那個帳號的額度。",
+        "login-ends": "{days} 天後到期"
       }
     },
     "color": {
@@ -8247,6 +8520,48 @@
         "safeStorage": "加密檔 · 不上雲"
       }
     },
+    "webCredentials": {
+      "intro": "你在 Navide Browser 儲存的帳密，只存在這台電腦的鑰匙圈。",
+      "loading": "載入中…",
+      "empty": "還沒有儲存的帳密。",
+      "unavailable": "這台電腦的鑰匙圈目前無法使用，暫時不能刪除。",
+      "loadFailed": "無法載入已存的帳密。",
+      "saved": "{date} 儲存",
+      "used": "{date} 使用過",
+      "risk": {
+        "normal": "一般",
+        "high": "高風險"
+      },
+      "filter": {
+        "all": "全部",
+        "label": "依風險強度篩選"
+      },
+      "filterEmpty": {
+        "normal": "沒有一般的帳密。",
+        "high": "沒有高風險的帳密。"
+      },
+      "add": "新增",
+      "edit": "編輯",
+      "delete": "刪除",
+      "confirm": {
+        "title": "刪除這組帳密？",
+        "subtitle": "刪除後，下次要重新輸入。",
+        "site": "網站",
+        "username": "帳號",
+        "cancel": "取消",
+        "delete": "刪除",
+        "verifying": "請在電腦上確認…",
+        "close": "關閉"
+      },
+      "error": {
+        "notVerified": "沒有通過確認，帳密沒有刪除。",
+        "unavailable": "鑰匙圈目前無法使用，帳密沒有刪除。",
+        "busy": "請先完成已開啟的確認。",
+        "failed": "無法刪除這組帳密，請再試一次。",
+        "notChanged": "未確認，沒有變更。",
+        "saveFailed": "沒有儲存成功，請再試一次。"
+      }
+    },
     "pipelineLimits": {
       "max-loops": "退回迴圈最多幾次",
       "max-loops-hint": "一條退回連結在一次執行中最多重複幾次。",
@@ -8259,6 +8574,77 @@
       "no-cap": "不限制",
       "unit-minutes": "分鐘",
       "save-failed": "流程設定沒有存成功"
+    },
+    "privacy": {
+      "intro": "Navide 預設不收集你的使用資料。下面列出 App 會連到哪些地方，每一項都可以關。",
+      "section": {
+        "share": "分享給 Navide（預設關閉）",
+        "connections": "連線",
+        "other": "其他連線"
+      },
+      "usage-enabled": "匿名使用統計",
+      "usage": {
+        "desc": "每週送一次各功能的使用次數，不含任何內容、路徑、帳號或裝置資訊。"
+      },
+      "crash-enabled": "當機回報",
+      "crash": {
+        "desc": "App 當掉後，下次開啟時送出錯誤代碼和 App 版本。"
+      },
+      "sent": {
+        "title": "已送出的資料",
+        "last": "上次送出：{date}（{kind}）",
+        "none": "還沒有送出過任何資料。",
+        "pending": "刪除處理中，下次連上網路時完成。"
+      },
+      "preview-button": "預覽內容",
+      "delete-button": "刪除已送出的資料",
+      "updates": {
+        "title": "自動檢查更新",
+        "desc": "定期連到 Navide 下載站檢查新版本。"
+      },
+      "trust": {
+        "title": "Navide 市集信任狀態刷新",
+        "desc": "每 15 分鐘確認已安裝 Navide 外掛的信任狀態。關掉後，安裝或更新 Navide 外掛時仍會即時確認一次。"
+      },
+      "cloud": {
+        "desc": "登入後同步裝置連線。登出即停止。",
+        "go": "前往 Navide Cloud"
+      },
+      "manual": {
+        "title": "你主動操作時",
+        "desc": "搜尋 Navide 市集、建立分享連結、安裝 Skills，只在你按下時連線。"
+      },
+      "consent": {
+        "usage-title": "開啟匿名使用統計",
+        "crash-title": "開啟當機回報",
+        "usage-text": "開啟後，每週送一次下面這份內容給 Navide。你隨時可以關掉，也可以刪除已送出的資料。",
+        "crash-text": "開啟後，App 當掉時會在下次開啟送出下面這種內容。你隨時可以關掉，也可以刪除已送出的資料。",
+        "agree": "同意並開啟"
+      },
+      "cancel": "取消",
+      "off": {
+        "usage-title": "已關閉匿名使用統計",
+        "crash-title": "已關閉當機回報",
+        "text": "之後不會再送出。要不要一併刪除已經送出的資料？",
+        "keep": "保留",
+        "delete": "一併刪除"
+      },
+      "preview": {
+        "title": "預覽要送出的內容",
+        "text": "只有次數和 App 版本，不含任何內容、路徑、repo 名稱、帳號、email 或裝置識別碼。",
+        "tab-usage": "使用統計",
+        "tab-crash": "當機回報",
+        "footer": "這就是實際會送出的內容，一字不差。裡面的編號是隨機產生的，和你的帳號、裝置無關，可以隨時重設。",
+        "next": "下次送出：{date}",
+        "copy": "複製",
+        "close": "關閉"
+      },
+      "delete": {
+        "title": "刪除已送出的資料？",
+        "text": "Navide 會刪除這台電腦送出過的所有使用統計和當機回報。刪除後會換一組新的隨機編號。開關維持原樣。",
+        "ok": "刪除"
+      },
+      "unknown": "無法讀取"
     }
   },
   "label": {
@@ -8563,6 +8949,7 @@
     "backend-pill-title-no-url": "後端：{state}",
     "backend-popover-title": "後端",
     "backend-working": "處理中…",
+    "processing": "處理中…",
     "backend-restart": "重新啟動",
     "backend-start": "啟動",
     "backend-stop": "停止",
@@ -8619,7 +9006,9 @@
     "region-unavailable": "{title} 無法使用",
     "view-mode-persona": "擬人 — 每個分格是辦公室裡的一個小人，看動作就知道它在做什麼",
     "plugin-backend-crash-loop": "Navide 外掛「{name}」一直當掉，Navide 會繼續重新啟動它。",
-    "all-types": "所有類型"
+    "all-types": "所有類型",
+    "confirm-title": "確認",
+    "flow": "流程圖"
   },
   "layout": {
     "expand": "展開面板",
@@ -8700,7 +9089,9 @@
     "remove-panes": "移除此群組的 CLI（{count}）",
     "move-to-group": "移到其他分組",
     "close-all-panes": "關閉所有分格",
-    "free-mode-untouched": "只作用於目前的工作區：其他工作區的 {count} 個分格維持原狀。"
+    "free-mode-untouched": "只作用於目前的工作區：其他工作區的 {count} 個分格維持原狀。",
+    "favorites": "我的最愛",
+    "favorites-tooltip": "只顯示我的最愛分格"
   },
   "hint": {
     "pipelines-stored-locally": "存在這台電腦的 Navide 設定裡，不在工作區內。要搬到另一台電腦，請在設定匯出設定全集。",
@@ -8814,7 +9205,116 @@
     "download-now": "下載更新",
     "later": "稍後再說",
     "restart-confirm-title": "重新啟動以安裝更新？",
-    "restart-confirm-body": "Navide v{version} 已下載完成。App 會關閉並重新開啟以完成安裝。要現在重新啟動嗎？"
+    "restart-confirm-body": "Navide v{version} 已下載完成。App 會關閉並重新開啟以完成安裝。要現在重新啟動嗎？",
+    "versions": {
+      "title": "安裝其他版本",
+      "loading": "正在取得版本清單…",
+      "list-failed": "無法取得版本清單。",
+      "retry": "重試",
+      "cached": "目前無法連線，顯示上次取得的清單。",
+      "col": {
+        "version": "版本",
+        "date": "發佈日",
+        "compat": "相容",
+        "action": "操作"
+      },
+      "current": "使用中",
+      "preview": "預覽版",
+      "install": "安裝",
+      "download": "下載",
+      "not-on-platform": "這個平台沒有這一版",
+      "grade": {
+        "green": "可直接使用",
+        "yellow": "部分功能可能受影響",
+        "red": "較舊，會用另一份資料",
+        "red-manual": "較舊，需自行安裝"
+      },
+      "impact": {
+        "relogin-claude": "需要重新登入 Claude",
+        "finished-schedules-may-rerun": "已結束的排程可能再執行"
+      },
+      "show-all": "顯示全部 {count} 個版本",
+      "show-recent": "只顯示最近 {count} 版",
+      "backup-note": "換版前會先完整備份目前的資料，備份保留 30 天。",
+      "backup-synced": "資料或備份放在會同步到雲端的資料夾，備份也會一起同步上去。",
+      "open-backups": "打開備份資料夾",
+      "open-backups-failed": "無法打開備份資料夾。",
+      "cancel": "取消",
+      "still-usable": "目前的版本沒有變動，可以照常使用。",
+      "skip-project": "不備份這個專案，直接換版",
+      "skipped-cloud": "這個專案的資料在雲端、沒下載到本機，這次沒有備份：{projects}",
+      "last-failure": "換到 {version} 沒有完成，原本的版本和資料都沒有變動。",
+      "last-failure-aside": "換到 {version} 沒有完成，部分原本的資料還放在另一個位置；可以按「接回原本的資料」接回。",
+      "last-failure-reattach": "接回原本的資料沒有完成，資料還放在另一個位置，請再試一次。",
+      "phase": {
+        "backing-up": "正在備份目前的資料…",
+        "downloading": "正在下載 {version}… {percent}%",
+        "verifying": "正在確認檔案…",
+        "separating-data": "正在準備另一份資料…",
+        "installing": "正在安裝 {version}…",
+        "restarting": "即將重新啟動…",
+        "revealed": "{version} 已下載，檔案確認無誤。",
+        "cancelled": "已取消，目前的版本沒有變動。",
+        "cancelling": "正在取消…"
+      },
+      "failure": {
+        "busy": "已經有一個版本正在安裝。",
+        "update-pending": "已下載好更新，正等著在結束時安裝。請先重新啟動 Navide 完成更新，或關掉「{setting}」，再來換版。",
+        "unknown-version": "找不到這一版。",
+        "no-installer-for-platform": "這個平台沒有這一版。",
+        "not-acknowledged": "請先勾選確認。",
+        "insufficient-space": "磁碟空間不足，沒有安裝。",
+        "backup-failed": "無法備份目前的資料，沒有安裝。",
+        "project-database-busy": "無法備份專案「{project}」的資料。請先在 Navide 開啟這個專案一次，再回來換版。",
+        "download-failed": "下載失敗，請檢查網路連線後再試一次。",
+        "checksum-mismatch": "下載的檔案和官方的不符，沒有安裝。",
+        "separate-data-failed": "無法準備另一份資料，沒有安裝。",
+        "install-failed": "安裝失敗。"
+      },
+      "manual": {
+        "title": "自行安裝 {version}",
+        "saved": "已存到：",
+        "quit": "結束 Navide。",
+        "deb-run": "在終端機切到下載資料夾，執行：",
+        "reopen": "重新打開 Navide。",
+        "mac-replace": "解壓縮檔案，把 Navide 拖到「應用程式」資料夾並取代原本的。",
+        "dmg": "打開 dmg，把 Navide 拖到「應用程式」資料夾並取代原本的。",
+        "mac-open": "打開 Navide；若被 macOS 擋下，到「系統設定 › 隱私權與安全性」按「強制打開」。",
+        "exe": "執行下載的安裝檔。"
+      },
+      "dialog": {
+        "title": "安裝 {version}？",
+        "red-title": "{version} 太舊，和目前的資料不相容",
+        "download-title": "下載 {version}？",
+        "restart": "安裝後 Navide 會重新啟動。",
+        "panes": "正在執行的分格都會中斷。",
+        "backup": "目前的資料會先完整備份，並繼續使用。",
+        "red-kept": "目前的資料會整份保留，不會刪除或修改。",
+        "red-blank": "{version} 會從空白開始，看不到現有的設定、帳號和對話。",
+        "red-relogin": "換版後要重新登入 Claude 等帳號。",
+        "red-reattach": "之後更新回新版時，可以一鍵接回原本的資料；在 {version} 期間新增的資料會另外保存，不會合併。",
+        "impact": {
+          "relogin-claude": "這一版需要重新登入 Claude 帳號。",
+          "finished-schedules-may-rerun": "已結束的排程可能再執行，建議先停用不需要的排程。"
+        },
+        "manual-backup": "會先完整備份目前的資料。",
+        "manual-current-data": "這一版要自己安裝，安裝後會直接使用目前的資料。",
+        "manual-red": "這一版太舊，可能讀錯或改壞目前的資料；要回到現在的資料，可以從備份還原。",
+        "no-auto-update": "之後有新版會通知你，但不會自動安裝。",
+        "ack": "我了解，要安裝 {version}",
+        "cancel": "取消",
+        "ok": "安裝 {version}",
+        "download-ok": "下載 {version}"
+      },
+      "reattach": {
+        "prompt": "你之前在 {version} 期間使用另一份資料。要接回原本的資料嗎？",
+        "later": "稍後",
+        "ok": "接回原本的資料",
+        "failed": "無法接回資料，目前的資料沒有變動。",
+        "kept": "那段期間的資料會保存在：",
+        "restarting": "Navide 會重新啟動並接回資料，正在執行的分格會中斷。"
+      }
+    }
   },
   "announce": {
     "title": "公告通知",
@@ -8845,6 +9345,9 @@
     "scheduler-not-sent": "排程「{name}」這次沒有送出：找不到目標分格",
     "scheduler-not-sent-note": "目標分格已不存在，這次的內容沒有送出。按「重新指定目標」選一個分格。",
     "scheduler-not-sent-wake-note": "目標分格沒有開著，喚醒失敗（{code}），這次的內容沒有送出。按「重新指定目標」選一個分格，或先開啟該分格。",
+    "scheduler-model-quota": "排程「{name}」這次沒有完成",
+    "scheduler-model-quota-note": "{model} 的額度已用完，{time} 重置。",
+    "scheduler-model-quota-note-no-reset": "{model} 的額度已用完。",
     "scheduler-retarget": "重新指定目標",
     "quota": {
       "status": {
@@ -8873,6 +9376,7 @@
         "no-candidate": "沒有可切換的帳號。可登入其他帳號，或等待重置。",
         "auto_budget_exhausted": "自動切換兩次至少間隔 10 分鐘。可手動切換，或幾分鐘後再試。",
         "chained-exhaustion": "{target} 也已耗盡。未再嘗試其他帳號。",
+        "current-usable": "目前使用中的帳號還有額度，沒有切換帳號。",
         "pane-unowned": "此次切換中有分格不屬於任何開啟中的視窗。",
         "pane-no-session": "有分格沒有可接續的 session，未進行切換。",
         "pane-not-resumable": "有分格無法接續，未進行切換。",
@@ -8939,6 +9443,7 @@
       },
       "excluded": {
         "current": "目前帳號",
+        "same-account": "與目前帳號相同",
         "signed-out": "尚未登入",
         "expired": "登入已過期",
         "login-pending": "登入中",
@@ -8964,6 +9469,10 @@
       "switch-refused": "帳號切換被拒（{code}）：{message}",
       "pane-not-switched": "分格「{pane}」沒有切換帳號：它的憑證來自環境變數，請手動處理。",
       "stuck": "{agent} 額度用完後的自動接續停住了（{reason}），已經 {minutes} 分鐘沒有處理，請切換帳號。",
+      "stuck-awaiting": "{agent} 額度用完後的自動接續停住了：分格「{pane}」在等你回答，已經 {minutes} 分鐘。請到那個分格回答，或切換帳號。",
+      "held-unanswered": "分格「{pane}」一直沒有回答，已停止等待，留在原帳號。回答後請到帳號視窗切換。",
+      "held-no-account": "沒有可以換過去的帳號，分格「{pane}」留在原帳號。",
+      "held-failed": "換號失敗，分格「{pane}」留在原帳號，請到帳號視窗手動切換。",
       "stuck-expired": "{agent} 停住的自動接續已到期結束（{reason}），下次額度用完會重新自動接續。",
       "confirm-new-conversation-title": "另開新對話？",
       "confirm-new-conversation-body": "{agent} 無法在另一個帳號上接續對話。切換到 {target} 會保留此分格原狀（留在舊帳號、不接續），並以 {target} 另開一個新對話。你確認後才會更動憑證。",
@@ -9111,7 +9620,20 @@
     "age-minutes": "{n} 分",
     "age-hours": "{n} 時",
     "age-days": "{n} 天",
-    "foreign-workspace": "其他工作區"
+    "foreign-workspace": "其他工作區",
+    "image-prev": "上一張",
+    "image-next": "下一張",
+    "browser": {
+      "title": "瀏覽器",
+      "working": "執行中",
+      "done": "已完成",
+      "taken": "你在操作",
+      "stop": "停止",
+      "take-over": "接手",
+      "give-back": "交還",
+      "live": "即時畫面 · 每秒更新",
+      "taken-hint": "你在操作這個網頁；按「交還」讓 agent 繼續"
+    }
   },
   "restore": {
     "dialog-title": "恢復上次的工作階段？",
@@ -9211,10 +9733,6 @@
     "panes-running": "有 {count} 個執行中的 CLI 分格正在使用此帳號，請先關閉再切換。",
     "live-changed": "這則通知之後，登入中的 {agent} 帳號已經變了，所以沒有切換任何帳號。請到「設定 → 帳號」確認。",
     "switch-rate-limited": "帳號切換過於頻繁，請於 {seconds} 秒後再試。",
-    "switch-restart-confirm-title": "重啟執行中的分格",
-    "switch-restart-confirm-body": "切換帳號將重啟 {count} 個執行中的 {agent} 分格，繼續？",
-    "switch-restart-confirm-confirm": "切換並重啟",
-    "switch-restart-confirm-cancel": "取消",
     "switch-restart-partial": "帳號切換後有 {failed}/{total} 個分格未能重啟，詳情請見紀錄。",
     "switch-interrupted": "切換帳號時，分格「{pane}」正在進行的那一輪被中斷了；已換到 {account} 並接回原本的對話。",
     "needs-login": "這個帳號未登入，正在開啟登入流程。",
@@ -9343,15 +9861,27 @@
     "dont-ask": "不要再詢問 {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "實際的權限比剛才多，這是完整清單",
+      "revoked": "這個發布者的簽章已被撤銷，無法確認來源",
+      "unsigned": "沒有簽章，無法確認是誰發布的",
+      "unlisted": "拿不到這一版的權限清單",
+      "unlisted-rollback": "拿不到舊版的權限清單，無法比較差異"
+    },
+    "replaces": {
+      "local": "會取代目前安裝的 {name}（來源：本機檔案）",
+      "marketplace": "會取代目前安裝的 {name}（來源：Navide 市集）",
+      "staged": "會取代等待重新啟動才生效的本機檔案版本 {version}"
+    },
     "file": {
       "path": "檔案",
       "folder": "資料夾",
       "digest": "檔案 SHA-256",
-      "unreviewed": "有 agent 要求安裝這個檔案。Navide 沒有審核過它。核准後會開啟和「從檔案安裝」相同的安裝對話框，裝進去的是 agent 提出要求時 Navide 讀到的那一份，SHA-256 就是上面這一串。",
+      "unreviewed": "有 agent 要求安裝這個檔案。Navide 沒有審核過它。核准後裝進去的，是 agent 提出要求時 Navide 讀到的那一份，SHA-256 就是上面這一串。",
       "unreviewed-folder": "有 agent 要求載入這個開發者資料夾。Navide 沒有審核過它，內容也可能隨時改變。核准後會開啟和你自己載入資料夾時相同的對話框。",
       "digestChanged": "Navide 為這個請求儲存的檔案和請求上顯示的不一樣，所以沒有安裝。請 agent 重新送出。",
-      "card": "這個套件宣告的內容（來自本機檔案，不是 Navide Marketplace）",
-      "no-card": "這個本機套件沒有揭露資料。它來自本機檔案，不是 Navide Marketplace，Navide 也沒有審核過它。"
+      "card": "這個套件宣告的內容（來自本機檔案，不是 Navide 市集）",
+      "no-card": "這個本機套件沒有揭露資料。它來自本機檔案，不是 Navide 市集，Navide 也沒有審核過它。"
     },
     "kicker": "Navide 外掛請求",
     "title": {
@@ -9361,6 +9891,7 @@
       "rollback": "要把 Navide 外掛 {plugin} 從 {from} 回退到 {version} 嗎？",
       "remove": "要移除 Navide 外掛 {plugin} 嗎？",
       "enable": "要重新啟用 Navide 外掛 {plugin} 嗎？",
+      "disable": "要停用 Navide 外掛 {plugin} 嗎？",
       "clear-secrets": "要刪除 Navide 外掛 {plugin} 保存的金鑰嗎？"
     },
     "desc": "有 agent 要求這項變更。你在這裡核准之前，什麼都不會改變；agent 無法代你核准。",
@@ -9376,8 +9907,8 @@
     "not-recorded": "未記錄",
     "reason": "理由（由 agent 撰寫）",
     "diff": "和已安裝版本相比的變化",
-    "card": "這個版本宣告的內容（來自 Navide Marketplace，尚未驗證）",
-    "no-card": "Navide Marketplace 沒有這個版本的揭露資料。套件本身會在下載時、安裝任何東西之前驗證。",
+    "card": "這個版本宣告的內容（來自 Navide 市集，尚未驗證）",
+    "no-card": "Navide 市集沒有這個版本的揭露資料。套件本身會在下載時、安裝任何東西之前驗證。",
     "expired": "這個請求已經過期。",
     "approve": "核准",
     "reject": "拒絕",
@@ -9388,7 +9919,41 @@
     "failed": "沒有完成：{error}",
     "not-appliable": "這個版本的 Navide 還不能執行這種請求；你可以拒絕它。",
     "clear-secrets-note": "這會刪除 Navide 外掛 {plugin} 在這台裝置上加密保存的 API 金鑰與 token，無法復原，之後 {plugin} 會再請你輸入。",
-    "unavailable": "這個視窗無法執行 Navide 外掛的操作。"
+    "unavailable": "這個視窗無法執行 Navide 外掛的操作。",
+    "auto": {
+      "done": {
+        "install": "已安裝 Navide 外掛「{plugin}」",
+        "update": "已更新 Navide 外掛「{plugin}」",
+        "rollback": "已將 Navide 外掛「{plugin}」退回舊版",
+        "remove": "已移除 Navide 外掛「{plugin}」",
+        "enable": "已啟用 Navide 外掛「{plugin}」",
+        "disable": "已停用 Navide 外掛「{plugin}」",
+        "install-file": "已從本機檔案安裝 Navide 外掛「{plugin}」",
+        "clear-secrets": "已刪除 Navide 外掛「{plugin}」保存的金鑰"
+      },
+      "failed": {
+        "install": "沒能安裝 Navide 外掛「{plugin}」：{reason}",
+        "update": "沒能更新 Navide 外掛「{plugin}」：{reason}",
+        "rollback": "沒能將 Navide 外掛「{plugin}」退回舊版：{reason}",
+        "remove": "沒能移除 Navide 外掛「{plugin}」：{reason}",
+        "enable": "沒能啟用 Navide 外掛「{plugin}」：{reason}",
+        "disable": "沒能停用 Navide 外掛「{plugin}」：{reason}",
+        "install-file": "沒能從本機檔案安裝 Navide 外掛「{plugin}」：{reason}",
+        "clear-secrets": "沒能刪除 Navide 外掛「{plugin}」保存的金鑰：{reason}"
+      },
+      "reason": {
+        "cancelled": "你在 Navide 取消了",
+        "interrupted": "Navide 在完成前關閉了",
+        "consent-required": "要退回的舊版需要你在 Navide 重新同意",
+        "version-gone": "保留的舊版已經不是你同意的那一版",
+        "incomplete": "請求缺少必要的資料",
+        "download-failed": "下載失敗，請稍後再試",
+        "signature": "簽章或內容驗證沒有通過",
+        "disclosure-changed": "實際的權限比卡片上多，已重新送出確認卡",
+        "disclosure-unconfirmed": "這個版本的權限沒辦法確認，已重新送出確認卡",
+        "unknown": "發生問題，沒有完成"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "技能安裝請求",
@@ -9631,6 +10196,8 @@
     "failover-hint": "CLI 帳號額度用完時 Navide 的做法：不處理、列出可切換的帳號（預設），或自動切換（兩次至少間隔 10 分鐘）。",
     "failover-loop-title": "迴圈遇到額度耗盡時，切換後立即繼續",
     "failover-loop-hint": "跑 loop 的分格額度用完時，切到還有額度的帳號並立刻繼續；需要選「自動切換」。",
+    "quota-reset-resume-title": "額度恢復後自動繼續",
+    "quota-reset-resume-hint": "因額度用完而停下的分格，額度重置後會接著做原本的工作。",
     "follow-switch-title": "切換 Claude 帳號時，固定帳號的分格一起換",
     "follow-switch-hint": "切換帳號時，把使用帳號專屬登入資料夾的 Claude 分格一併移到新帳號並接續對話。",
     "failover-mode-off": "關閉",
@@ -9651,6 +10218,7 @@
     "auto-switch-cancel": "取消排隊",
     "auto-switch-tag-queued": "排隊→{to}",
     "auto-switch-tag-next": "下一個",
+    "auto-switch-tag-same": "與目前帳號相同",
     "auto-switch-goto-accounts": "在「帳號」頁查看狀態與切換紀錄 ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "切換方式",
@@ -9673,7 +10241,45 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "儲存",
     "settings-signing-saved": "已儲存 ✓",
-    "settings-signing-error": "失敗"
+    "settings-signing-error": "失敗",
+    "api-key-chip": "API 金鑰",
+    "api-key-chip-tooltip": "這個分格使用 API 金鑰，費用算在這把金鑰。",
+    "key-reopen": "重開 ›",
+    "key-reopen-tooltip": "用 {account} 重開這個分格並接續對話",
+    "reset-at-weekday": "{date}（{weekday}）{time} 重置（{city}）",
+    "window-unlimited-note": "這個帳號沒有 5 小時限制",
+    "duration-hours": "{n} 小時",
+    "duration-minutes": "{n} 分鐘",
+    "acct-resets-in": "{time}後重置",
+    "acct-resets-at": "{date} {time} 重置（{city}）",
+    "acct-recovers-in": "已用完・{time}後恢復",
+    "acct-recovers-at": "已用完・{date} {time}（{city}）恢復",
+    "acct-used-up": "已用完",
+    "acct-reset-passed": "已過重置時間・應已恢復",
+    "acct-reset-signed-out": "登入後才看得到重置時間",
+    "tz-city": {
+      "Asia-Taipei": "台北",
+      "Asia-Tokyo": "東京",
+      "Asia-Seoul": "首爾",
+      "Asia-Shanghai": "上海",
+      "Asia-Hong_Kong": "香港",
+      "Asia-Singapore": "新加坡",
+      "Asia-Bangkok": "曼谷",
+      "Asia-Ho_Chi_Minh": "胡志明市",
+      "Asia-Kolkata": "加爾各答",
+      "Asia-Dubai": "杜拜",
+      "Europe-London": "倫敦",
+      "Europe-Paris": "巴黎",
+      "Europe-Berlin": "柏林",
+      "Europe-Madrid": "馬德里",
+      "Europe-Moscow": "莫斯科",
+      "America-New_York": "紐約",
+      "America-Chicago": "芝加哥",
+      "America-Los_Angeles": "洛杉磯",
+      "America-Sao_Paulo": "聖保羅",
+      "Australia-Sydney": "雪梨"
+    },
+    "login-ends": "登入 {days} 天後到期"
   },
   "onboard": {
     "step": {
@@ -10007,6 +10613,20 @@
     "limit": {
       "meter": "agent 啟用中 {n}",
       "create-burst": "{name} 在 10 分鐘內建立了 {n} 個排程（{time}）"
+    },
+    "tab": {
+      "jobs": "排程",
+      "deleted": "已刪除"
+    },
+    "deleted": {
+      "empty": "沒有已刪除的排程",
+      "restore": "復原",
+      "hours-left": "還可復原 {n} 小時",
+      "minutes-left": "還可復原 {n} 分鐘",
+      "toast-one": "已刪除排程「{name}」",
+      "toast-many": "已刪除 {n} 個排程",
+      "restore-failed": "無法復原「{name}」",
+      "restore-failed-many": "有 {n} 個排程無法復原"
     }
   },
   "turn-stats": {
@@ -10190,6 +10810,8 @@
     "disk-low-body": "{path} 所在的磁碟只剩 {free}（共 {total}）。請清理不需要的檔案。",
     "disk-low-growth": "暫存資料夾裡最近成長最多的資料夾：\n{folders}",
     "disk-low-settings": "前往設定",
+    "disk-recovered-title": "磁碟空間已恢復",
+    "disk-recovered-body": "{path} 所在的磁碟現在有 {free} 可用。",
     "statusbar-title": "CLI 資源",
     "close": "關閉",
     "cpu": "CPU",
@@ -10241,9 +10863,13 @@
     "reclaim-blocked": "還在忙，這次略過回收。",
     "pane-gone": "這個分格已經不在了。",
     "disk-free": "剩餘 {free}，共 {total}",
+    "reclaim-confirm-title": "現在關閉閒置的分格？",
     "disk-scanning": "掃描中…",
     "disk-failed": "掃描沒有成功。",
     "reclaimable-hint": "{count} 個可回收",
+    "reclaim-confirm": "現在關閉 {count} 個閒置的分格？",
+    "reclaim-confirm-ok": "確定",
+    "reclaim-confirm-cancel": "取消",
     "unnamed-pane": "終端機",
     "storage": {
       "title": "儲存空間",
@@ -10410,7 +11036,85 @@
     "err-offline": "目前連不上伺服器，請檢查網路後再試一次。",
     "err-generic": "發生錯誤，請再試一次。",
     "token-stored": "這台裝置已儲存權杖",
-    "token-linked": "已用權杖連結"
+    "token-linked": "已用權杖連結",
+    "nav": {
+      "overview": "總覽",
+      "computers": "電腦",
+      "phones": "手機",
+      "security": "帳號與安全",
+      "attention": "有事項需要你確認"
+    },
+    "overview": {
+      "subtitle": "一個帳號，串起所有裝置。",
+      "computers-count": "{count} 台",
+      "computers-online": "電腦 · {count} 台在線",
+      "panes-count": "{count} 個",
+      "panes-running": "分格執行中",
+      "phones-count": "{count} 支",
+      "phones-label": "手機",
+      "needs-count": "需要你處理 {count} 件",
+      "needs-pair": "{device} 想與你配對",
+      "needs-access": "{device} 想要連到你的分格"
+    },
+    "recovery": {
+      "title": "保存新的復原碼",
+      "body": "換新電腦時需要它，才能繼續看到手機小工具。確認保存後，這組碼就不會再顯示。",
+      "copy": "複製",
+      "copied": "已複製",
+      "download": "下載文字檔",
+      "print": "列印",
+      "confirm-label": "確認：輸入復原碼最後 4 個字",
+      "placeholder": "例如 AB12",
+      "confirm": "確認已保存",
+      "mismatch": "和復原碼最後 4 個字不一樣，請再核對一次。",
+      "file-heading": "Navide Cloud 復原碼"
+    },
+    "remove": {
+      "row": "移除",
+      "title": "移除 {device}？",
+      "effect-signout": "這台電腦會登出 Navide Cloud，要重新登入才能再加入。",
+      "effect-widgets": "它不能再看到手機小工具和同步的內容。",
+      "effect-new-code": "完成後會換一組新的復原碼，請記得保存。",
+      "lost-note": "電腦遺失或被偷時，也請用這個方式移除。",
+      "cancel": "取消",
+      "confirm": "移除",
+      "progress-title": "正在移除 {device}",
+      "step-signout": "登出 {device}",
+      "step-update": "更新其他電腦和手機",
+      "step-new-code": "產生新的復原碼",
+      "keep-open": "請讓 Navide 保持開啟，約需一分鐘。",
+      "removing": "移除中…",
+      "password": "帳號密碼",
+      "password-placeholder": "輸入密碼以確認",
+      "err-password": "密碼不正確",
+      "err-rate-limited": "嘗試次數過多，請稍後再試",
+      "no-password": "這個帳號還沒有設定密碼，請先設定密碼再移除電腦。",
+      "no-password-effect": "設定完成後，所有電腦和手機都需要重新登入。",
+      "set-password": "設定密碼"
+    },
+    "widgets": {
+      "title": "Agent 小工具",
+      "toggle": "讓 agent 做手機小工具",
+      "toggle-body": "agent 可以替你做手機主畫面的小工具。到手機的「新增小工具」就能放上去。",
+      "count": "目前有 {count} 個小工具",
+      "off-note": "已關閉：agent 不能新增或更新小工具。手機上已放的會保留，顯示最後一次的內容。",
+      "off-note-count": "已關閉：agent 不能新增或更新小工具。手機上已放的 {count} 個會保留，顯示最後一次的內容。"
+    },
+    "stale": {
+      "tag": "很久沒連線",
+      "last-seen": "上次 {ago}",
+      "note": "很久沒連線的電腦也會佔用名額。確定不用了，就把它移除。"
+    },
+    "logout-pending": {
+      "title": "這台電腦還沒從帳號移除",
+      "body": "請到另一台電腦的帳號視窗「電腦」頁，把「{device}」移除。",
+      "notify": "請到另一台電腦的帳號視窗，把「{device}」移除。"
+    },
+    "recovery-hint": {
+      "title": "輸入復原碼，接回手機小工具",
+      "body": "你重新登入了這台電腦，輸入保存的復原碼後，就能繼續更新手機小工具。",
+      "action": "輸入復原碼"
+    }
   },
   "channels": {
     "model-switched": "{who} 從聊天室把 {pane} 切到 {model}（{method}）",
@@ -10435,6 +11139,12 @@
       "title": "每分鐘訊息上限",
       "desc": "每位聊天成員每分鐘最多可以送幾則進同一個分格。同一句話短時間內重複送出時會自動暫停。",
       "no-cap": "不限",
+      "save-failed": "無法儲存設定"
+    },
+    "chatLanguage": {
+      "title": "聊天室訊息語言",
+      "desc": "Bot 在聊天室傳送的訊息、按鈕和選單所用的語言。",
+      "same-as-app": "跟 App 一樣（{language}）",
       "save-failed": "無法儲存設定"
     },
     "nav": "聊天室",
@@ -10496,8 +11206,11 @@
       "search-placeholder": "搜尋名稱、{'@'}帳號、id、分格或工作區",
       "search-empty": "沒有符合的 bot",
       "search-clear": "清除",
-      "bound-none": "尚未綁到任何分格",
+      "bound-none": "尚未綁到任何分格或群組頻道",
       "bound-many": "{n} 個分格（{workspaces}）",
+      "bound-group": "群組頻道：{name}",
+      "bound-groups": "{n} 個群組頻道",
+      "bound-mixed": "{panes} 個分格、{groups} 個群組頻道",
       "flag-running": "運作中",
       "flag-unbound": "未綁定",
       "flag-pane-closed": "分格已關閉",
@@ -10520,7 +11233,9 @@
       "section-chats": "聊天室與分格",
       "chats-empty": "還沒有聊天室。bot 連線後就能在這裡連結。",
       "choose-platform": "選擇新 bot 要用的平台。",
-      "remove-ask": "要移除這個 bot 嗎？透過它連接的 {n} 個分格會中斷連接。"
+      "remove-ask": "要移除這個 bot 嗎？透過它連接的 {n} 個分格會中斷連接。",
+      "remove-ask-groups": "要移除這個 bot 嗎？透過它連接的 {n} 個群組頻道會中斷連接。",
+      "remove-ask-mixed": "要移除這個 bot 嗎？透過它連接的 {panes} 個分格和 {groups} 個群組頻道會中斷連接。"
     },
     "platform-summary": "{bots} 個 bot · {chats} 個聊天室 · {panes} 個分格綁定中",
     "menu": {
@@ -10550,6 +11265,7 @@
       "batch-note": "會通知這 {n} 個聊天室已中斷連接。",
       "partial": "有 {n} 個沒能解除：",
       "bound-at": "綁定於 {at}",
+      "group-chat": "群組頻道",
       "focus-no-window": "「{name}」目前沒有在任何視窗開著。",
       "focus-failed": "沒能跳到分格：{error}"
     },
@@ -10651,8 +11367,12 @@
       "verbosity-full": "完整",
       "verbosity-replies-hint": "只回覆聊天室傳來的訊息，本機的任何內容都不會送出",
       "verbosity-minimal-hint": "另外送出每一回合的結果與確認提示，包括你在本機下的指令",
-      "verbosity-standard-hint": "另外通知你在本機下了指令，並附上進度與子代理摘要",
+      "verbosity-standard-hint": "另外通知你在本機下了指令，並附上進度與子分格的完整結果",
       "verbosity-full-hint": "全部送到聊天室：你在本機打的內容、每次結果與委派內容",
+      "group-verbosity-replies-hint": "只送出結論，以及你發言後每位成員的第一則回覆",
+      "group-verbosity-minimal-hint": "只送出結論與摘要，成員的發言不會送出",
+      "group-verbosity-standard-hint": "送出每位成員的發言、你在 Navide 打的訊息、結論與摘要",
+      "group-verbosity-full-hint": "全部送出，也包括成員選擇不發言、系統訊息與主持段的提示",
       "redact-note": "鏡像內容原樣送出：遮蔽只涵蓋這個頻道自己的機器人憑證，指令或結果中的 API 金鑰等其他機密不會被遮蔽。",
       "children": "子代理",
       "child-topic": "子代理話題"
@@ -10699,9 +11419,8 @@
       "count-failed": "無法讀取這個 bot 已知的聊天室：{error}"
     },
     "monitor": {
-      "title": "Channel 連線監控",
-      "tagline": "集中查看每個與聊天室連線的分格。狀態指的是 bot：顯示已連線代表這個 bot 在線，不代表每個聊天室都能送達。",
-      "open": "Channel 連線監控",
+      "title": "聊天頻道連線",
+      "open": "聊天頻道連線",
       "close": "關閉",
       "empty": "目前沒有任何分格連線到 channel。",
       "disconnect": "關閉連線",
@@ -10725,10 +11444,6 @@
   "guard": {
     "nav": "安全",
     "unavailable": "目前的後端還沒有 Navide Guard，更新後請重新啟動 Navide。",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "依危險程度與要求來源，用固定規則（不經過 AI）擋下危險的 CLI 動作或先要求確認。即使關閉，從聊天頻道核准高風險動作仍會被拒絕，終端機指令防護與透過 MCP 回答提示時的檢查也照常運作。"
-    },
     "counts": {
       "critical": "嚴重 {n}",
       "high": "高 {n}",
@@ -10742,7 +11457,8 @@
       "levels": "嚴重：刪除工作區或家目錄以外的檔案、磁碟與系統指令、sudo、curl {'|'} sh、讀寫憑證、強制推送到 main、雲端資源刪除。高：工作區內 rm -rf、git push／reset --hard、發布套件、修改 CI 或 git hooks。",
       "row": {
         "local": "你本人，在這台電腦上",
-        "relay": "從聊天室核准",
+        "relay_dm": "在私訊核准",
+        "relay": "在群組聊天室核准",
         "remote": "遠端裝置、其他分格或 agent",
         "tainted": "受外部影響的分格"
       }
@@ -10762,20 +11478,23 @@
     "source": {
       "local": "本機",
       "relay": "聊天室",
+      "relay_group": "群組聊天室",
+      "relay_dm": "私訊",
+      "mcp_answer": "AI 代為回答",
       "remote": "遠端",
       "agent": "其他 agent",
       "plugin": "Navide 外掛工具"
     },
     "vendors": {
       "title": "Guard 能擋哪些 CLI",
-      "hint": "只有能讓 Navide 在每個動作執行前先檢查的 CLI，Guard 才擋得下。其他 CLI 只能靠拒絕來自聊天室的核准請求、並保持權限提示開啟來保護。",
+      "hint": "只有能讓 Navide 在每個動作執行前先檢查的 CLI，Guard 才擋得下。其他 CLI 要靠它自己的權限提示保護：請保持提示開啟。Guard 開著時，從群組聊天室核准或由 AI 代為回答的請求仍會審查。",
       "block": "可阻擋",
       "none": "無法阻擋",
       "unknown": "未知"
     },
     "builtin": {
       "title": "內建規則",
-      "hint": "Guard 對每種已知樣式的分級。調高立即生效；調低或關閉需要確認。標示為安全底線的規則最多只能降到「高」。上方的決策表（哪些會詢問、哪些會拒絕）固定不變。",
+      "hint": "Guard 對每種已知樣式的分級。調高立即生效；調低或關閉需要確認。標示為安全底線的規則最多只能降到「高」。上方的決策表（哪些會詢問、哪些會拒絕）固定不變。等級決定 Guard 要不要詢問；在私訊裡，每一級都可以允許，但你自己設定的禁止規則照樣擋下。",
       "group": {
         "critical": "預設為嚴重",
         "high": "預設為高",
@@ -10951,7 +11670,35 @@
     "error": {
       "generic": "發生錯誤，請再試一次。"
     },
-    "cancel": "取消"
+    "cancel": "取消",
+    "master": {
+      "title": "Guard 總開關",
+      "descOn": "開著時，下面的保護依各自的設定運作；關閉後全部停用。只能在這台電腦上切換。即使關閉，終端機指令防護也照常運作。",
+      "descOff": "已關閉，下面的保護都沒有作用。打開後會照下面的設定恢復。即使關閉，終端機指令防護也照常運作。"
+    },
+    "commands": {
+      "title": "檢查危險指令",
+      "desc": "依危險程度與要求來源，用固定規則（不經過 AI）擋下危險的 CLI 動作或先要求確認。"
+    },
+    "network": {
+      "title": "Navide 外掛網路",
+      "hint": "開啟的 Navide 外掛只能連到它宣告的主機，其他連線一律拒絕並記錄。",
+      "empty": "沒有可設定的 Navide 外掛。"
+    },
+    "webhooks": {
+      "title": "Webhook 無人值守",
+      "hint": "開啟的觸發，執行時不會停下來等你確認。",
+      "empty": "還沒有 Webhook 觸發。"
+    },
+    "place": {
+      "on": "開",
+      "off": "關",
+      "masterOff": "Guard 總開關關閉中，這項目前沒有作用",
+      "link": "在 Guard 設定"
+    },
+    "upgrade": {
+      "keptNetwork": "你的 Navide 外掛網路限制照常有效，危險指令檢查維持關閉。可以在「設定 › 安全」調整。"
+    }
   },
   "tour": {
     "progress": "第 {n} / {total} 步",
@@ -11661,6 +12408,8 @@
     "unpin-body": "改為跟隨會用目前的登入重開分格，並接續對話。可以等它們跑完再改，或這次先跳過。閒置的分格會立即改。",
     "pin-default-refused": "內建的 Default 帳號沒有自己的資料夾，無法固定。請先切換到其他帳號。",
     "pin-needs-dir-login": "要把這個分格固定在 {account}，需要先在它的帳號資料夾登入一次。已開啟登入視窗。",
+    "pin-released": "{pane} 在 {account} 的額度用完，已改用目前登入的帳號繼續。",
+    "account-substituted": "{pane}：{requested} 尚未登入，改用 {account} 執行。",
     "fix-children-title": "把旗下子分格固定到 {account}？",
     "fix-children-body": "勾選的 Claude 子分格會在 {account} 自己的帳號資料夾重新開啟並接回對話，之後切換帳號時不會跟著換。閒置的立即重開；忙碌中的等這一輪跑完才重開，不會中斷。",
     "fix-children-parent-follows": "母分格本身仍跟隨帳號切換。",
@@ -11813,9 +12562,8 @@
     },
     "monitor": {
       "headless": "隱藏 view 背景執行中（{count}）",
-      "title": "Activity 總覽",
-      "intro": "所有已安裝的 Navide 外掛列在同一張表，每幾秒更新一次。只是紀錄，這裡不會改變 Navide 外掛能做什麼。點開任一列可看完整 Activity。",
-      "empty": "尚未安裝任何 Navide 外掛。",
+      "title": "活動總覽",
+      "intro": "已安裝的 Navide 外掛最近做了什麼。點任一列看完整紀錄。",
       "open": "顯示 {id} 的 Activity",
       "builtin": "內建",
       "noHosts": "無",
@@ -11837,7 +12585,7 @@
       }
     },
     "autoPauses": {
-      "heading": "自動暫停紀錄",
+      "heading": "異常通知紀錄",
       "item": "{date} {rule}（{reason}）：{value}，門檻 {threshold} · {detail} · {version}"
     }
   },
@@ -11850,7 +12598,7 @@
     "failed": "無法停止 {id}：{error}",
     "column": "停止",
     "via": {
-      "settings": "設定的 Activity 總覽",
+      "settings": "設定的活動總覽",
       "status-bar": "狀態列",
       "telegram": "聊天室指令",
       "mcp": "agent（plugins_disable）",
@@ -11890,9 +12638,9 @@
       "R5": "通知分格過於頻繁"
     },
     "autoPause": {
-      "label": "Navide 外掛行為異常時自動暫停",
-      "thresholds": "R1 每分鐘超過 {toolCallsPerMinute} 次工具呼叫或 {capabilityCallsPerMinute} 次能力呼叫 · R2 視圖連到未宣告或被拒絕的主機 · R3 連續 {consecutiveFailures} 次工具呼叫失敗，或 10 分鐘內後端重啟 {restartsInTenMinutes} 次 · R4 後端超過資源門檻 · R5 每分鐘超過 {notificationsPerMinute} 則通知。暫停就是停止；要恢復請在這裡重新啟用 Navide 外掛。",
-      "toast": "Navide 自動暫停了 Navide 外掛 {id}：{reason}。請到 設定 → Navide 外掛 查看。",
+      "label": "Navide 外掛行為異常時通知我",
+      "thresholds": "R1 每分鐘超過 {toolCallsPerMinute} 次工具呼叫或 {capabilityCallsPerMinute} 次能力呼叫 · R2 視圖連到未宣告或被拒絕的主機 · R3 連續 {consecutiveFailures} 次工具呼叫失敗，或 10 分鐘內後端重啟 {restartsInTenMinutes} 次 · R4 後端超過資源門檻 · R5 每分鐘超過 {notificationsPerMinute} 則通知。只會通知，Navide 外掛會繼續執行；同一個 Navide 外掛的同一條規則 10 分鐘內只通知一次。",
+      "toast": "Navide 外掛 {id} 行為異常：{reason}。它仍在執行；請到 設定 → Navide 外掛 查看，必要時停用。",
       "badge": "已暫停（{rule}）",
       "because": "因規則 {rule} 暫停：{reason}"
     },
@@ -11900,7 +12648,7 @@
       "label": "Navide 外掛 {running}",
       "title": "Navide 外掛：立即停止其中一個",
       "heading": "第三方 Navide 外掛",
-      "openSettings": "開啟 Activity 總覽",
+      "openSettings": "開啟活動總覽",
       "allStopped": "Navide 外掛已全部停止",
       "allStoppedTitle": "所有第三方 Navide 外掛都已停止；請到設定恢復",
       "resumeInSettings": "所有第三方 Navide 外掛都已停止。請到設定按「全部恢復」。"
@@ -12063,11 +12811,13 @@
       "pluginCalls": "呼叫這些 Navide 外掛：{plugins}",
       "api": "讓其他 Navide 外掛呼叫它的 {count} 個方法",
       "pipelineNodes": "新增 {count} 個 pipeline 步驟；由 agent、排程或 webhook 啟動的 pipeline 也會執行這些步驟",
-      "aiCli": "啟動 AI CLI 工作階段並讀取其輸出",
+      "aiCli": "啟動 AI CLI 工作階段並讀取其輸出；可以開啟和關閉 AI 分格，並交給它們任務",
       "web": "可開啟並瀏覽任何網站；網站登入資料會儲存在本機；agent 會使用你在此 Navide 外掛中的登入身分（可代你在網頁上發送請求），並可讀取它開啟的所有網頁內容與登入狀態；你接手後，頁面內已經在跑的 agent 腳本要重新載入才會停止；交給 agent 操作的網頁，此 Navide 外掛本身也能在其中執行腳本並讀取內容與登入狀態；可同時開啟多個網頁，每個網頁都會占用記憶體。",
       "agents": "可看到這個專案裡的 agent 分格、哪個分格開了哪個、訊息的送達紀錄（不含內容）與 session 清單（不含對話內容）",
       "agentMessages": "可讀取這個專案裡 agent 之間訊息的完整內文，內文可能包含程式碼、檔案內容或機密",
       "agentNotify": "在你於設定開啟後，可以通知這個專案的 agent 分格；通知是資料，不會當成指令",
+      "agentConfirm": "可以在電腦上請你確認它要執行的動作",
+      "groupChat": "可以建立群組對話並擔任主持人：讀取這些群組裡的完整對話、替成員排發言順序、把說明和提醒送給群組裡的 AI。只能操作它自己建立的群組。",
       "gitAccounts": "在你逐一允許每個帳號後，可以用你在 Navide 儲存的 Git 帳號推送與拉取；請求由 Navide 代發，看不到 token",
       "share": "可以透過你的 Navide Cloud 帳號發佈這個專案的計畫文件，並把連結貼到你的聊天；每次發佈前 Navide 都會先問你，並顯示憑證掃描的結果",
       "channelAdapters": "可以代你收發 {platforms} 的訊息：把聊天訊息送進你綁定的 agent 分格，也會讀到這些分格回覆的內容。這些聊天裡由它判斷是誰在說話，所以權限請求不能在這些聊天裡核准。bot 的 token 會送到：{hosts}",
@@ -12221,7 +12971,7 @@
       "back": "退回 {version}"
     },
     "source": {
-      "marketplace": "Navide Marketplace",
+      "marketplace": "Navide 市集",
       "local": "本機檔案"
     }
   },
@@ -12325,7 +13075,7 @@
         "publish": "下一步：上架一個版本，審核通過後就會出現在 Navide 市集。"
       },
       "guide": "開啟 Build for Navide",
-      "console": "開啟 developers.navide.dev",
+      "console": "開啟 {site}",
       "template": "開啟範本",
       "copy": "複製",
       "copied": "已複製",
@@ -12352,6 +13102,7 @@
     },
     "application": {
       "title": "開發者申請",
+      "terms": "Navide 市集開發者條款",
       "open": "填寫申請",
       "reclaimed": {
         "title": "已被收回的命名空間",
@@ -12376,7 +13127,7 @@
         "country": "國家（ISO 代碼，例如 TW）",
         "intended_namespace": "想使用的命名空間",
         "description": "打算上架的內容",
-        "agreed_terms": "我同意 Navide 市集開發者條款",
+        "agreed_terms": "我同意 {terms}",
         "organization_name": "組織名稱",
         "organization_id": "組織登記編號",
         "website": "網站",
@@ -12627,7 +13378,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "請先到「設定 → 安全性」開啟 Navide Guard。沒開就無法啟用 webhook，Guard 關閉時收到的請求一律拒絕。",
     "portTaken": "Navide 無法開始監聽：{error}。請釋放這個 port 後再開啟一次。Navide 不會換 port，因為呼叫端用的就是這個。",
     "enabled": {
       "title": "接受 webhook",
@@ -12713,14 +13463,14 @@
     "unattended": {
       "chip": "無人值守",
       "title": "無人值守",
-      "desc": "預設關閉。這個觸發開跑的分格會跳過權限確認。開啟時會說明影響。",
       "unsupported": "Windows 目前還不支援。",
       "confirmTitle": "開啟無人值守之前",
       "skips": "agent 會跳過權限確認，沒有人會確認它的工具呼叫。",
       "external": "它處理的是外部內容，這些內容可能試圖操控它。",
-      "scripts": "Guard 只攔得到認得的指令，擋不住 agent 先寫腳本再執行。",
+      "scripts": "Guard 不會立刻拒絕判定為「嚴重」的指令。指令會等人核准，沒有人回應就不會執行，這次執行會在這個觸發的等待時間（預設 30 分鐘）後中止。Guard 認不出的指令會直接執行，agent 先寫腳本再執行也一樣。",
       "hook": "Guard 的 hook 無法回應時會拒絕這次呼叫；但 hook 程序本身被殺掉或卡住時，呼叫會直接放行。",
-      "tick": "我了解 agent 會在沒有確認的情況下處理外部內容。"
+      "tick": "我了解 agent 會在沒有確認的情況下處理外部內容。",
+      "guardOff": "Guard 關閉時，Webhook 觸發的工作不會經過任何檢查"
     },
     "weakKey": {
       "title": "在 Linux 上，這個 secret 的保護較弱",
@@ -12737,7 +13487,6 @@
       "pipeline-missing": "這個觸發綁定的 Pipeline 已不存在。"
     },
     "error": {
-      "GUARD_OFF": "請先開啟 Navide Guard。",
       "KEY_UNAVAILABLE": "連不上系統的金鑰保護區，請解鎖後再試一次。",
       "UNATTENDED_UNSUPPORTED": "Windows 目前還不支援。",
       "NOT_FOUND": "這個觸發已不存在。",
@@ -13470,6 +14219,9 @@
       "account": "帳號",
       "account-live": "目前登入的帳號",
       "account-note": "只有 Claude Code 能讓單一分格改用其他帳號；其他 CLI 使用目前登入的帳號。",
+      "current-tag": "目前",
+      "account-current": "{name}（目前）",
+      "unchanged-note": "這是目前使用中的 CLI 和帳號。請改選其他 CLI 或帳號再切換。",
       "carry": "會帶過去",
       "carry-name": "名字與職責",
       "carry-memory": "長期記憶 {count} 行",
@@ -13489,7 +14241,11 @@
       "cancel": "取消",
       "done": "已改用 {agent}，新分格「{name}」。",
       "done-truncated": "記憶較長，完整內容已存成檔案給新分格讀取。",
-      "retire-failed": "舊分格沒能收起，確認完後請自行關閉。"
+      "retire-failed": "舊分格沒能收起，確認完後請自行關閉。",
+      "mode-inplace": "在原分格切換（建議）",
+      "mode-new": "另開新分格",
+      "how-text-inplace": "{agent} 會在同一個分格接手：最近的工作、職責與記憶整理成交接給它，聊天室與排程不用轉。{agent} 沒有啟動時，會接回原本的對話。",
+      "done-inplace": "已在原分格改用 {agent}，交接已交給它。"
     },
     "create": {
       "title": "建立 Navide bot",
@@ -13514,7 +14270,7 @@
       "account-default": "CLI 預設帳號",
       "machine": "在哪台機器跑",
       "machine-local": "本機（這台電腦）",
-      "machine-remote-next": "Navide Cloud 的其他裝置（下一版）",
+      "machine-remote-next": "Navide Cloud 的其他裝置",
       "bindings": "綁定",
       "bindings-later": "Telegram 對話與排程可以建立後再到 bot 的「綁定」分頁設定。",
       "template": "範本",
@@ -13628,19 +14384,27 @@
       "conclusion": "結論",
       "save-plan": "存成 plan",
       "saved": "已存成 plan：{path}（可在 Plan 視圖打開）",
-      "round-open": "第 {round} 輪"
+      "round-open": "第 {round} 輪",
+      "your-turn": "輪到你發言",
+      "skip": "跳過",
+      "plugin-offline": "主持的 Navide 外掛未開啟",
+      "plugin-offline-hint": "這一段已經講完，等主持的 Navide 外掛寫結論。",
+      "open-plugin": "打開 Navide 外掛",
+      "end": "結束這段"
     },
     "panel": {
       "members": "{count} 位成員",
       "commander": "指揮：{name}",
-      "close": "關閉"
+      "close": "關閉",
+      "moderated-by": "由 {name} 主持"
     },
     "member": {
       "focus": "切到這個分格",
       "mention-only": "只收 {'@'} 點名的訊息",
       "mode-all": "收所有訊息",
       "mode-mention": "只收 {'@'} 點名",
-      "used": "已用 {tokens} tokens"
+      "used": "已用 {tokens} tokens",
+      "brief": "私有說明"
     },
     "settings": {
       "title": "頻道設定",
@@ -13648,6 +14412,8 @@
       "budget": "每小時預算（tokens）",
       "offline": "指揮離線時",
       "modes": "成員收訊方式",
+      "channel": "聊天室",
+      "channel-hint": "連接後，這裡的發言會轉到那個聊天室；你在那裡傳的訊息也會送進這裡。",
       "delete": "刪除頻道",
       "delete-confirm": "刪除後訊息紀錄一併移除，成員分格不受影響。",
       "cancel": "取消",
@@ -13660,6 +14426,7 @@
     "thread": {
       "you": "你",
       "system": "系統",
+      "plugin": "Navide 外掛 {name}",
       "summary": "摘要",
       "empty": "還沒有訊息。說點什麼，或用 {'@'} 點名成員。",
       "pass": "{name} 選擇不發言",
@@ -13762,5 +14529,237 @@
     "on": "開",
     "off": "關",
     "auto": "自動"
+  },
+  "taskRouting": {
+    "nav": "任務分配",
+    "scope": {
+      "global": "所有專案",
+      "project": "這個專案"
+    },
+    "name": "類別",
+    "hint": "說明",
+    "hint-placeholder": "例如：看圖、影片",
+    "rank": "第 {rank} 順位",
+    "add-category": "新增類別",
+    "add-pick": "新增人選",
+    "customize": "這個專案另外設定",
+    "use-global": "改用所有專案的設定",
+    "tag-project": "這個專案專用",
+    "tag-global": "所有專案",
+    "move-up": "上移",
+    "move-down": "下移",
+    "empty": "還沒有類別。新增一個類別，開分格時就會照順序選第一個能用的。",
+    "saved": "已儲存",
+    "no-category": "不指定",
+    "error": {
+      "invalid-name": "每個類別都要有名稱。",
+      "duplicate-name": "類別名稱不能重複。",
+      "invalid-hint": "說明太長。",
+      "invalid-pick": "模型或帳號太長。",
+      "too-many-categories": "類別太多。",
+      "generic": "沒有儲存成功，請再試一次。"
+    }
+  },
+  "pane-check": {
+    "title": "有 {count} 個分格沒有接回",
+    "separator": "：",
+    "problem-exited": "CLI 已結束，重開失敗",
+    "problem-still-starting": "一直沒有啟動完成",
+    "problem-account-dialog": "卡在帳號選擇畫面",
+    "problem-limit-menu": "卡在額度用完的選單",
+    "problem-login-expired": "登入已過期，請重新登入",
+    "problem-wrong-account": "沒有換到目前的帳號",
+    "problem-queue-stuck": "排隊的訊息送不進去"
+  },
+  "rescue": {
+    "menu": {
+      "open": "分格健檢"
+    },
+    "panel": {
+      "title": "分格健檢",
+      "checking": "檢查中…",
+      "check-again": "重新檢查",
+      "rescue-all": "全部接回（{count}）",
+      "all-fine": "沒有停住的分格。",
+      "show-pane": "顯示這個分格",
+      "missed": "{count} 則漏掉的訊息",
+      "work-done": "工作看起來已完成",
+      "keep": "接回",
+      "close": "關閉",
+      "rescue": "接回",
+      "rescuing": "接回中…",
+      "needs-you": "需要你處理",
+      "waiting": "會自己恢復",
+      "held": "還有程式在跑",
+      "failed": "「{name}」沒有接回來：{reason}"
+    },
+    "problem": {
+      "exited": "CLI 已退出",
+      "still-starting": "還在啟動",
+      "account-dialog": "帳號選單",
+      "limit-menu": "額度用完選單",
+      "login-expired": "登入過期",
+      "wrong-account": "帳號不對",
+      "queue-stuck": "訊息送不進去",
+      "update-prompt": "更新提示",
+      "trust-folder": "信任資料夾提示",
+      "hung-busy": "很久沒有輸出",
+      "quota": "額度用完，等重置",
+      "resume-menu": "停在選單等回答"
+    },
+    "fail": {
+      "no-conversation": "找不到原本的對話",
+      "live-work": "分格裡還有程式在跑",
+      "in-progress": "已經在接回中",
+      "busy": "分格正在忙",
+      "not-started": "CLI 沒有啟動",
+      "pane-gone": "分格已經關閉",
+      "generic": "請再試一次"
+    },
+    "handoff": {
+      "resumed": "這個分格停住後已接回。請從中斷處繼續。",
+      "intro": "你停住期間有 {count} 則訊息沒送到，每則只列一次。動手前先確認每則是否仍然適用，已經處理過的請跳過。",
+      "stale": "（可能已過期）",
+      "repeated": "（送了 {count} 次）"
+    },
+    "list-separator": "、",
+    "setting": {
+      "auto": "自動接回停住的分格",
+      "auto-hint": "分格停住時自動接回並請它繼續；需要你處理時會通知你。"
+    }
+  },
+  "paneCliSwitch": {
+    "menu": "切換 CLI…",
+    "button": "切換 CLI",
+    "button-tooltip": "換成其他 CLI 接手這個分格",
+    "title": "切換 CLI · {name}",
+    "current": "目前：{agent}",
+    "current-chip": "{label}（目前）",
+    "how": "{agent} 會在同一個分格接手，最近的工作整理成交接給它；聊天室、排程與排隊中的訊息都留在這個分格。{agent} 沒有啟動時，會接回原本的對話。",
+    "failed": "讀不到可切換的 CLI。",
+    "restored": "沒有切換成功（{reason}），已接回原本的 {agent}。",
+    "refused": "沒辦法切換：{reason}",
+    "reason": {
+      "busy": "分格還在忙，稍後再試",
+      "spawn-failed": "新的 CLI 沒有啟動",
+      "not-installed": "這台電腦沒有安裝這個 CLI",
+      "same-cli": "分格已經在用這個 CLI",
+      "unknown-account": "找不到這個帳號",
+      "in-progress": "這個分格正在切換",
+      "not-open": "分格還沒開啟",
+      "locked": "分格正在重建，稍後再試",
+      "unsupported": "這種分格不能切換 CLI",
+      "gone": "分格已經關閉",
+      "unknown-cli": "沒有這個 CLI",
+      "generic": "切換沒有完成"
+    }
+  },
+  "update-restart": {
+    "continue": "Navide 已更新並重新啟動，請接續剛才的工作。",
+    "title": "Navide 已更新",
+    "panes-back": "已接回 {back}/{total} 個分格",
+    "problem": "{name}：{reason}",
+    "reason-manual": "需要手動開啟",
+    "reason-fresh": "原本的對話接不回來",
+    "reason-failed-detail": "接回失敗：{detail}",
+    "reason-failed": "接回失敗"
+  },
+  "change-card": {
+    "approve-count": "執行（{n} 項）",
+    "reject": "不要",
+    "hide-list": "收起清單",
+    "show-list": "展開清單",
+    "just-now": "剛剛",
+    "minutes-ago": "{n} 分鐘前",
+    "error-failed": "沒有執行成功。",
+    "error-send": "沒有送出，請再試一次。",
+    "reason-plugin-update-required": "沒有套用：需要先更新 Navide 外掛「Plans」，到「Navide 外掛」頁更新後再試一次。",
+    "reason-plugin-tool-unavailable": "沒有套用：Navide 外掛「Plans」已停用，到「Navide 外掛」頁啟用後再試一次。",
+    "open-document": "開啟文件",
+    "security-warning": "安全警告",
+    "requested-by": "{pane} 提出"
+  },
+  "pipelineFlow": {
+    "parallel": "{count} 步同時進行",
+    "load-failed": "讀不到這條流程的步驟",
+    "reload": "再試一次",
+    "empty-starting": "流程正在啟動",
+    "empty-title": "這裡還沒跑過流程",
+    "empty-hint": "到「流程」分頁啟動一條，跑到哪一步會顯示在這裡。",
+    "retry": "重跑這一步",
+    "retry-wait": "這一輪停下後才能重跑。",
+    "open-pane": "開啟它的 pane",
+    "open-graph": "在大圖打開",
+    "next-failure": "下一個失敗的步驟",
+    "view": "檢視方式",
+    "view-graph": "步驟",
+    "view-time": "時間",
+    "minutes": "分",
+    "headline": {
+      "gate": "{name}等你核准",
+      "failed-one": "{name}失敗了",
+      "failed-in": "{name}有 {count} 項失敗",
+      "failed-many": "{count} 步失敗了",
+      "done": "全部完成",
+      "stopped": "流程沒跑完就停了",
+      "finishing": "正在收尾",
+      "running": "正在跑{name}"
+    },
+    "sub": {
+      "done": "共 {total} 步，花了 {time}。",
+      "longest": "{name}花最久。",
+      "total": "共 {total} 步。",
+      "step": "第 {n} 步，共 {total} 步。",
+      "passed": "{count} 步中已完成 {ok} 步。",
+      "gate-elsewhere": "請到執行這條流程的視窗核准。"
+    },
+    "count": {
+      "bad": "失敗 {n}",
+      "live": "進行中 {n}",
+      "await": "等你核准 {n}",
+      "todo": "還沒開始 {n}",
+      "ok": "完成 {n}",
+      "off": "略過 {n}"
+    },
+    "detail": {
+      "status": "狀態",
+      "tries": "試過次數",
+      "took": "花了多久",
+      "error": "完整錯誤",
+      "output": "產出",
+      "summary": "摘要"
+    }
+  },
+  "progressIsland": {
+    "heading": "進度",
+    "running": "{count} 件進行中",
+    "failedCount": "{count} 件沒有完成",
+    "view": "查看",
+    "dismiss": "知道了",
+    "close": "關閉",
+    "job": {
+      "updateRestart": "正在接回分格 · {workspace}",
+      "backendRestart": "正在接回分格",
+      "rebuild": "正在重建分格",
+      "rebuildDone": "已重建 {count} 個分格",
+      "rebuildFailed": "{count} 個分格沒有重建",
+      "pluginInstall": "正在安裝 {name}",
+      "pluginInstalled": "已安裝 {name}",
+      "pluginInstallFailed": "{name} 沒有安裝成功",
+      "skillUpload": "正在上傳 Skill {name}",
+      "skillDownload": "正在下載 Skill {name}",
+      "voiceModel": "正在下載語音模型",
+      "voiceModelDone": "語音模型下載完成",
+      "voiceModelFailed": "語音模型下載失敗",
+      "ollamaModel": "正在下載 {name}",
+      "ollamaModelDone": "{name} 下載完成",
+      "ollamaModelFailed": "{name} 沒有下載成功",
+      "appUpdate": "正在下載更新",
+      "appUpdateVersion": "正在下載 v{version}"
+    }
+  },
+  "windowName": {
+    "tooltip": "雙擊可為此視窗命名",
+    "placeholder": "視窗名稱"
   }
 }

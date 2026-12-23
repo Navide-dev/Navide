@@ -11,7 +11,7 @@ import {
   type UsageLimitHit
 } from '../cliUsageLimit'
 import { LIMIT_RESET_BUFFER_MS } from '../loopPrompt'
-import { __resetUsageForTest, initUsage, type UsageSnapshot } from '../../composables/useUsage'
+import { __resetUsageForTest, accountUsageFor, initUsage, type UsageSnapshot } from '../../composables/useUsage'
 import { __resetSettingsForTest } from '@navide/plugin-ui/shared/testing'
 
 type Handler = (raw: unknown) => void
@@ -205,6 +205,36 @@ describe('detectUsageLimit', () => {
     // Not null: the caller has to know a verdict was reached on real text, so
     // it can consume the sentence and re-read what overruled it.
     expect(detectUsageLimit('claude', CLOCKED, NOW)).toBe(QUOTA_READING_VETO)
+  })
+
+  it("judges a pane by its own account's reading, not the active account's", () => {
+    // The pane ran out on its own account; the window's active account (the
+    // provider reading) has quota. The active account must not veto it.
+    const handlers = new Map<string, Handler>()
+    initUsage({
+      status: ref('connected'),
+      send: vi.fn(async () => ({ ok: true, payload: {} })),
+      on: vi.fn((type: string, cb: Handler) => {
+        handlers.set(type, cb)
+        return () => handlers.delete(type)
+      })
+    } as never)
+    const snap = (usedPercent: number): UsageSnapshot => ({
+      provider: 'claude',
+      status: 'ok',
+      planType: null,
+      windows: [{ kind: 'session', label: 'Session (5h)', usedPercent, resetsAt: '2026-09-07T10:50:00Z' }],
+      fetchedAt: '2026-09-07T00:00:00Z',
+      error: null
+    })
+    handlers.get('usage.changed')?.({
+      providers: { claude: snap(39) },
+      accounts: { claude: { own: snap(100), __default__: snap(39) } }
+    })
+    expect(detectUsageLimit('claude', CLOCKED, NOW, { reading: accountUsageFor('claude', 'own') })).toHaveProperty('resumeAt')
+    expect(detectUsageLimit('claude', CLOCKED, NOW, { reading: accountUsageFor('claude', null) })).toBe(QUOTA_READING_VETO)
+    // A pane with no reading of its own: the buffer is the only witness.
+    expect(detectUsageLimit('claude', CLOCKED, NOW, { reading: undefined })).toHaveProperty('resumeAt')
   })
 
   it('still believes a clocked limit message when the reading agrees', () => {

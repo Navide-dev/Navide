@@ -97,6 +97,10 @@ class InboundMessage:
     # A message of a kind Navide cannot hand to a pane (a poll, a dice roll, ...): its kind,
     # for the chat to be told so; "" for everything else. It carries no text.
     unsupported_kind: str = ""
+    # The sender's handle and full name apart, where the platform has both (Telegram's
+    # @username and first/last name); "" elsewhere. A pairing card names them by both.
+    sender_username: str = ""
+    sender_display: str = ""
     # The channel_inbound rows this message stands for (several once debounced lines join);
     # set by the manager, deleted when the message is settled.
     inbound_ids: tuple[int, ...] = ()
@@ -202,11 +206,13 @@ class ChannelAuthError(Exception):
 
 
 class ChannelSendError(Exception):
-    """A send failed. ``retryable`` is true only when the request provably did not go out."""
+    """A send failed. ``retryable`` is true only when the request provably did not go out.
+    ``retry_after``: seconds the platform asked to wait before the next try (a rate limit)."""
 
-    def __init__(self, message: str, *, retryable: bool = False) -> None:
+    def __init__(self, message: str, *, retryable: bool = False, retry_after: float | None = None) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.retry_after = retry_after
 
 
 def backoff_delay(attempt: int, rand: float) -> float:

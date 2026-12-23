@@ -3,6 +3,7 @@
 // instead of xterm rows. A URL opens in the browser; a path opens through the
 // terminal's own path flow (stat the candidate, then the mini-IDE or a plan).
 import { findFileLinkMatches, findUrlMatches, shedCjkPieces } from '@navide/plugin-ui'
+import { i18n } from '@navide/plugin-ui/foundation'
 
 export type LinkSegment =
   | { kind: 'text'; text: string }
@@ -67,8 +68,51 @@ export function linkSegments(text: string): LinkSegment[] {
   return out
 }
 
-/** Nodes for one segment: a URL as an <a>, a path as a span.rich-path. */
-export function segmentNode(doc: Document, seg: LinkSegment): Node {
+export interface PathChip {
+  /** The last part of the path, with a ':12' line suffix kept. */
+  name: string
+  kind: 'file' | 'folder'
+  /** Which icon the chip shows. */
+  type: 'folder' | 'code' | 'doc' | 'data' | 'media' | 'file'
+}
+
+const CHIP_TYPES: Record<string, PathChip['type']> = {}
+for (const [type, exts] of Object.entries({
+  code: 'ts tsx js jsx mjs cjs vue py rs go java kt swift c h cc cpp hpp cs rb php sh zsh bash ps1 sql css scss html',
+  doc: 'md mdx txt rst pdf doc docx',
+  data: 'json jsonl yaml yml toml ini csv tsv xml lock env',
+  media: 'png jpg jpeg gif webp svg ico mp4 mov webm mp3 wav m4a',
+} as const)) {
+  for (const ext of exts.split(' ')) CHIP_TYPES[ext] = type as PathChip['type']
+}
+
+/** Files that usually have no extension, compared without case. */
+const BARE_FILE_NAMES = new Set([
+  'makefile', 'dockerfile', 'containerfile', 'license', 'readme', 'changelog',
+  'procfile', 'gemfile', 'rakefile', 'vagrantfile', 'jenkinsfile',
+])
+
+/** How a detected path shows as a chip. A path that ends in a slash, or whose
+ *  name has no extension and is not a known bare file name, is taken for a
+ *  folder; a dotfile is a file. Nothing is read from disk. */
+export function pathChip(path: string): PathChip {
+  const folder = /[\\/]$/.test(path)
+  const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path
+  const bare = name.replace(/(?::\d+)+$/, '')
+  const dot = bare.lastIndexOf('.')
+  if (folder || (dot < 0 && !BARE_FILE_NAMES.has(bare.toLowerCase()))) return { name, kind: 'folder', type: 'folder' }
+  if (dot < 0) return { name, kind: 'file', type: 'file' }
+  return { name, kind: 'file', type: CHIP_TYPES[bare.slice(dot + 1).toLowerCase()] ?? 'file' }
+}
+
+/** The chip's tooltip: the whole path, then what a click does. */
+export function pathChipTitle(path: string): string {
+  return `${path}\n${i18n.global.t('pane.rich.open-path')}`
+}
+
+/** Nodes for one segment: a URL as an <a>, a path as a span.rich-path, shown
+ *  as a chip unless `chip` is false (a path inside a code block). */
+export function segmentNode(doc: Document, seg: LinkSegment, chip = true): Node {
   if (seg.kind === 'text') return doc.createTextNode(seg.text)
   if (seg.kind === 'url') {
     const a = doc.createElement('a')
@@ -80,7 +124,21 @@ export function segmentNode(doc: Document, seg: LinkSegment): Node {
   const span = doc.createElement('span')
   span.className = 'rich-path'
   span.dataset.path = seg.text
-  span.textContent = seg.text
+  if (!chip) {
+    span.textContent = seg.text
+    return span
+  }
+  const { name, type } = pathChip(seg.text)
+  span.classList.add('rich-path-chip')
+  span.dataset.type = type
+  span.title = pathChipTitle(seg.text)
+  const icon = doc.createElement('span')
+  icon.className = 'rich-path-icon'
+  icon.setAttribute('aria-hidden', 'true')
+  const label = doc.createElement('span')
+  label.className = 'rich-path-name'
+  label.textContent = name
+  span.append(icon, label)
   return span
 }
 
@@ -104,7 +162,9 @@ export function linkifyHtml(html: string): string {
     const segs = linkSegments(node.data)
     if (segs.length === 1 && segs[0].kind === 'text') continue
     const frag = document.createDocumentFragment()
-    for (const seg of segs) frag.appendChild(segmentNode(document, seg))
+    // A code block shows its text as written: its paths stay plain links.
+    const chip = !node.parentElement?.closest('pre')
+    for (const seg of segs) frag.appendChild(segmentNode(document, seg, chip))
     node.replaceWith(frag)
   }
   return tpl.innerHTML

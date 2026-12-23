@@ -11,7 +11,7 @@ See [`FORMAT.md`](./FORMAT.md) for the `.vsix`-style package format.
 > `https://server.navide.dev/registry` (a path prefix on the Navide server
 > host); packaged App builds point there by default. The website is at
 > `https://marketplace.navide.dev` (storefront) and
-> `https://developers.navide.dev` (developer console); see Host routing. See
+> `https://cloud.navide.dev` (developer console); see Host routing. See
 > [Deployment](#deployment-official-registry-at-servernavidedevregistry) for
 > the container, secrets and operational requirements. Known limit before
 > wider use: package blobs live on the local data volume
@@ -57,7 +57,7 @@ uv --project marketplace/registry run pytest marketplace/registry/tests
 | POST | `/api/publish` | Upload a `.vsix` package (multipart field `package`); requires a `Bearer` publisher token and (in strict mode) a valid `signature`. Validates manifest, verifies signature, stores blob + assets, appends a version artifact for `?target=` (default `universal`) with a trust tier. 409 on a duplicate (version, target), on mixing `universal` with platform targets in one version, or on a yanked version; `?channel=testplace` needs a token and a vetted namespace (401/403), runs the automatic checks only (422 when one blocks) and signs a 90-day `expiresAt`; 400 on a `?channel=` that is unknown or does not match the version's SemVer channel; 403 on cross-namespace/bad-signature, 401 on bad/missing token. |
 | GET | `/api/extensions` | Search (`q`) over name/description/categories, newest first, paginated (`offset`, `limit`). |
 | GET | `/api/extensions/{namespace}/{name}` | Extension detail + full version list, registry envelopes/signatures, and root-signed trust metadata. |
-| GET | `/api/extensions/{namespace}/{name}/{version}/download` | Stream one artifact's blob **and increment** its download counter plus the aggregate one. `?target=` picks the artifact exactly (no fallback to `universal`); it may be omitted only when the version has a single artifact, else `400` lists the available targets. |
+| GET | `/api/extensions/{namespace}/{name}/{version}/download` | Stream one artifact's blob **and increment** its download counter plus the aggregate one. `?target=` picks the artifact exactly (no fallback to `universal`); it may be omitted only when the version has a single artifact, else `400` lists the available targets. With `REGISTRY_MIRROR_BASE_URL` and `REGISTRY_MIRROR_MANIFEST` set, a non-yanked artifact the manifest lists with its digest answers `302` to `<base>/<package_key>` (`Cache-Control: no-store`, `X-Package-Digest`) and still counts the download. |
 | POST | `/api/extensions/{namespace}/{name}/{version}/yank` | Soft-yank a version — every target's artifact of it on one channel (excluded from latest resolution, still downloadable by exact version). `?channel=testplace` yanks the test build; otherwise the public artifacts, or the test build when the version has no public one. A version number belongs to one channel until promotion: publishing it on the other channel is refused (409). |
 | POST | `/api/extensions/{namespace}/{name}/rating` | Retired: returns 401. Rating needs a Navide Cloud sign-in on the website (see below). |
 | GET | `/api/testplace` | Testplace builds the calling Cloud account was invited to (account token). An uninvited account gets an empty list; 401 without a token. |
@@ -330,8 +330,8 @@ unchanged, and the `Host` header picks the role (`registry/host_routing.py`):
 | Host | Serves | Redirects (GET/HEAD only, 301) | `X-Robots-Tag` |
 |---|---|---|---|
 | Storefront, e.g. `https://marketplace.navide.dev` | `/`, `/extensions/{ns}/{name}` and its `/report`, `/removed`, package assets, rating and report forms, `/login`, `/auth/*`, `/logout`, `/static/*`, `/robots.txt` (allow); pages carry `<link rel="canonical">` | console pages → the console, same path | none |
-| Developer console, e.g. `https://developers.navide.dev` | `/publish`, `/publisher*`, `/developer/apply`, `/cli/authorize`, `/admin/*` (Testplace included), their forms, `/login`, `/auth/*`, `/logout`, `/static/*`, `/robots.txt` (disallow) | storefront pages → the storefront, same path; `/` → `/publisher` | `noindex, nofollow` |
-| Legacy, `REGISTRY_LEGACY_HOSTS` (e.g. `server.navide.dev`), under `REGISTRY_ROOT_PATH` | the API, downloads, package assets, `/auth/*`, `/api/health`, every POST, `/robots.txt` | console pages (`/login`, `/publish`, `/publisher*`, `/developer*`, `/cli/authorize`, `/admin/*`) → the same path on the console with its query (older Apps and CLIs open them); storefront pages → `REGISTRY_LEGACY_REDIRECT_TO` | `noindex, nofollow` |
+| Developer console, e.g. `https://cloud.navide.dev` | `/publish`, `/publisher*`, `/developer/apply`, `/cli/authorize`, `/admin/*` (Testplace included), `/account/reset`, `/account/delete`, their forms, `/login`, `/auth/*`, `/logout`, `/static/*`, `/robots.txt` (disallow) | storefront pages → the storefront, same path; `/` → `/publisher` | `noindex, nofollow` |
+| Legacy, `REGISTRY_LEGACY_HOSTS` (e.g. `server.navide.dev`), under `REGISTRY_ROOT_PATH` | the API, downloads, package assets, `/auth/*`, `/api/health`, every POST, `/robots.txt` | console pages (`/login`, `/publish`, `/publisher*`, `/developer*`, `/cli/authorize`, `/admin/*`, `/account/reset`, `/account/delete`) → the same path on the console with its query (older Apps and CLIs open them); storefront pages → `REGISTRY_LEGACY_REDIRECT_TO` | `noindex, nofollow` |
 | Any other host (health checks by IP, the container healthcheck) | everything, as with routing off | none | `noindex, nofollow` |
 
 Neither the storefront nor the console serves `/api/*` (404 there). Each of the
@@ -455,7 +455,7 @@ settings below are set; without them the registry behaves exactly as before
 (admin-created publishers only).
 
 - **Sign in** (`/publish`, `/login`, `/auth/callback`): the registry is the
-  `registry` client of navide-auth (developers.navide.dev/navide-auth). It signs the
+  `registry` client of navide-auth (cloud.navide.dev/navide-auth). It signs the
   request with its own client secret, checks the returned signature, `client`,
   nonce (bound to a 10-minute login-state cookie), freshness and
   `email_verified`, then sets its own HttpOnly, Secure, SameSite=Lax session
@@ -612,15 +612,17 @@ approved by default.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `REGISTRY_AUTH_URL` | _(unset)_ | navide-auth base, e.g. `https://developers.navide.dev/navide-auth`. |
+| `REGISTRY_AUTH_URL` | _(unset)_ | navide-auth base, e.g. `https://cloud.navide.dev/navide-auth`. |
 | `REGISTRY_AUTH_SECRET` / `_FILE` | _(unset)_ | This registry's navide-auth client secret (≥ 32 chars; equals navide-auth's `REGISTRY_CONNECT_SECRET`, never the Discourse secret). |
 | `REGISTRY_AUTH_UPSTREAM` | _(unset)_ | navide-auth's address as this container reaches it, e.g. `http://172.17.0.1:18790`. Set, the storefront and the console serve the sign-in page on their own host (needs host routing, and `REGISTRY_AUTH_URL` ending in `/navide-auth`). Unset, the browser goes to `REGISTRY_AUTH_URL`. |
+| `REGISTRY_ACCOUNT_UPSTREAM` | _(unset)_ | navide-server's address as this container reaches it, e.g. `http://172.17.0.1:8080`. Set, the registry serves the Navide Cloud password-reset page (`/account/reset`, script-free) and relays its forms server to server to navide-server's `/api/account/*`, as JSON with no `Origin` and with `X-Forwarded-For` set to the visitor's address; navide-server must list this container's address in `NAVIDE_TRUST_PROXY` so its per-address limits key on the visitor. Unset, that page is `404`. |
+| `REGISTRY_ACCOUNT_API_ORIGIN` | `https://server.navide.dev` | navide-server's public origin. The account-deletion page (`/account/delete`, always served, in English, 繁體中文 and 日本語 by `?lang=` or `Accept-Language`) calls its `/api/account/delete/*` straight from the browser, so navide-server must answer this console's origin by CORS (`NAVIDE_ACCOUNT_DELETE_URL`). The page allows only its own hashed script and connects only to this origin. A staging registry points it at the staging server. |
 | `REGISTRY_AUTH_RETURN_URL` | _(unset)_ | Exact callback, e.g. `https://server.navide.dev/registry/auth/callback`; must be in navide-auth's `REGISTRY_RETURN_URLS`. |
 | `REGISTRY_SESSION_SECRET` / `_FILE` | _(unset)_ | Signs the session and login-state cookies (≥ 32 chars, different from the auth secret). |
 | `REGISTRY_ADMIN_MEMBER_IDS` | _(empty)_ | Comma-separated Navide member ids allowed into the review queue and blocklist UI. |
 | `REGISTRY_COOKIE_SECURE` | `true` | `false` only for a plain-http local run (then http auth URLs are accepted). |
 | `REGISTRY_STORE_ORIGIN` | _(unset)_ | Storefront origin, e.g. `https://marketplace.navide.dev`; set with `REGISTRY_DEVELOPER_ORIGIN` to turn on [host routing](#deployment-official-registry-at-servernavidedevregistry). |
-| `REGISTRY_DEVELOPER_ORIGIN` | _(unset)_ | Developer console origin, e.g. `https://developers.navide.dev`. |
+| `REGISTRY_DEVELOPER_ORIGIN` | _(unset)_ | Developer console origin, e.g. `https://cloud.navide.dev`. |
 | `REGISTRY_LEGACY_HOSTS` | _(empty)_ | Comma-separated hosts that keep the API under `REGISTRY_ROOT_PATH`, e.g. `server.navide.dev`; the first one is the API address the website shows. |
 | `REGISTRY_LEGACY_REDIRECT_TO` | `https://navide.dev/` | Where website pages on a legacy host redirect. |
 | `REGISTRY_LEGACY_ROBOTS_DISALLOW` | `false` | `true` makes the legacy `/robots.txt` disallow crawling. |
@@ -629,5 +631,7 @@ approved by default.
 | `REGISTRY_REVIEW_NOTIFY_FROM` | _(unset)_ | Sender address; its domain must be a verified Amazon SES identity. |
 | `REGISTRY_SES_REGION` | _(unset)_ | SES region. Credentials come from the host's instance role through boto3 (IMDSv2, so the hop limit must be at least 2 for a container); no key is configured. A failed send is logged and never affects the submission. |
 | `REGISTRY_DECISION_NOTIFY` | `false` | `true` also emails the developer the outcome of each review (listing version, Testplace public code, Testplace promotion, developer application): approved or returned, the reason of a return, and the developer page link. The address is the contact email of the namespace owner's developer application; an admin-created namespace gets no email. Needs the three settings above. While the SES account is in the sandbox, only verified addresses receive it. |
+| `REGISTRY_MIRROR_BASE_URL` | _(unset)_ | https base the package blobs are mirrored under, e.g. `https://dl.example.com/extensions` (no trailing `/`). Needs `REGISTRY_MIRROR_MANIFEST`; with both set, a public download of a non-yanked artifact the manifest lists with the digest the registry holds answers `302` to `<base>/<package_key>`. Every other download streams from storage, and Testplace downloads never redirect. |
+| `REGISTRY_MIRROR_MANIFEST` | _(unset)_ | Path of the list of blobs verified on the mirror, e.g. `/data/mirror-verified.txt`: one `<package_key> <sha256>` line per blob, blank lines and `#` comments ignored. Read at startup and again when its mtime or size changes, so editing it needs no restart. A missing, unreadable or malformed file (one bad line voids it) lists nothing and logs a warning; a listed digest that differs from the registry's streams the download and logs a warning. Emptying or removing the file turns the redirect off. |
 
 [uv]: https://docs.astral.sh/uv/

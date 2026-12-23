@@ -1,13 +1,15 @@
 """navide.db persistence for the guard: audit log, taint marks, user rules.
 
-Component "guard", schema v4. Only guard_* tables and the ``guard.enabled``
-kv key are touched.
+Component "guard", schema v6. Only guard_* tables and the ``guard.*`` kv keys
+are touched: ``guard.enabled`` is Guard's master switch, ``guard.commands_enabled``
+the dangerous-command check under it.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import sqlite3
 import threading
@@ -22,7 +24,16 @@ log = logging.getLogger(__name__)
 _T = TypeVar("_T")
 
 COMPONENT = "guard"
+#: Guard's master switch: off, every protection under it stands down (the
+#: command check here, the plugins' network limits in the Host, and through
+#: the command check an unattended webhook run's checks).
 KV_ENABLED = "guard.enabled"
+#: The dangerous-command check, adjustable on its own while the master is on.
+KV_COMMANDS = "guard.commands_enabled"
+#: A one-time notice the upgrade left for the user ("" once seen).
+KV_UPGRADE_NOTICE = "guard.upgrade_notice"
+#: Set by main at spawn: the plugins whose "only declared hosts" switch is on.
+NETWORK_STRICT_PLUGINS_ENV = "NAVIDE_NETWORK_STRICT_PLUGINS"
 AUDIT_KEEP = 5000
 TAINT_EVENTS_KEEP = 50  # per pane
 TAINT_EVENTS_TOTAL = 5000  # across panes: a closed pane never clears its own rows
@@ -118,6 +129,25 @@ def _v5(cur: sqlite3.Cursor) -> None:
     )
 
 
+def _v6(cur: sqlite3.Cursor) -> None:
+    """Guard's switch became the master over the plugins' network limits too.
+    A user who had Guard off but kept a plugin limited to its declared hosts
+    would lose that limit; their master stays on with the command check off,
+    which is what they had, and a notice tells them once."""
+    row = cur.execute("SELECT value FROM kv WHERE key = ?", (KV_ENABLED,)).fetchone()
+    if row is None or json.loads(row[0]) is not False:
+        return
+    if not os.environ.get(NETWORK_STRICT_PLUGINS_ENV, "").strip():
+        return
+    now = int(time.time())
+    for key, value in ((KV_ENABLED, True), (KV_COMMANDS, False), (KV_UPGRADE_NOTICE, "kept-network")):
+        cur.execute(
+            "INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            (key, json.dumps(value), now),
+        )
+
+
 _BRANCH_RE = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
 
 #: Audit rows are written off the decision path: a hook decision must not
@@ -135,12 +165,14 @@ class GuardStore:
         db.migrate(COMPONENT, 3, _v3)
         db.migrate(COMPONENT, 4, _v4)
         db.migrate(COMPONENT, 5, _v5)
+        db.migrate(COMPONENT, 6, _v6)
         self._inserts = 0
         self._terminal_cache: Any = None
         self._grading_cache: tuple[dict[str, str], frozenset[str]] | None = None
         # What every decision reads, kept in memory so a warm decision takes
         # no database lock; this store is their only writer.
         self._enabled_cache: bool | None = None
+        self._commands_cache: bool | None = None
         self._rules_cache: list[dict[str, Any]] | None = None
         self._taint_cache: dict[str, dict[str, Any]] | None = None
         # Caches load on evaluate()'s worker thread while setters run on the
@@ -171,18 +203,44 @@ class GuardStore:
 
     # ── enabled ──────────────────────────────────────────────────────
 
-    def enabled(self) -> bool:
+    def master_enabled(self) -> bool:
+        """Guard's master switch."""
         return self._cached("_enabled_cache", lambda: bool(self._db.kv_get(KV_ENABLED, True)))
 
+    def commands_enabled(self) -> bool:
+        """The dangerous-command check's own switch, whatever the master says."""
+        return self._cached("_commands_cache", lambda: bool(self._db.kv_get(KV_COMMANDS, True)))
+
+    def enabled(self) -> bool:
+        """Whether commands are checked: the master and the command check both on."""
+        return self.master_enabled() and self.commands_enabled()
+
     def enabled_cached(self) -> bool | None:
-        """The switch as already held in memory, or None when it was never
-        read; never touches the database (safe on the event loop)."""
+        """Whether commands are checked, as already held in memory, or None
+        when that is not known yet; never touches the database (safe on the
+        event loop)."""
         with self._cache_lock:
-            return self._enabled_cache
+            master, commands = self._enabled_cache, self._commands_cache
+        if master is False or commands is False:
+            return False
+        if master is None or commands is None:
+            return None
+        return True
 
     def set_enabled(self, enabled: bool) -> None:
+        """The master switch."""
         self._db.kv_set(KV_ENABLED, bool(enabled), now=int(time.time()))
         self._invalidate(_enabled_cache=bool(enabled))
+
+    def set_commands_enabled(self, enabled: bool) -> None:
+        self._db.kv_set(KV_COMMANDS, bool(enabled), now=int(time.time()))
+        self._invalidate(_commands_cache=bool(enabled))
+
+    def upgrade_notice(self) -> str:
+        return str(self._db.kv_get(KV_UPGRADE_NOTICE, "") or "")
+
+    def clear_upgrade_notice(self) -> None:
+        self._db.kv_set(KV_UPGRADE_NOTICE, "", now=int(time.time()))
 
     # ── audit ────────────────────────────────────────────────────────
 

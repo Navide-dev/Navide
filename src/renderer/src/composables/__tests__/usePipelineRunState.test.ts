@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref, type EffectScope } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { createMockBackend } from './mockBackend'
@@ -24,6 +24,31 @@ describe('usePipelineRunState', () => {
     expect(state.isRunning('p1')).toBe(true)
     expect(state.isRunning('p2')).toBe(false)
     expect(state.run.value.nodes.a.status).toBe('running')
+  })
+
+  it('notices later that the window driving a run is gone', async () => {
+    vi.useFakeTimers()
+    try {
+      const { state, mock } = setup({ state: 'running', pipeline_id: 'p1', node_states: {} })
+      await flushPromises()
+      expect(state.run.value.interrupted).toBe(false)
+      mock.setResponse('project.peek', { project: { state: 'running', pipeline_id: 'p1', node_states: {} }, interrupted: true })
+      await vi.advanceTimersByTimeAsync(35_000)
+      expect(state.run.value.interrupted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads the run again once the backend is back', async () => {
+    const { state, mock } = setup({ state: 'running', pipeline_id: 'p1', node_states: {} })
+    await flushPromises()
+    mock.backend.status.value = 'disconnected'
+    await nextTick()
+    mock.setResponse('project.peek', { project: { state: 'completed', pipeline_id: 'p1', node_states: {} } })
+    mock.backend.status.value = 'connected'
+    await flushPromises()
+    expect(state.run.value.state).toBe('completed')
   })
 
   it('follows node-state broadcasts for its own workspace only', async () => {

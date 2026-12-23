@@ -9,6 +9,7 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
+import { useLocalizedConfirm } from '../composables/useLocalizedConfirm'
 import SettingsOverflowActions from './settings/SettingsOverflowActions.vue'
 import {
   COMMAND_IDS,
@@ -52,6 +53,8 @@ const props = defineProps<{
 }>()
 
 const { t, te } = useI18n()
+// window.confirm froze the whole window, a chat's key presses included (T26).
+const confirm = useLocalizedConfirm()
 
 /**
  * Translated command title, falling back to the label derived from the id.
@@ -346,12 +349,12 @@ async function onImport(): Promise<void> {
     // Importing replaces rather than merges, and there is no undo, so confirm
     // before discarding work. An empty-but-valid file is the sharpest edge: it
     // parses cleanly and would silently wipe every customisation.
-    if (customizedCount.value > 0 && !window.confirm(
+    if (customizedCount.value > 0 && !(await confirm(
       t('settings.keybindings.import-confirm', {
         incoming: review.rules.length,
         current: customizedCount.value,
       }),
-    )) return
+    ))) return
     await commit(review.rules)
     ioMessage.value = t('settings.keybindings.import-done', {
       count: review.rules.length,

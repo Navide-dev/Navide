@@ -18,7 +18,7 @@ Navide は **Local-first** ですが、常に完全オフラインという意�
 - Claude Code と Codex の API キーアカウント：キー本体と、各アカウントのローカル記録（アカウント名、キーの末尾 4 文字、月間予算メモ、自動切り替えの選択）。キーの保存先は [認証情報](#認証情報) を参照
 - アプリのデータフォルダー内の `workbench.json` にあるアクションボタンと、あなたが承認した Repository の `.navide/workbench.json` のバージョン。どちらも Repository には書き込まれません
 
-Navide は Project Telemetry Service を運営せず、Navide Account を必要としません。
+Navide は既定では利用状況を何も収集せず、Navide Account も必要としません。匿名の利用統計とクラッシュレポートは、あなたがオンにした場合にのみ送信されます。[匿名の利用統計とクラッシュレポート](#匿名の利用統計とクラッシュレポート)を参照してください。
 
 ## 非公開の Project Intelligence
 
@@ -27,6 +27,35 @@ Navide は Project Telemetry Service を運営せず、Navide Account を必要�
 `.agent-team/` を `.gitignore` から削除したり、意図的に作成した Project Documentation の代わりとして公開したりしないでください。Artifact を共有する必要がある場合は、必要な Specification、Decision、Report、Patch、Evidence だけを Review して Export してください。
 
 将来の Portability Feature では、Redaction と Selection Control を伴う明示的な Local Export/Import を使用すべきです。Navide は Private Project Intelligence を暗黙に Cloud または Repository State へ変えてはなりません。
+
+## アプリの接続先とオフにする方法
+
+| 接続 | 接続先 | タイミング | オフにする方法 |
+|---|---|---|---|
+| アップデートの確認 | dl.navide.dev（接続できない場合は GitHub） | 既定でオン | 「更新を自動で確認」。設定 › システム › アップデート または 設定 › システム › プライバシーとネットワーク |
+| Navide マーケットプレイスの信頼状態の更新 | server.navide.dev/registry、または承認した self-hosted Registry | Navide マーケットプレイスの Navide プラグインがインストールされている間、起動時と 15 分ごと。既定でオン | 設定 › システム › プライバシーとネットワーク の「Navide マーケットプレイスの信頼状態の更新」。オフでも、Navide プラグインのインストールや更新時には信頼状態をその場で一度確認します |
+| Navide Cloud 接続 | サインイン先の Navide Cloud サーバー | サインインした後のみ。アプリのバージョン、デバイス名、デバイス ID を送信 | サインアウトすると停止します |
+| 自分で開始する操作 | Navide マーケットプレイスの検索、共有リンク、Skills のインストール | 押したときのみ | 不要 |
+| 匿名の利用統計とクラッシュレポート | server.navide.dev/telemetry/v1 | 既定でオフ。同意した後のみ | 設定 › システム › プライバシーとネットワーク の「匿名の利用統計」と「クラッシュレポート」 |
+
+## 匿名の利用統計とクラッシュレポート
+
+Navide は既定では何も収集しません。初回起動時に確認は表示されず、設定 › システム › プライバシーとネットワーク の「Navide と共有（初期設定はオフ）」にある 2 つのスイッチは、あなたがオンにするまでオフのままです。
+
+- **匿名の利用統計**（週 1 回）：機能の利用回数、CLI の種類ごとの呼び出し回数、使用した pane の数、4 つのグループに分けたエラー回数。数値はすべて範囲で表します。加えて、アプリのバージョン、アップデートチャンネル、OS、アーキテクチャ。
+- **クラッシュレポート**（クラッシュ後の次回起動時）：クラッシュの種類、理由、終了コード、固定のエラーコード、アプリのバージョン、OS、アーキテクチャ、回数。
+
+送信しないもの：あらゆる内容、プロンプトや応答、ファイルの内容、パス、リポジトリ／ワークスペース／pane の名前、Navide プラグイン名、アカウント、メールアドレス、ホスト名、デバイス識別子、キーやトークン、エラーメッセージの本文、スタック、minidump。
+
+各レポートには、アカウントやデバイスとは無関係なランダムのインストール ID が含まれ、送信済みのデータの削除に使われます。削除後は新しい ID に置き換わります。
+
+どちらかのスイッチをオンにする前に、送信される内容そのもの（実際に送信されるものとバイト単位で同一）が表示され、「同意してオンにする」を押したときだけオンになります。「内容をプレビュー」でいつでも確認できます。「送信済みのデータを削除」を押すと、アプリ内からサーバーの現行データにある送信済みのデータをすぐに削除できます。スイッチをオフにするときも、一緒に削除するかどうかを確認します。
+
+データは HTTPS でのみ `https://server.navide.dev/telemetry/v1` に送られ、CDN を経由せず、日本の東京に保存されます。サーバーのロードバランサーはアクセスログを保持しません。サーバーは利用統計を 12 か月、クラッシュレポートを 90 日間保持した後に削除します。
+<!-- TODO(q27): IP retention pending infra/log review -->
+自動バックアップは 7 日間保持され、デプロイ前に作成したデータベースのスナップショットは 30 日後に自動で削除されます。データを削除すると、すべてのコピーが 30 日以内に削除されます。
+
+Navide のモバイルアプリは統計を一切送信しません。
 
 ## 外部と通信する可能性がある機能
 
@@ -38,9 +67,10 @@ Navide は Project Telemetry Service を運営せず、Navide Account を必要�
 | Context7 Injection | Context7 と MCP Distribution/Runtime Dependency | 検出された Library Name と Documentation Query |
 | Web Search | Search Provider | Search Query Text |
 | Git Operation と Issue Detection | 設定された Git Host。Local `git`、`gh`、`glab` CLI 経由 | Repository/Issue Data と、CLI または Host Account Flow が扱う Credential |
-| Update Check | dl.navide.dev（接続できない場合は GitHub Releases） | Application Version と通常の Network Metadata |
+| Update Check | dl.navide.dev（接続できない場合は GitHub Releases） | Application Version と通常の Network Metadata。既定でオン。[アプリの接続先](#アプリの接続先とオフにする方法)を参照 |
 | Navide Cloud へのサインイン | サインイン先の Navide Cloud サーバー | このマシンのホスト名（デバイス名として使用） |
-| Plugin Registry Trust Refresh | 選択した Official Registry、または明示的に承認した self-hosted Registry | インストール済み marketplace plugin の namespace/name。Refresh では Plugin Source や Archive を送信しない |
+| Plugin Registry Trust Refresh | 選択した Official Registry、または明示的に承認した self-hosted Registry | インストール済み marketplace plugin の namespace/name。Refresh では Plugin Source や Archive を送信しない。既定でオン。設定 › システム › プライバシーとネットワーク でオフにできる |
+| 匿名の利用統計とクラッシュレポート | server.navide.dev/telemetry/v1 | 既定でオフ。[匿名の利用統計とクラッシュレポート](#匿名の利用統計とクラッシュレポート)を参照 |
 | Skills package retrieval | GitHub API and codeload | Requested repository/ref and normal network metadata; downloads a public archive without uploading local skill contents |
 | CLI risk DNS lookups | Operating system resolver and its configured upstream service | Declared expected hostnames and configured allowed hostnames |
 | MCP Server | 設定された MCP Server と、それが利用する Service | Server の Tool と Configuration に全面的に依存 |
@@ -100,9 +130,11 @@ self-hosted URL を使う場合はユーザーが明示的に承認した URL �
 
 Navide は、再起動後の Check に使うため、最新の署名済み Trust Snapshot を Plugin
 Installation とともにローカルに保持します。Registry 自身の Request Log の保持は、
-その Registry の管理に委ねられます。現在、Refresh 専用の無効化設定はありません。
-インストール済みの marketplace plugin をすべて削除すると、この Data Flow は停止
-します。その他の外部 Service の Data Flow は、それぞれの設定に従います。
+その Registry の管理に委ねられます。設定 › システム › プライバシーとネットワーク
+で「Navide マーケットプレイスの信頼状態の更新」をオフにするか、インストール済みの
+marketplace plugin をすべて削除すると、この Data Flow は停止します。Navide プラグインの
+インストールや更新時には、信頼状態をその場で一度確認します。その他の外部
+Service の Data Flow は、それぞれの設定に従います。
 
 Navide Plugin の Uninstall は、Cleanup が成功した後にその Plugin の Local Storage
 を削除します。後で再インストールしても復元されません。同梱の Git Plugin の

@@ -37,7 +37,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .. import osplat
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import (
+    API_KEY_HELPER,
     AccountSwitchSpec,
+    ApiKeyDelivery,
     Dep,
     McpServerConfig,
     McpValue,
@@ -70,6 +72,7 @@ from ..log_readers.base import (
     resume_offset,
     set_activity_high_water,
     text_entry,
+    thinking_entry,
     tool_call_entry,
     tool_result_entry,
     user_prompt_text,
@@ -88,17 +91,133 @@ def _assistant_text(msg: dict) -> str:
     return join_text_blocks(msg.get("content"), "text")
 
 
+#: What marks an assistant message as holding an MSG block (agentMessaging's
+#: bare-line protocol); such a message is kept for its turn's ``turn_msgs``.
+MSG_START_MARK = "---MSG-START---"
+#: How far back from a transcript's end ``earlier_turn_msgs`` reads at most.
+EARLIER_TURN_MSGS_MAX_BYTES = 4 * 1024 * 1024
+
+
+def earlier_turn_msgs(path: Path, final_text: str) -> str:
+    """The assistant messages of a transcript's last turn, before its final one, that
+    hold MSG blocks (raw, oldest first, blank-line separated); "" when none.
+
+    For a Stop hook, which carries only the turn's final message: an MSG block
+    written earlier in the same turn (the agent said more afterwards) would
+    otherwise never reach its chat. Walks back from the end to the previous
+    turn's end (an end_turn or API-error record) or to the prompt or interrupt the
+    turn started from (parse_activity's own boundary); the final message is left out
+    by its text, whether or not it has been written yet. Reads at most
+    EARLIER_TURN_MSGS_MAX_BYTES; "" on any read error."""
+    try:
+        with path.open("rb") as fh:
+            size = fh.seek(0, os.SEEK_END)
+            start = max(0, size - EARLIER_TURN_MSGS_MAX_BYTES)
+            fh.seek(start)
+            data = fh.read()
+    except OSError:
+        return ""
+    lines = data.split(b"\n")
+    if start > 0:
+        lines = lines[1:]  # cut mid-line
+    final = final_text.strip()
+    found: list[str] = []
+    skipped_final = False
+    past_delivery = False
+    for raw in reversed(lines):
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            rec = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if not isinstance(rec, dict):
+            continue
+        if _is_hook_delivery(rec):
+            # A message a Stop hook handed over keeps the turn going, as parse_activity.
+            past_delivery = True
+            continue
+        if _opens_new_turn(rec):
+            break  # the prompt (or interrupt) this turn started from, as parse_activity
+        if _is_turn_end_record(rec):
+            # Claude Code's own record of a turn's end, written after its Stop hooks
+            # ran: never this turn's yet, which a Stop hook is reading back.
+            break
+        if rec.get("type") != "assistant":
+            continue
+        msg = rec.get("message") or {}
+        text = _assistant_text(msg)
+        ended = str(msg.get("stop_reason") or "") == "end_turn" or rec.get("isApiErrorMessage") is True
+        if not skipped_final and final and text.strip() == final:
+            skipped_final = True
+            continue
+        if ended and (text.strip() or past_delivery):
+            # A textless end_turn is the first half of a turn end written in two
+            # lines (thinking, then the words): the same turn, not a boundary —
+            # unless a handed-over message came after it instead of the words.
+            break
+        if MSG_START_MARK in text:
+            found.append(text)
+    return "\n\n".join(reversed(found))
+
+
+#: System records Claude Code writes once a turn has ended and its Stop hooks ran.
+_TURN_END_SUBTYPES = frozenset({"stop_hook_summary", "turn_duration"})
+
+#: How a message handed over by a Stop hook (Navide's blocked Stop or rewake) is
+#: written: a user record, not a typed prompt (2026-12-09 transcripts).
+_HOOK_DELIVERY_PREFIX = "<task-notification>"
+
+
+def _is_turn_end_record(rec: dict) -> bool:
+    return rec.get("type") == "system" and rec.get("subtype") in _TURN_END_SUBTYPES
+
+
+def _is_hook_delivery(rec: dict) -> bool:
+    """A message a Stop hook handed over: parse_activity carries the MSG messages it
+    held across it rather than dropping them before their turn end posts them."""
+    if rec.get("type") != "user" or rec.get("isCompactSummary") or rec.get("isMeta"):
+        return False
+    msg = rec.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    return isinstance(content, str) and content.lstrip().startswith(_HOOK_DELIVERY_PREFIX)
+
+
+def _opens_new_turn(rec: dict) -> bool:
+    """A user record that starts a new turn — a prompt, or a message a Stop hook
+    handed over — or an interrupt that ended one: where parse_activity drops the
+    MSG messages it held for ``turn_msgs`` (but see _is_hook_delivery)."""
+    if _is_hook_delivery(rec):
+        return True
+    if rec.get("type") != "user" or rec.get("isCompactSummary") or rec.get("isMeta"):
+        return False
+    msg = rec.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if isinstance(content, str) and user_prompt_text(content):
+        return True
+    if _has_pasted_images(content) and user_prompt_text(join_text_blocks(content, "text")):
+        return True
+    return _is_interrupt_record(content)
+
+
 def _assistant_entries(msg: dict) -> list[dict]:
-    """A mid-turn assistant record's steps for the Formatted view: its words
-    and the tools it calls. The final reply (end_turn) is the turn's text,
-    not a step."""
-    if str(msg.get("stop_reason") or "") == "end_turn":
-        return []
+    """A mid-turn assistant record's steps for the Formatted view: what it
+    was thinking (as the log keeps it), its words and the tools it calls.
+    The final reply (end_turn) is the turn's text, not a step; thinking
+    before it still is."""
+    final = str(msg.get("stop_reason") or "") == "end_turn"
     entries: list[dict] = []
     for block in msg.get("content") or []:
         if not isinstance(block, dict):
             continue
-        if block.get("type") == "text" and str(block.get("text") or "").strip():
+        if block.get("type") == "thinking" and str(block.get("thinking") or "").strip():
+            entries.append(thinking_entry(str(block["thinking"])))
+        elif block.get("type") == "redacted_thinking":
+            entries.append(thinking_entry("", redacted=True))
+        elif final:
+            continue
+        elif block.get("type") == "text" and str(block.get("text") or "").strip():
             entries.append(text_entry(str(block["text"])))
         elif block.get("type") == "tool_use":
             entries.append(tool_call_entry(
@@ -118,6 +237,16 @@ def _tool_result_text(content: object) -> str:
             elif isinstance(block, dict) and block.get("type") == "image":
                 parts.append("[Image]")
         return "\n".join(p for p in parts if p)
+    return ""
+
+
+def _tool_result_image(content: object) -> str:
+    """The last image a tool returned (a screenshot), cached as a file."""
+    if not isinstance(content, list):
+        return ""
+    for block in reversed(content):
+        if isinstance(block, dict) and block.get("type") == "image":
+            return _image_path(block.get("source"))
     return ""
 
 
@@ -144,6 +273,7 @@ def _user_entries(content: object, prompt: str) -> list[dict]:
                     str(block.get("tool_use_id") or ""),
                     _tool_result_text(block.get("content")),
                     is_error=bool(block.get("is_error")),
+                    image=_tool_result_image(block.get("content")),
                 ))
             elif block.get("type") == "image" and prompt:
                 images += 1
@@ -368,6 +498,12 @@ class ClaudeLogReader(LogReader):
         # remember_resume_point). Memory only; a miss reads from the head,
         # exactly as before.
         self._activity_resume: dict[str, dict[int, tuple[int, int]]] = {}
+        # path -> the current turn's earlier assistant messages holding MSG blocks,
+        # handed to its turn_complete as ``turn_msgs``. Memory only.
+        self._turn_msgs: dict[str, list[str]] = {}
+        # Paths whose held messages already rode on a wordless turn end (kept for
+        # its words half): a handed-over message after it must not carry them on.
+        self._turn_msgs_rode: set[str] = set()
 
     def _default_root(self) -> Path | None:
         return claude_projects_root()
@@ -770,6 +906,9 @@ class ClaudeLogReader(LogReader):
                 fh.seek(0)
         # Byte offset just past line `last_line`, when that line ended in "\n".
         resume_at: int | None = offset if first_line > 1 else None
+        # A span read is a one-shot look back; it must not feed the live turn's MSGs.
+        turn_msgs = self._turn_msgs.setdefault(resume_key, []) if span is None else []
+        rode = self._turn_msgs_rode if span is None else set()
 
         try:
             with fh:
@@ -811,6 +950,16 @@ class ClaudeLogReader(LogReader):
 
                     rtype = rec.get("type")
                     ts = str(rec.get("timestamp") or "")
+                    delivery = _is_hook_delivery(rec)
+                    if _is_turn_end_record(rec) or (_opens_new_turn(rec) and not delivery) \
+                            or (delivery and resume_key in rode):
+                        # The turn the held MSG messages belonged to is over: its end
+                        # event has carried them. A message a Stop hook hands over
+                        # starts the next turn with no typed prompt (2026-12-09), but
+                        # one written before the turn's end record carries them on to
+                        # that end: dropped there, they never reached the chat.
+                        turn_msgs.clear()
+                        rode.discard(resume_key)
                     if rtype == "assistant":
                         msg = rec.get("message") or {}
                         stop_reason = str(msg.get("stop_reason") or "")
@@ -848,15 +997,34 @@ class ClaudeLogReader(LogReader):
                                 dedup_key=f"bg:{line_no}", timestamp=ts,
                                 detail=BACKGROUND_END_DETAIL, text="\n".join(stopped),
                             ))
-                        # end_turn = clean finish, not a tool_use pause.
-                        if stop_reason == "end_turn":
+                        # end_turn = clean finish, not a tool_use pause. A turn
+                        # an API error ended (a usage limit, an auth failure)
+                        # leaves one synthetic assistant row, stop_reason
+                        # "stop_sequence" and isApiErrorMessage set, and fires
+                        # StopFailure instead of Stop: it ended all the same.
+                        api_error = rec.get("isApiErrorMessage") is True
+                        if stop_reason == "end_turn" or api_error:
                             out.append(ActivityEvent(
                                 vendor="claude",
                                 event_type="turn_complete",
                                 cwd=cwd, session_id=session_id, file_path=str(path),
                                 dedup_key=f"turn:{line_no}", timestamp=ts,
-                                detail=stop_reason, text=_assistant_text(msg),
+                                detail="api_error" if api_error else stop_reason,
+                                text=(final := _assistant_text(msg)),
+                                turn_msgs="\n\n".join(turn_msgs),
                             ))
+                            # A textless end_turn may be the first half of a turn end written
+                            # in two lines (thinking, then the words): the held messages ride
+                            # on it and stay for the half with the words. A turn that ended
+                            # textless has them from this event (the channel's grace).
+                            if final.strip() or api_error:
+                                turn_msgs.clear()
+                                rode.discard(resume_key)
+                            elif turn_msgs:
+                                rode.add(resume_key)
+                        elif MSG_START_MARK in (said := _assistant_text(msg)):
+                            turn_msgs.append(said)
+                            rode.discard(resume_key)
                     elif rtype in ("tool_use", "user"):
                         # Real human prompts (same test as first_user_prompts:
                         # plain-string content, non-empty, not a "<...>" wrapper)
@@ -1668,12 +1836,48 @@ def _session_exists(workspace_path: str, session_id: str) -> bool:
     """
     if not session_id or "/" in session_id or session_id.startswith("."):
         return False  # ids are filename stems; never let one walk the tree
-    if _session_path(workspace_path, session_id).is_file():
-        return True  # this workspace's own project — the common case
+    own = _session_path(workspace_path, session_id)
+    if own.is_file():
+        return _has_conversation(own)  # this workspace's own project — the common case
     root = claude_projects_root()
-    if root is None:
+    if root is None or not session_exists_in(root, session_id):
         return False
-    return session_exists_in(root, session_id)
+    name = f"{session_id}.jsonl"
+    try:
+        return any(_has_conversation(d / name) for d in root.iterdir() if (d / name).is_file())
+    except OSError as err:
+        log.debug("read %s under %s failed: %s", name, root, err)
+        return False
+
+
+# Records Claude Code resumes a conversation from; the others in a transcript
+# (cost-state, last-prompt, summary, ...) are its own bookkeeping.
+_CONVERSATION_TYPES = frozenset({"user", "assistant"})
+
+
+def _has_conversation(path: Path) -> bool:
+    """False only when every line is a typed record and none is a message: a
+    CLI that quits after its transcript was taken away writes its bookkeeping
+    back, and `claude --resume` answers "No conversation found" for that file.
+    Anything this cannot read counts as a conversation, as before."""
+    seen = False
+    try:
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    return True
+                kind = rec.get("type") if isinstance(rec, dict) else None
+                if not isinstance(kind, str) or kind in _CONVERSATION_TYPES:
+                    return True
+                seen = True
+    except OSError:
+        return True
+    return not seen
 
 
 def session_exists_in(projects_root: Path, session_id: str) -> bool:
@@ -1797,6 +2001,7 @@ SPEC = VendorSpec(
     supports_model=True,
     supports_effort=True,
     known_efforts=('low', 'medium', 'high', 'xhigh', 'max'),
+    live_model_switch=True,
     skills_supported=True,
     # --add-dir adds another project directory, and Claude Code discovers a
     # project's skills below .claude/skills — so the view has to carry that
@@ -1863,6 +2068,9 @@ SPEC = VendorSpec(
     live_file=(".claude", ".credentials.json"),
     slot_file=".credentials.json",
     profile_home_secret_file=(".credentials.json",),
+    # The key stays in the OS secret store; the account's config dir names a
+    # helper that prints it (api_key_accounts.write_account_dir_settings).
+    api_key=ApiKeyDelivery(method=API_KEY_HELPER),
     # One login per account, in the account's own config dir (plan fb667e,
     # scheme A): a switch moves no credential. It re-points the pane at the
     # target account's dir (claude_switch_dirs) and restarts it with

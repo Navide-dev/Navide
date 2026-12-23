@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { validateAgentConfirmOperation, type AgentConfirmCaller } from './agentConfirm'
 import { validateAgentNotifyOperation } from './agentNotify'
 import type { AgentToolPackage } from './pluginAgentToolsHost'
 import { createReadStream, mkdirSync, readFileSync, realpathSync } from 'node:fs'
@@ -26,6 +27,7 @@ import {
   isFirstPartyBackendPlugin,
 } from './pluginFirstPartyBackends'
 import { validateAgentsOperation } from './agentsCapability'
+import { GROUP_CHAT_BRIDGE_OPERATIONS, validateGroupChatOperation } from './groupChatCapability'
 import { validateSecretsOperation, type SecretsOperation } from './pluginSecrets'
 import {
   createHostSandboxProbe,
@@ -170,6 +172,8 @@ export function thirdPartyBackendLaunchSpec(
       ...(system.includes('agentMessages') ? ['agent-message-bodies' as const] : []),
       ...(system.includes('secrets') ? ['secrets' as const] : []),
       ...(system.includes('agentNotify') ? ['agent-notify' as const] : []),
+      ...(system.includes('agentConfirm') ? ['agent-confirm' as const] : []),
+      ...(system.includes('groupChat') ? ['group-chat' as const] : []),
       // G8: the package's own Host browser views, as navide.browser has them.
       ...(system.includes('web') ? ['web' as const] : []),
       // 0.2.53: only a package that declares `permissions.network.backend`.
@@ -1146,21 +1150,26 @@ export interface ThirdPartyBackendControllerOptions {
   /** Ask the user to run a backend that changed since its consent. Absent =
    *  never prompt (deny). A package without any consent is not asked: its
    *  install disclosed the backend. */
-  promptConsent?: (prompt: NativeBackendConsentPrompt) => Promise<boolean>
-  /** Ask the user to allow file changes in one workspace. Absent = deny. */
-  promptWorkspaceWrite?: (prompt: NativeBackendWritePrompt) => Promise<boolean>
+  promptConsent?: (prompt: NativeBackendConsentPrompt) => Promise<boolean | null>
+  /** Ask the user to allow file changes in one workspace. Absent = deny;
+   *  null = no answer, which is not remembered as a "no". */
+  promptWorkspaceWrite?: (prompt: NativeBackendWritePrompt) => Promise<boolean | null>
   /** G8: the separate question about the `web` Bridge port. */
-  promptWebPort?: (prompt: NativeBackendWebPortPrompt) => Promise<boolean>
+  promptWebPort?: (prompt: NativeBackendWebPortPrompt) => Promise<boolean | null>
   /** Host filesystem service port (the same service Plans uses). */
   filesystemPort?: () => PlansFilesystemPort | undefined
   /** Host shell broker port (the same broker a view's shell.run uses). */
   shellPort?: () => PackageShellPort | undefined
   /** Host agent data port (the same backend query a view's agents.* uses). */
   agentsPort?: () => PackageAgentsPort | undefined
+  /** 0.2.59: the package's own group chats (the backend a view's groupChat.* uses). */
+  groupChatPort?: () => PackageGroupChatPort | undefined
   /** The package's own secrets (`secrets` port); see PackageSecretsPort. */
   secretsPort?: () => PackageSecretsPort | undefined
   /** Plan P4: the `agent-notify` port. */
   agentNotifyPort?: () => PackageAgentNotifyPort | undefined
+  /** 0.2.59: confirmations from the user (`agentConfirm`). */
+  agentConfirmPort?: () => PackageAgentConfirmPort | undefined
   /** G8: the Host's plugin web views (the same port navide.browser uses). */
   webPort?: () => PlansWebPort | undefined
   /** 0.2.53: the `network` port (HTTP(S) fetch and outbound WebSocket). */
@@ -1183,8 +1192,9 @@ export interface ThirdPartyBackendControllerOptions {
   stdoutPendingBytes?: (pluginId: string, instanceId: string) => number
   /** A consent was granted from the first-use dialog (the agent-tool catalog follows it). */
   onConsentGranted?: (pluginId: string) => void
-  /** DB3: ask before an agent's first write-risk tool call in a workspace. Absent = deny. */
-  promptAgentToolWrite?: (prompt: AgentToolWritePrompt) => Promise<boolean>
+  /** DB3: ask before an agent's first write-risk tool call in a workspace.
+   *  Absent = deny; null = no answer, which is not remembered as a "no". */
+  promptAgentToolWrite?: (prompt: AgentToolWritePrompt) => Promise<boolean | null>
   /** The agent-tool call an agent initiator id belongs to, while it runs; the
    * bridge lets an agent write only inside a call made through a write tool. */
   agentToolCall?: (initiatorId: string) => { pluginId: string; risk: 'read' | 'write'; workspaceRoot: string } | undefined
@@ -1255,6 +1265,12 @@ export interface PackageAgentsPort {
   query(operation: string, args: Record<string, JsonValue>, context: PlansBridgeContext): Promise<JsonValue>
 }
 
+/** A third-party backend's own group chats: `run` is given a backend operation
+ * name (group_chat_host_api.py) and arguments already validated. */
+export interface PackageGroupChatPort {
+  run(operation: string, args: Record<string, unknown>, context: PlansBridgeContext): Promise<JsonValue>
+}
+
 /** A third-party backend's own secrets (pluginSecrets.ts): `run` is given an
  * operation and arguments already validated; the plugin id is the binding's. */
 export interface PackageSecretsPort {
@@ -1264,6 +1280,16 @@ export interface PackageSecretsPort {
 /** Plan P4: a package backend's notification to one agent pane (frontendPluginManager). */
 export interface PackageAgentNotifyPort {
   run(operation: string, args: Record<string, unknown>, context: PlansBridgeContext): Promise<JsonValue>
+}
+
+/** 0.2.59: opens and reads the user's confirmations for one package. */
+export interface PackageAgentConfirmPort {
+  run(
+    operation: string,
+    args: Record<string, unknown>,
+    context: PlansBridgeContext,
+    caller: AgentConfirmCaller,
+  ): Promise<JsonValue>
 }
 
 /** 0.2.53 backend network: performs one network operation for the package,
@@ -1366,7 +1392,7 @@ export class ThirdPartyBackendController {
   /** Per-session "not now" answers: no prompt again for the same identity. */
   private readonly declinedConsent = new Set<string>()
   private readonly declinedWrite = new Set<string>()
-  private readonly pendingPrompts = new Map<string, Promise<boolean>>()
+  private readonly pendingPrompts = new Map<string, Promise<boolean | null>>()
   private readonly failures = new Map<string, number[]>()
   private readonly tripped = new Set<string>()
   private readonly lastViolation = new Map<string, ResourceViolation>()
@@ -1545,8 +1571,9 @@ export class ThirdPartyBackendController {
       this.pendingPrompts.set(identity, pending)
       void pending.finally(() => this.pendingPrompts.delete(identity))
     }
-    if (!(await pending)) {
-      this.declinedWrite.add(identity)
+    const answer = await pending
+    if (answer !== true) {
+      if (answer === false) this.declinedWrite.add(identity)
       return false
     }
     // The consent may have changed while the dialog was open.
@@ -1601,7 +1628,7 @@ export class ThirdPartyBackendController {
 
     const workspaceRoot = (
       spec.thirdParty.system.includes('fs') || spec.thirdParty.shell === 'allowlist' ||
-      spec.thirdParty.system.includes('agents')
+      spec.thirdParty.system.includes('agents') || spec.thirdParty.system.includes('groupChat')
     ) && workspacePath
       ? canonicalExistingDirectory(workspacePath) ?? undefined
       : undefined
@@ -1710,15 +1737,17 @@ export class ThirdPartyBackendController {
         ...(spec.thirdParty.sandboxRequest ? { sandboxRequest: spec.thirdParty.sandboxRequest } : {}),
         update: consent !== undefined,
       }).then((allowed) => {
-        // Only the user's answer is saved, never a dialog that failed.
-        if (!allowed) this.saveDecline(spec, digest)
+        // Only the user's answer is saved, never a dialog that failed or a
+        // card nobody answered (null).
+        if (allowed === false) this.saveDecline(spec, digest)
         return allowed
       }, () => false)
       this.pendingPrompts.set(identity, pending)
       void pending.finally(() => this.pendingPrompts.delete(identity))
     }
-    if (!(await pending)) {
-      this.declinedConsent.add(identity)
+    const answer = await pending
+    if (answer !== true) {
+      if (answer === false) this.declinedConsent.add(identity)
       throw unavailable('the user did not allow the native backend', 'needs-consent')
     }
     // The 0.2.53 dialog states the web line (nativeBackendConsentText).
@@ -1824,6 +1853,8 @@ export class ThirdPartyBackendController {
         }
         if (request.port === 'secrets') return this.dispatchSecrets(spec, request, context)
         if (request.port === 'agent-notify') return this.dispatchAgentNotify(spec, request, context)
+        if (request.port === 'agent-confirm') return this.dispatchAgentConfirm(spec, request, context)
+        if (request.port === 'group-chat') return this.dispatchGroupChat(spec, request, context)
         if (request.port === 'web') {
           if (!spec.thirdParty.system.includes('web')) throw new PlansBridgeError('CAPABILITY_DENIED')
           if (!(await this.ensureWebPort(spec, context))) throw new PlansBridgeError('CAPABILITY_DENIED')
@@ -1950,6 +1981,31 @@ export class ThirdPartyBackendController {
     return port.query(request.operation, args as Record<string, JsonValue>, context)
   }
 
+  /** The package's own group chats at the bound workspace (0.2.59). Like the
+   * agents ports: the supervisor has already applied the agent Execution
+   * Policy, and an agent reaches it only inside an admitted agent-tool call of
+   * this package at this workspace. */
+  private async dispatchGroupChat(
+    spec: ThirdPartyLaunchSpec,
+    request: PlansBridgeRequest,
+    context: PlansBridgeContext,
+  ): Promise<JsonValue> {
+    if (!spec.thirdParty.system.includes('groupChat')) throw new PlansBridgeError('CAPABILITY_DENIED')
+    const args = request.arguments
+    if (!(GROUP_CHAT_BRIDGE_OPERATIONS as readonly string[]).includes(request.operation)) throw new PlansBridgeError('METHOD_NOT_FOUND')
+    if (!validateGroupChatOperation(request.operation, args)) throw new PlansBridgeError('INVALID_ARGUMENT')
+    if (!context.authorizedPlanRoot) throw new PlansBridgeError('WORKSPACE_SCOPE_VIOLATION')
+    if (context.runtime.initiator.kind === 'agent') {
+      const call = this.options.agentToolCall?.(context.runtime.initiator.id)
+      if (!call || call.pluginId !== spec.pluginId || call.workspaceRoot !== context.authorizedPlanRoot) {
+        throw new PlansBridgeError('CAPABILITY_DENIED')
+      }
+    }
+    const port = this.options.groupChatPort?.()
+    if (!port) throw new PlansBridgeError('BACKEND_UNAVAILABLE')
+    return port.run(request.operation, args as Record<string, unknown>, context)
+  }
+
   /** The package's own secrets. The supervisor has already applied the agent
    * Execution Policy; an agent reaches them only inside an admitted agent-tool
    * call of this package, and every tool result is redacted against them. */
@@ -1993,6 +2049,38 @@ export class ThirdPartyBackendController {
     return port.run(request.operation, request.arguments as Record<string, unknown>, context)
   }
 
+  /** 0.2.59: a confirmation from the user for one batch of actions. Only an
+   * admitted agent-tool call of this package opens one, for its own pane;
+   * any call of the package reads its own answers. */
+  private async dispatchAgentConfirm(
+    spec: ThirdPartyLaunchSpec,
+    request: PlansBridgeRequest,
+    context: PlansBridgeContext,
+  ): Promise<JsonValue> {
+    if (!spec.thirdParty.system.includes('agentConfirm')) throw new PlansBridgeError('CAPABILITY_DENIED')
+    if (!validateAgentConfirmOperation(request.operation, request.arguments)) throw new PlansBridgeError('INVALID_ARGUMENT')
+    const initiator = context.runtime.initiator
+    let paneId: string | null = null
+    if (initiator.kind === 'agent') {
+      const call = this.options.agentToolCall?.(initiator.id)
+      if (!call || call.pluginId !== spec.pluginId || call.workspaceRoot !== context.authorizedPlanRoot) {
+        throw new PlansBridgeError('CAPABILITY_DENIED')
+      }
+      paneId = initiator.caller?.kind === 'pane' ? initiator.caller.paneId : null
+    } else if (request.operation === 'request') {
+      // The user is in the plugin's own view: nothing to confirm with them.
+      throw new PlansBridgeError('CAPABILITY_DENIED')
+    }
+    const port = this.options.agentConfirmPort?.()
+    if (!port) throw new PlansBridgeError('BACKEND_UNAVAILABLE')
+    return port.run(request.operation, request.arguments as Record<string, unknown>, context, {
+      pluginId: spec.pluginId,
+      name: spec.thirdParty.name,
+      paneId,
+      workspace: context.authorizedPlanRoot ?? null,
+    })
+  }
+
   /** G8: whether the `web` Bridge port is open to this package. The user's
    *  own answer (`webPort`) decides; without one, a consent given where Navide
    *  disclosed it (`consent.backendWeb`, 0.2.53 and later) does. A consent
@@ -2017,14 +2105,15 @@ export class ThirdPartyBackendController {
         packageVersion: spec.packageVersion,
         upload: spec.thirdParty.system.includes('fs'),
       }).then((answer) => {
-        // Only the user's answer is saved, never a dialog that failed.
-        this.store.setWebPort(spec.pluginId, answer)
+        // Only the user's answer is saved, never a dialog that failed or a
+        // card nobody answered (null).
+        if (answer !== null) this.store.setWebPort(spec.pluginId, answer)
         return answer
       }, () => false)
       this.pendingPrompts.set(key, pending)
       void pending.finally(() => this.pendingPrompts.delete(key))
     }
-    return pending
+    return (await pending) === true
   }
 
   /** G8 M1: the pane a third-party `web` call is made for. Its workspace is
@@ -2093,8 +2182,9 @@ export class ThirdPartyBackendController {
       this.pendingPrompts.set(`write\n${identity}`, pending)
       void pending.finally(() => this.pendingPrompts.delete(`write\n${identity}`))
     }
-    if (!(await pending)) {
-      this.declinedWrite.add(identity)
+    const answer = await pending
+    if (answer !== true) {
+      if (answer === false) this.declinedWrite.add(identity)
       return false
     }
     this.store.setWorkspaceWrite(spec.pluginId, workspacePath, true)

@@ -27,6 +27,7 @@ import {
 import { ipcErrorMessage } from '../composables/usePluginInstallFlow'
 import { useCloudSignInFollow } from '../composables/useCloudSignInFollow'
 import { DEVELOPER_APPLICATION_FIELDS, revealInvisibleText } from '../../../shared/pluginAgentTools'
+import { ACCOUNT_SITE_HOST } from '../../../shared/accountSite'
 import { diffDisclosure, type DisclosureDiff, type ManifestDisclosure } from '../../../shared/pluginDisclosure'
 import type {
   DeveloperApplicationStatus,
@@ -40,6 +41,7 @@ import {
   BUILD_FOR_NAVIDE_URL,
   DEVELOPER_DOC_URLS,
   DEVELOPERS_URL,
+  DEVELOPER_TERMS_URL,
   PLUGIN_CHECK_COMMAND,
   PLUGIN_INIT_COMMAND,
   PLUGIN_TEMPLATE_URL,
@@ -442,7 +444,7 @@ onMounted(() => {
       <div class="dev-actions">
         <button class="nv-btn nv-btn--sm" data-testid="developer-entry-guide" @click="openLink(BUILD_FOR_NAVIDE_URL)">{{ $t('marketplace-developer.entry.guide') }}</button>
         <button class="nv-btn nv-btn--ghost nv-btn--sm" data-testid="developer-entry-template" @click="openLink(PLUGIN_TEMPLATE_URL)">{{ $t('marketplace-developer.entry.template') }}</button>
-        <button class="nv-btn nv-btn--ghost nv-btn--sm" data-testid="developer-entry-console" @click="openLink(DEVELOPERS_URL)">{{ $t('marketplace-developer.entry.console') }}</button>
+        <button class="nv-btn nv-btn--ghost nv-btn--sm" data-testid="developer-entry-console" @click="openLink(DEVELOPERS_URL)">{{ $t('marketplace-developer.entry.console', { site: ACCOUNT_SITE_HOST }) }}</button>
       </div>
     </section>
 
@@ -591,7 +593,8 @@ onMounted(() => {
         <p class="dev-notice">{{ $t('marketplace-developer.application.notice') }}</p>
         <div v-for="field in shownApplicationFields" :key="field" class="dev-field">
           <label :for="`dev-app-${field}`">
-            {{ $t(`marketplace-developer.application.field.${field}`) }}
+            <i18n-t v-if="field === 'agreed_terms'" keypath="marketplace-developer.application.field.agreed_terms" tag="span" scope="global"><template #terms><a :href="DEVELOPER_TERMS_URL" class="dev-link" data-testid="developer-terms-link" @click.prevent.stop="openLink(DEVELOPER_TERMS_URL)">{{ $t('marketplace-developer.application.terms') }}</a></template></i18n-t>
+            <template v-else>{{ $t(`marketplace-developer.application.field.${field}`) }}</template>
             <span v-if="writtenByAgent(field)" class="dev-chip dev-chip--agent">{{ $t('marketplace-developer.form.by-agent') }}</span>
           </label>
           <select v-if="field === 'applicant_type'" :id="`dev-app-${field}`" v-model="appFields[field]" class="nv-select">
@@ -604,7 +607,10 @@ onMounted(() => {
           <input v-else :id="`dev-app-${field}`" v-model="appFields[field] as string" class="nv-input" type="text" />
         </div>
         <div class="dev-actions">
-          <button class="nv-btn nv-btn--primary" :disabled="busy !== null" @click="submitApplication">{{ $t('marketplace-developer.form.submit') }}</button>
+          <button class="nv-btn nv-btn--primary" :disabled="busy !== null" @click="submitApplication">
+            <template v-if="busy === 'submit'"><span class="dev-busy-spinner" aria-hidden="true"></span>{{ $t('label.processing') }}</template>
+            <template v-else>{{ $t('marketplace-developer.form.submit') }}</template>
+          </button>
           <button class="nv-btn nv-btn--ghost" :disabled="busy !== null" @click="discardForm">{{ $t('marketplace-developer.form.cancel') }}</button>
         </div>
       </template>
@@ -702,6 +708,37 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* The same look as the Navide Marketplace page's links (.mkt-link). */
+.dev-link {
+  color: var(--accent-fg);
+  text-decoration: none;
+}
+.dev-link:hover {
+  text-decoration: underline;
+}
+.dev-link:focus-visible {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.dev-busy-spinner {
+  width: 11px;
+  height: 11px;
+  border: 1.6px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: dev-busy-spin 0.8s linear infinite;
+}
+@keyframes dev-busy-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dev-busy-spinner {
+    animation: none;
+    border-right-color: currentColor;
+    opacity: 0.6;
+  }
+}
 .dev-panel { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4) var(--space-5); }
 .dev-section { display: flex; flex-direction: column; gap: var(--space-2); }
 .dev-form { border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: var(--space-4); background: var(--bg-subtle); }

@@ -101,7 +101,7 @@ describe('session-marker gate wiring', () => {
     // The pane genuinely went idle, so the badge and the turn timestamp must
     // stay truthful — only the user-facing effects are dropped.
     expect(body).toMatch(RECORD_TURN_COMPLETE)
-    expect(body).toContain('markTurnComplete?.()')
+    expect(body).toContain('markTurnComplete?.(ev.output_backlog_bytes ?? 0)')
     // Not "appears somewhere in a 360-line handler": the enclosing conditions
     // are what this owns. Everything between the turn_complete branch and the
     // call has to be the superseded check and nothing else — a marker guard
@@ -112,7 +112,7 @@ describe('session-marker gate wiring', () => {
     expect(upToRecord, 'a marker guard on the turn timestamp').not.toContain('markerReply')
     expect(upToRecord.trimEnd().endsWith('if (!ev.superseded) {')).toBe(true)
     // The badge reset is unguarded entirely — the pane really did go idle.
-    const upToBadge = turnComplete.slice(0, turnComplete.indexOf('markTurnComplete?.()'))
+    const upToBadge = turnComplete.slice(0, turnComplete.indexOf('markTurnComplete?.(ev.output_backlog_bytes ?? 0)'))
     expect(upToBadge.slice(upToBadge.lastIndexOf('\n'))).not.toContain('markerReply')
   })
 })

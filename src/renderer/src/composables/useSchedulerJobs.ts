@@ -18,7 +18,9 @@
 // read-only and points at the workspace that manages it.
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useNotify } from '@navide/plugin-ui/foundation'
 import type { useBackend } from './useBackend'
+import { createTrashToast } from '../lib/schedulerTrashToast'
 import {
   formatClock,
   schedulerFailReason,
@@ -43,6 +45,40 @@ export type Light = 'running' | 'off' | 'err' | 'skip' | 'ok' | 'new'
 type ListApplier = (jobs: SchedulerJob[], limits: SchedulerLimits | null) => void
 const mountedInstances = new Set<ListApplier>()
 let listSeq = 0
+
+// The delete toast (lib/schedulerTrashToast.ts) listens once per window, held
+// by whichever instances are mounted: App.vue's keeps it up while the window
+// is open, and a second instance must not show every deletion twice.
+let trashToastUsers = 0
+let detachTrashToast: (() => void) | null = null
+
+function holdTrashToast(backend: ReturnType<typeof useBackend>, t: (key: string, params?: Record<string, unknown>) => string): void {
+  trashToastUsers += 1
+  if (trashToastUsers > 1) return
+  const toaster = createTrashToast({
+    notify: useNotify(),
+    t,
+    restore: async (id) => {
+      const resp = await backend.send<{ ok: boolean }>('scheduler.trash.restore', { id }, RPC_TIMEOUT_MS)
+      return resp.ok && resp.payload?.ok !== false
+    },
+  })
+  const off = backend.on('scheduler.trashed', (p) => {
+    const job = p as { id?: unknown; name?: unknown } | null
+    if (typeof job?.id === 'string') toaster.push({ id: job.id, name: String(job.name ?? '') })
+  })
+  detachTrashToast = () => {
+    off()
+    toaster.dispose()
+  }
+}
+
+function releaseTrashToast(): void {
+  trashToastUsers -= 1
+  if (trashToastUsers > 0) return
+  detachTrashToast?.()
+  detachTrashToast = null
+}
 
 export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
   const { t, te } = useI18n()
@@ -304,6 +340,7 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
 
   onMounted(() => {
     mountedInstances.add(applyList)
+    holdTrashToast(backend, (key, params) => (params ? t(key, params) : t(key)))
     offChanged = backend.on('scheduler.changed', (p) => {
       const next = (p as { jobs?: SchedulerJob[] } | null)?.jobs
       if (Array.isArray(next)) jobs.value = next
@@ -322,6 +359,7 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
 
   onUnmounted(() => {
     mountedInstances.delete(applyList)
+    releaseTrashToast()
     offChanged?.()
     if (tick !== null) clearInterval(tick)
     for (const timer of graceTimers.values()) clearTimeout(timer)

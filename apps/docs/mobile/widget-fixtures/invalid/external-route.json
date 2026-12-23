@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "x",
+  "title": "x",
+  "layouts": {
+    "small": {
+      "type": "text",
+      "text": "x"
+    }
+  },
+  "tap": {
+    "route": "https://example.test/"
+  }
+}

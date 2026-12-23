@@ -1,0 +1,17 @@
+ ✨ ask me two questions before writing the probe
+  🌑
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ question
+
+  Target   (○) Scope   Submit 
+
+ ? Which file should I write the probe to?
+
+  → [1] navide-probe.txt
+        Write it in the project root
+    [2] notes/navide-probe.txt
+    [3] Other
+
+  ↑↓ select  1-3 / ↵ choose  ←/→/tab switch  esc cancel
+────────────────────────────────────────────────────────────────────────────────────────────────────

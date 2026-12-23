@@ -152,9 +152,10 @@ async def test_relay_and_taint_rows_ignore_overrides(guard_store):
     assert run(cmd, pane="p9").action == "ask"
     # An unanalyzable command on a tainted pane stays high whatever its rule says.
     assert run('eval "$X"', pane="p9").level == "high"
-    # The switch never turns the relay row off.
+    # The switch turns the group-chat and agent-answer rows off too.
     guard_store.set_enabled(False)
-    assert run(cmd, source="relay").action == "deny"
+    assert run(cmd, source="relay").action == "allow"
+    assert run(cmd, source="mcp_answer").action == "allow"
 
 
 async def test_an_allow_never_exempts_critical_even_after_tightening(guard_store):
@@ -253,7 +254,7 @@ async def test_v3_to_v4_keeps_legacy_deny_rows_critical(tmp_path):
         cur.execute("INSERT INTO guard_rules (kind, pattern, note, created) VALUES ('deny', 'docker', '', 0)")
         cur.execute("INSERT INTO guard_rules (kind, pattern, note, created) VALUES ('allow', 'git push', '', 0)")
     store = GuardStore(db)
-    assert db.schema_version(COMPONENT) == 5  # v5 adds terminal exemptions
+    assert db.schema_version(COMPONENT) == 6  # v5 adds terminal exemptions, v6 the master switch
     assert [(r["kind"], r["level"]) for r in store.rules_list()] == [("deny", "critical"), ("allow", "normal")]
     assert store.protected_branches() == frozenset({"main", "master"})
     assert store.rule_overrides() == {}

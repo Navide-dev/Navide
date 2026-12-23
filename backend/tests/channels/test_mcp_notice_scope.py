@@ -11,6 +11,12 @@ import pytest
 
 from agent_team_backend import agent_messaging
 from agent_team_backend.channels.manager import ChannelManager
+from agent_team_backend import prompt_skills
+
+
+async def _app_lang(ui_settings: Any) -> str:
+    """The fake manager's chat language: none chosen, so the App's."""
+    return prompt_skills.language(await ui_settings())
 
 PANES = {"org-cmd": "/ws/navide-org", "org-dev": "/ws/navide-org", "client": "/ws/client",
          "nav-cmd": "/ws/agent-team", "nav-dev": "/ws/agent-team", "child": "/ws/b"}
@@ -22,7 +28,7 @@ def _binding(chat: str, pane_id: str, kind: str = "direct") -> Any:
 
 
 def _manager(bindings: list[Any], sent: list[tuple[str, str]]) -> Any:
-    async def send(location: Any, text: str) -> None:
+    async def send(location: Any, text: str, **_: Any) -> None:
         sent.append((location.name, text))
 
     async def ui_settings() -> dict[str, Any]:
@@ -31,12 +37,13 @@ def _manager(bindings: list[Any], sent: list[tuple[str, str]]) -> Any:
     fake = SimpleNamespace(
         store=SimpleNamespace(bindings=lambda: bindings),
         _chat_kind=lambda b: b.kind,
-        _ui_settings=ui_settings,
+        _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings),
         _seams=SimpleNamespace(resolve_pane=lambda p: p if p in PANES else "",
                                pane_workspace=lambda p: PANES.get(p, "")),
         mirror=SimpleNamespace(send=send),
     )
-    for name in ("notify_mcp_never_connected", "notify_mcp_disconnected", "_notify_mcp_connection"):
+    for name in ("notify_mcp_never_connected", "notify_mcp_disconnected", "_notify_mcp_connection",
+                 "_notify_pane_chats", "_pane_chats", "_send_notice", "notify_routing_fallback"):
         setattr(fake, name, MethodType(getattr(ChannelManager, name), fake))
     return fake
 
@@ -100,3 +107,16 @@ async def test_the_pane_that_opened_it_hears_too_but_not_its_workspace(wired) ->
     await app._notify_mcp_gave_up(entry, "never-connected")
 
     assert [chat for chat, _ in sent] == ["nav-chat"]
+
+
+async def test_a_routing_fallback_reaches_the_same_chats_and_names_the_backup(wired) -> None:
+    from agent_team_backend import channels
+
+    _, sent, _ = wired
+    skipped = [{"agent": "mcode", "reason": "signed-out"}, {"agent": "mcode", "reason": "no-quota"},
+               {"agent": "codex", "reason": "no-quota"}]
+    await channels.get_manager().notify_routing_fallback(
+        "viewer", "client", "/ws/client", "", category="Images", used="antigravity", skipped=skipped)
+
+    assert [chat for chat, _ in sent] == ["client-chat"]
+    assert "Images" in sent[0][1] and "antigravity" in sent[0][1] and "mcode, codex" in sent[0][1]

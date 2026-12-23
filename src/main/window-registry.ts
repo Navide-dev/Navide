@@ -276,7 +276,7 @@ export class WindowRegistry {
   /** Read the previous run's doc, compute its restorable windows, then reset
    *  the file to this run's (empty, dirty) state. Call once at startup, after
    *  the single-instance lock is held. */
-  readPendingAndReset(): WindowEntry[] | null {
+  readPendingAndReset(opts: { forceCleanRestore?: boolean } = {}): WindowEntry[] | null {
     let text: string | null = null
     try { text = readFileSync(this.filePath, 'utf-8') } catch { /* first run */ }
     const doc = parseRegistryDoc(text)
@@ -290,8 +290,11 @@ export class WindowRegistry {
     // finished paying off.
     this.restoreFailures = new Map(Object.entries(doc.restoreFailures))
     this.recentlyClosed = doc.recentlyClosed
-    this.lastCleanRestore = (doc.cleanExit && doc.restoreOnLaunch) ? doc.snapshot : []
-    this.lastCleanAuxRestore = (doc.cleanExit && doc.restoreOnLaunch) ? doc.auxSnapshot : []
+    // An update restart brings the windows back even with auto-restore off: the
+    // user asked for a restart, not to lose what was open (update-restart.ts).
+    const restoreClean = doc.cleanExit && (doc.restoreOnLaunch || opts.forceCleanRestore === true)
+    this.lastCleanRestore = restoreClean ? doc.snapshot : []
+    this.lastCleanAuxRestore = restoreClean ? doc.auxSnapshot : []
     const pending = pendingFromDoc(doc)
     this.persistNow()
     return pending

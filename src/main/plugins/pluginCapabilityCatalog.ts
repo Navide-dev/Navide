@@ -15,7 +15,11 @@ import { AGENTS_EVENTS } from '../../../packages/plugin-contracts/src/agents'
 import { validateInterPluginCallRequest } from './pluginInterCall'
 import { SECRETS_METHODS, validateSecretsRequest } from './pluginSecrets'
 import { AGENT_NOTIFY_METHODS, validateAgentNotifyRequest } from './agentNotify'
+import { AGENT_CONFIRM_METHODS, validateAgentConfirmOperation } from './agentConfirm'
 import { validateAiCliDispatchRequest } from './aiCliDispatch'
+import { validateAiCliCloseAgentRequest, validateAiCliOpenAgentsRequest } from './aiCliOpenAgents'
+import { GROUP_CHAT_METHODS, validateGroupChatRequest } from './groupChatCapability'
+import { GROUP_CHAT_EVENTS } from '../../../packages/plugin-contracts/src/groupChat'
 
 /** Public Manifest v2 capability catalog used by the Host broker.
  *
@@ -77,7 +81,7 @@ export interface PublicStorageCapabilityCatalogEntry extends PublicCapabilityCat
 }
 
 export interface PublicSystemCapabilityCatalogEntry extends PublicCapabilityCatalogBase {
-  namespace: 'fs' | 'ui' | 'aiCli' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'gitAccounts' | 'shell' | 'plugins'
+  namespace: 'fs' | 'ui' | 'aiCli' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'agentConfirm' | 'gitAccounts' | 'shell' | 'plugins' | 'groupChat'
   /** Host-pinned scope for declared namespaces (`ui.openExternal` and every
    *  `web.*` address are `plugin`; storage has its own discriminated entry). */
   scope: PublicCapabilityScope
@@ -448,6 +452,10 @@ export const PUBLIC_CAPABILITY_CATALOG: Readonly<Record<string, PublicCapability
   'aiCli.readTerminalView': aiCliMethod('aiCli.readTerminalView', validateEmptyRequest),
   // The Host asks the user before every dispatch (aiCliDispatch.ts).
   'aiCli.dispatch': aiCliMethod('aiCli.dispatch', validateAiCliDispatchRequest),
+  // One card for the whole batch (aiCliOpenAgents.ts); a package closes only
+  // the panes it opened.
+  'aiCli.openAgents': aiCliMethod('aiCli.openAgents', validateAiCliOpenAgentsRequest),
+  'aiCli.closeAgent': aiCliMethod('aiCli.closeAgent', validateAiCliCloseAgentRequest),
   'aiCli.listMentionTargets': aiCliMethod('aiCli.listMentionTargets', validateSessionRequest),
   'aiCli.saveClipboardImage': aiCliMethod('aiCli.saveClipboardImage', (value): value is Record<string, unknown> =>
     requestWithString('sessionId', value, ['bytes', 'mediaType']) &&
@@ -546,6 +554,24 @@ export const PUBLIC_CAPABILITY_CATALOG: Readonly<Record<string, PublicCapability
     address, kind: 'method', namespace: 'agentNotify', scope: 'workspace', eligibility: 'public',
     validateRequest: (value: unknown): value is Record<string, unknown> => validateAgentNotifyRequest(address, value),
   } satisfies PublicSystemCapabilityCatalogEntry])),
+  // 0.2.59: the user's confirmation of one batch of an agent's actions. Only an
+  // agent-tool call of the plugin may ask (the dispatcher checks that).
+  ...Object.fromEntries(AGENT_CONFIRM_METHODS.map(address => [address, {
+    address, kind: 'method', namespace: 'agentConfirm', scope: 'workspace', eligibility: 'public',
+    validateRequest: (value: unknown): value is Record<string, unknown> =>
+      validateAgentConfirmOperation(address.slice('agentConfirm.'.length), value),
+  } satisfies PublicSystemCapabilityCatalogEntry])),
+  // 0.2.59: group chats the plugin creates and moderates in the bound
+  // workspace; the backend answers NOT_FOUND for any other chat.
+  ...Object.fromEntries(GROUP_CHAT_METHODS.map(address => [address, {
+    address, kind: 'method', namespace: 'groupChat', scope: 'workspace', eligibility: 'public',
+    validateRequest: (value: unknown): value is Record<string, unknown> => validateGroupChatRequest(address, value),
+  } satisfies PublicSystemCapabilityCatalogEntry])),
+  // Events about the plugin's own chats, each declared under
+  // permissions.agents.events; the Host sends them to its views only.
+  ...Object.fromEntries(GROUP_CHAT_EVENTS.map(address => [address, {
+    address, kind: 'event', namespace: 'groupChat', scope: 'workspace', eligibility: 'public',
+  } satisfies PublicSystemCapabilityCatalogEntry])),
   // Another installed plugin's contributes.api method; the target must be in
   // the caller's permissions.plugins (not a system namespace). A literal, not
   // pluginInterCall's constant: that module imports this one back.
@@ -565,6 +591,7 @@ export const PUBLIC_CAPABILITY_EVENT_ADDRESSES: readonly string[] = [
   'aiCli.exited',
   ...AGENTS_EVENTS,
   'workspace.opened',
+  ...GROUP_CHAT_EVENTS,
 ]
 
 export function publicCapabilityEntry(address: string): PublicCapabilityCatalogEntry | null {

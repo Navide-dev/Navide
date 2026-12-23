@@ -7,16 +7,22 @@
 //
 // The chat relays only: nothing here changes a member pane's permissions,
 // account or mode — "mention" mode is which messages reach it, nothing more.
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { useGroupChats } from '../composables/useGroupChats'
 import { useDialogFocus } from '../composables/useDialogFocus'
 import { planSaveErrorText } from '../lib/planSaveError'
 import GroupChatMessage from './GroupChatMessage.vue'
+import PaneChannelButton from './PaneChannelButton.vue'
+import { channelsKey } from '../composables/useChannels'
 import LimitField from './LimitField.vue'
+import type { PluginRegionContribution } from './PluginRegionHost.vue'
+import { pluginCommands } from '../lib/pluginCommands'
+import { usePluginInventory } from '../composables/usePluginInventory'
 import {
   USER_SENDER,
+  PLUGIN_SENDER,
   budgetRatio,
   budgetUsageTitle,
   GROUP_BUDGET_AUTO,
@@ -29,7 +35,15 @@ import {
   type GroupSegment,
 } from '../lib/groupChat'
 
-const emit = defineEmits<{ (e: 'focus-pane', paneId: string): void }>()
+const props = defineProps<{
+  /** The window's Navide plugin views: a moderating plugin's name when it has no command. */
+  pluginContributions?: readonly PluginRegionContribution[]
+}>()
+const emit = defineEmits<{
+  (e: 'focus-pane', paneId: string): void
+  /** Show the view of the plugin moderating this chat. */
+  (e: 'open-plugin', pluginId: string): void
+}>()
 
 const { t } = useI18n()
 const store = useGroupChats()
@@ -43,14 +57,20 @@ const confirmDelete = ref(false)
 const mentionIndex = ref(0)
 
 const chat = store.current
+// Chat channels, when the app provides them: the drawer connects this chat to one.
+const channels = inject(channelsKey, null)
+const channelBound = computed(() => !!chat.value && !!channels?.bindingForGroupChat(chat.value.id))
 const open = computed(() => !!chat.value)
 useDialogFocus(root, () => input.value)
 
 const names = computed(() => new Map((chat.value?.members ?? []).map((m) => [m.pane_id, m.name])))
 
 function senderName(m: GroupMessage): string {
-  if (m.sender === USER_SENDER) return t('groupChat.thread.you')
+  // A chat's sender ("telegram:alice") is named; the window's own messages are "you".
+  if (m.sender === USER_SENDER) return m.sender_name || t('groupChat.thread.you')
   if (!m.sender) return t('groupChat.thread.system')
+  // A Navide plugin always reads as one, whatever name it gives itself.
+  if (m.sender.startsWith(PLUGIN_SENDER)) return t('groupChat.thread.plugin', { name: m.sender_name || m.sender.slice(PLUGIN_SENDER.length) })
   return m.sender_name || names.value.get(m.sender) || m.sender
 }
 
@@ -99,16 +119,69 @@ function showSegment(id: string): void {
 
 /** A speaker no longer in the member list keeps the name it last spoke under. */
 const spokenNames = computed(() => new Map(store.thread.value.filter((m) => m.sender && m.sender_name).map((m) => [m.sender, m.sender_name])))
-const orderNames = (seg: GroupSegment): string =>
-  seg.order.map((p) => names.value.get(p) || spokenNames.value.get(p) || p).join(' → ')
+/** A speaker in a segment's order: a member, or the user. */
+function speakerName(id: string): string {
+  if (id === USER_SENDER) return t('groupChat.thread.you')
+  return names.value.get(id) || spokenNames.value.get(id) || id
+}
+const orderNames = (seg: GroupSegment): string => seg.order.map(speakerName).join(' → ')
 const segment = computed(() => (chat.value?.segment && chat.value.segment.state !== 'ended' ? chat.value.segment : null))
+/** The open segment waits for the user's post or pass. */
+const userTurn = computed(() => segment.value?.state === 'active' && segment.value.order[segment.value.turn] === USER_SENDER)
 const segmentState = computed(() => {
   const seg = segment.value
   if (!seg) return ''
   if (seg.state === 'paused') return t('groupChat.segment.paused')
   if (seg.state === 'closing') return t('groupChat.segment.closing')
+  if (userTurn.value) return t('groupChat.segment.your-turn')
   return t('groupChat.segment.turn', { name: names.value.get(seg.order[seg.turn] ?? '') || '—' })
 })
+
+/** The Navide plugin moderating the chat, '' when a pane or nobody does. */
+const commanderPlugin = computed(() => {
+  const c = chat.value
+  return c?.commander_kind === 'plugin' ? c.commander_plugin || c.commander_ref : ''
+})
+const inventory = usePluginInventory()
+/** A Navide plugin's name: its manifest's, else its commands', else its view's title, else its id. */
+function pluginName(id: string): string {
+  return inventory.installed.value.find((p) => p.id === id)?.displayName
+    || pluginCommands.value.find((c) => c.pluginId === id)?.pluginName
+    || props.pluginContributions?.find((c) => c.pluginId === id)?.title
+    || id
+}
+const commanderPluginName = computed(() => (commanderPlugin.value ? pluginName(commanderPlugin.value) : ''))
+/** The plugin the settings may name as commander: the one that created the chat (or moderates it now). */
+const settingsPlugin = computed(() => chat.value?.owner_plugin || commanderPlugin.value)
+// Read the installed list once a plugin not in it is named here; a failed read leaves the fallbacks.
+watch(settingsPlugin, (id) => {
+  if (id && !inventory.installed.value.some((p) => p.id === id)) inventory.refresh().catch(() => {})
+}, { immediate: true })
+/** The segment is done and only the moderating plugin, not open, can conclude it. */
+const pluginAway = computed(() => !!commanderPlugin.value && !chat.value?.commander_online && segment.value?.state === 'closing')
+
+async function passTurn(): Promise<void> {
+  const c = chat.value
+  if (c) await store.pass(c.id)
+}
+
+async function endSegment(): Promise<void> {
+  const c = chat.value
+  if (c) await store.endSegment(c.id)
+}
+
+// ── a member's private note ──
+const brief = ref<{ paneId: string; text: string } | null>(null)
+async function showBrief(paneId: string): Promise<void> {
+  const c = chat.value
+  if (!c) return
+  brief.value = { paneId, text: '' }
+  const text = await store.getBrief(c.id, paneId)
+  if (brief.value?.paneId !== paneId) return
+  if (text === null) brief.value = null
+  else brief.value = { paneId, text }
+}
+watch(() => chat.value?.id, () => { brief.value = null })
 const segmentPct = computed(() => {
   const seg = segment.value
   return seg && seg.budget_tokens ? Math.min(100, Math.round((seg.used_tokens / seg.budget_tokens) * 100)) : 0
@@ -198,6 +271,7 @@ function onKeydown(e: KeyboardEvent): void {
 function close(): void {
   settingsOpen.value = false
   confirmDelete.value = false
+  brief.value = null
   store.close()
 }
 
@@ -217,7 +291,9 @@ watch(() => [chat.value?.id, settingsOpen.value], () => {
   if (!c) return
   budget.value = c.budget_per_hour
   policy.value = c.offline_policy
-  commanderChoice.value = c.commander_kind === 'commander' ? `commander:${c.commander_ref}` : (c.commander_kind === 'pane' ? c.commander_ref : '')
+  commanderChoice.value = c.commander_kind === 'commander' ? `commander:${c.commander_ref}`
+    : c.commander_kind === 'plugin' ? `plugin:${c.commander_ref}`
+      : (c.commander_kind === 'pane' ? c.commander_ref : '')
 }, { immediate: true })
 
 async function saveSettings(): Promise<void> {
@@ -228,6 +304,9 @@ async function saveSettings(): Promise<void> {
   if (choice.startsWith('commander:')) {
     changes.commander_kind = 'commander'
     changes.commander_ref = choice.slice('commander:'.length)
+  } else if (choice.startsWith('plugin:')) {
+    changes.commander_kind = 'plugin'
+    changes.commander_ref = choice.slice('plugin:'.length)
   } else if (choice) {
     changes.commander_kind = 'pane'
     changes.commander_ref = choice
@@ -268,7 +347,8 @@ async function removeChat(): Promise<void> {
             <span class="gcp-name" v-truncate>{{ chat.name }}</span>
             <span class="gcp-meta">
               {{ t('groupChat.panel.members', { count: chat.members.length }) }}
-              · <span :class="{ 'gcp-warn': chat.commander_kind && !chat.commander_online }" data-testid="group-chat-commander">{{ t('groupChat.panel.commander', { name: commanderLabel }) }}</span>
+              · <span v-if="commanderPlugin" data-testid="group-chat-commander">{{ t('groupChat.panel.moderated-by', { name: commanderPluginName }) }}</span>
+              <span v-else :class="{ 'gcp-warn': chat.commander_kind && !chat.commander_online }" data-testid="group-chat-commander">{{ t('groupChat.panel.commander', { name: commanderLabel }) }}</span>
               <template v-if="chat.quiet"> · {{ t('groupChat.quiet') }}</template>
             </span>
           </div>
@@ -281,23 +361,58 @@ async function removeChat(): Promise<void> {
         </header>
 
         <div class="gcp-members">
-          <button
-            v-for="m in chat.members"
-            :key="m.pane_id"
-            type="button"
-            class="gcp-chip"
-            :class="{ off: !m.online, lead: m.pane_id === chat.commander_pane }"
-            :title="m.mode === 'mention' ? t('groupChat.member.mention-only') : t('groupChat.member.focus')"
-            @click="emit('focus-pane', m.pane_id)"
-          >
-            <span class="gcp-dot" :class="{ busy: m.busy, off: !m.online }" aria-hidden="true"></span>
-            <span v-if="m.pane_id === chat.commander_pane" aria-hidden="true">🎙</span>
-            <span v-truncate>{{ m.name || m.pane_id }}</span>
-            <span v-if="m.mode === 'mention'" class="gcp-chip-mode">@</span>
-          </button>
+          <span v-for="m in chat.members" :key="m.pane_id" class="gcp-member">
+            <button
+              type="button"
+              class="gcp-chip"
+              :class="{ off: !m.online, lead: m.pane_id === chat.commander_pane }"
+              :title="m.mode === 'mention' ? t('groupChat.member.mention-only') : t('groupChat.member.focus')"
+              @click="emit('focus-pane', m.pane_id)"
+            >
+              <span class="gcp-dot" :class="{ busy: m.busy, off: !m.online }" aria-hidden="true"></span>
+              <span v-if="m.pane_id === chat.commander_pane" aria-hidden="true">🎙</span>
+              <span v-truncate>{{ m.name || m.pane_id }}</span>
+              <span v-if="m.mode === 'mention'" class="gcp-chip-mode">@</span>
+            </button>
+            <button
+              v-if="m.has_brief"
+              type="button"
+              class="gcp-brief-tag"
+              :aria-expanded="brief?.paneId === m.pane_id"
+              data-testid="group-chat-brief-tag"
+              @click="showBrief(m.pane_id)"
+            >{{ t('groupChat.member.brief') }}</button>
+          </span>
+          <div v-if="brief" class="gcp-brief" role="dialog" :aria-label="t('groupChat.member.brief')" data-testid="group-chat-brief">
+            <span class="gcp-lb">{{ t('groupChat.member.brief') }}</span>
+            <p>{{ brief.text }}</p>
+            <div class="gcp-brief-actions">
+              <button type="button" class="gcp-btn" data-testid="group-chat-brief-close" @click="brief = null">{{ t('groupChat.panel.close') }}</button>
+            </div>
+          </div>
         </div>
 
-        <div v-if="segment" class="gcp-banner" :class="`is-${segment.state}`" data-testid="group-chat-segment-banner">
+        <div v-if="segment && pluginAway" class="gcp-banner is-plugin-away" data-testid="group-chat-segment-banner">
+          <span class="gcp-banner-icon" aria-hidden="true">🎙</span>
+          <div class="gcp-banner-text">
+            <span class="gcp-banner-topic" v-truncate>{{ t('groupChat.segment.plugin-offline') }}</span>
+            <span class="gcp-banner-meta">{{ t('groupChat.segment.plugin-offline-hint') }}</span>
+          </div>
+          <button
+            type="button"
+            class="gcp-btn gcp-btn--primary"
+            data-testid="group-chat-open-plugin"
+            @click="emit('open-plugin', commanderPlugin)"
+          >{{ t('groupChat.segment.open-plugin') }}</button>
+          <button
+            type="button"
+            class="gcp-btn"
+            :disabled="store.busy.value"
+            data-testid="group-chat-end-segment"
+            @click="endSegment"
+          >{{ t('groupChat.segment.end') }}</button>
+        </div>
+        <div v-else-if="segment" class="gcp-banner" :class="`is-${segment.state}`" data-testid="group-chat-segment-banner">
           <span class="gcp-banner-icon" aria-hidden="true">🎙</span>
           <div class="gcp-banner-text">
             <span class="gcp-banner-topic" v-truncate>{{ t('groupChat.segment.banner', { topic: segment.topic }) }}</span>
@@ -306,6 +421,14 @@ async function removeChat(): Promise<void> {
               · {{ t('groupChat.segment.usage', { pct: segmentPct }) }}
             </span>
           </div>
+          <button
+            v-if="userTurn"
+            type="button"
+            class="gcp-btn"
+            :disabled="store.busy.value"
+            data-testid="group-chat-pass"
+            @click="passTurn"
+          >{{ t('groupChat.segment.skip') }}</button>
           <button
             v-if="segment.state === 'active' && chat.commander_online"
             type="button"
@@ -334,6 +457,7 @@ async function removeChat(): Promise<void> {
               <select v-model="commanderChoice" data-testid="group-chat-settings-commander">
                 <option value="">{{ t('groupChat.commander.none') }}</option>
                 <option v-if="chat.commander_kind === 'commander'" :value="`commander:${chat.commander_ref}`">{{ commanderLabel }}</option>
+                <option v-if="settingsPlugin" :value="`plugin:${settingsPlugin}`">{{ pluginName(settingsPlugin) }}</option>
                 <option v-for="m in chat.members" :key="m.pane_id" :value="m.pane_id">{{ m.name || m.pane_id }}</option>
               </select>
             </label>
@@ -369,6 +493,13 @@ async function removeChat(): Promise<void> {
                 <span class="gcp-used">{{ t('groupChat.member.used', { tokens: m.used_tokens.toLocaleString() }) }}</span>
               </li>
             </ul>
+          </div>
+          <div v-if="channels" class="gcp-field" data-testid="group-chat-settings-channel">
+            <span class="gcp-lb">{{ t('groupChat.settings.channel') }}</span>
+            <div class="gcp-channel">
+              <PaneChannelButton :pane-id="`groupchat:${chat.id}`" :pane-name="chat.name" :group-chat-id="chat.id" />
+              <span v-if="!channelBound" class="gcp-hint">{{ t('groupChat.settings.channel-hint') }}</span>
+            </div>
           </div>
           <div class="gcp-actions">
             <button v-if="!confirmDelete" type="button" class="gcp-btn gcp-btn--danger" data-testid="group-chat-delete" @click="confirmDelete = true">{{ t('groupChat.settings.delete') }}</button>
@@ -437,7 +568,7 @@ async function removeChat(): Promise<void> {
             v-model="draft"
             rows="2"
             data-testid="group-chat-input"
-            :placeholder="t('groupChat.composer.placeholder')"
+            :placeholder="userTurn ? t('groupChat.segment.your-turn') : t('groupChat.composer.placeholder')"
             @keydown="onComposerKey"
           ></textarea>
           <button type="button" class="gcp-btn gcp-btn--primary" :disabled="!draft.trim() || store.busy.value" data-testid="group-chat-send" @click="send">{{ t('groupChat.composer.send') }}</button>
@@ -463,7 +594,15 @@ async function removeChat(): Promise<void> {
 .gcp-usage-fill.high { background: var(--attention-fg); }
 .gcp-icon-btn { border: none; background: none; color: var(--text-muted); cursor: pointer; font-size: var(--font-sm); padding: 2px 4px; border-radius: var(--radius-sm); }
 .gcp-icon-btn:hover, .gcp-icon-btn[aria-pressed="true"] { color: var(--text-bright); background: var(--bg-muted); }
-.gcp-members { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border-muted); }
+.gcp-members { position: relative; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border-muted); }
+.gcp-member { display: inline-flex; min-width: 0; }
+.gcp-member:has(.gcp-brief-tag) .gcp-chip { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: none; padding-right: 4px; }
+.gcp-brief-tag { display: inline-flex; align-items: center; padding: 2px 8px 2px 4px; border-radius: 0 999px 999px 0; border: 1px solid var(--border-default); border-left: none; background: var(--bg-subtle); color: var(--accent-fg); font-size: var(--font-2xs); cursor: pointer; white-space: nowrap; }
+.gcp-brief-tag:hover, .gcp-brief-tag[aria-expanded="true"] { background: var(--accent-subtle); }
+.gcp-member:has(.lead) .gcp-brief-tag { border-color: var(--accent-emphasis); }
+.gcp-brief { position: absolute; top: calc(100% - 2px); left: 12px; z-index: 2; width: min(340px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-elevated, var(--bg-secondary)); box-shadow: var(--shadow-modal); }
+.gcp-brief p { margin: 0; max-height: 200px; overflow-y: auto; font-size: var(--font-xs); color: var(--text-bright); line-height: var(--lh-base); white-space: pre-wrap; }
+.gcp-brief-actions { display: flex; justify-content: flex-end; }
 .gcp-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 180px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-default); background: var(--bg-subtle); color: var(--text-primary); font-size: var(--font-2xs); cursor: pointer; }
 .gcp-chip.lead { border-color: var(--accent-emphasis); }
 .gcp-chip.off { opacity: 0.6; }
@@ -474,6 +613,11 @@ async function removeChat(): Promise<void> {
 .gcp-settings { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border-muted); background: var(--bg-subtle); }
 .gcp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .gcp-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gcp-channel { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* The connect button takes its skin from where it sits (TerminalPane styles it in a pane header). */
+.gcp-channel :deep(.pch-btn) { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 26px; height: 24px; padding: 0; color: var(--text-secondary); background: var(--bg-base); border: 1px solid var(--border-default); border-radius: 4px; cursor: pointer; }
+.gcp-channel :deep(.pch-btn:hover) { color: var(--text-bright); border-color: var(--accent-emphasis); }
+.gcp-channel :deep(.pch-btn .pch-icon) { width: 14px; height: 14px; }
 .gcp-lb { color: var(--text-muted); font-size: var(--font-3xs); }
 .gcp-settings input, .gcp-settings select, .gcp-composer textarea { background: var(--bg-base); border: 1px solid var(--border-default); color: var(--text-bright); padding: 5px 8px; border-radius: 4px; font-family: inherit; font-size: var(--font-xs); box-sizing: border-box; width: 100%; }
 .gcp-settings input:focus, .gcp-settings select:focus, .gcp-composer textarea:focus { outline: none; border-color: var(--accent-emphasis); }
@@ -489,7 +633,7 @@ async function removeChat(): Promise<void> {
 .gcp-thread { list-style: none; margin: 0; padding: 10px 12px; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .gcp-empty { color: var(--text-muted); font-size: var(--font-xs); text-align: center; padding: 24px 0; }
 .gcp-banner { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border-muted); background: color-mix(in srgb, var(--done-fg) 8%, var(--bg-subtle)); }
-.gcp-banner.is-paused { background: var(--attention-subtle); }
+.gcp-banner.is-paused, .gcp-banner.is-plugin-away { background: var(--attention-subtle); }
 .gcp-banner-icon { font-size: var(--font-md); }
 .gcp-banner-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .gcp-banner-topic { font-size: var(--font-xs); font-weight: 600; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -518,4 +662,9 @@ async function removeChat(): Promise<void> {
 .gcp-btn--primary:not(:disabled):hover { background: var(--success-strong); }
 .gcp-btn--danger { color: var(--danger-fg); }
 .gcp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+</style>
+
+<style>
+/* The chat picker's popover is teleported to <body>: above this dialog while it is open. */
+body:has(.gcp-backdrop) > .pch-pop { z-index: calc(var(--z-modal) + 130); }
 </style>

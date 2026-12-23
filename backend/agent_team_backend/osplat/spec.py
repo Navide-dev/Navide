@@ -918,6 +918,7 @@ class Scripts(Protocol):
 
     def hook_rewake(
         self, *, port_file: str, header_file: str, url_path: str, timeout_s: int,
+        env_header: tuple[str, str] | None = None,
         bash_builtin: bool = False,
     ) -> str:
         """The parked-waiter variant: the body goes to stderr and exit 2 wakes the agent.
@@ -925,7 +926,7 @@ class Scripts(Protocol):
         Backgrounded by the CLI, which reads only the exit code, so the
         response body has to travel on stderr. An empty body, a missing port
         file, or a refused connection all exit 0, which is "nothing to
-        report".
+        report". `env_header` is sent as in `hook_post_json`.
         """
         ...
 

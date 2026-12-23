@@ -76,6 +76,29 @@ async def test_the_window_refusing_a_changed_prompt_asks_to_pick_again(env: Env)
     await _until(lambda: (mid, f"{text}\n\n{mgr_mod.MSG_RELAY_SUPERSEDED}") in env.tg.edits)
 
 
+async def test_the_window_refusing_other_with_more_rows_says_so_plainly(env: Env) -> None:
+    rid = await _question(env, ["[ ] Lint", "[ ] Tests", "[ ] Other…"])
+    env.fake.answer_result = {"ok": False, "error": "mcode takes its \"Other…\" answer on its own",
+                              "error_code": "other-alone"}
+    await env.inbound(f"1,3 {rid} ship it")
+    assert env.tg.texts()[-1] == "⚠️ mcode 的其他答案只能單獨送出，這個回覆沒有送出；請只選「其他」並附上文字"
+    assert rid in env.m.relay._by_id
+
+
+async def test_a_draft_in_the_typing_box_is_not_mixed_in_and_can_be_cleared(env: Env) -> None:
+    rid = await _question(env, ["Lint", "Tests", "Other…"])
+    env.fake.answer_result = {"ok": False, "error": "a draft is in the typing box", "error_code": "draft-present"}
+    await env.inbound(f"3 {rid} ship it")
+    assert env.tg.texts()[-1] == (f"⚠️ 這一題在分格裡有打到一半的文字，這次沒有送出，以免混在一起；"
+                                  f"回覆 /cancel {rid} 可以清掉後重答")
+    assert rid in env.m.relay._by_id
+    env.fake.answer_result = {"ok": True, "sent": True}
+    await env.inbound(f"/cancel {rid}")
+    assert env.fake.answers[-1][1] == {"kind": "clear-draft", "option": 3}
+    assert env.tg.texts()[-1] == "🧹 已清掉分格裡打到一半的文字，可以重新回答這一題"
+    assert rid in env.m.relay._by_id  # still the same prompt, to answer again
+
+
 async def test_another_send_failure_still_leaves_the_prompt_answerable(env: Env) -> None:
     rid = await _question(env, ["Keep", "Discard"])
     env.fake.answer_result = {"ok": False, "error": "the window did not answer"}
@@ -124,8 +147,26 @@ async def test_the_seam_reports_the_windows_prompt_changed_code(_pane, monkeypat
     assert out["ok"] is False and out["error_code"] == "prompt-changed"
 
 
+async def test_the_seam_reads_the_windows_snake_case_error_code(_pane, monkeypatch: pytest.MonkeyPatch) -> None:
+    # ui.pane.sendKeys answers with error_code, as the other window actions do.
+    window = _Window({"ok": False, "sent": False, "error": "the prompt changed while the answer was going in",
+                      "error_code": "prompt-changed"})
+    monkeypatch.setattr(plan_mcp, "_ui_request", window)
+    out = await default_seams().answer("pw", {"kind": "permission", "choice": "allow"},
+                                       {"prompt": "p", "options": []})
+    assert out == {"ok": False, "error": "the prompt changed while the answer was going in",
+                   "error_code": "prompt-changed"}
+
+
 async def test_the_seam_without_expected_keeps_the_old_args(_pane, monkeypatch: pytest.MonkeyPatch) -> None:
     window = _Window({"ok": True, "sent": True})
     monkeypatch.setattr(plan_mcp, "_ui_request", window)
     await default_seams().answer("pw", {"kind": "permission", "choice": "deny"})
     assert window.sent == [{"paneId": "pw", "answer": {"kind": "permission", "choice": "deny"}}]
+
+
+async def test_the_seam_turns_a_permanent_answer_into_allow_permanent(_pane, monkeypatch: pytest.MonkeyPatch) -> None:
+    window = _Window({"ok": True, "sent": True})
+    monkeypatch.setattr(plan_mcp, "_ui_request", window)
+    await default_seams().answer("pw", {"kind": "question", "option": 2, "permanent": True})
+    assert window.sent == [{"paneId": "pw", "answer": {"kind": "question", "option": 2}, "allowPermanent": True}]

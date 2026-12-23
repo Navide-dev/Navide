@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
-  awaitEcho, awaitInputUnblocked, createInputBlockTracker, needsInputWait,
+  awaitEcho, awaitInputUnblocked, createInputBlockTracker, needsInputWait, IN_TURN_SILENT_MAX_MS,
   INPUT_BLOCK_PROBE_MS, MESSAGE_OUTPUT_ROUNDS, MESSAGE_UNECHOED_GRACE_MS, PROBE_SESSION_GONE,
   type EchoWatchDeps, type InputWaitDeps,
 } from '../ptyInputBlock'
@@ -323,6 +323,60 @@ describe('awaitEcho', () => {
     })
     // Round 1 printed → resend is allowed at once; the rule is per round.
     await expect(run).resolves.toEqual({ outcome: 'resend' })
+  })
+
+  // 0.2.55 B6: a CLI in a turn may not repaint at all (Claude Code on a short
+  // Windows pane), so a silent round then says nothing about whether the bytes
+  // were read. Those rounds neither count toward the cap nor hold the message.
+  it('does not count a silent round while the pane is in a turn', async () => {
+    let polls = 0
+    const h = harness({ maxSilentRounds: 2, inTurn: () => polls <= 50 })
+    const run = awaitEcho({ ...h.deps, sleep: async (ms) => { polls++; await h.deps.sleep(ms) } })
+    await expect(run).resolves.toEqual({ outcome: 'silent' })
+    // Ten in-turn rounds waited out, then the two counted ones.
+    expect(h.clock()).toBeGreaterThanOrEqual(12_000)
+    expect(h.onHold.mock.calls).toEqual([[true], [false]])
+  })
+
+  it('a capped watch counts silent rounds again after IN_TURN_SILENT_MAX_MS in a turn', async () => {
+    let polls = 0
+    const h = harness({ maxSilentRounds: 2, inTurn: () => true })
+    // Without the bound this watch never ends; fail instead of hanging.
+    const run = awaitEcho({
+      ...h.deps,
+      sleep: async (ms) => {
+        if (++polls > 5_000) throw new Error('the watch never gave up')
+        await h.deps.sleep(ms)
+      },
+    })
+    await expect(run).resolves.toEqual({ outcome: 'silent' })
+    expect(h.clock()).toBeGreaterThanOrEqual(IN_TURN_SILENT_MAX_MS)
+    expect(h.clock()).toBeLessThan(IN_TURN_SILENT_MAX_MS + 3_000)
+  })
+
+  it('the messaging path waits out a turn of any length', async () => {
+    let polls = 0
+    const h = harness({
+      maxSilentRounds: null,
+      inTurn: () => true,
+      echoed: () => (polls >= 2_000 ? 'tail' : null),
+    })
+    const run = awaitEcho({ ...h.deps, sleep: async (ms) => { polls++; await h.deps.sleep(ms) } })
+    await expect(run).resolves.toEqual({ outcome: 'ready', echo: 'tail' })
+    expect(h.clock()).toBeGreaterThan(IN_TURN_SILENT_MAX_MS)
+    expect(h.onHold).not.toHaveBeenCalled()
+  })
+
+  it('is ready on an echo that arrives after a quiet turn', async () => {
+    let polls = 0
+    const h = harness({
+      maxSilentRounds: 2,
+      inTurn: () => polls <= 40,
+      echoed: () => (polls >= 45 ? 'tail' : null),
+    })
+    const run = awaitEcho({ ...h.deps, sleep: async (ms) => { polls++; await h.deps.sleep(ms) } })
+    await expect(run).resolves.toEqual({ outcome: 'ready', echo: 'tail' })
+    expect(h.onHold).not.toHaveBeenCalled()
   })
 
   it('aborts when told to and releases the hold', async () => {

@@ -188,6 +188,9 @@ def release_pane_token(pane_id: str) -> None:
             return
         token = _PANE_TOKENS.pop(pane_id, None)
         pane_home.forget_grok_workspace(pane_id)
+        from agent_team_backend import api_key_accounts
+
+        api_key_accounts.drop_key_home(pane_id)
     if token:
         log_redaction.remove_secret(token)
 
@@ -701,6 +704,7 @@ def wire_command(
     *,
     claude_config: Path | None = None,
     warnings: list[str] | None = None,
+    api_key_pane: bool = False,
 ) -> Any:
     """Point a pane spawn at the Plan MCP endpoint, the way its CLI takes it.
 
@@ -723,7 +727,8 @@ def wire_command(
     without it the file cannot be located and the pane goes unwired.
     ``warnings``, when given, collects a line for the pane whenever this
     machine cannot wire it at all — the pane otherwise looks healthy while
-    every navide tool is missing from it.
+    every navide tool is missing from it. ``api_key_pane``: the pane runs on an
+    API key account of its own, which a shim home may need to know.
     """
     if port is None:
         return command
@@ -800,6 +805,7 @@ def wire_command(
                 SERVER_LABEL,
                 LEGACY_SERVER_NAMES,
                 workspace=cwd,
+                api_key_pane=api_key_pane,
             )
             if prepared is not None:
                 _, root = prepared

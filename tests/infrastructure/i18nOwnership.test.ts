@@ -68,7 +68,16 @@ function referenced(files: string[], leaves: string[]): Set<string> {
 }
 
 describe('i18n catalog ownership', () => {
-  const known = new Set(ALL_CATALOGS.flatMap((dir) => [...paths(dir)]))
+  const knownStrings = new Set(
+    ALL_CATALOGS.flatMap((dir) => {
+      const root: unknown = JSON.parse(readFileSync(resolve(dir, 'en-US.json'), 'utf8'))
+      return [...paths(dir)].filter((path) => {
+        let value = root
+        for (const part of path.split('.')) value = (value as Record<string, unknown>)[part]
+        return typeof value === 'string'
+      })
+    }),
+  )
   const sources = execFileSync('git', ['ls-files', '-z', '--', 'src', 'packages', 'plugins'], { encoding: 'utf8' })
     .split('\0')
     .filter((file) => /\.(ts|vue|tsx|js|mjs)$/.test(file) && !isTest(file))
@@ -78,7 +87,10 @@ describe('i18n catalog ownership', () => {
     const missing = sources.filter((file) => pattern.test(file)).flatMap((file) =>
       [...readFileSync(file, 'utf8').matchAll(KEY_TOKEN)]
         .map(([, key]) => key)
-        .filter((key) => known.has(key) && !own.has(key))
+        // Only a string key is a reference: a quoted subtree name is a method
+        // name or a namespace far more often (`'groupChat.create'`), and
+        // template prefixes are KEY_PREFIX's job.
+        .filter((key) => knownStrings.has(key) && !own.has(key))
         .map((key) => `${file}: ${key}`)
     )
     expect([...new Set(missing)], [...new Set(missing)].join('\n')).toEqual([])
@@ -113,6 +125,8 @@ describe('i18n catalog ownership', () => {
     const folders = execFileSync('git', ['ls-files', '--', '*/locales/en-US.json'], { encoding: 'utf8' })
       .split('\n').filter(Boolean).map((file) => file.replace(/\/en-US\.json$/, ''))
       .filter((dir) => readdirSync(resolve(dir)).length > 1)
+      // apps/ holds standalone packages (the mobile app) with their own catalogs.
+      .filter((dir) => !dir.startsWith('apps/'))
     expect(folders.filter((dir) => !ALL_CATALOGS.includes(dir))).toEqual([])
   })
 })

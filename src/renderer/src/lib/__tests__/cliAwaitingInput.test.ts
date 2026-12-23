@@ -352,6 +352,38 @@ describe('matchAwaitingInput — claude (hook plus screen)', () => {
     expect(matchAwaitingInput('claude', `${box}\n\n\n`)).toBe(true)
   })
 
+  it('matches a subagent permission box while background agents run (2.1.339)', () => {
+    // Transcribed from a live pane (IDA, 12-10): a general-purpose subagent's
+    // Bash box, with the main turn still running. While background agents run
+    // the footer puts "Tab to amend" FIRST and "Esc to cancel" last.
+    const box = [
+      '⏺ Task(Stand-in test ssm-flag65 backup flow)',
+      '  ⎿  Bash(cd $SB2; rm -f out/*)',
+      '',
+      '✻ Nucleating… (2m 14s · ↓ 3.1k tokens)',
+      '─'.repeat(100),
+      ' Bash command · from the general-purpose agent             ctrl+x r to report unwanted prompt · 5 of 5',
+      ' Stand-in test ssm-flag65 backup flow',
+      ' ' + '╌'.repeat(100),
+      ' SB2=/tmp/standin65pkg; cd $SB2; rm -f out/*;',
+      ' ls out; echo "-- orig"; cat out/flag-orig.txt',
+      ' ' + '╌'.repeat(100),
+      " │ Dangerous rm operation on 'out/*': Claude Code can't follow the directory changes in this command, so",
+      " │ it can't tell what that would remove",
+      '',
+      ' Do you want to proceed?',
+      ' ❯ 1. Yes',
+      '   2. No',
+      '',
+      ' ↑ 7 more lines',
+      ' Tab to amend · ctrl+x ctrl+k twice to stop background agents · Esc to cancel',
+      '',
+    ].join('\n')
+    expect(matchAwaitingInput('claude', box)).toBe(true)
+    // The same footer quoted above the idle input box is not a live box.
+    expect(matchAwaitingInput('claude', `${box}\n${'─'.repeat(40)}\n❯ `)).toBe(false)
+  })
+
   it('matches the four-option Bash box from claude 2.1.303', () => {
     // Transcribed from a screenshot of a live pane in manual mode.
     const box = [

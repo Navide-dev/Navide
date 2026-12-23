@@ -43,6 +43,10 @@ class FakeShares:
         self.revoked.append(link_id)
         return {"linkId": link_id}
 
+    async def revoke_all(self, client: Any, device_id: str = "") -> dict[str, Any]:
+        self.revoked.append("*every link*")
+        return {}
+
     async def copy_link(self, client: Any, link_id: str) -> str:
         self.copied.append(link_id)
         return SECRET_URL + link_id + "#k=SECRET"
@@ -53,6 +57,7 @@ def shares(monkeypatch) -> FakeShares:
     fake = FakeShares()
     monkeypatch.setattr(share_links, "list_links", fake.list_links)
     monkeypatch.setattr(share_links, "revoke", fake.revoke)
+    monkeypatch.setattr(share_links, "revoke_all", fake.revoke_all)
     monkeypatch.setattr(share_links, "copy_link", fake.copy_link)
     monkeypatch.setattr(server_link, "link_state", lambda: server_link.STATE_CONNECTED)
     return fake
@@ -256,3 +261,86 @@ async def test_revoke_never_echoes_more_than_six_characters(env: Env, shares: Fa
     await env.inbound(f"/revoke {full}")
     assert env.tg.texts()[-1] == qm.text("zh-TW", "revoke_ambiguous", prefix="abcdef", count=2)
     assert not any(full in t for t in env.tg.texts()) and shares.revoked == []
+
+
+# --- /revoke all: confirmed first, in the user's direct chat only (0.2.58) ---------------
+
+#: The user's direct chat with the bot (sender "7" is on the allowlist), bound to a pane.
+DM = Location("telegram", "default", "7", "", "alice")
+
+
+async def _dm(env: Env, text: str, **kw: Any) -> None:
+    await env.inbound(text, chat=DM.chat_id, thread="", direct=True, **kw)
+
+
+def _confirm_buttons(env: Env) -> tuple[str, str]:
+    """(cancel, revoke all) callback data of the last revoke-all question."""
+    head = qm.text("zh-TW", "revoke_all_confirm", count=0).split("0")[0]
+    asked = [t for t in env.tg.texts() if t.startswith(head)]
+    buttons = dict(env.tg.buttons[asked[-1]])
+    return buttons[qm.text("zh-TW", "revoke_all_keep")], buttons[qm.text("zh-TW", "revoke_all_button")]
+
+
+async def test_revoke_all_asks_first_and_cancel_revokes_nothing(env: Env, shares: FakeShares) -> None:
+    env.store.bind("pane-dm", DM)
+    shares.links = [_link("abcdef0123456789abcdef", "Plan A"), _link("zzzzzz0123456789abcdef", "Plan Z")]
+    await _dm(env, "/revoke all")
+    assert shares.revoked == []
+    assert qm.text("zh-TW", "revoke_all_confirm", count=2) in env.tg.texts()
+    keep, revoke = _confirm_buttons(env)
+    await _dm(env, "", callback=keep)
+    assert shares.revoked == [] and env.tg.texts()[-1] == qm.text("zh-TW", "revoke_all_kept")
+    await _dm(env, "", callback=revoke)  # the other button of the same question is spent
+    assert shares.revoked == [] and env.tg.texts()[-1] == qm.text("zh-TW", "shares_expired")
+
+
+async def test_revoke_all_once_confirmed_revokes_every_link(env: Env, shares: FakeShares) -> None:
+    env.store.bind("pane-dm", DM)
+    shares.links = [_link("abcdef0123456789abcdef", "Plan A")]
+    await _dm(env, "/revoke ALL")
+    _keep, revoke = _confirm_buttons(env)
+    await _dm(env, "", callback=revoke)
+    assert shares.revoked == ["*every link*"] and env.tg.texts()[-1] == qm.text("zh-TW", "revoke_all_done")
+    await _dm(env, "", callback=revoke)
+    assert shares.revoked == ["*every link*"] and env.fake.delivered == []
+
+
+async def test_revoke_all_with_no_links_says_there_are_none(env: Env, shares: FakeShares) -> None:
+    env.store.bind("pane-dm", DM)
+    await _dm(env, "/revoke all")
+    assert env.tg.texts()[-1] == qm.text("zh-TW", "shares_empty") and shares.revoked == []
+
+
+async def test_revoke_all_in_a_group_says_use_the_direct_chat_and_revokes_nothing(
+        env: Env, shares: FakeShares) -> None:
+    shares.links = [_link("abcdef0123456789abcdef", "Plan A")]
+    await env.inbound("/revoke all")  # the bound group chat
+    assert env.tg.texts()[-1] == qm.text("zh-TW", "revoke_all_dm_only")
+    assert shares.revoked == [] and env.tg.buttons == {} and env.fake.delivered == []
+
+
+async def test_revoke_all_in_a_direct_chat_with_someone_not_on_the_allowlist_does_nothing(
+        env: Env, shares: FakeShares) -> None:
+    shares.links = [_link("abcdef0123456789abcdef", "Plan A")]
+    env.store.bind("pane-3", Location("telegram", "default", "99", "", "bob"))
+    await env.inbound("/revoke all", sender="99", chat="99", thread="", direct=True)
+    assert shares.revoked == [] and env.tg.buttons == {}
+    assert not any("Plan A" in t for t in env.tg.texts())
+
+
+async def test_a_revoke_all_button_from_the_direct_chat_does_nothing_in_a_group(env: Env, shares: FakeShares) -> None:
+    env.store.bind("pane-dm", DM)
+    shares.links = [_link("abcdef0123456789abcdef", "Plan A")]
+    await _dm(env, "/revoke all")
+    _keep, revoke = _confirm_buttons(env)
+    await env.inbound("", callback=revoke)  # the group
+    assert shares.revoked == []
+
+
+async def test_the_group_keeps_shares_and_revoke_as_before(env: Env, shares: FakeShares) -> None:
+    shares.links = [_link("abcdef0123456789abcdef", "Plan A")]
+    await env.inbound("/shares")
+    assert "Plan A" in env.tg.menus[-1][1]
+    assert qm.text("zh-TW", "shares_hint_all") in env.tg.menus[-1][1]
+    await env.inbound("/revoke abcdef")
+    assert shares.revoked == ["abcdef0123456789abcdef"]

@@ -9,8 +9,11 @@ import httpx
 import pytest
 
 from agent_team_backend.channels import telegram as telegram_mod
+from agent_team_backend.channels import store as store_mod
 from agent_team_backend.channels.base import ChannelSendError, InboundMessage, Location
+from agent_team_backend.channels.store import ChannelStore
 from agent_team_backend.channels.telegram import CONFLICT_MIN_ATTEMPT, TelegramAdapter
+from agent_team_backend.db import Database
 
 from .fake_telegram import FakeBotApi
 
@@ -20,6 +23,7 @@ TOKEN = "12345:SECRET"
 class MemOffsets:
     def __init__(self) -> None:
         self.rows: dict[tuple[str, str], tuple[str, int]] = {}
+        self.seen: set[tuple[str, str, str, int]] = set()
 
     def get_offset(self, platform: str, account: str, bot_id: str) -> int | None:
         row = self.rows.get((platform, account))
@@ -27,6 +31,12 @@ class MemOffsets:
 
     def set_offset(self, platform: str, account: str, bot_id: str, offset: int) -> None:
         self.rows[(platform, account)] = (bot_id, offset)
+
+    def update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> bool:
+        return (platform, account, bot_id, update_id) in self.seen
+
+    def mark_update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> None:
+        self.seen.add((platform, account, bot_id, update_id))
 
 
 async def _until(pred, timeout: float = 5.0) -> None:
@@ -64,6 +74,7 @@ async def test_poll_delivers_messages_and_persists_offset(api: FakeBotApi) -> No
         assert ad.status.display_name == "Navide"  # getMe's first_name, for the app's channel labels
         m = got[0]
         assert (m.chat_id, m.sender_id, m.text, m.is_direct, m.thread_id) == ("42", "7", "hello", True, "")
+        assert (m.sender_username, m.sender_display) == ("alice", "")  # the fake sender has no first name
         assert api.calls_of("deleteWebhook") == [{"drop_pending_updates": False}]
         await _until(lambda: offsets.rows.get(("telegram", "default")) == ("12345", uid + 1))
     finally:
@@ -299,6 +310,15 @@ async def test_send_html_falls_back_to_plain_on_parse_error(api: FakeBotApi) -> 
     first, second = api.calls_of("sendMessage")
     assert first["parse_mode"] == "HTML" and first["text"] == "<b>bold</b> &lt;x&gt;"
     assert "parse_mode" not in second and second["text"] == "**bold** <x>"
+
+
+async def test_send_text_plain_shows_markup_characters_as_they_are(api: FakeBotApi) -> None:
+    ad = _adapter(api)
+    await ad.send_text(Location("telegram", "default", "42"), "**bold** _x_ `y` <z>",
+                       buttons=[("Go", "nv4:cg:t")], plain=True)
+    (sent,) = api.calls_of("sendMessage")
+    assert "parse_mode" not in sent and sent["text"] == "**bold** _x_ `y` <z>"
+    assert sent["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "nv4:cg:t"
 
 
 async def test_long_text_is_chunked_at_4000(api: FakeBotApi) -> None:
@@ -637,7 +657,7 @@ async def test_the_command_menu_is_added_to_an_empty_list(api: FakeBotApi) -> No
     await _one_session(api)
     calls = api.calls_of("setMyCommands")
     assert len(calls) == 1
-    assert [c["command"] for c in calls[0]["commands"]] == ["pending", "prompts", "skills", "mcp", "status", "stop", "cancel", "resume", "model", "account", "shipped"]
+    assert [c["command"] for c in calls[0]["commands"]] == ["pending", "sync", "prompts", "skills", "mcp", "status", "stop", "cancel", "resume", "model", "account", "cli", "verbosity", "diff", "shipped", "update", "restart_tools", "reconnect"]
 
 
 async def test_existing_commands_are_preserved(api: FakeBotApi) -> None:
@@ -647,7 +667,7 @@ async def test_existing_commands_are_preserved(api: FakeBotApi) -> None:
     commands = api.calls_of("setMyCommands")[0]["commands"]
     # The user's commands first, unchanged and in order; "status" was theirs already.
     assert commands[:2] == mine
-    assert [c["command"] for c in commands[2:]] == ["pending", "prompts", "skills", "mcp", "stop", "cancel", "resume", "model", "account", "shipped"]
+    assert [c["command"] for c in commands[2:]] == ["pending", "sync", "prompts", "skills", "mcp", "stop", "cancel", "resume", "model", "account", "cli", "verbosity", "diff", "shipped", "update", "restart_tools", "reconnect"]
 
 
 async def test_a_complete_command_list_is_not_written(api: FakeBotApi) -> None:
@@ -766,6 +786,42 @@ async def test_an_unreadable_language_still_writes_the_default_wording(api: Fake
     finally:
         await ad.stop()
     assert api.calls_of("setMyCommands")[0]["commands"] == BOT_COMMANDS
+
+
+async def test_refreshing_the_commands_rewrites_them_in_the_new_language(api: FakeBotApi) -> None:
+    from agent_team_backend.channels.telegram import bot_commands
+
+    menu: list[dict] = []
+
+    def set_commands(params: dict) -> bool:
+        menu[:] = [dict(c) for c in params["commands"]]
+        return True
+
+    api.handlers["getMyCommands"] = lambda params: [dict(c) for c in menu]
+    api.handlers["setMyCommands"] = set_commands
+    lang = ["zh-TW"]
+    ad = _adapter(api)
+    ad.command_language = lambda: lang[0]
+
+    async def emit(msg: InboundMessage) -> None:
+        pass
+
+    await ad.start(emit)
+    try:
+        await _until(lambda: api.calls_of("getUpdates"))
+        assert menu == bot_commands("zh-TW")
+        lang[0] = "en-US"
+        await ad.refresh_commands()
+        assert menu == bot_commands("en-US")
+    finally:
+        await ad.stop()
+
+
+async def test_refreshing_the_commands_before_connecting_writes_nothing(api: FakeBotApi) -> None:
+    ad = _adapter(api)
+    ad.command_language = lambda: "en-US"
+    await ad.refresh_commands()
+    assert api.calls_of("getMyCommands") == [] and api.calls_of("setMyCommands") == []
 
 
 async def test_every_language_describes_every_command() -> None:
@@ -1182,3 +1238,63 @@ async def test_the_system_proxy_is_used(api: FakeBotApi, monkeypatch) -> None:
     finally:
         await ad.stop()
     assert "api.telegram.invalid" in api.hosts
+
+
+class _CrashBeforeOffset(ChannelStore):
+    """The process dies after an update was handled, before its offset is written."""
+
+    def set_offset(self, platform: str, account: str, bot_id: str, offset: int) -> None:
+        raise RuntimeError("crashed before the offset write")
+
+
+async def test_update_handled_before_a_crash_is_not_delivered_again_after_restart(
+        api: FakeBotApi, tmp_path) -> None:
+    got, emit = _collect()
+    uid = api.push_message(chat_id=42, text="once")
+    update = dict(api.updates[0])
+    crashing = _CrashBeforeOffset(Database(tmp_path / "n.db"))
+    ad = _adapter(api, crashing)
+    await ad.start(emit)
+    try:
+        await _until(lambda: got and crashing.update_seen("telegram", "default", "12345", uid))
+    finally:
+        await ad.stop()
+    # The offset never reached the DB: Telegram hands the same update to the next run.
+    with api.lock:
+        api.updates = [update]
+    store = ChannelStore(Database(tmp_path / "n.db"))
+    assert store.get_offset("telegram", "default", "12345") is None
+    ad2 = _adapter(api, store)
+    await ad2.start(emit)
+    try:
+        await _until(lambda: store.get_offset("telegram", "default", "12345") == uid + 1)
+    finally:
+        await ad2.stop()
+    assert [m.text for m in got] == ["once"]
+
+
+async def test_updates_with_other_ids_are_delivered_as_before(api: FakeBotApi, tmp_path) -> None:
+    got, emit = _collect()
+    store = ChannelStore(Database(tmp_path / "n.db"))
+    first = api.push_message(chat_id=42, text="a")
+    store.mark_update_seen("telegram", "default", "12345", first - 1)
+    store.mark_update_seen("telegram", "default", "99999", first)  # another bot's update with the same id
+    api.push_message(chat_id=42, text="b")
+    ad = _adapter(api, store)
+    await ad.start(emit)
+    try:
+        await _until(lambda: len(got) == 2)
+    finally:
+        await ad.stop()
+    assert [m.text for m in got] == ["a", "b"]
+
+
+def test_seen_updates_are_kept_for_a_day_only(tmp_path, monkeypatch) -> None:
+    store = ChannelStore(Database(tmp_path / "n.db"))
+    now = time.time()
+    monkeypatch.setattr(store_mod.time, "time", lambda: now - store_mod.SEEN_UPDATE_TTL_S - 1)
+    store.mark_update_seen("telegram", "default", "12345", 1)
+    monkeypatch.setattr(store_mod.time, "time", lambda: now)
+    store.mark_update_seen("telegram", "default", "12345", 2)
+    assert not store.update_seen("telegram", "default", "12345", 1)
+    assert store.update_seen("telegram", "default", "12345", 2)

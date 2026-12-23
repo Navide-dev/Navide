@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { createMockBackend } from '../../../composables/__tests__/mockBackend'
@@ -48,8 +48,17 @@ describe('SecurityPane', () => {
   it('shows the policy matrix with chat approvals denied for critical and high', async () => {
     const w = await render()
     const rows = w.get('[data-testid="guard-policy"]').findAll('tbody tr')
-    const relay = rows.find((r) => r.text().includes('Approved from a chat app'))!
+    const relay = rows.find((r) => r.text().includes('Approved in a group chat'))!
     expect(relay.findAll('td').map((c) => c.text())).toEqual(['Deny', 'Deny', 'Allow'])
+    const direct = rows.find((r) => r.text().includes('Approved in a private chat'))!
+    expect(direct.findAll('td').map((c) => c.text())).toEqual(['Allow + record', 'Allow + record', 'Allow'])
+  })
+
+  it('names a group-chat approval as such, and a chat taint as any chat', async () => {
+    const w = await render()
+    const metas = w.findAll('.gd-item-meta').map((m) => m.text())
+    expect(metas.some((m) => m.startsWith('Chat app ·'))).toBe(true)
+    expect(metas.some((m) => m.includes('Critical · Group chat ·'))).toBe(true)
   })
 
   it('labels which CLIs Guard can block', async () => {
@@ -145,6 +154,68 @@ describe('SecurityPane', () => {
     expect(rows[0].text()).toContain('High')
     expect(rows[0].text()).toContain('Critical')
     expect(rows[1].text()).toContain('Your deny pattern `origin`')
+  })
+
+  describe('the master switch and the protections under it', () => {
+    let api: Record<string, ReturnType<typeof vi.fn>>
+    beforeEach(() => {
+      api = {
+        listInstalled: vi.fn(async () => [{ id: 'acme.tool', requires: [], sensitive: [], disabled: false, networkStrict: true }]),
+        listFactoryPackages: vi.fn(async () => []),
+        setNetworkStrict: vi.fn(async (id: string, strict: boolean) => ({ id, networkStrict: strict })),
+        setGuardMaster: vi.fn(async (on: boolean) => ({ on })),
+      }
+      ;(window as unknown as { agentTeam: unknown }).agentTeam = { plugins: api }
+      mock.setResponse('webhook.status', { triggers: [{ id: 't1', name: 'CI', unattended: false }], unattended_supported: true })
+    })
+    afterEach(() => {
+      delete (window as unknown as { agentTeam?: unknown }).agentTeam
+    })
+
+    it('tells the plugin Host the master switch', async () => {
+      mock.setResponse('guard.status', { enabled: false, commands_enabled: true, counts: {}, hook_support: {} })
+      await render()
+      expect(api.setGuardMaster).toHaveBeenCalledWith(false)
+    })
+
+    it('greys out what the master covers while it is off, keeping each setting', async () => {
+      mock.setResponse('guard.status', { enabled: false, commands_enabled: true, counts: {}, hook_support: {} })
+      const w = await render()
+      const under = w.get('[data-testid="guard-under-master"]')
+      expect(under.classes()).toContain('gd-off')
+      expect(under.attributes('inert')).toBeDefined()
+      expect(w.get('[data-testid="guard-commands-toggle"]').attributes('aria-checked')).toBe('true')
+      expect(w.get('[data-testid="guard-network-toggle"]').attributes('aria-checked')).toBe('true')
+    })
+
+    it('switches the command check on its own', async () => {
+      mock.setResponse('guard.status', { enabled: true, commands_enabled: true, counts: {}, hook_support: {} })
+      const w = await render()
+      expect(w.get('[data-testid="guard-under-master"]').attributes('inert')).toBeUndefined()
+      await w.get('[data-testid="guard-commands-toggle"]').trigger('click')
+      await flushPromises()
+      expect(mock.sent.find((m) => m.type === 'guard.set_commands_enabled')?.payload).toEqual({ enabled: false })
+    })
+
+    it('lists each plugin\'s network switch and sets it', async () => {
+      const w = await render()
+      const row = w.get('[data-testid="guard-network-row"][data-plugin="acme.tool"]')
+      await row.get('[data-testid="guard-network-toggle"]').trigger('click')
+      await flushPromises()
+      expect(api.setNetworkStrict).toHaveBeenCalledWith('acme.tool', false)
+    })
+
+    it('turns a trigger unattended only once the disclosure is ticked', async () => {
+      const w = await render()
+      await w.get('[data-testid="guard-unattended-row"][data-trigger="t1"] [data-testid="guard-unattended-toggle"]').trigger('click')
+      await flushPromises()
+      expect(mock.sent.some((m) => m.type === 'webhook.trigger.set_unattended')).toBe(false)
+      expect(w.get('[data-testid="guard-unattended-confirm"]').attributes('disabled')).toBeDefined()
+      await w.get('[data-testid="guard-unattended-tick"]').setValue(true)
+      await w.get('[data-testid="guard-unattended-confirm"]').trigger('click')
+      await flushPromises()
+      expect(mock.sent.find((m) => m.type === 'webhook.trigger.set_unattended')?.payload).toEqual({ id: 't1', unattended: true })
+    })
   })
 
   it('explains itself when the backend has no Guard yet', async () => {

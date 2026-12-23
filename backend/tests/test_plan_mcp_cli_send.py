@@ -786,6 +786,8 @@ async def test_tools_are_registered_without_a_ctx_argument() -> None:
         "to", "text", "wait_for_delivery_s", "pane_id", "reply_to", "kind", "open_target",
         # 0.2.39: a plain terminal pane takes the line without Enter (submit: false).
         "submit",
+        # 0.2.58: relay the user's instruction receipt to the recipient.
+        "on_behalf_of",
     }
     assert not (tools["cli_list_targets"].inputSchema.get("properties") or {})
     assert set((tools["cli_open_agent"].inputSchema.get("properties") or {})) == {
@@ -798,6 +800,8 @@ async def test_tools_are_registered_without_a_ctx_argument() -> None:
         "account",
         # 0.2.39: a terminal pane's task typed without Enter (submit: false).
         "submit",
+        # 0.2.55: open a pane by task category (task routing).
+        "category",
     }
     assert set((tools["cli_check_message"].inputSchema.get("properties") or {})) == {"msg_key"}
     assert set((tools["cli_send_and_wait"].inputSchema.get("properties") or {})) == {

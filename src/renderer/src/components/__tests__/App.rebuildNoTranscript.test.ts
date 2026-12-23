@@ -6,6 +6,7 @@ import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { loginPaneRestartable } from '../../lib/loginPaneLifecycle'
+import { createRevivalHolds, spawnOrHandBack } from '../../lib/paneRevival'
 
 // Execute the real rebuildPaneViaResume with IO replaced at its boundaries.
 // A claude pane pins `--session-id` at spawn but writes its transcript only on
@@ -46,18 +47,25 @@ function harness(sessionOnDisk: boolean | undefined) {
     buildResumeCommand: (_agent: string, sid: string) => `claude --resume ${sid}`,
     stagesApi: { stages: ref([]) },
     isPaneMuted: () => false,
+    isPaneFavorite: () => false,
     accountFollow: { has: () => false, remove: vi.fn(), add: vi.fn() },
     messagingHoldKey: () => null,
     messaging: { handOverQueue: vi.fn(), unregisterPane: vi.fn() },
+    revivalHolds: createRevivalHolds(),
+    spawnOrHandBack,
     onKill: vi.fn(async () => {}),
     spawnPane: vi.fn(async () => {
       panes.value.push({ id: 'new', pinnedSessionId: 'sid-new', profileId: 'acct-b' })
       return 'new'
     }),
     accountSpawnPin: (profileId: string) => profileId,
+    FOLLOW_SWITCH_AGENT: 'claude',
+    noteAccountPicked: vi.fn(),
     followDirSignedIn: () => true,
     rekeyLineage: vi.fn(),
     setPaneMuted: vi.fn(),
+    setPaneFavorite: vi.fn(),
+    persistPaneFavorite: vi.fn(),
     sendQuiet: vi.fn(async () => null),
     persistPaneMuted: vi.fn(),
     // No order is written during these rebuilds, so no swap asks for a rewrite.

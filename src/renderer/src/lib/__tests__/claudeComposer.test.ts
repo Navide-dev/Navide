@@ -185,3 +185,13 @@ describe('clearLeftoverPrompt', () => {
     expect(h.onCleared).not.toHaveBeenCalled()
   })
 })
+
+describe('boxHoldsUserDraft — short CJK drafts', () => {
+  it('counts a two-character CJK line as a draft (display width 4)', () => {
+    expect(boxHoldsUserDraft('好的', '好的')).toBe(true)
+  })
+
+  it('still ignores a two-key ASCII answer', () => {
+    expect(boxHoldsUserDraft('ok', 'ok')).toBe(false)
+  })
+})

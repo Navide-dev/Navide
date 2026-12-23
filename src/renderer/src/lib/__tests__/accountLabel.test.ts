@@ -3,6 +3,7 @@ import {
   DEFAULT_PROFILE_ID,
   UNKNOWN_PROFILE_ID,
   accountChipLabel,
+  accountDisplayName,
   accountKey,
   accountLabel,
   accountRemoved,
@@ -123,5 +124,23 @@ describe('accountChipLabel', () => {
     expect(emailLocalPart('neil@x.dev')).toBe('neil')
     expect(emailLocalPart('neil')).toBe('neil')
     expect(emailLocalPart('@x.dev')).toBe('@x.dev')
+  })
+})
+
+describe('accountDisplayName', () => {
+  const t = (key: string) => (key === 'account-dim.default' ? 'Default' : key)
+  const source = {
+    identityFor: () => ({ email: 'someone@example.com' }),
+    findProfile: (id: string | null | undefined) =>
+      id === 'named' ? { name: 'Work' } : id === 'emailed' ? { name: 'someone@example.com' } : undefined,
+    aliasFor: (_agent: string, id: string | null) => (id === 'aliased' ? 'Mine' : undefined),
+  }
+
+  it('names an account by alias, then its own name, never by email or id', () => {
+    expect(accountDisplayName(source, 'claude', 'aliased', t)).toBe('Mine')
+    expect(accountDisplayName(source, 'claude', 'named', t)).toBe('Work')
+    expect(accountDisplayName(source, 'claude', 'emailed', t)).toBe('')
+    expect(accountDisplayName(source, 'claude', 'gone1234abcd', t)).toBe('')
+    expect(accountDisplayName(source, 'claude', '__default__', t)).toBe('Default')
   })
 })

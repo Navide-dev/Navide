@@ -1449,6 +1449,7 @@ watch(
       v-if="flow.pendingConfirm.value"
       :pending="flow.pendingConfirm.value"
       :step="flow.pendingStep.value"
+      :busy="flow.busy.value"
       @confirm-replace="flow.confirmReplace"
       @confirm-publisher="flow.confirmPublisher"
       @confirm-risk="flow.confirmRisk"
@@ -1505,20 +1506,6 @@ watch(
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
-/* The Navide diamond marks section labels, as on the Marketplace website. */
-.mkt-section-label::before,
-.mkt-side-card h4::before {
-  content: '';
-  flex: none;
-  align-self: center;
-  width: 5px;
-  height: 5px;
-  margin-right: 2px;
-  border-radius: 1px;
-  background: var(--accent-fg);
-  transform: rotate(45deg);
-}
-
 /* Screen-reader status line: the skeleton is what sighted users see. */
 .mkt-sr-status {
   position: absolute;
@@ -1836,10 +1823,8 @@ watch(
   height: 100%;
   padding: var(--space-4);
   border: 1px solid var(--border-muted);
-  border-radius: var(--radius-lg);
-  background:
-    radial-gradient(120% 100% at 0% 0%, var(--accent-subtle) 0%, transparent 62%),
-    var(--bg-subtle);
+  border-radius: var(--radius-tile);
+  background: var(--bg-base);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -1860,12 +1845,20 @@ watch(
     'tags tags';
   grid-template-rows: auto auto auto 1fr;
   align-content: stretch;
-  padding: var(--space-5) var(--space-5) var(--space-6);
-  border-color: var(--border-default);
-  background:
-    radial-gradient(130% 120% at 0% 0%, var(--accent-subtle) 0%, transparent 60%),
-    radial-gradient(80% 90% at 100% 100%, color-mix(in srgb, var(--accent-fg) 8%, transparent) 0%, transparent 70%),
-    var(--bg-subtle);
+  padding: var(--space-5) var(--space-6);
+}
+/* The lead card carries the brand mark the sidebar gives the current project:
+   a short indigo bar inset on the left. */
+.mkt-featured-card--hero::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: var(--space-3);
+  bottom: var(--space-3);
+  width: 3px;
+  border-radius: 2px;
+  background: var(--brand-indigo);
+  pointer-events: none;
 }
 .mkt-featured-card--hero .mkt-featured-name {
   font-size: var(--font-title);
@@ -1890,22 +1883,8 @@ watch(
   gap: 6px;
   margin-top: var(--space-4);
 }
-.mkt-featured-card--hero::after {
-  /* The Navide diamond, large and faint, as on the website hero; whole,
-     inside the card. */
-  content: '';
-  position: absolute;
-  right: 22px;
-  bottom: 22px;
-  width: 40px;
-  height: 40px;
-  border: 1px solid color-mix(in srgb, var(--accent-fg) 30%, transparent);
-  border-radius: 10px;
-  transform: rotate(45deg);
-  pointer-events: none;
-}
 .mkt-featured-card:hover {
-  border-color: var(--border-default);
+  border-color: color-mix(in srgb, var(--brand-indigo) 30%, var(--border-muted));
   box-shadow: var(--shadow-floating);
   transform: translateY(-1px);
 }
@@ -1949,11 +1928,40 @@ watch(
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
-/* Two columns of cards on a wide page, like the website's grid. */
-@container (min-width: 720px) {
+/* A grid of upright cards: two columns on a narrow page, three on a wide one,
+   like a store shelf. One column keeps the horizontal row. */
+@container (min-width: 480px) {
   .ext-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
+  }
+  .ext-list > .ext-result {
+    position: relative;
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--space-4) var(--space-4) var(--space-3);
+  }
+  /* The card's action sits top right, level with the icon. */
+  .ext-list > .ext-result > .nv-btn {
+    position: absolute;
+    top: 22px;
+    right: var(--space-4);
+  }
+  .ext-list > .ext-result .mkt-card-main {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .ext-list > .ext-result .mkt-card-sub {
+    margin-top: auto;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border-muted);
+  }
+}
+@container (min-width: 760px) {
+  .ext-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 .mkt-card-tags {
@@ -1961,17 +1969,15 @@ watch(
 }
 .mkt-intro {
   margin: var(--space-4) 0 0;
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border-muted);
-  border-radius: var(--radius-lg);
-  background:
-    radial-gradient(90% 140% at 0% 0%, var(--accent-subtle) 0%, transparent 58%),
-    var(--bg-subtle);
+  border-radius: var(--radius-tile);
+  background: var(--bg-subtle);
 }
 .mkt-intro-title {
-  margin: 0 0 var(--space-2);
+  margin: 0 0 var(--space-1);
   color: var(--text-bright);
-  font-size: var(--font-md);
+  font-size: var(--font-sm);
   font-weight: 700;
 }
 .mkt-intro-points {
@@ -1982,7 +1988,7 @@ watch(
   padding: 0;
   list-style: none;
   color: var(--text-secondary);
-  font-size: var(--font-xs);
+  font-size: var(--font-2xs);
 }
 .mkt-footer-links {
   display: flex;
@@ -1999,12 +2005,12 @@ watch(
 }
 .ext-result {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-4);
   border: 1px solid var(--border-muted);
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
+  border-radius: var(--radius-tile);
+  background: var(--bg-base);
   cursor: pointer;
   transition:
     border-color var(--motion-fast) var(--ease-out),
@@ -2013,7 +2019,7 @@ watch(
     transform var(--motion-base) var(--ease-out);
 }
 .ext-result:hover {
-  border-color: var(--border-default);
+  border-color: color-mix(in srgb, var(--brand-indigo) 30%, var(--border-muted));
   box-shadow: var(--shadow-floating);
   transform: translateY(-1px);
 }
@@ -2104,6 +2110,10 @@ watch(
 .mkt-card-sub .mkt-muted {
   font-size: inherit;
 }
+.mkt-card-sub .ext-ns {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
 .mkt-card-links {
   display: inline-flex;
   align-items: center;
@@ -2183,9 +2193,13 @@ watch(
   flex-wrap: wrap;
 }
 .mkt-tag {
-  padding: 1px 9px;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
+  background: var(--bg-base);
   color: var(--text-secondary);
   font-size: var(--font-2xs);
 }
@@ -2225,12 +2239,10 @@ watch(
 }
 .mkt-detail-head {
   position: relative;
-  padding: var(--space-5);
+  padding: var(--space-5) var(--space-6);
   border: 1px solid var(--border-muted);
-  border-radius: var(--radius-lg);
-  background:
-    radial-gradient(90% 140% at 0% 0%, var(--accent-subtle) 0%, transparent 58%),
-    var(--bg-subtle);
+  border-radius: var(--radius-tile);
+  background: var(--bg-base);
 }
 .mkt-hero {
   display: flex;
@@ -2353,8 +2365,13 @@ watch(
 .mkt-side-card {
   padding: var(--space-3) var(--space-4) var(--space-4);
   border: 1px solid var(--border-muted);
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
+  border-radius: var(--radius-tile);
+  background: var(--bg-base);
+}
+/* The install card leads the sidebar, so it alone gets the indigo tint. */
+.mkt-side-card.mkt-install-card {
+  border-color: color-mix(in srgb, var(--brand-indigo) 30%, var(--border-muted));
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--brand-indigo) 8%, transparent);
 }
 .mkt-side-card h4 {
   display: flex;
@@ -2717,5 +2734,43 @@ watch(
   color: var(--risk-fg);
   background: var(--risk-subtle);
   font-weight: 600;
+}
+
+/* ── List actions ──────────────────────────────────────────────
+   Many cards share one screen, so their Install / Update buttons are outlined
+   and fill only on hover; the detail page keeps its solid primary button. */
+.ext-result > .nv-btn--primary {
+  align-self: center;
+  border: 1px solid color-mix(in srgb, var(--accent-fg) 35%, var(--bg-base));
+  background: var(--bg-base);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+.ext-result > .nv-btn--primary:hover:not(:disabled) {
+  border-color: var(--accent-emphasis);
+  background: var(--accent-emphasis);
+  color: var(--text-on-emphasis);
+}
+
+/* ── Empty state: one look for every Navide Marketplace empty view ── */
+.mkt-empty {
+  border-style: solid;
+  border-color: var(--border-muted);
+  border-radius: var(--radius-tile);
+  background: var(--bg-subtle);
+  padding: var(--space-6);
+}
+.mkt-empty :deep(.settings-empty-icon) {
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--brand-indigo) 12%, var(--bg-base));
+  color: var(--brand-indigo);
+}
+.mkt-empty :deep(.settings-empty-icon svg) {
+  width: 16px;
+  height: 16px;
 }
 </style>

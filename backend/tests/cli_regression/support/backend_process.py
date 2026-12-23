@@ -59,6 +59,7 @@ class BackendProcess:
         self.children: set[int] = set()
         self._owned_children: dict[int, psutil.Process] = {}
         self.log_path = root / "backend.log"
+        self._startup_timed_out = False
 
     async def __aenter__(self):
         self._log = self.log_path.open("w", encoding="utf-8")
@@ -71,23 +72,45 @@ class BackendProcess:
             )
             self.process.stdin.write("\n")
             self.process.stdin.flush()
-            async with asyncio.timeout(_STARTUP_TIMEOUT_S):
-                while True:
-                    if self.process.poll() is not None:
-                        raise AssertionError(self.log_path.read_text(encoding="utf-8"))
-                    candidate = self._discovery_url()
-                    if candidate:
-                        self.url = candidate
-                        try:
-                            async with self.connect():
-                                break
-                        except OSError:
-                            pass
-                    await asyncio.sleep(0.02)
+            try:
+                await self._wait_until_serving()
+            except TimeoutError:
+                self._startup_timed_out = True
+                raise
         except BaseException:
             await self.__aexit__(*sys.exc_info())
             raise
         return self
+
+    async def _wait_until_serving(self) -> None:
+        async with asyncio.timeout(_STARTUP_TIMEOUT_S):
+            while True:
+                if self.process.poll() is not None:
+                    raise AssertionError(self.log_path.read_text(encoding="utf-8"))
+                candidate = self._discovery_url()
+                if candidate:
+                    self.url = candidate
+                    try:
+                        async with self.connect():
+                            break
+                    except OSError:
+                        pass
+                await asyncio.sleep(0.02)
+
+    async def _kill_tree(self) -> None:
+        """Dump the hung backend's stacks, then kill it and its children."""
+        await self._dump_stacks()
+        try:
+            process = psutil.Process(self.process.pid)
+            for child in process.children(recursive=True):
+                try:
+                    child.kill()
+                except psutil.NoSuchProcess:
+                    pass
+            process.kill()
+        except psutil.NoSuchProcess:
+            pass
+        await asyncio.to_thread(self.process.wait, timeout=5)
 
     async def _dump_stacks(self) -> None:
         """Have a hung backend write every thread's stack into backend.log
@@ -140,6 +163,13 @@ class BackendProcess:
             except psutil.NoSuchProcess:
                 pass
         survivors = []
+        if self._startup_timed_out and exit_error is None:
+            # It never served, so it may not be reading stdin yet: asking it
+            # to shut down would only wait out the timeout below and report
+            # a startup failure as a shutdown one.
+            exit_error = (f"backend did not start serving within {_STARTUP_TIMEOUT_S:.0f}s; "
+                          f"see {self.log_path}")
+            await self._kill_tree()
         try:
             if self.process and exit_error is None:
                 try:
@@ -152,18 +182,7 @@ class BackendProcess:
                     if code != 0:
                         exit_error = f"backend shutdown failed (exit code {code}); see {self.log_path}"
                 except subprocess.TimeoutExpired:
-                    await self._dump_stacks()
-                    try:
-                        process = psutil.Process(self.process.pid)
-                        for child in process.children(recursive=True):
-                            try:
-                                child.kill()
-                            except psutil.NoSuchProcess:
-                                pass
-                        process.kill()
-                    except psutil.NoSuchProcess:
-                        pass
-                    await asyncio.to_thread(self.process.wait, timeout=5)
+                    await self._kill_tree()
                     raise AssertionError(f"backend shutdown timed out; see {self.log_path}")
         finally:
             registry_reaped = []

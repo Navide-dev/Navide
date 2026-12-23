@@ -13,10 +13,10 @@ let publish: ReturnType<typeof vi.fn>
 const stagingRoot = (): string => join(base, 'userData', 'plugin-staging', 'publish')
 const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(null, ...args)
 
-function register(): void {
+function register(): ReturnType<typeof registerDeveloperIpc> {
   handlers = new Map()
   publish = vi.fn(async () => ({ status: 201, body: {}, digest: 'd' }))
-  registerDeveloperIpc({
+  return registerDeveloperIpc({
     handle: (channel, listener) => handlers.set(channel, listener as never),
     authorize: () => true,
     account: { publish } as never,
@@ -68,6 +68,22 @@ describe('developer publish stages (MED-5)', () => {
     vi.setSystemTime(new Date('2026-10-20T11:01:00Z'))
     await expect(call('developer:publish', { stageId: late.stageId })).rejects.toThrow(/^PUBLISH_STAGE_EXPIRED/)
     expect(publish).not.toHaveBeenCalled()
+    expect(readdirSync(stagingRoot())).toEqual([])
+  })
+
+  it('publishes for an agent only the package the user was shown, and keeps no stage for the card', async () => {
+    const { publishForAgent } = register()
+    const path = vsixAt(1)
+    const shown = publishForAgent.inspect(path)
+    expect(shown).toMatchObject({ id: 'acme.todo', version: '1.0.0', defaultTarget: 'universal' })
+    expect(readdirSync(stagingRoot())).toEqual([])
+    writeFileSync(path, 'swapped after the card')
+    expect(await publishForAgent.publishChecked(path, '', shown.digest)).toBeNull()
+    expect(publish).not.toHaveBeenCalled()
+    writeFileSync(path, 'package 1')
+    const checked = await publishForAgent.publishChecked(path, '', shown.digest)
+    expect(checked?.result.ok).toBe(true)
+    expect(Buffer.from(publish.mock.calls[0][0] as Uint8Array).toString()).toBe('package 1')
     expect(readdirSync(stagingRoot())).toEqual([])
   })
 

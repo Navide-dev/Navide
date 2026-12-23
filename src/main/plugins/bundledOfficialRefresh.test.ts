@@ -116,6 +116,54 @@ describe('refreshBundledOfficialPlugins', () => {
   })
 })
 
+describe('refreshBundledOfficialPlugins remembering a settled version', () => {
+  it('prepares a version that needs approval once, and reports it again from memory', async () => {
+    const prepare = vi.fn(async () => ({ official: true, disclosure: disclosureOf(wider), hasViews: true }))
+    const settled = new Map()
+    const d = deps({ prepare, settled })
+    const first = await refreshBundledOfficialPlugins(d)
+    const second = await refreshBundledOfficialPlugins(d)
+    expect(first).toMatchObject([{ id: 'navide.git', to: '9.0.0', result: 'needs-approval' }])
+    expect(second).toEqual(first)
+    expect(prepare).toHaveBeenCalledTimes(1)
+    expect(d.discard).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not download a version that failed verification again', async () => {
+    const prepare = vi.fn(async () => { throw new Error('package digest mismatch') })
+    const d = deps({ prepare, settled: new Map() })
+    await refreshBundledOfficialPlugins(d)
+    await expect(refreshBundledOfficialPlugins(d)).resolves.toMatchObject([
+      { result: 'failed', to: '9.0.0', reason: 'package digest mismatch' },
+    ])
+    expect(prepare).toHaveBeenCalledTimes(1)
+    expect(d.warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('tries a newer version, and keeps asking the Marketplace while it is unreachable', async () => {
+    const prepare = vi.fn(async (_id: string, _version: string) => ({ official: true, disclosure: disclosureOf(wider), hasViews: true }))
+    let newest = '9.0.0'
+    const newestVersion = vi.fn(async () => {
+      if (newest === 'offline') throw new Error('fetch failed')
+      return newest
+    })
+    const d = deps({ prepare, newestVersion, settled: new Map() })
+    await refreshBundledOfficialPlugins(d)
+    newest = 'offline'
+    await expect(refreshBundledOfficialPlugins(d)).resolves.toMatchObject([{ result: 'failed', reason: 'fetch failed' }])
+    newest = '9.1.0'
+    await expect(refreshBundledOfficialPlugins(d)).resolves.toMatchObject([{ to: '9.1.0', result: 'needs-approval' }])
+    expect(newestVersion).toHaveBeenCalledTimes(3)
+    expect(prepare.mock.calls.map(([, version]) => version)).toEqual(['9.0.0', '9.1.0'])
+  })
+
+  it('stages a version that verifies, without remembering it', async () => {
+    const settled = new Map()
+    await refreshBundledOfficialPlugins(deps({ settled }))
+    expect(settled.size).toBe(0)
+  })
+})
+
 describe('bundledUpdateNeedsApproval', () => {
   it('asks when the disclosures or views cannot be compared', () => {
     expect(bundledUpdateNeedsApproval({ ...bundled, disclosure: null }, { official: true, disclosure: disclosureOf(same), hasViews: true }, diffDisclosure))

@@ -54,10 +54,10 @@ def test_each_pause_is_kept_with_its_rule_numbers_and_time_and_shown_in_the_repo
 async def test_the_host_reports_a_pause_which_is_recorded_and_sent_to_the_chats(
     audit: PluginAuditLog, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    told: list[tuple[str, str]] = []
+    told: list[tuple[Any, ...]] = []
 
-    async def notify(plugin_id: str, rule: str) -> None:
-        told.append((plugin_id, rule))
+    async def notify(plugin_id: str, rule: str, value: float, threshold: float, detail: str) -> None:
+        told.append((plugin_id, rule, value, threshold, detail))
 
     from agent_team_backend.channels import plugin_cmds
 
@@ -71,7 +71,7 @@ async def test_the_host_reports_a_pause_which_is_recorded_and_sent_to_the_chats(
     assert host.websocket.sent[-1]["error"]["code"] == "BAD_REQUEST"
     await ws_handlers.plugins_auto_paused(host, "3", contract.PLUGIN_AUTO_PAUSED_MESSAGE, payload)
     assert host.websocket.sent[-1]["payload"] == {"ok": True}
-    assert told == [("acme.a", "R3")]
+    assert told == [("acme.a", "R3", 10, 10, "failures")]
     assert [row["rule"] for row in audit.activity_report("acme.a")["autoPauses"]] == ["R3"]
 
 

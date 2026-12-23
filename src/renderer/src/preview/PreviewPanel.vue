@@ -16,6 +16,8 @@ import { createHostFileAccessPort } from '../composables/hostFileAccess'
 import { createHostGitTransport } from '../composables/hostGitTransport'
 import DiffPane from '../editor/DiffPane.vue'
 import FilePreviewPane from '../editor/FilePreviewPane.vue'
+import ImagePreview from './ImagePreview.vue'
+import BrowserPreview from './BrowserPreview.vue'
 import InlineHtmlPreview from './InlineHtmlPreview.vue'
 import MarkdownPreview from './MarkdownPreview.vue'
 import SnippetPreview from './SnippetPreview.vue'
@@ -206,7 +208,7 @@ function clearTrack(): void {
 <template>
   <div class="pv">
     <div v-if="target" class="pv-live">
-      <header class="pv-hdr">
+      <header v-if="target.kind !== 'browser'" class="pv-hdr">
         <span class="pv-kind">{{ target.kind }}</span>
         <span class="pv-title" v-truncate :title="subtitle || title">{{ title }}</span>
         <span class="pv-acts">
@@ -264,10 +266,25 @@ function clearTrack(): void {
           :content="target.content"
           :title="title"
         />
+        <ImagePreview
+          v-else-if="target.kind === 'image'"
+          :items="target.items"
+          :index="target.index"
+        />
+        <BrowserPreview
+          v-else-if="target.kind === 'browser'"
+          :key="target.paneId"
+          :pane-id="target.paneId"
+          :items="target.items"
+          :index="target.index"
+          :live="target.live"
+          :stop="target.stop"
+          @close="clear"
+        />
         <SnippetPreview v-else :content="target.content" :lang="target.lang" />
       </div>
 
-      <footer class="pv-foot">
+      <footer v-if="target.kind !== 'browser'" class="pv-foot">
         <span v-if="subtitle" class="pv-sub" v-truncate>{{ subtitle }}</span>
         <span v-if="target.kind === 'html'" class="pv-flag">{{ $t('preview.sandboxed') }}</span>
         <span v-if="isForeignWorkspace" class="pv-flag pv-warn">{{ $t('preview.foreign-workspace') }}</span>

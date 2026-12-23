@@ -352,6 +352,10 @@ describe.skipIf(!REGISTRY_AVAILABLE)('B2 against a real Registry: search → req
       enable: async (pluginId) => {
         await call('plugins:setDisabled', { id: pluginId, disabled: false })
       },
+      // As the approval card does: the user's own Disabled switch, on.
+      disable: async (pluginId) => {
+        await call('plugins:setDisabled', { id: pluginId, disabled: true })
+      },
       // As the approval card does for a plugin-clear-secrets request.
       clearSecrets: async (pluginId) => {
         await call('plugins:clearSecrets', { id: pluginId })

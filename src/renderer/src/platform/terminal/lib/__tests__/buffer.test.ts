@@ -9,7 +9,8 @@ import {
   findConsecutiveQuestionBlocks,
   findSentinel,
   bufferTail,
-  createRedrawGuard
+  createRedrawGuard,
+  isSpinnerFragment
 } from '../buffer'
 
 describe('stripAnsi', () => {
@@ -368,5 +369,35 @@ describe('createRedrawGuard', () => {
     g.reset(screen)
     expect(g.isReplay(screen)).toBe(true)
     expect(g.isReplay('some earlier output that will be discarded by the reset below.')).toBe(false)
+  })
+})
+
+// 0.2.57: a Windows Claude pane kept redrawing only its spinner's changed
+// cells after a turn end ("*Proofing…✶18✻Proofing…"), which no noise keyword
+// catches. These pieces are the CLI's working indicator, not turn output.
+describe('isSpinnerFragment', () => {
+  it('reads the spinner pieces a diff repaint sends as the working spinner', () => {
+    expect(isSpinnerFragment('*Proofing…✶18✻Proofing…')).toBe(true)
+    expect(isSpinnerFragment('✻ Proofing… (18s · ↓ 1.2k tokens)')).toBe(true)
+    expect(isSpinnerFragment('✶')).toBe(true)
+    expect(isSpinnerFragment(' 19')).toBe(true)
+    expect(isSpinnerFragment('✢ Brewing...')).toBe(true)
+    expect(isSpinnerFragment('*Proofing…12')).toBe(true)
+  })
+
+  it('does not read text or a finished-turn line as a spinner', () => {
+    expect(isSpinnerFragment('')).toBe(false)
+    expect(isSpinnerFragment('Proofing the report now.')).toBe(false)
+    expect(isSpinnerFragment('✻ Brewed for 41s')).toBe(false)
+    expect(isSpinnerFragment('● Updated 3 files')).toBe(false)
+    expect(isSpinnerFragment('❯ ')).toBe(false)
+    expect(isSpinnerFragment('1'.repeat(200) + 'x')).toBe(false)
+  })
+
+  it('answers a long near-match quickly (no backtracking)', () => {
+    const started = Date.now()
+    expect(isSpinnerFragment('1'.repeat(110) + 'x')).toBe(false)
+    expect(isSpinnerFragment('1.'.repeat(55) + 'x')).toBe(false)
+    expect(Date.now() - started).toBeLessThan(50)
   })
 })

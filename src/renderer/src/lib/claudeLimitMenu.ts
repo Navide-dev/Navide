@@ -8,8 +8,8 @@
  *   Enter to confirm · Esc to cancel
  *
  * The window's awaiting detector does not match it (its footer says
- * "confirm", not "select"). The backend channel only reports it
- * (channels/manager.py _LIMIT_MENU_RE); this one writes keys, so it is stricter.
+ * "confirm", not "select"). The backend channel's "out of quota" notice asks
+ * the window through ui.pane.getStatus (limitMenu: paneParkedOnLimitMenu).
  *
  * After the swap the pane's next request already uses the new account, so the
  * menu is only in the way. It is left with Esc, the menu's own cancel: Enter
@@ -35,6 +35,15 @@ export function screenShowsLimitMenu(screen: string): boolean {
   const lines = screen.split('\n').filter((line) => line.trim() !== '')
   if (!lines.length || !FOOTER_RE.test(lines[lines.length - 1])) return false
   return LIMIT_MENU_RE.test(collapse(lines.slice(-MENU_BLOCK_LINES)))
+}
+
+/** Whether a queued message waits instead of being typed: Claude's limit
+ *  menu is the live thing on screen. Its rows are numbered, so a message
+ *  starting with "3" would pick "Switch to usage credits". Only the menu on
+ *  screen holds: the quota flag alone is a reading that can be wrong, and a
+ *  hold on it would keep every message, a chat user's too, until the reset. */
+export function quotaHoldsMessages(input: { agentKey: string; screen: string }): boolean {
+  return input.agentKey === 'claude' && screenShowsLimitMenu(input.screen)
 }
 
 /** The key that leaves the menu: its own cancel, never a choice. */
@@ -82,4 +91,27 @@ export async function leaveLimitMenuAndResume(deps: LimitMenuDeps): Promise<Limi
  *  the menu goes with the old process, and no option on it is ever chosen. */
 export function paneParkedOnLimitMenu(usageLimitAt: number | null | undefined, screen: string): boolean {
   return usageLimitAt != null && screenShowsLimitMenu(screen)
+}
+
+/** How long, and how often, a continue that did not go in is tried again. */
+export const CONTINUE_RETRY_TIMEOUT_MS = 60_000
+export const CONTINUE_RETRY_POLL_MS = 1_000
+
+/** Type the continue text once the pane is ready, trying again while it is
+ *  not (the prompt still redrawing, a message holding it) or the typing did
+ *  not take — never past the bound. True only when it went in. */
+export async function typeContinueWhenReady(deps: {
+  ready(): boolean
+  send(): Promise<boolean>
+  sleep(ms: number): Promise<void>
+  now(): number
+}): Promise<boolean> {
+  const start = deps.now()
+  const attempts = Math.ceil(CONTINUE_RETRY_TIMEOUT_MS / CONTINUE_RETRY_POLL_MS) + 1
+  for (let i = 0; i < attempts; i++) {
+    if (deps.ready() && await deps.send()) return true
+    if (deps.now() - start >= CONTINUE_RETRY_TIMEOUT_MS) break
+    await deps.sleep(CONTINUE_RETRY_POLL_MS)
+  }
+  return false
 }

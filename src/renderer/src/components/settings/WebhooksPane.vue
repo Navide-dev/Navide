@@ -19,6 +19,7 @@ import {
   type WebhookStatus,
   type WebhookTrigger,
 } from '../../lib/webhookTriggers'
+import { useGuard } from '../../composables/useGuard'
 import SettingsCard from './SettingsCard.vue'
 import SettingsEmptyState from './SettingsEmptyState.vue'
 import SettingsNotice from './SettingsNotice.vue'
@@ -37,6 +38,9 @@ const props = defineProps<{
   backend: Pick<ReturnType<typeof useBackend>, 'send' | 'on' | 'status'>
   workspacePath?: string
 }>()
+// "Run unattended" is set on the Guard page; a trigger's options show it and link there.
+const emit = defineEmits<{ openGuard: [] }>()
+const guard = useGuard(props.backend)
 
 const { t, te } = useI18n()
 
@@ -59,7 +63,7 @@ const form = reactive({
   fields: [{ label: '', type: 'text', required: false, options: '' }] as Array<{ label: string; type: FormField['type']; required: boolean; options: string }>,
 })
 /** The trigger whose disclosure is open, one at a time. */
-const confirming = ref<{ id: string; what: 'unattended' | 'weak-key'; ticked: boolean } | null>(null)
+const confirming = ref<{ id: string; what: 'weak-key'; ticked: boolean } | null>(null)
 const openLog = ref('')
 const deleting = ref('')
 const events = ref<WebhookEvent[]>([])
@@ -117,7 +121,6 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => clearInterval(poll))
 
-const guardOff = computed(() => status.value?.guard_enabled === false)
 const triggers = computed(() => status.value?.triggers ?? [])
 const needsWorkspace = computed(() => !props.workspacePath)
 const hasPublicHost = computed(() => !!status.value?.settings.public_host)
@@ -195,22 +198,9 @@ async function setEnabled(trigger: WebhookTrigger, enabled: boolean, acknowledge
   }
 }
 
-async function setUnattended(trigger: WebhookTrigger, unattended: boolean): Promise<void> {
-  if (unattended) {
-    confirming.value = { id: trigger.id, what: 'unattended', ticked: false }
-    return
-  }
-  await act('webhook.trigger.set_unattended', { id: trigger.id, unattended: false })
-}
-
 async function confirmDisclosure(trigger: WebhookTrigger): Promise<void> {
   if (!confirming.value?.ticked) return
-  if (confirming.value.what === 'weak-key') {
-    await setEnabled(trigger, true, true)
-    return
-  }
-  const answer = await act('webhook.trigger.set_unattended', { id: trigger.id, unattended: true })
-  if (answer.ok) confirming.value = null
+  await setEnabled(trigger, true, true)
 }
 
 /** 0 means no limit; unticking "no limit" starts the field from `first`. */
@@ -293,7 +283,6 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
 
 <template>
   <div class="webhooks" data-testid="webhooks-pane">
-    <SettingsNotice v-if="guardOff" tone="danger" :message="t('webhooks.guardOff')" />
     <SettingsNotice v-if="status?.error" tone="danger" :message="t('webhooks.portTaken', { error: status.error })" />
     <SettingsNotice v-if="actionError" tone="danger" :message="actionError" />
 
@@ -302,7 +291,7 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
         <template #control>
           <ToggleSwitch
             :model-value="status?.settings.enabled === true"
-            :disabled="busy || guardOff"
+            :disabled="busy"
             :aria-label="t('webhooks.enabled.title')"
             @update:model-value="setListener"
           />
@@ -469,7 +458,7 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
           </div>
           <ToggleSwitch
             :model-value="trigger.enabled"
-            :disabled="busy || guardOff"
+            :disabled="busy"
             :aria-label="t('webhooks.enable', { name: trigger.name })"
             @update:model-value="(on: boolean) => setEnabled(trigger, on)"
           />
@@ -482,33 +471,17 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
         <details class="wh-more" :open="confirming?.id === trigger.id || undefined">
           <summary>{{ t('webhooks.more') }}</summary>
           <div class="wh-more-body">
-            <SettingRow :title="t('webhooks.unattended.title')" :description="status?.unattended_supported ? t('webhooks.unattended.desc') : t('webhooks.unattended.unsupported')">
-              <template #control>
-                <ToggleSwitch
-                  :model-value="trigger.unattended"
-                  :disabled="busy || !status?.unattended_supported"
-                  :aria-label="t('webhooks.unattended.title')"
-                  @update:model-value="(on: boolean) => setUnattended(trigger, on)"
-                />
-              </template>
-            </SettingRow>
+            <p class="wh-unattended" data-testid="webhooks-unattended-status" :title="guard.enabled.value ? undefined : t('guard.place.masterOff')">
+              {{ t('webhooks.unattended.title') }}
+              <strong>{{ trigger.unattended ? t('guard.place.on') : t('guard.place.off') }}</strong>
+              <button type="button" class="wh-link" data-testid="webhooks-unattended-link" @click="emit('openGuard')">{{ t('guard.place.link') }}</button>
+            </p>
             <div v-if="confirming?.id === trigger.id" class="wh-disclose" data-testid="webhooks-disclose">
-              <template v-if="confirming.what === 'unattended'">
-                <strong>{{ t('webhooks.unattended.confirmTitle') }}</strong>
-                <ul>
-                  <li>{{ t('webhooks.unattended.skips') }}</li>
-                  <li>{{ t('webhooks.unattended.external') }}</li>
-                  <li>{{ t('webhooks.unattended.scripts') }}</li>
-                  <li>{{ t('webhooks.unattended.hook') }}</li>
-                </ul>
-              </template>
-              <template v-else>
-                <strong>{{ t('webhooks.weakKey.title') }}</strong>
-                <p>{{ t('webhooks.weakKey.body') }}</p>
-              </template>
+              <strong>{{ t('webhooks.weakKey.title') }}</strong>
+              <p>{{ t('webhooks.weakKey.body') }}</p>
               <label class="wh-check wh-ack">
                 <input v-model="confirming.ticked" type="checkbox" data-testid="webhooks-disclose-tick" />
-                <span>{{ t(confirming.what === 'unattended' ? 'webhooks.unattended.tick' : 'webhooks.weakKey.tick') }}</span>
+                <span>{{ t('webhooks.weakKey.tick') }}</span>
               </label>
               <div class="wh-actions">
                 <button type="button" class="wh-btn ghost" @click="confirming = null">{{ t('webhooks.cancel') }}</button>
@@ -592,6 +565,10 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
 .wh-host { display: flex; gap: 6px; align-items: center; }
 .wh-host .wh-input { width: 200px; }
 .wh-hint { margin: 0; font-size: var(--font-xs); color: var(--text-secondary); line-height: 1.5; }
+.wh-unattended { margin: 0; font-size: var(--font-xs); color: var(--text-secondary); }
+.wh-unattended strong { margin-left: 4px; color: var(--text-primary); }
+.wh-link { margin-left: 6px; padding: 0; border: none; background: none; color: var(--accent-fg); font: inherit; cursor: pointer; }
+.wh-link:hover { text-decoration: underline; }
 .wh-section-actions { display: flex; justify-content: flex-end; margin: -26px 0 8px; }
 .wh-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .wh-actions-start { justify-content: flex-start; }

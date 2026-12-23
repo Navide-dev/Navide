@@ -1,0 +1,10 @@
+ ⏺ I'll list the project files.
+
+ Run command?
+   ls -la {{TMP}}/project
+ ❭ 1 Yes, allow once
+   2 Yes, allow `ls` commands (this session)
+   3 Yes, always allow `ls` commands in `project`
+   4 Yes, always allow `ls` commands in all projects
+   5 No, deny
+ ↑↓ select · ↵ confirm · e edit · esc cancel

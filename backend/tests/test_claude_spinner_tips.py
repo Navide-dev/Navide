@@ -163,3 +163,61 @@ def test_a_quiet_copy_that_cannot_be_written_leaves_the_command_alone(homes, mon
 
     assert claude_hooks.quiet_spinner_tips("claude", config_dir=homes["config"], cwd="") == "claude"
     assert "spinner tips left on" in caplog.text
+
+
+# ── remote panes (0.2.55) ──────────────────────────────────────────────────
+#
+# A remote pane's claude runs on another host or in a container, where the
+# user's settings files live: the check runs there, in sh, before claude.
+
+
+@pytest.fixture
+def remote_shell(tmp_path):
+    import os
+    import shutil
+
+    if os.name == "nt" or not shutil.which("sh"):
+        pytest.skip("needs a POSIX sh")
+    bin_dir, home, project = tmp_path / "bin", tmp_path / "home", tmp_path / "project"
+    for folder in (bin_dir, home / ".claude", project / ".claude"):
+        folder.mkdir(parents=True)
+    claude = bin_dir / "claude"
+    claude.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+    claude.chmod(0o755)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(home)}
+    return {"env": env, "home": home, "project": project}
+
+
+def _remote_claude_argv(shell: dict[str, Any]) -> list[str]:
+    import subprocess
+
+    from agent_team_backend import remote_devcontainer as rd
+
+    argv = rd.cli_argv("claude", "http://127.0.0.1:45000/plan-mcp?pane=p1")
+    done = subprocess.run(argv, capture_output=True, env=shell["env"], cwd=shell["project"], timeout=10, check=True)
+    return done.stdout.decode().splitlines()
+
+
+def test_a_remote_claude_starts_with_tips_off(remote_shell) -> None:
+    got = _remote_claude_argv(remote_shell)
+
+    assert "--mcp-config" in got
+    assert json.loads(got[got.index("--settings") + 1]) == QUIET
+
+
+@pytest.mark.parametrize("where", ["home", "project", "project-local", "config-dir"])
+def test_a_remote_users_own_tips_setting_is_left_alone(remote_shell, where) -> None:
+    files = {
+        "home": remote_shell["home"] / ".claude" / "settings.json",
+        "project": remote_shell["project"] / ".claude" / "settings.json",
+        "project-local": remote_shell["project"] / ".claude" / "settings.local.json",
+        "config-dir": remote_shell["home"] / "account" / "settings.json",
+    }
+    files[where].parent.mkdir(parents=True, exist_ok=True)
+    files[where].write_text(json.dumps({"spinnerTipsEnabled": True}), encoding="utf-8")
+    if where == "config-dir":
+        remote_shell["env"]["CLAUDE_CONFIG_DIR"] = str(files[where].parent)
+
+    got = _remote_claude_argv(remote_shell)
+
+    assert "--mcp-config" in got and "--settings" not in got

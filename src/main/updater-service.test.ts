@@ -94,8 +94,16 @@ describe('createUpdaterService', () => {
     expect(service.install().ok).toBe(false)
     emit('update-downloaded', { version: '1.1.0' })
     expect(service.install().ok).toBe(true)
-    expect(raw.quitAndInstall).toHaveBeenCalledWith(false, true)
     expect(service.getState().status).toBe('installing')
+  })
+
+  it('installs silently and relaunches, so no installer page waits for a click', () => {
+    const { client, raw, emit } = fakeClient()
+    const service = createUpdaterService(client, '1.0.0', true, vi.fn())
+
+    emit('update-downloaded', { version: '1.1.0' })
+    expect(service.install().ok).toBe(true)
+    expect(raw.quitAndInstall).toHaveBeenCalledWith(true, true)
   })
 
   it('turns provider failures into a retryable error state', async () => {
@@ -476,6 +484,37 @@ describe('createUpdaterService', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('keeps the restart button available and starts no download while re-checking the same version', async () => {
+    const { client, raw, emit } = fakeClient()
+    const states: UpdateState[] = []
+    const service = createUpdaterService(client, '1.0.0', true, (state) => states.push(state))
+    emit('update-downloaded', { version: '1.0.1' })
+    states.length = 0
+
+    raw.checkForUpdates.mockImplementation(async () => {
+      emit('checking-for-update')
+      emit('update-available', { version: '1.0.1' })
+      return { isUpdateAvailable: true, updateInfo: { version: '1.0.1' } }
+    })
+    expect((await service.check({ silent: true })).ok).toBe(true)
+    // Any 'checking' or 'available' publish hides the restart button, and
+    // 'available' makes the host start the same download again.
+    expect(states.map((state) => state.status)).not.toContain('checking')
+    expect(states.map((state) => state.status)).not.toContain('available')
+    expect(raw.downloadUpdate).not.toHaveBeenCalled()
+    expect(service.getState()).toMatchObject({ status: 'downloaded', availableVersion: '1.0.1' })
+  })
+
+  it('moves to a strictly newer version found only through the check result while downloaded', async () => {
+    const { client, raw, emit } = fakeClient()
+    const service = createUpdaterService(client, '1.0.0', true, vi.fn())
+    emit('update-downloaded', { version: '1.0.1' })
+
+    raw.checkForUpdates.mockResolvedValue({ isUpdateAvailable: true, updateInfo: { version: '1.0.2' } })
+    expect((await service.check({ silent: true })).ok).toBe(true)
+    expect(service.getState()).toMatchObject({ status: 'available', availableVersion: '1.0.2' })
   })
 
   it('restores the downloaded state when a re-check fails', async () => {

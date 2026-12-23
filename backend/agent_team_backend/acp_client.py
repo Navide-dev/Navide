@@ -76,6 +76,19 @@ class AcpInitResult:
         return bool(self.agent_capabilities.get("loadSession"))
 
     @property
+    def mcp_http(self) -> bool:
+        """Whether the agent takes an HTTP MCP server in mcpServers (stdio is
+        the only transport every agent must take)."""
+        caps = self.agent_capabilities.get("mcpCapabilities")
+        return isinstance(caps, dict) and caps.get("http") is True
+
+    @property
+    def resume_session(self) -> bool:
+        """session/resume: reopen a session without replaying its history."""
+        caps = self.agent_capabilities.get("sessionCapabilities")
+        return isinstance(caps, dict) and caps.get("resume") is not None
+
+    @property
     def list_sessions(self) -> bool:
         caps = self.agent_capabilities.get("sessionCapabilities")
         return isinstance(caps, dict) and caps.get("list") is not None
@@ -114,6 +127,9 @@ class AcpClient:
         self._serving: set[asyncio.Task[None]] = set()  # the agent's requests being answered
         self._closed: BaseException | None = None
         self.bad_lines = 0  # lines that were not JSON-RPC messages; logged, then skipped
+        # session id -> the modes its session/new, load or resume answer
+        # offered (see _session_modes); absent when the agent sent none.
+        self.session_modes: dict[str, dict[str, Any]] = {}
 
     # -- lifecycle --------------------------------------------------------
 
@@ -176,15 +192,31 @@ class AcpClient:
         session_id = result.get("sessionId") if isinstance(result, dict) else None
         if not isinstance(session_id, str) or not session_id:
             raise AcpProtocolError("session/new: the agent sent no sessionId")
+        self._note_modes(session_id, result)
         return session_id
 
     async def load_session(
         self, session_id: str, cwd: str, mcp_servers: list[dict[str, Any]] | None = None
     ) -> None:
         """Resume a session; the agent replays its history as session/update first."""
-        await self.request(
+        result = await self.request(
             "session/load", {"sessionId": session_id, "cwd": cwd, "mcpServers": mcp_servers or []}
         )
+        self._note_modes(session_id, result)
+
+    async def resume_session(
+        self, session_id: str, cwd: str, mcp_servers: list[dict[str, Any]] | None = None
+    ) -> None:
+        """Reopen a session the agent keeps; unlike load, no history is replayed."""
+        result = await self.request(
+            "session/resume", {"sessionId": session_id, "cwd": cwd, "mcpServers": mcp_servers or []}
+        )
+        self._note_modes(session_id, result)
+
+    def _note_modes(self, session_id: str, result: Any) -> None:
+        modes = _session_modes(result)
+        if modes:
+            self.session_modes[session_id] = modes
 
     async def list_sessions(self, cwd: str | None = None, cursor: str | None = None) -> dict[str, Any]:
         params: dict[str, Any] = {}
@@ -408,6 +440,22 @@ def _permission_outcome(option_id: str | None) -> dict[str, Any]:
     if option_id is None:
         return {"outcome": {"outcome": "cancelled"}}
     return {"outcome": {"outcome": "selected", "optionId": option_id}}
+
+
+def _session_modes(result: Any) -> dict[str, Any] | None:
+    """The ``modes`` of a session/new, load or resume answer, reduced to what
+    a pane shows: ``{"currentModeId", "availableModes": [{"id", "name"}]}``.
+    None when the agent offered no usable modes."""
+    raw = _dict(_dict(result).get("modes"))
+    available = [
+        {"id": m["id"], "name": m["name"] if isinstance(m.get("name"), str) and m["name"] else m["id"]}
+        for m in raw.get("availableModes") or []
+        if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"]
+    ]
+    current = raw.get("currentModeId")
+    if not available and not (isinstance(current, str) and current):
+        return None
+    return {"currentModeId": current if isinstance(current, str) else "", "availableModes": available}
 
 
 def _dict(value: Any) -> dict[str, Any]:

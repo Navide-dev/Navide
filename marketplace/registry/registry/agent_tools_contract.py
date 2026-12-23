@@ -50,57 +50,64 @@ def agent_tool_view_id(method: Any) -> str | None:
 #: Prefixes no plugin may derive. ``navide_`` is reserved on top of the design list (impersonation), and so
 #: are the prefixes the built-in packages derive (``git_``, ``plans_``, ``miniide_``).
 RESERVED_TOOL_PREFIXES = (
-    "channels_", "cli_", "commander_", "credentials_", "evolve_", "git_", "group_", "marketplace_", "mcp_", "memory_", "miniide_", "navide_", "pipeline_",
+    "change_", "channels_", "cli_", "commander_", "credentials_", "devices_", "evolve_", "git_", "group_", "guard_", "marketplace_", "mcp_", "memory_", "miniide_", "navide_", "pipeline_",
     "plan_", "plans_", "plugins_", "preview_", "prompt_", "role_", "scheduler_", "settings_", "share_", "ship_", "skills_", "stage_", "ui_",
-    "window_", "workspace_",
+    "widget_", "window_", "workspace_",
 )
 
 #: tools/list of the core navide MCP server on origin/main 72c4c2e33, pinned.
 CORE_TOOL_NAMES = (
+    "cli_account_add", "cli_account_delete", "cli_account_rename",
+    "cli_account_reorder",
     "cli_account_sign_in",
     "cli_account_switch",
     "cli_accounts_list",
-    "cli_answer_prompt", "cli_cancel_message", "cli_check_message", "cli_close_agent", "cli_extensions_list",
-    "cli_failover_state",
+    "cli_answer_prompt", "cli_cancel_message", "cli_check_message", "cli_close_agent", "cli_collapse_pane", "cli_extensions_list",
+    "cli_failover_set_policy", "cli_failover_state",
     "cli_get_status", "cli_inbox_summary", "cli_interrupt", "cli_list_sessions", "cli_list_targets",
-    "cli_message_log", "cli_multi_ask", "cli_open_agent", "cli_pending_incoming", "cli_permission_settings", "cli_place_pane",
-    "cli_read_incoming", "cli_read_log", "cli_reclaim_agent", "cli_rename_pane", "cli_send", "cli_send_and_wait", "cli_set_model", "cli_token_stats",
+    "cli_message_log", "cli_minimize_pane", "cli_multi_ask", "cli_mute_pane", "cli_open_agent", "cli_pending_incoming", "cli_permission_settings", "cli_place_pane",
+    "cli_read_incoming", "cli_read_log", "cli_rebuild_pane", "cli_reclaim_agent", "cli_rename_pane", "cli_reorder_pane", "cli_rescue_pane", "cli_rescue_scan", "cli_send", "cli_send_and_wait", "cli_set_cli", "cli_set_model", "cli_token_stats",
     "cli_usage", "cli_wait_idle", "cli_whoami",
-    "channels_bind", "channels_bindings", "channels_bot_add_fill", "channels_bot_add_open", "channels_bot_remove_request",
+    "change_request_status", "channels_allow_remove", "channels_allowed", "channels_bind", "channels_bindings", "channels_bot_add_fill", "channels_bot_add_open", "channels_bot_remove_request",
     "channels_bot_rename", "channels_bot_set_enabled", "channels_chats", "channels_link_code", "channels_managed_bot_create",
     "channels_pairing_approve_request", "channels_pairing_reject", "channels_pairing_requests", "channels_request_status", "channels_set_verbosity",
     "channels_status", "channels_unbind",
-    "commander_get", "commander_list", "commander_memory_append", "commander_tree",
-    "credentials_findings", "credentials_list", "evolve_report", "evolve_retro",
-    "group_intervene", "group_list", "group_moderate_converge", "group_moderate_end",
-    "group_moderate_next", "group_moderate_start", "group_pass", "group_read", "group_say", "group_summary",
+    "channels_unbind_many",
+    "commander_create", "commander_get", "commander_list", "commander_memory_append", "commander_tree",
+    "credentials_findings", "credentials_list", "devices_block", "devices_defer", "devices_rebuild_trust", "devices_unblock", "devices_unpair",
+    "evolve_report", "evolve_retro",
+    "group_brief", "group_chat_create", "group_chat_delete", "group_chat_members", "group_chat_update", "group_intervene", "group_list", "group_moderate_converge", "group_moderate_end",
+    "group_moderate_next", "group_moderate_start", "group_pass", "group_read", "group_say", "group_summary", "guard_rules_change",
     "marketplace_detail",
     "marketplace_developer_application_fill", "marketplace_developer_application_open",
+    "marketplace_developer_key_register", "marketplace_developer_member_add",
+    "marketplace_developer_member_remove", "marketplace_developer_sign_in",
     "marketplace_developer_status", "marketplace_open", "marketplace_publish_fill", "marketplace_publish_open",
     "marketplace_publish_status", "marketplace_publish_yank_fill", "marketplace_publish_yank_open",
     "marketplace_request_install", "marketplace_request_rollback",
     "marketplace_request_status", "marketplace_request_update", "marketplace_search",
-    "marketplace_testplace_invite_fill", "marketplace_testplace_invite_open", "mcp_list", "memory_list",
+    "marketplace_testplace_invite_fill", "marketplace_testplace_invite_open", "marketplace_testplace_join", "marketplace_testplace_leave", "marketplace_testplace_manage", "mcp_list", "mcp_servers_set_enabled", "mcp_servers_upsert", "memory_list", "memory_restore", "memory_save",
     "pipeline_abort", "pipeline_define", "pipeline_gate", "pipeline_graph", "pipeline_import_n8n",
     "pipeline_list", "pipeline_next", "pipeline_reset", "pipeline_restart", "pipeline_restart_from",
-    "pipeline_resume", "pipeline_start", "pipeline_status", "plan_add_note", "plan_add_todo",
-    "plan_check_blocks", "plan_create", "plan_list", "plan_read", "plan_remove_block", "plan_set_block",
+    "pipeline_resume", "pipeline_start", "pipeline_status", "pipeline_webhook_create", "pipeline_webhook_list", "pipeline_webhook_rotate", "pipeline_webhook_set_enabled", "pipeline_webhook_set_unattended", "plan_add_note", "plan_add_todo",
+    "plan_check_blocks", "plan_create", "plan_delete", "plan_delete_note", "plan_delete_todo", "plan_edit_note", "plan_edit_todo", "plan_list", "plan_read", "plan_remove_block", "plan_rename", "plan_set_archived", "plan_set_block", "plan_set_pinned",
     "plan_update_stage", "plan_update_todo",
-    "plugins_developer_backend_call", "plugins_developer_mode_open",
+    "plugins_dev_reload", "plugins_dev_remove", "plugins_developer_backend_call", "plugins_developer_mode_open",
     "plugins_disable", "plugins_disable_all", "plugins_enable",
-    "plugins_install_file_fill", "plugins_install_file_open",
+    "plugins_enable_all", "plugins_install_file_fill", "plugins_install_file_open",
     "plugins_list_installed",
-    "plugins_package",
+    "plugins_pack_list", "plugins_pack_remove", "plugins_package",
     "plugins_request_remove",
+    "plugins_restart", "plugins_set_network_strict", "plugins_set_notify_agents", "plugins_set_prerelease", "plugins_settings_set",
     "plugins_validate_package",
     "preview_clear", "preview_list",
     "preview_record", "preview_show", "prompt_list", "role_define", "scheduler_list", "scheduler_remove",
-    "scheduler_run_now", "scheduler_runs", "scheduler_set_enabled", "scheduler_upsert", "settings_get", "settings_list", "settings_request_status", "settings_reset", "settings_set", "share_create",
-    "share_list", "share_revoke", "ship_log_config_list", "ship_log_config_register", "ship_log_record", "ship_log_report", "skills_inspect", "skills_install", "skills_install_status", "skills_list",
-    "skills_prepare_install", "skills_set_delivery", "stage_define", "ui_diagnostics", "ui_invoke", "ui_invoke_result",
-    "ui_list_actions", "ui_snapshot", "window_close", "window_focus", "window_list", "window_move_pane",
+    "scheduler_run_now", "scheduler_runs", "scheduler_set_enabled", "scheduler_system_list", "scheduler_system_remove", "scheduler_system_set_enabled", "scheduler_upsert", "settings_app_update_check", "settings_app_update_download", "settings_app_update_install", "settings_app_update_set", "settings_app_update_status", "settings_get", "settings_list", "settings_request_status", "settings_reset", "settings_set", "share_create", "share_export", "share_extend",
+    "share_import_apply", "share_import_preview", "share_list", "share_rekey", "share_revoke", "share_revoke_all", "ship_log_config_list", "ship_log_config_register", "ship_log_detection", "ship_log_record", "ship_log_report", "skills_create", "skills_delete", "skills_inspect", "skills_install", "skills_install_status", "skills_list",
+    "skills_migrate_native", "skills_prepare_install", "skills_restore_native", "skills_save", "skills_set_delivery", "stage_define", "ui_diagnostics", "ui_invoke", "ui_invoke_result",
+    "ui_list_actions", "ui_snapshot", "widget_list", "widget_publish", "widget_remove", "widget_update_data", "window_close", "window_detach_group", "window_focus", "window_list", "window_move_pane",
     "workspace_close", "workspace_list",
-    "workspace_open", "workspace_switch",
+    "workspace_open", "workspace_recent_pin", "workspace_recent_remove", "workspace_reorder_tabs", "workspace_set_display_name", "workspace_switch",
 )
 
 
@@ -142,6 +149,13 @@ FIRST_PARTY_CORE_TOOL_NAMES: dict[str, tuple[str, ...]] = {
         "plan_set_block",
         "plan_remove_block",
         "plan_check_blocks",
+        "plan_delete",
+        "plan_set_archived",
+        "plan_rename",
+        "plan_edit_note",
+        "plan_delete_note",
+        "plan_edit_todo",
+        "plan_delete_todo",
     ),
 }
 
@@ -707,6 +721,8 @@ APPROVAL_KINDS = (
     "plugin-install-file",
     # plugins_disable with clear_secrets: delete the package's own secrets, only on the user's approval.
     "plugin-clear-secrets",
+    # plugins_disable of a bundled Navide plugin: turned off only on the user's approval.
+    "plugin-disable",
     "developer-application", "plugin-publish", "plugin-yank", "testplace-invite",
 )
 #: Kinds whose request is a draft for a main-window form (P4 *_fill), not an
@@ -740,6 +756,9 @@ PLUGIN_APPROVAL_TTL_S = 15 * 60
 PLUGIN_APPROVAL_FINISH_ACTION = "plugins.agent_request.finish"
 #: Window -> backend: the plugin requests the registry holds (pending and applying).
 PLUGIN_APPROVAL_LIST_MESSAGE = "plugins.agent_requests.list"
+#: Window -> backend: take an approved ``auto`` request (the user's own
+#: instruction, or a press in a chat) to carry out; one main window gets it.
+PLUGIN_APPROVAL_CLAIM_MESSAGE = "plugins.agent_request.claim"
 #: Backend -> windows: a plugin request was filed, or a pending one was asked for again.
 PLUGIN_APPROVAL_REQUEST_EVENT = "plugins.agent_request"
 #: Backend -> windows: a plugin request was decided, finished or expired.
@@ -784,6 +803,7 @@ class PluginApprovalRequest(TypedDict):
     approval_id: str
     kind: Literal[
         "plugin-install", "plugin-update", "plugin-rollback", "plugin-remove", "plugin-enable", "plugin-clear-secrets",
+        "plugin-disable",
     ]
     owner: str
     requester: PluginApprovalRequester
@@ -808,14 +828,18 @@ class PluginApprovalDecision(TypedDict):
 # ── backend -> Host: plugins.agent_action (B2-c disable / enable) ───────────
 
 PLUGIN_AGENT_ACTION_REQUEST_EVENT = "plugins.agent_action.request"
-#: Plan P2, backend → Host: ``{request_id, action: "status" | "stop", plugin_id?}``
-#: from a chat's ``/plugins status`` or ``/plugins stop <id>``; it can stop, never start.
+#: Plan P2, backend → Host: ``{request_id, action: "status" | "stop" | "resume", plugin_id?}``
+#: from a chat's ``/plugins status`` or ``/plugins stop <id>``, or a chat notice's Resume.
 PLUGIN_STOP_REQUEST_EVENT = "plugins.stop.request"
 #: Host → backend: ``{request_id, ok, ...}``, the answer to one stop request.
 PLUGIN_STOP_RESULT_MESSAGE = "plugins.stop.result"
 PLUGIN_AGENT_ACTION_RESULT_MESSAGE = "plugins.agent_action.result"
 #: ``update``: marketplace_request_update when the disclosure is unchanged (O1).
-PLUGIN_AGENT_ACTION_KINDS = ("disable", "enable", "update")
+#: ``setting``: plugins_settings_set, after the backend's change gate (0.2.58).
+#: ``planPin``: plan_set_pinned, one plan's pin in the Plans list (0.2.58).
+#: ``settingInfo``: read-only, the names plugins_settings_set's confirmation
+#: card shows (package name, setting title and type), never the value (0.2.58).
+PLUGIN_AGENT_ACTION_KINDS = ("disable", "enable", "update", "setting", "planPin", "settingInfo")
 #: ``APPROVAL_REQUIRED``: plugins_enable of a package the user disabled (B2-c option B).
 PLUGIN_AGENT_ACTION_ERROR_CODES = (
     "BAD_REQUEST", "NOT_INSTALLED", "BUILTIN_PLUGIN", "ACTION_FAILED", "HOST_UNAVAILABLE", "APPROVAL_REQUIRED",
@@ -824,11 +848,37 @@ PLUGIN_AGENT_ACTION_ERROR_CODES = (
 
 class PluginAgentActionRequest(TypedDict):
     request_id: str
-    action: Literal["disable", "enable", "update"]
+    action: Literal["disable", "enable", "update", "setting", "planPin", "settingInfo"]
     plugin_id: str
     #: ``update`` only: the version to update to.
     version: NotRequired[str]
+    #: ``setting``: the declared setting and its new value; ``settingInfo``: the setting.
+    key: NotRequired[str]
+    value: NotRequired[bool | str | int | float]
+    #: ``planPin`` only: the workspace, the plan and whether it is pinned.
+    workspace_path: NotRequired[str]
+    rel_path: NotRequired[str]
+    pinned: NotRequired[bool]
     requester: PluginApprovalRequester
+
+
+#: 0.2.57: the window's plugin settings an agent's tool asks the Host to
+#: change once the change gate has decided (plugin_admin_tools). The Host
+#: calls the same function its own ipc handler does. ``plugin_id`` is "" for
+#: the global ones (resumeAll, globalStopState, packList, testplaceJoin).
+PLUGIN_ADMIN_ACTION_KINDS = (
+    "resumeAll", "globalStopState", "networkStrict", "prerelease", "notifyAgents", "restart",
+    "packList", "packRemove", "devReloadPreview", "devReload", "devRemove", "testplaceJoin", "testplaceLeave", "testplaceManage",
+)
+
+
+class PluginAdminActionRequest(TypedDict):
+    request_id: str
+    action: str
+    plugin_id: str
+    requester: PluginApprovalRequester
+    #: The action's own fields, exactly (pluginAgentAdminAction.ts).
+    args: dict[str, Any]
 
 
 # ── navide.db: audit and activity (B1-d, D-e) ───────────────────────────────
@@ -997,6 +1047,8 @@ PLUGIN_AGENT_ACTIONS = (
     "request-install-file",
     # plugins_disable with clear_secrets: the deletion filed for the user's decision.
     "request-clear-secrets",
+    # plugins_disable of a bundled Navide plugin: filed for the user's decision.
+    "request-disable",
     # W3: an agent's draft for a main-window form, and O3's upload to a loopback Registry.
     "request-developer-application", "request-plugin-publish", "request-plugin-yank", "request-testplace-invite",
     "publish-loopback",
@@ -1014,7 +1066,7 @@ PLUGIN_AGENT_ACTION_AUDIT_ERROR_CODES = (
 PLUGIN_AGENT_ACTIONS_RETENTION_DAYS = PLUGIN_TOOL_CALLS_RETENTION_DAYS
 PLUGIN_AGENT_ACTIONS_MAX_ROWS = PLUGIN_TOOL_CALLS_MAX_ROWS
 
-#: Plan P5: each automatic pause, with the rule, the number that tripped it,
+#: Plan P5: each anomaly notice, with the rule, the number that tripped it,
 #: its threshold and a short detail (a host for R2, a resource item for R4);
 #: never a path or a command line. Its own schema component: if it cannot be
 #: created only this record is off.

@@ -217,6 +217,16 @@ describe('plugins_install_file_fill: an agent prefills, the user approves', () =
     expect(staged.result?.report.stagingId).toBeUndefined()
   })
 
+  it('stages nothing for a version that is already installed, and says why', async () => {
+    register()
+    writeFileSync(picked, vsix())
+    const prepared = await prepareStaged(picked)
+    await call('plugins:commitLocalInstall', { id: 'acme.todo', riskConfirmed: true, expectedDigest: prepared.digest })
+    const staged = await stage(picked)
+    expect(staged.result?.report).toMatchObject({ valid: false, errors: [expect.stringMatching(/acme\.todo@1\.0\.0 is already installed/)] })
+    expect(staged.result?.report.stagingId).toBeUndefined()
+  })
+
   it('takes a folder only with Developer Mode on, through the K4 consent', async () => {
     packaged.value = true
     register()

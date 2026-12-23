@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "id": "Build Status",
+  "title": "x",
+  "layouts": {
+    "small": {
+      "type": "text",
+      "text": "x"
+    }
+  }
+}

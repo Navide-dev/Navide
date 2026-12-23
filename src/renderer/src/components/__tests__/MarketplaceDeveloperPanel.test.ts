@@ -43,6 +43,27 @@ describe('MarketplaceDeveloperPanel', () => {
     return w
   }
 
+  it('shows a spinner and a short processing label on Submit while the application is sent', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const submitApplication = vi.fn(async () => { await gate; return { ok: true, status: 200, body: {} } })
+    ;(window as unknown as { agentTeam: unknown }).agentTeam = { developer: { state: vi.fn(async () => state), submitApplication } }
+    showMarketplaceForm({ form: 'developer-application', origin: 'user', prefill: {}, requester: null, request: null } as never)
+    wrapper = mount(MarketplaceDeveloperPanel, { props: { backend: createMockBackend('connected').backend }, global: { plugins: [i18n] } })
+    await flushPromises()
+    const submit = () => wrapper!.findAll('button').find((b) =>
+      b.text() === i18n.global.t('marketplace-developer.form.submit') || b.find('.dev-busy-spinner').exists())!
+    expect(submit().find('.dev-busy-spinner').exists()).toBe(false)
+    await submit().trigger('click')
+    await flushPromises()
+    expect(submit().find('.dev-busy-spinner').exists()).toBe(true)
+    expect(submit().text()).toBe(i18n.global.t('label.processing'))
+    expect(submit().attributes('disabled')).toBeDefined()
+    release()
+    await flushPromises()
+    expect(wrapper.find('.dev-busy-spinner').exists()).toBe(false)
+  })
+
   it("says so on an agent's form when the pane has external influence (S8-M1)", async () => {
     wrapper = await open({ paneId: 'p', paneName: 'helper', workspace: null, callerKind: 'pane', tainted: true })
     const line = wrapper.find('[data-testid="developer-form-tainted"]')
@@ -195,7 +216,7 @@ describe('MarketplaceDeveloperPanel', () => {
       expect(openExternal.mock.calls).toEqual([
         ['https://github.com/Navide-dev/Navide/blob/main/docs/en-US/build-for-navide.md'],
         ['https://github.com/Navide-dev/Navide/tree/main/examples/hello-plugin'],
-        ['https://developers.navide.dev/developer'],
+        ['https://cloud.navide.dev/developer'],
       ])
     })
 
@@ -396,5 +417,26 @@ describe('MarketplaceDeveloperPanel', () => {
       await flushPromises()
       expect(wrapper.find('[data-testid="developer-error-doc"]').exists()).toBe(false)
     })
+  })
+
+  it('links the developer terms on the agreement line, opened outside Navide, without ticking the box', async () => {
+    const openExternal = vi.fn(async () => undefined)
+    ;(window as unknown as { agentTeam: unknown }).agentTeam = { developer: { state: vi.fn(async () => state) }, openExternal }
+    showMarketplaceForm({ form: 'developer-application', origin: 'user', prefill: {}, requester: null, request: null } as never)
+    wrapper = mount(MarketplaceDeveloperPanel, { props: { backend: createMockBackend('connected').backend }, global: { plugins: [i18n] } })
+    await flushPromises()
+    const link = wrapper.find('[data-testid="developer-terms-link"]')
+    expect(link.element.tagName).toBe('A')
+    expect(link.attributes('href')).toBe('https://navide.dev/developer-terms/')
+    expect(link.text()).toBe(i18n.global.t('marketplace-developer.application.terms'))
+    // Only those words are the link: the rest of the line stays plain text.
+    const line = link.element.closest('label')!
+    expect(line.textContent!.replace(/\s+/g, ' ').trim()).toBe(
+      i18n.global.t('marketplace-developer.application.field.agreed_terms', { terms: link.text() }))
+    const box = wrapper.find<HTMLInputElement>('#dev-app-agreed_terms')
+    expect(box.element.checked).toBe(false)
+    await link.trigger('click')
+    expect(openExternal).toHaveBeenCalledWith('https://navide.dev/developer-terms/')
+    expect(box.element.checked).toBe(false)
   })
 })

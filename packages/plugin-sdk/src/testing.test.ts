@@ -45,6 +45,27 @@ describe('createTestHost', () => {
     expect(seen).toEqual(['p1'])
   })
 
+  it('delivers a groupChat.* event only when declared and groupChat is in system', () => {
+    const turn = { chatId: 'c1', segmentId: 's1', speaker: 'user', round: 1, turn: 0 }
+    const host = createTestHost({
+      permissions: { system: ['groupChat'], agentEvents: ['groupChat.turn', 'groupChat.segmentEnded'] },
+    })
+    const seen: string[] = []
+    host.context.events.subscribe('groupChat.turn', (payload) => seen.push(payload.speaker))
+    host.context.events.subscribe('groupChat.message', (payload) => seen.push(`message ${payload.seq}`))
+    expect(host.emit('groupChat.turn', turn)).toBe(true)
+    expect(host.emit('groupChat.message', { chatId: 'c1', seq: 3, kind: 'message', senderType: 'pane', sender: 'p1' }))
+      .toBe(false)
+    expect(seen).toEqual(['user'])
+
+    // Declared, but without groupChat in system (agents alone is not enough).
+    const agentsOnly = createTestHost({ permissions: { system: ['agents'], agentEvents: ['groupChat.turn'] } })
+    const missed: unknown[] = []
+    agentsOnly.context.events.subscribe('groupChat.turn', (payload) => missed.push(payload))
+    expect(agentsOnly.emit('groupChat.turn', turn)).toBe(false)
+    expect(missed).toEqual([])
+  })
+
   it('records view effects and pushes appearance and target changes', async () => {
     const host = createTestHost()
     const themes: string[] = []

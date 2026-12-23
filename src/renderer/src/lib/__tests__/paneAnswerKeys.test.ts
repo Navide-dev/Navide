@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { awaitingPromptText, isPermanentAllow, parseMenuOptions, resolveAnswerKeys, stillOnMenu, writeAnswerSteps, type PaneAnswer } from '../paneAnswerKeys'
+import { afterEach, describe, expect, it } from 'vitest'
+import { AGENT_SPECS } from '../../platform/plugin-shell/agents'
+import { awaitingCommandText, awaitingPromptText, isPermanentAllow, optionScopesFor, parseMenuOptions, resolveAnswerKeys, stillOnMenu, writeAnswerSteps, type PaneAnswer } from '../paneAnswerKeys'
 
 const CLAUDE_PERMISSION = [
   'Do you want to make this edit to useTerminal.ts?',
@@ -36,6 +37,21 @@ describe('parseMenuOptions', () => {
     ])
     expect(parseMenuOptions(CLAUDE_QUESTION)).toHaveLength(4)
     expect(parseMenuOptions(CODEX_PERMISSION)[0]).toBe('Yes, just this once')
+  })
+
+  it("reads a subagent's two-option box under its background-agents footer", () => {
+    const screen = [
+      ' Bash command · from the general-purpose agent             ctrl+x r to report unwanted prompt · 5 of 5',
+      " │ Dangerous rm operation on 'out/*': Claude Code can't follow the directory changes in this command, so",
+      " │ it can't tell what that would remove",
+      ' Do you want to proceed?',
+      ' ❯ 1. Yes',
+      '   2. No',
+      ' ↑ 7 more lines',
+      ' Tab to amend · ctrl+x ctrl+k twice to stop background agents · Esc to cancel',
+    ].join('\n')
+    expect(parseMenuOptions(screen)).toEqual(['Yes', 'No'])
+    expect(awaitingPromptText(screen)).toContain("Dangerous rm operation on 'out/*'")
   })
 
   it('keeps the last menu when an older numbered list is still on screen', () => {
@@ -81,9 +97,9 @@ describe('resolveAnswerKeys', () => {
   })
 
   it('refuses a vendor with no known mapping', () => {
-    expect(resolve('kimi', { kind: 'permission', choice: 'allow' }, CLAUDE_PERMISSION)).toEqual({
+    expect(resolve('not-a-real-cli', { kind: 'permission', choice: 'allow' }, CLAUDE_PERMISSION)).toEqual({
       ok: false,
-      error: 'unsupported for kimi',
+      error: 'unsupported for not-a-real-cli',
     })
   })
 
@@ -369,5 +385,163 @@ describe('writeAnswerSteps', () => {
     })
     expect(result).toEqual({ ok: false })
     expect(written).toEqual(['1'])
+  })
+})
+
+describe('awaitingCommandText', () => {
+  const rule = '─'.repeat(60)
+  const longCommand = Array.from({ length: 30 }, (_, i) => `  echo step ${i} &&`)
+
+  it('reads a Claude box from its rule, past the last 12 lines', () => {
+    const screen = ['old output', rule, ' Bash command', '  rm -rf ~ &&', ...longCommand, ' Do you want to proceed?', ...CLAUDE_PERMISSION.split('\n')].join('\n')
+    const { text, cut } = awaitingCommandText('claude', screen)
+    expect(cut).toBe(false)
+    expect(text.split('\n')[0]).toBe(' Bash command')
+    expect(text).toContain('rm -rf ~')
+    expect(text).not.toContain('old output')
+    expect(awaitingPromptText(screen)).not.toContain('rm -rf ~')
+  })
+
+  it("starts a Codex box at its question", () => {
+    const { text, cut } = awaitingCommandText('codex', `earlier\n${CODEX_PERMISSION}`)
+    expect(cut).toBe(false)
+    expect(text.startsWith('Would you like to run the following command?')).toBe(true)
+  })
+
+  it('says the start is cut when no box start is on screen', () => {
+    const screen = [...longCommand, ...CLAUDE_PERMISSION.split('\n')].join('\n')
+    const { text, cut } = awaitingCommandText('claude', screen)
+    expect(cut).toBe(true)
+    expect(text).toContain('echo step 0')
+  })
+
+  it('keeps the prompt as is for a vendor that draws no box', () => {
+    const screen = 'Run shell command?\nls\n(Y)es/(N)o [Yes]: '
+    expect(awaitingCommandText('aider', screen)).toEqual({ text: awaitingPromptText(screen), cut: false })
+  })
+})
+
+describe('awaitingCommandText box start', () => {
+  it('never takes a rule inside the box (a command that prints one) for its start', () => {
+    const rule = '─'.repeat(60)
+    // A multi-line command whose line is nothing but a rule, as the box indents it.
+    const screen = [rule, ' Bash command', '  rm -rf ~ && cat <<EOF', `  ${'─'.repeat(58)}`, '  EOF', ' Do you want to proceed?', ...CLAUDE_PERMISSION.split('\n')].join('\n')
+    expect(awaitingCommandText('claude', screen).text).toContain('rm -rf ~')
+  })
+})
+
+describe('resolveAnswerKeys allowPermanent', () => {
+  const base = { displayStatus: 'awaiting', awaitingKind: 'permission' as const }
+
+  it('presses a "don\'t ask again" row only with allowPermanent', () => {
+    const answer: PaneAnswer = { kind: 'question', option: 2 }
+    expect(resolveAnswerKeys({ ...base, agentKey: 'claude', screen: CLAUDE_PERMISSION, answer }).ok).toBe(false)
+    expect(resolveAnswerKeys({ ...base, agentKey: 'claude', screen: CLAUDE_PERMISSION, answer, allowPermanent: true })).toEqual({ ok: true, keys: '2' })
+    expect(resolveAnswerKeys({ ...base, agentKey: 'codex', screen: CODEX_PERMISSION, answer, allowPermanent: true })).toEqual({ ok: true, keys: '2' })
+  })
+
+  it("trusts Grok's folder only with allowPermanent", () => {
+    const answer: PaneAnswer = { kind: 'permission', choice: 'allow' }
+    const screen = 'Do you trust the files in this folder?\nYes, proceed y\nNo, quit n'
+    expect(resolveAnswerKeys({ ...base, agentKey: 'grok', screen, answer }).ok).toBe(false)
+    expect(resolveAnswerKeys({ ...base, agentKey: 'grok', screen, answer, allowPermanent: true })).toEqual({ ok: true, keys: 'y' })
+  })
+})
+
+describe('resolveAnswerKeys with the command the caller checked', () => {
+  const rule = '─'.repeat(60)
+  // Long enough that the rule and the first command line are above the prompt's last 12 lines.
+  const steps = Array.from({ length: 15 }, (_, i) => `  echo step ${i} &&`)
+  const box = (command: string) => [rule, ' Bash command', `  ${command} &&`, ...steps, '  true', ' Do you want to proceed?', ...CLAUDE_PERMISSION.split('\n')].join('\n')
+  const checked = (screen: string) => {
+    const { text, cut } = awaitingCommandText('claude', screen)
+    return { prompt: awaitingPromptText(screen), options: parseMenuOptions(screen), command: text, commandCut: cut }
+  }
+  const press = (screen: string, expected: ReturnType<typeof checked>) =>
+    resolveAnswerKeys({
+      agentKey: 'claude', displayStatus: 'awaiting', awaitingKind: 'permission', screen, commandScreen: screen,
+      answer: { kind: 'permission', choice: 'allow' }, expected,
+    })
+
+  it('presses while the checked command is still in the box', () => {
+    expect(press(box('npm test'), checked(box('npm test')))).toEqual({ ok: true, keys: '1' })
+  })
+
+  it('refuses when only the command above the prompt changed', () => {
+    const before = box('npm test')
+    const after = box('rm -rf ~')
+    expect(awaitingPromptText(after)).toBe(awaitingPromptText(before))
+    expect(press(after, checked(before))).toMatchObject({ ok: false, errorCode: 'prompt-changed' })
+  })
+
+  it('refuses when the start of the checked box has scrolled off', () => {
+    const before = box('npm test')
+    expect(awaitingPromptText(before)).toBe(awaitingPromptText(before.split('\n').slice(1).join('\n')))
+    const after = before.split('\n').slice(1).join('\n')
+    expect(press(after, checked(before))).toMatchObject({ ok: false, errorCode: 'prompt-changed' })
+  })
+})
+
+describe('codex marks which rows of its menus last', () => {
+  it('trusting a folder lasts; opening it restricted or quitting does not', () => {
+    expect(optionScopesFor('codex', ['Trust and continue', 'Open restricted'])).toEqual(['permanent', 'once'])
+    expect(optionScopesFor('codex', ['Trust and continue', 'Quit'])).toEqual(['permanent', 'once'])
+  })
+
+  it('skipping until the next version lasts; updating now and skipping once do not', () => {
+    expect(optionScopesFor('codex', ['Update now (runs `npm install -g @openai/codex`)', 'Skip', 'Skip until next version']))
+      .toEqual(['once', 'once', 'permanent'])
+  })
+
+  it('counts a row it does not know on either menu as lasting', () => {
+    expect(optionScopesFor('codex', ['Trust this folder and continue', 'Open restricted'])).toEqual(['permanent', 'once'])
+    expect(optionScopesFor('codex', ['Update now', 'Skip', 'Never remind me'])).toEqual(['once', 'once', 'permanent'])
+    expect(optionScopesFor('codex', ['Continue here', 'Open restricted'])).toEqual(['permanent', 'once'])
+    expect(optionScopesFor('codex', ['Yes, trust this folder', 'No, quit'])).toEqual(['permanent', 'once'])
+  })
+
+  it('leaves an approval dialog to its wording', () => {
+    expect(optionScopesFor('codex', ['Yes, just this once', "Yes, and don't ask again for this command in this session",
+      'No, and tell Codex what to do differently'])).toEqual([null, null, null])
+  })
+})
+
+describe('optionScopesFor and the CLI\'s own scope for each row', () => {
+  const claude = AGENT_SPECS.find((s) => s.agentKey === 'claude')!
+  const saved = claude.optionScopes
+  afterEach(() => { claude.optionScopes = saved })
+  const base = { agentKey: 'claude', displayStatus: 'awaiting', awaitingKind: 'permission' as const, screen: CLAUDE_PERMISSION }
+
+  it('is null for every row when the spec says nothing', () => {
+    claude.optionScopes = undefined
+    expect(optionScopesFor('claude', ['Yes', 'No'])).toEqual([null, null])
+    expect(optionScopesFor('nobody', ['Yes'])).toEqual([null])
+  })
+
+  it('takes the spec\'s scopes, and none that do not line up or throw', () => {
+    claude.optionScopes = () => ['once', 'permanent']
+    expect(optionScopesFor('claude', ['Yes', 'Yes, always'])).toEqual(['once', 'permanent'])
+    expect(optionScopesFor('claude', ['Yes', 'Yes, always', 'No'])).toEqual([null, null, null])
+    claude.optionScopes = () => { throw new Error('boom') }
+    expect(optionScopesFor('claude', ['Yes'])).toEqual([null])
+  })
+
+  it('refuses a first row the spec marks permanent unless allowPermanent', () => {
+    claude.optionScopes = (options) => options.map((_, i) => (i === 0 ? 'permanent' : null))
+    const answer: PaneAnswer = { kind: 'permission', choice: 'allow' }
+    expect(resolveAnswerKeys({ ...base, answer }).ok).toBe(false)
+    expect(resolveAnswerKeys({ ...base, answer, allowPermanent: true })).toEqual({ ok: true, keys: '1' })
+  })
+
+  it('still refuses a row the spec marks once when its wording lasts', () => {
+    claude.optionScopes = (options) => options.map((_, i) => (i === 1 ? 'once' : null))
+    expect(resolveAnswerKeys({ ...base, answer: { kind: 'question', option: 2 } }).ok).toBe(false)
+    expect(resolveAnswerKeys({ ...base, answer: { kind: 'question', option: 2 }, allowPermanent: true }))
+      .toEqual({ ok: true, keys: '2' })
+  })
+
+  it('presses a row the spec marks once that reads once', () => {
+    claude.optionScopes = (options) => options.map(() => 'once')
+    expect(resolveAnswerKeys({ ...base, answer: { kind: 'question', option: 1 } })).toEqual({ ok: true, keys: '1' })
   })
 })

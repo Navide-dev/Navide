@@ -82,12 +82,14 @@ def test_a_summary_that_does_not_fit_is_not_held(tmp_path, account_key, monkeypa
     assert sync_approvals.listing() == []
 
 
-def test_a_truncated_summary_cannot_be_approved(tmp_path, account_key, monkeypatch):
+def test_a_truncated_summary_is_flagged_and_can_still_be_approved(tmp_path, account_key, monkeypatch):
+    landed = []
+
     class Adapter:
         scope = "mcp"
 
         def apply(self, item_id, payload):
-            raise AssertionError("must not land")
+            landed.append(item_id)
 
     assert sync_approvals.hold("mcp", "x", _mcp("x"), local=None, kind="new", summary={"name": "x"})
     index = sync_approvals._index()
@@ -95,8 +97,8 @@ def test_a_truncated_summary_cannot_be_approved(tmp_path, account_key, monkeypat
     sync_approvals._write_index(index)
     (row,) = sync_approvals.listing()
     assert row["displayable"] is False
-    with pytest.raises(sync_engine.SyncError, match="cannot be shown"):
-        sync_approvals.decide(Adapter(), "x", True, row["digest"])
+    sync_approvals.decide(Adapter(), "x", True, row["digest"])
+    assert landed == ["x"]
 
 
 # ── N3: masked by name only; what runs is shown whole ──────────────────────

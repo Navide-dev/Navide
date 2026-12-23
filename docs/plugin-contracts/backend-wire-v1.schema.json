@@ -279,7 +279,7 @@
       ]
     },
     "agentCaller": {
-      "description": "Who called a third-party agent tool, as the core MCP server resolved it from its credential. Present only on calls made through a consented agent tool (backend.agentTools); additive and optional. verifiedTo says how far the identity is proven: `pane` = the pane's own MCP token, `caller-kind` = only that the caller is an external client or the Host.",
+      "description": "Who called a third-party agent tool, as the core MCP server resolved it from its credential. Present only on calls made through a consented agent tool (backend.agentTools); additive and optional. verifiedTo says how far the identity is proven: `pane` = the pane's own MCP token, `caller-kind` = only that the caller is an external client or the Host. 0.2.59 adds `origin` and `channel`, always together: where the instruction the pane acts on came from, from the receipts the core issued for it (`local` = typed on this computer, `chat` = a chat app named by `channel`, `unknown` = neither is known). Never from tool arguments. A caller without them is `unknown`.",
       "oneOf": [
         {
           "type": "object",
@@ -307,8 +307,59 @@
             },
             "verifiedTo": {
               "const": "pane"
+            },
+            "origin": {
+              "enum": [
+                "local",
+                "chat",
+                "unknown"
+              ]
+            },
+            "channel": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 1,
+              "maxLength": 32
             }
-          }
+          },
+          "dependentRequired": {
+            "origin": [
+              "channel"
+            ],
+            "channel": [
+              "origin"
+            ]
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "origin"
+                ],
+                "properties": {
+                  "origin": {
+                    "const": "chat"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "channel": {
+                    "type": "string"
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "channel": {
+                    "const": null
+                  }
+                }
+              }
+            }
+          ]
         },
         {
           "type": "object",
@@ -334,7 +385,21 @@
             },
             "verifiedTo": {
               "const": "caller-kind"
+            },
+            "origin": {
+              "const": "unknown"
+            },
+            "channel": {
+              "const": null
             }
+          },
+          "dependentRequired": {
+            "origin": [
+              "channel"
+            ],
+            "channel": [
+              "origin"
+            ]
           }
         }
       ]

@@ -138,6 +138,9 @@ async function settle(): Promise<void> {
 }
 
 const RESUME_SPAWN = { command: 'claude', cwd: '/tmp', isResume: true, skipReattach: true }
+/** Longer than every automatic create retry put together (useTerminal's
+ *  SPAWN_RETRY_DELAYS_MS plus a queue or stall timeout per attempt). */
+const EXHAUST_RETRIES_MS = 400_000
 
 describe('useTerminal — stalled startup is reported, not silent', () => {
   beforeEach(() => {
@@ -179,7 +182,13 @@ describe('useTerminal — stalled startup is reported, not silent', () => {
 
     await vi.advanceTimersByTimeAsync(45_000)
 
+    // The queue timeout is retried automatically before it is reported.
+    expect(b.result.status.value).toBe('starting')
+    expect(b.result.spawnRetry.value?.attempt).toBe(1)
+    await vi.advanceTimersByTimeAsync(EXHAUST_RETRIES_MS)
+
     expect(b.result.status.value).toBe('error')
+    expect(b.result.spawnGaveUp.value).toBe(true)
     expect(b.result.error.value).toContain('resume spawn queue timed out')
     expect(b.result.stallReason.value).toBe('resume-queue-timeout')
     // Still never sent — the timeout must not race a create out the door.
@@ -201,7 +210,7 @@ describe('useTerminal — stalled startup is reported, not silent', () => {
     await settle()
     void b.result.spawn({ ...RESUME_SPAWN })
     await settle()
-    await vi.advanceTimersByTimeAsync(45_000)
+    await vi.advanceTimersByTimeAsync(45_000 + EXHAUST_RETRIES_MS)
     expect(b.result.status.value).toBe('error')
 
     // a finally acks and releases. Had the release handed its slot to the
@@ -236,6 +245,34 @@ describe('useTerminal — stalled startup is reported, not silent', () => {
     expect(result.status.value).toBe('starting')
     expect(result.error.value).toBe('')
     expect(creates(mock.sent)).toEqual([])
+    scope.stop()
+  })
+
+  it('createParkedNow creates a hidden parked resume now and resolves with its result', async () => {
+    // No cached size, hidden pane: parked by design until shown — unless a
+    // restore asks for it now (update relaunch brings every pane back).
+    const useTerminal = await freshUseTerminal()
+    const { mock, gates } = createGatedBackend()
+    const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend))
+
+    await result.spawn({ ...RESUME_SPAWN })
+    await settle()
+    expect(result.stallReason.value).toBe('hidden-resume-no-cached-size')
+    expect(creates(mock.sent)).toEqual([])
+
+    let done = false
+    void result.createParkedNow().then(() => { done = true })
+    await settle()
+    expect(creates(mock.sent)).toEqual(['pane-1'])
+    expect(done).toBe(false)
+    gates[0]()
+    await settle()
+    expect(done).toBe(true)
+    expect(result.status.value).toBe('running')
+
+    // Nothing parked: a no-op.
+    await result.createParkedNow()
+    expect(creates(mock.sent)).toEqual(['pane-1'])
     scope.stop()
   })
 
@@ -317,8 +354,9 @@ describe('useTerminal — stalled startup is reported, not silent', () => {
     expect(b.result.error.value).toBe('')
     expect(written.lines.some((l) => l.includes('startup stalled'))).toBe(false)
 
-    // Not a blind spot: the queue timeout still reports for itself.
-    await vi.advanceTimersByTimeAsync(20_000)
+    // Not a blind spot: the queue timeout still reports for itself, once its
+    // automatic retries are spent.
+    await vi.advanceTimersByTimeAsync(20_000 + EXHAUST_RETRIES_MS)
     expect(b.result.status.value).toBe('error')
     expect(b.result.stallReason.value).toBe('resume-queue-timeout')
     expect(b.result.error.value).toContain('resume spawn queue timed out')
@@ -386,8 +424,8 @@ describe('useTerminal — deadlines that move with progress on a loaded host', (
     await vi.advanceTimersByTimeAsync(20_000)
     expect(c.result.status.value).toBe('starting')
 
-    // A line that stops moving still fails.
-    await vi.advanceTimersByTimeAsync(30_000)
+    // A line that stops moving still fails, once the retries are spent.
+    await vi.advanceTimersByTimeAsync(30_000 + EXHAUST_RETRIES_MS)
     expect(c.result.status.value).toBe('error')
     expect(c.result.error.value).toContain('resume spawn queue timed out')
     a.scope.stop()
@@ -443,8 +481,18 @@ describe('useTerminal — deadlines that move with progress on a loaded host', (
     mock.emit('terminal.create.progress', { pane_id: 'pane-x', create_generation: generation, step: 'probe' })
     mock.emit('terminal.create.progress', { pane_id: 'pane-a', create_generation: 'old', step: 'probe' })
     await vi.advanceTimersByTimeAsync(10_001)
+    // The stall is retried at once under the same generation (the backend
+    // answers a committed one with its commit) — never cancelled in between.
+    await settle()
+    expect(a.result.status.value).toBe('starting')
+    expect(a.result.spawnRetry.value?.attempt).toBe(1)
+    expect(mock.sent.some((s) => s.type === 'terminal.create.cancel')).toBe(false)
+    await vi.advanceTimersByTimeAsync(EXHAUST_RETRIES_MS)
     expect(a.result.status.value).toBe('error')
     expect(a.result.error.value).toContain('request terminal.create timeout')
+    const gens = mock.sent.filter((s) => s.type === 'terminal.create').map((s) => s.payload.create_generation)
+    expect(gens).toHaveLength(4)
+    expect(new Set(gens)).toEqual(new Set([generation]))
     expect(mock.sent.some((s) => s.type === 'terminal.create.cancel')).toBe(true)
     a.scope.stop()
   })

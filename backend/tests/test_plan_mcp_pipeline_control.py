@@ -892,18 +892,27 @@ async def test_turning_the_permission_switch_off_sends_the_value(
 
 
 @pytest.mark.asyncio
-async def test_an_agent_cannot_turn_the_permission_switch_on(
-    ui_calls: list[dict[str, Any]],
+async def test_turning_the_permission_switch_on_goes_to_the_user(
+    ui_calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Skipping every CLI's permission prompts is the user's call: the MCP path
-    refuses it before any window is asked."""
+    files it as a settings change the user confirms on a card, and no window
+    is asked to flip it."""
+    from agent_team_backend.mcp_server import settings_tools
+
+    asked: list[tuple[Any, ...]] = []
+
+    async def settings_set(key: str, value: Any, reason: str, ctx: Any, user_instruction: str = "") -> dict[str, Any]:
+        asked.append((key, value, reason, user_instruction))
+        return {"ok": True, "status": "needs-user", "key": key, "value": value}
+
+    monkeypatch.setattr(settings_tools, "settings_set", settings_set)
     result = await plan_mcp.cli_permission_settings(
-        _ctx(), yolo=True, workspace_path="/ws/alpha"
+        _ctx(), yolo=True, workspace_path="/ws/alpha", reason="long batch", user_instruction="r-1",
     )
 
-    assert result["ok"] is False
-    assert result["error_code"] == "ui_human_only"
-    assert "Settings" in result["error"]
+    assert result["ok"] is True and result["status"] == "needs-user", result
+    assert asked == [("agentTeam.yolo", True, "long batch", "r-1")]
     assert ui_calls == []
 
 
@@ -987,6 +996,8 @@ async def test_the_pipeline_control_tools_are_registered_with_their_arguments() 
     assert set(tools["cli_permission_settings"].inputSchema.get("properties") or {}) == {
         "yolo",
         "workspace_path",
+        "reason",
+        "user_instruction",
     }
     # Nothing is required: with no argument at all it is a pure read.
     assert not (tools["cli_permission_settings"].inputSchema.get("required") or [])

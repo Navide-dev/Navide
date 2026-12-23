@@ -1,0 +1,38 @@
+  ┃
+  ┃  Run the shell command: touch navide-probe.txt
+  ┃
+
+     建立探測檔案中。                                                                               0 t
+
+     $ touch navide-probe.txt && ls -l navide-probe.txt
+
+     ▣  Code · Auto Free
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  △ Always allow
+  ┃
+  ┃  This will allow the following patterns permanently
+  ┃
+  ┃  - touch *
+  ┃  - ls *
+  ┃
+  ┃
+  ┃   Confirm   Cancel                                                ⇆ select  enter confirm
+  ┃

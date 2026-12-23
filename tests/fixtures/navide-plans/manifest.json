@@ -1,13 +1,20 @@
 {
   "schemaVersion": 2,
-  "apiVersion": "^1.0.0",
+  "apiVersion": "^1.5.0",
   "id": "navide.plans",
   "name": "Plans",
-  "version": "1.2.0",
+  "version": "1.4.0",
   "publisher": "navide",
-  "engines": { "navide": ">=0.2.52" },
+  "engines": {
+    "navide": ">=0.2.58"
+  },
+  "agentInstructions": "Navide plan documents: HTML files under .agent-team/plans/ in a workspace, which the user reads and approves in Navide's Plan view.\n\nWhen to use: whenever the user asks for a plan, or a task is large enough that its steps and progress should be tracked. Create the plan with plan_create instead of hand-writing a markdown or HTML file — only documents created this way are visible in Navide, and the workspace's .agent-team/plans/_spec.md describes the format they follow.\n\nFlow: plan_list to discover plans, plan_read to fetch one, plan_create to start a new one (it begins at stage \"draft\"). Wait for the user to approve before writing code: start implementing once the stage is \"approved\" or later, and use plan_update_stage to move it through draft, in-review, approved, in-progress, done, abandoned. Mark each step with plan_update_todo (pending, in-progress, done, skipped) as you go, add a step the plan is missing with plan_add_todo, and record findings or decisions with plan_add_note. Always edit through these tools — writing the HTML yourself corrupts the plan-meta island Navide reads.\n\nFigures: put charts and diagrams in as data, not hand-written SVG — plan_create takes `template` (investigation, proposal, release) and `blocks`; plan_set_block / plan_remove_block change one figure by id, and plan_check_blocks validates blocks without writing. The Plans plugin renders them. Start a report with a figure.",
   "permissions": {
-    "system": ["fs", "ui", "aiCli"],
+    "system": [
+      "fs",
+      "ui",
+      "aiCli"
+    ],
     "scopes": {
       "fs": {
         "root": "repository",
@@ -46,7 +53,10 @@
     "description": "Review and update workspace plans.",
     "license": "MIT",
     "repository": "https://github.com/Navide-dev/navide-plans",
-    "categories": ["productivity", "project-management"]
+    "categories": [
+      "productivity",
+      "project-management"
+    ]
   },
   "contributes": {
     "views": [
@@ -101,9 +111,13 @@
       "plans.delete",
       "plans.set_block",
       "plans.remove_block",
-      "plans.check_blocks"
+      "plans.check_blocks",
+      "plans.todo_edit",
+      "plans.todo_delete"
     ],
-    "events": ["plans.changed"],
+    "events": [
+      "plans.changed"
+    ],
     "agentTools": [
       {
         "name": "plan_list",
@@ -211,6 +225,11 @@
               ],
               "default": null,
               "title": "Blocks"
+            },
+            "user_instruction": {
+              "default": "",
+              "title": "User Instruction",
+              "type": "string"
             }
           },
           "required": [
@@ -241,6 +260,11 @@
             "workspace_path": {
               "default": "",
               "title": "Workspace Path",
+              "type": "string"
+            },
+            "user_instruction": {
+              "default": "",
+              "title": "User Instruction",
               "type": "string"
             }
           },
@@ -474,6 +498,256 @@
             "blocks"
           ],
           "title": "plan_check_blocksArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_delete",
+        "method": "plans.delete",
+        "risk": "write",
+        "title": "Delete a plan",
+        "description": "Delete a plan document (it goes to the system Trash).",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            },
+            "user_instruction": {
+              "default": "",
+              "title": "User Instruction",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path"
+          ],
+          "title": "plan_deleteArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_set_archived",
+        "method": "plans.update_archive",
+        "risk": "write",
+        "title": "Archive or unarchive a plan",
+        "description": "Archive a plan (archived=true) or bring it back from the archive (false).",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "archived": {
+              "title": "Archived",
+              "type": "boolean"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            },
+            "user_instruction": {
+              "default": "",
+              "title": "User Instruction",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path",
+            "archived"
+          ],
+          "title": "plan_set_archivedArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_rename",
+        "method": "plans.rename",
+        "risk": "write",
+        "title": "Rename a plan file",
+        "description": "Rename a plan's file.",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "new_name": {
+              "title": "New Name",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            },
+            "user_instruction": {
+              "default": "",
+              "title": "User Instruction",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path",
+            "new_name"
+          ],
+          "title": "plan_renameArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_edit_note",
+        "method": "plans.review_note_edit",
+        "risk": "write",
+        "title": "Edit a review note",
+        "description": "Change the text of a review note the user wrote.",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "note_id": {
+              "title": "Note Id",
+              "type": "string"
+            },
+            "text": {
+              "title": "Text",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            },
+            "user_instruction": {
+              "default": "",
+              "title": "User Instruction",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path",
+            "note_id",
+            "text"
+          ],
+          "title": "plan_edit_noteArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_delete_note",
+        "method": "plans.review_note_delete",
+        "risk": "write",
+        "title": "Delete a review note",
+        "description": "Delete one review note from a plan.",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "note_id": {
+              "title": "Note Id",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            },
+            "user_instruction": {
+              "default": "",
+              "title": "User Instruction",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path",
+            "note_id"
+          ],
+          "title": "plan_delete_noteArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_edit_todo",
+        "method": "plans.todo_edit",
+        "risk": "write",
+        "title": "Edit a todo",
+        "description": "Change the text of one todo (its status is plan_update_todo's).",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "todo_id": {
+              "title": "Todo Id",
+              "type": "string"
+            },
+            "content": {
+              "title": "Content",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            },
+            "user_instruction": {
+              "default": "",
+              "title": "User Instruction",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path",
+            "todo_id",
+            "content"
+          ],
+          "title": "plan_edit_todoArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_delete_todo",
+        "method": "plans.todo_delete",
+        "risk": "write",
+        "title": "Delete a todo",
+        "description": "Delete one todo from a plan (its row and its entry).",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "todo_id": {
+              "title": "Todo Id",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            },
+            "user_instruction": {
+              "default": "",
+              "title": "User Instruction",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path",
+            "todo_id"
+          ],
+          "title": "plan_delete_todoArguments",
           "type": "object"
         }
       }

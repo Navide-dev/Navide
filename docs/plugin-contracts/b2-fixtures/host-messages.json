@@ -126,11 +126,13 @@
                     "state": "available"
                   }
                 ],
-                "source": "marketplace"
+                "source": "marketplace",
+                "name": "DevMap"
               }
             ]
           }
-        }
+        },
+        "optional": ["result.items[].name"]
       },
       {
         "name": "error",

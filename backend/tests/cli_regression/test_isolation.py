@@ -424,6 +424,33 @@ async def test_harness_rejects_backend_exit_before_requested_shutdown(tmp_path, 
     assert "before requested shutdown" in diagnostic["backend_exit_error"]
 
 
+async def test_harness_reports_a_backend_that_never_serves_as_a_startup_failure(tmp_path, monkeypatch):
+    """A backend stuck before it serves (12-21: in a schema commit on a slow
+    Windows disk) must fail as a startup timeout, at once, and not wait out
+    the shutdown window and then blame shutdown."""
+    from .support import backend_process
+
+    original_popen = subprocess.Popen
+    entry = "tests.cli_regression.support.backend_entry"
+
+    def stuck_before_serving(args, *rest, **kwargs):
+        if args[1:3] == ["-m", entry]:
+            args = [args[0], "-c", "import time; time.sleep(600)"]
+        return original_popen(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", stuck_before_serving)
+    monkeypatch.setattr(backend_process, "_STARTUP_TIMEOUT_S", 1.0)
+    started = time.monotonic()
+    with pytest.raises(AssertionError, match=r"backend did not start serving within 1s") as raised:
+        async with BackendProcess(tmp_path):
+            pass
+    assert "shutdown" not in str(raised.value)
+    assert time.monotonic() - started < 12
+    diagnostic = json.loads((tmp_path / "scenario.json").read_text(encoding="utf-8"))
+    assert diagnostic["backend_exit_code"] is not None
+    assert "did not start serving" in diagnostic["backend_exit_error"]
+
+
 async def test_harness_rejects_nonzero_backend_shutdown(tmp_path, monkeypatch):
     original_popen = subprocess.Popen
     entry = "tests.cli_regression.support.backend_entry"

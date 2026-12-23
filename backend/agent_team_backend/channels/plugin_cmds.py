@@ -1,9 +1,9 @@
 """``/plugins status`` and ``/plugins stop <id>`` in a bound chat (plan P2).
 
 The chat can see which third-party Navide plugins are installed and stop one
-at once, when the user is away from the computer. It can never start one:
-enabling stays in the Navide window, which shows what the plugin was doing
-when it was stopped. The Host does the stop (``plugins/plugin_stop.py``).
+at once, when the user is away from the computer; the stop's reply has a
+Resume button that turns it back on. The Host does both
+(``plugins/plugin_stop.py``).
 """
 
 from __future__ import annotations
@@ -51,14 +51,15 @@ def render_status(lang: str, plugins: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-async def notify_auto_paused(plugin_id: str, rule: str) -> None:
-    """Plan P5: tell every bound direct chat that Navide paused a plugin on its
-    own, and why. Never raises: a notice must not hold up the pause."""
+async def notify_auto_paused(plugin_id: str, rule: str, value: float = 0, threshold: float = 0,
+                             detail: str = "") -> None:
+    """Plan P5: tell the main bot's direct chats that a plugin tripped an anomaly
+    rule, with the number against its threshold. Never raises."""
     from . import get_manager
 
     try:
         manager = get_manager()
         if manager is not None:
-            await manager.notify_plugin_paused(plugin_id, rule)
+            await manager.notify_plugin_paused(plugin_id, rule, value, threshold, detail)
     except Exception as exc:  # noqa: BLE001
-        log.warning("channels: the automatic pause notice for %s failed: %s", plugin_id, exc)
+        log.warning("channels: the anomaly notice for %s failed: %s", plugin_id, exc)

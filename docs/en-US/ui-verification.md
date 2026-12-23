@@ -15,8 +15,9 @@ before/after pair for a PR, or a design review loop.
   browser against an **isolated** backend. It covers the main window, Settings
   included. Plugin windows (Git, Plans) are out of scope; hand the user manual
   steps for those.
-- Dev web mode is dev-only. `node scripts/check-no-dev-web.mjs out` (also run
-  by `release.sh` after `pnpm dist`) proves release builds contain none of it.
+- Dev web mode is dev-only. `node scripts/check-no-dev-web.mjs out` and
+  `node scripts/check-no-dev-web.mjs backend/dist/agent_team_backend` (both run
+  by `release.sh` after `pnpm dist`) prove release builds contain none of it.
 
 ## 1. Prepare a worktree
 
@@ -37,17 +38,31 @@ The run dir must be a **0700** directory you own; otherwise startup fails with
 
 ```bash
 mkdir -p <scratch>/devweb && chmod 700 <scratch>/devweb
-cd <wt> && NAVIDE_DEV_WEB=1 NAVIDE_DEV_WEB_DIR=<scratch>/devweb \
+cd <wt>
+NAVIDE_DEV_WEB=1 NAVIDE_DEV_WEB_DIR=<scratch>/devweb \
   nohup node scripts/dev-web/serve.mjs > <scratch>/devweb.log 2>&1 &
-echo $! > <scratch>/devweb.pid
 ```
+
+- The server writes its own PID to `<scratch>/devweb/server.pid` (and the
+  backend's to `backend.pid`) as it starts. That file is the PID to stop. Do
+  not record `$!`: in bash, `cd <wt> && node … &` backgrounds a subshell, so
+  `$!` is that subshell, and killing it leaves the server and the backend
+  running on their ports.
 
 - The renderer is served at `http://127.0.0.1:5274` (`NAVIDE_DEV_WEB_PORT`).
 - An isolated backend runs on `127.0.0.1:8931` (`NAVIDE_DEV_WEB_BACKEND_PORT`).
   Its HOME, TMPDIR and data dir live under `NAVIDE_DEV_WEB_DIR`. A fake
   `security` comes first on PATH, and sandbox-exec denies `/usr/bin/security`,
   so keychain reads fail by design. Log lines such as `keychain read failed
-  ... Operation not permitted` are expected.
+  ... Operation not permitted` are expected. App secrets (the Navide-Server
+  device token, channel tokens) go to 0600 files under
+  `<NAVIDE_DEV_WEB_DIR>/secrets` instead.
+  `/bin/ps` is setuid, which a sandboxed process cannot exec, so the profile
+  lets that one path run unsandboxed; without it the backend cannot see
+  processes and idle reclaim refuses every pane.
+- To link that backend to a local relay, set `NAVIDE_DEV_WEB_SERVER_URL`
+  (for example `ws://127.0.0.1:8787/ws`); it becomes the backend's
+  `NAVIDE_SERVER_URL`.
 - The backend dies with the server.
 - The log prints a one-time login URL:
   `[navide-dev-web] one-time login: http://127.0.0.1:5274/__navide_dev_web/login?code=…`.
@@ -106,8 +121,9 @@ EOF
 ## 4. Stop and clean up
 
 ```bash
-kill $(cat <scratch>/devweb.pid)
+kill $(cat <scratch>/devweb/server.pid)
 lsof -nP -iTCP:5274 -iTCP:8931 -sTCP:LISTEN   # must print nothing
+ps -p $(cat <scratch>/devweb/server.pid),$(cat <scratch>/devweb/backend.pid)   # must list nothing
 ```
 
 Kill only the PID you recorded, never with `pkill` or a pattern. Close the

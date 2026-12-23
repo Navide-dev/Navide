@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from .. import prompt_skills
 from ..db import Database
 from .base import Location, is_shared_sender
 from .inbound import chat_hash
@@ -25,6 +26,8 @@ KV_SHARE_OPEN_NOTIFY = "channels.share_open_notify"
 # A person's cap on chat lines into one pane per minute; absent or null: no cap (the default).
 KV_CHAT_RATE_MAX = "channels.chat_rate_max"
 CHAT_RATE_SETTING_MAX = 1000  # the largest cap the setting takes
+# The language every chat-side text is written in; absent or null: the App's (the default).
+KV_CHAT_LANGUAGE = "channels.chat_language"
 # location key -> previews of the messages kept for a wake, so a restart can say which were lost
 KV_WAKE_KEPT = "channels.wake_kept"
 # the same, carried over from before a restart until each chat's bot is running to be told
@@ -176,13 +179,69 @@ def _v10(cur: sqlite3.Cursor) -> None:
     cur.execute("ALTER TABLE channel_bindings ADD COLUMN paused INTEGER NOT NULL DEFAULT 0")
 
 
+def _v11(cur: sqlite3.Cursor) -> None:
+    # Who a direct chat is with (0.2.57): on Discord and Slack its chat id is a channel's,
+    # not the person's, so the allowlist is checked against this. '' = not known yet.
+    cur.execute("ALTER TABLE channel_chats ADD COLUMN sender_id TEXT NOT NULL DEFAULT ''")
+
+
+def _v12(cur: sqlite3.Cursor) -> None:
+    # Chat messages that did not go out, to be sent again (channels.outbound): the text as it
+    # was going out (already redacted). Never a file, never buttons (a button sent late would
+    # answer a question that has moved on).
+    cur.execute(
+        "CREATE TABLE IF NOT EXISTS channel_outbound ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT, platform TEXT NOT NULL, account TEXT NOT NULL,"
+        " chat_id TEXT NOT NULL, thread_id TEXT NOT NULL, owner TEXT NOT NULL, text TEXT NOT NULL,"
+        " tries INTEGER NOT NULL, next_at REAL NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL)"
+    )
+
+
+def _v13(cur: sqlite3.Cursor) -> None:
+    # A binding may target a group chat (0.2.58) instead of a pane: '' keeps the pane, as
+    # before. Such a row's pane_id is GROUP_CHAT_PANE_PREFIX + the chat's id, never a real
+    # pane, so it stays out of bindings() and every pane path that reads it.
+    cur.execute("ALTER TABLE channel_bindings ADD COLUMN group_chat_id TEXT NOT NULL DEFAULT ''")
+
+
+def _v14(cur: sqlite3.Cursor) -> None:
+    # Telegram updates already handled, so one handled but not yet past the stored offset
+    # (a crash in between) is not handed to its pane again after a restart. Kept for
+    # SEEN_UPDATE_TTL_S, as long as Telegram itself keeps an unconfirmed update.
+    cur.execute(
+        "CREATE TABLE IF NOT EXISTS channel_seen_updates ("
+        " platform TEXT NOT NULL, account TEXT NOT NULL, bot_id TEXT NOT NULL, update_id INTEGER NOT NULL,"
+        " seen_at REAL NOT NULL, PRIMARY KEY (platform, account, bot_id, update_id))"
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS channel_seen_updates_seen_at ON channel_seen_updates (seen_at)")
+
+
+def _drop_outbound_at(cur: sqlite3.Cursor, loc: Location) -> None:
+    """Forget the messages kept for ``loc`` (channels.outbound): it was unbound or paused."""
+    cur.execute("DELETE FROM channel_outbound WHERE platform = ? AND account = ? AND chat_id = ? AND thread_id = ?",
+                (loc.platform, loc.account, loc.chat_id, loc.thread_id))
+
+
 DEFAULT_ACCOUNT = "default"
+SEEN_UPDATE_TTL_S = 24 * 3600
 
 # "replies": only answers to turns the chat started (the pre-mirror behaviour).
 VERBOSITIES = ("replies", "minimal", "standard", "full")
 # A bind that names no level mirrors nothing the chat did not ask for; the user
 # picks a louder level explicitly when binding or later from the pane's chip.
 DEFAULT_VERBOSITY = "replies"
+# A group chat's chat sees its members' discussion unless the user picks another level.
+GROUP_CHAT_DEFAULT_VERBOSITY = "standard"
+# The pane_id column of a group chat binding: never a real pane id.
+GROUP_CHAT_PANE_PREFIX = "groupchat:"
+
+
+class LocationTaken(Exception):
+    """A bind refused because another binding holds the location (``holder``)."""
+
+    def __init__(self, holder: "Binding") -> None:
+        super().__init__(f"location held by {holder.pane_id}")
+        self.holder = holder
 
 
 @dataclass
@@ -219,6 +278,7 @@ class Binding:
     closed_at: int = 0  # when its pane was closed (0 = active)
     commander_id: str = ""  # the commander this chat drives ("" = its pane, as before)
     paused: bool = False  # its commander is archived: kept, routed nowhere
+    group_chat_id: str = ""  # the group chat this chat follows ("" = a pane or commander)
 
     @property
     def dormant(self) -> bool:
@@ -234,6 +294,8 @@ class Binding:
                "state": self.state, "closed_at": self.closed_at}
         if self.commander_id:
             out["commander_id"] = self.commander_id
+        if self.group_chat_id:
+            out["group_chat_id"] = self.group_chat_id
         return out
 
 
@@ -250,6 +312,37 @@ class ChannelStore:
         db.migrate(COMPONENT, 8, _v8)
         db.migrate(COMPONENT, 9, _v9)
         db.migrate(COMPONENT, 10, _v10)
+        db.migrate(COMPONENT, 11, _v11)
+        db.migrate(COMPONENT, 12, _v12)
+        db.migrate(COMPONENT, 13, _v13)
+        db.migrate(COMPONENT, 14, _v14)
+
+    # --- channel_outbound (channels.outbound) ------------------------------------------
+
+    def add_outbound(self, loc: Location, owner: str, text: str, now: float, next_at: float,
+                     expires_at: float) -> int:
+        """Keep a message's text to send again until ``expires_at``; a message with buttons is
+        never kept."""
+        with self._db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO channel_outbound (platform, account, chat_id, thread_id, owner, text,"
+                " tries, next_at, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+                (loc.platform, loc.account, loc.chat_id, loc.thread_id, owner, text, next_at, now, expires_at))
+            return int(cur.lastrowid or 0)
+
+    def due_outbound(self, now: float, limit: int) -> list[dict[str, Any]]:
+        return [dict(r) for r in self._rows("SELECT * FROM channel_outbound WHERE next_at <= ? ORDER BY id LIMIT ?",
+                                            (now, limit))]
+
+    def bump_outbound(self, row_id: int, tries: int, next_at: float, text: str) -> None:
+        self._exec("UPDATE channel_outbound SET tries = ?, next_at = ?, text = ? WHERE id = ?",
+                   (tries, next_at, text, row_id))
+
+    def drop_outbound(self, row_id: int) -> None:
+        self._exec("DELETE FROM channel_outbound WHERE id = ?", (row_id,))
+
+    def outbound_count(self) -> int:
+        return int(self._rows("SELECT COUNT(*) AS n FROM channel_outbound")[0]["n"])
 
     def _rows(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self._db.transaction() as cur:
@@ -282,6 +375,14 @@ class ChannelStore:
 
     def set_chat_rate_max(self, value: int | None) -> None:
         self._db.kv_set(KV_CHAT_RATE_MAX, value, now=int(time.time()))
+
+    def chat_language(self) -> str | None:
+        """The language chosen for chat text, or None to follow the App's."""
+        value = self._db.kv_get(KV_CHAT_LANGUAGE, None)
+        return value if value in prompt_skills.LANGUAGES else None
+
+    def set_chat_language(self, value: str | None) -> None:
+        self._db.kv_set(KV_CHAT_LANGUAGE, value, now=int(time.time()))
 
     def kept_previews(self) -> dict[str, list[str]]:
         kept = self._db.kv_get(KV_WAKE_KEPT, {})
@@ -354,32 +455,33 @@ class ChannelStore:
         """One bot goes: its row, bindings, polling offset, allowlist and pairing requests."""
         with self._db.transaction() as cur:
             for table in ("channel_accounts", "channel_bindings", "channel_offsets", "channel_allow",
-                          "channel_pairing_requests"):
+                          "channel_pairing_requests", "channel_outbound"):
                 cur.execute(f"DELETE FROM {table} WHERE platform = ? AND account = ?", (platform, account))
 
     def remove_platform(self, platform: str) -> None:
         with self._db.transaction() as cur:
             for table in ("channel_accounts", "channel_pairing_requests", "channel_allow",
-                          "channel_bindings", "channel_offsets", "channel_chats"):
+                          "channel_bindings", "channel_offsets", "channel_chats", "channel_outbound"):
                 cur.execute(f"DELETE FROM {table} WHERE platform = ?", (platform,))
 
     # --- seen chats -----------------------------------------------------------
 
     def remember_chat(self, platform: str, bot: str, chat_id: str, title: str, kind: str,
-                      supports_topics: bool, now: int) -> bool:
+                      supports_topics: bool, now: int, sender_id: str = "") -> bool:
         """Upsert a chat ``bot`` has seen; True when it (or its topic support) is new."""
         with self._db.transaction() as cur:
             prev = cur.execute("SELECT supports_topics FROM channel_chats"
                                " WHERE platform = ? AND bot = ? AND chat_id = ?",
                                (platform, bot, chat_id)).fetchone()
             cur.execute(
-                "INSERT INTO channel_chats (platform, bot, chat_id, title, kind, supports_topics, last_seen)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(platform, bot, chat_id) DO UPDATE SET"
+                "INSERT INTO channel_chats (platform, bot, chat_id, title, kind, supports_topics, last_seen, sender_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(platform, bot, chat_id) DO UPDATE SET"
                 " title = CASE WHEN excluded.title != '' THEN excluded.title ELSE channel_chats.title END,"
                 " kind = excluded.kind,"
                 " supports_topics = MAX(channel_chats.supports_topics, excluded.supports_topics),"
-                " last_seen = excluded.last_seen",
-                (platform, bot, chat_id, title, kind, int(bool(supports_topics)), now),
+                " last_seen = excluded.last_seen,"
+                " sender_id = CASE WHEN excluded.sender_id != '' THEN excluded.sender_id ELSE channel_chats.sender_id END",
+                (platform, bot, chat_id, title, kind, int(bool(supports_topics)), now, sender_id),
             )
         return prev is None or (bool(supports_topics) and not prev["supports_topics"])
 
@@ -390,7 +492,8 @@ class ChannelStore:
 
     def chats(self, platform: str, bot: str) -> list[dict[str, Any]]:
         return [{"chat_id": r["chat_id"], "title": r["title"], "kind": r["kind"],
-                 "supports_topics": bool(r["supports_topics"])}
+                 "supports_topics": bool(r["supports_topics"]), "last_seen": int(r["last_seen"]),
+                 "sender_id": str(r["sender_id"] or "")}
                 for r in self._rows("SELECT * FROM channel_chats WHERE platform = ? AND bot = ?"
                                     " ORDER BY last_seen DESC", (platform, bot))]
 
@@ -473,18 +576,71 @@ class ChannelStore:
         return Binding(r["pane_id"], r["platform"], r["account"], r["chat_id"], r["thread_id"],
                        r["title"], int(r["created_at"]), r["verbosity"], r["parent_pane_id"], bool(r["auto"]),
                        r["workspace_path"], r["session_id"], r["state"], r["agent"], int(r["closed_at"]),
-                       r["commander_id"], bool(r["paused"]))
+                       r["commander_id"], bool(r["paused"]), r["group_chat_id"])
 
     def bindings(self) -> list[Binding]:
         """Every binding a message or a pane's activity may follow; a paused one (its
         commander archived) is left out until it is resumed."""
         return [self._binding(r) for r in self._rows("SELECT * FROM channel_bindings WHERE paused = 0"
+                                                      " AND group_chat_id = '' ORDER BY created_at")]
+
+    def group_chat_bindings(self) -> list[Binding]:
+        """The bindings that follow a group chat (left out of bindings())."""
+        return [self._binding(r) for r in self._rows("SELECT * FROM channel_bindings WHERE group_chat_id != ''"
                                                       " ORDER BY created_at")]
+
+    def holder_at(self, loc: Location) -> Binding | None:
+        """Whatever binding holds ``loc``, a group chat's or a paused one included."""
+        rows = self._rows("SELECT * FROM channel_bindings WHERE platform = ? AND account = ? AND chat_id = ?"
+                          " AND thread_id = ?", (loc.platform, loc.account, loc.chat_id, loc.thread_id))
+        return self._binding(rows[0]) if rows else None
+
+    def bind_group_chat(self, group_chat_id: str, loc: Location, *,
+                        verbosity: str = GROUP_CHAT_DEFAULT_VERBOSITY) -> tuple[Binding, Binding | None]:
+        """One group chat <-> one location: binding it again moves it. (binding, the
+        location it moved from or None). Raises LocationTaken, checked in the same
+        transaction as the write, when a pane or another group chat holds ``loc``."""
+        pane_id = GROUP_CHAT_PANE_PREFIX + group_chat_id
+        now = int(time.time())
+        with self._db.transaction() as cur:
+            holder = cur.execute("SELECT * FROM channel_bindings WHERE platform = ? AND account = ?"
+                                 " AND chat_id = ? AND thread_id = ? AND pane_id != ?",
+                                 (loc.platform, loc.account, loc.chat_id, loc.thread_id, pane_id)).fetchone()
+            if holder is not None:
+                raise LocationTaken(self._binding(holder))
+            moved = cur.execute("SELECT * FROM channel_bindings WHERE pane_id = ?", (pane_id,)).fetchone()
+            cur.execute("DELETE FROM channel_bindings WHERE pane_id = ?", (pane_id,))
+            if moved is not None and self._binding(moved).location().key() != loc.key():
+                _drop_outbound_at(cur, self._binding(moved).location())
+            cur.execute("INSERT INTO channel_bindings (pane_id, platform, account, chat_id, thread_id, title,"
+                        " created_at, verbosity, group_chat_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (pane_id, loc.platform, loc.account, loc.chat_id, loc.thread_id, loc.title, now,
+                         verbosity, group_chat_id))
+        left = self._binding(moved) if moved is not None else None
+        if left is not None and left.location().key() == loc.key():
+            left = None
+        if left is not None:
+            _log_change("removed", left.location(), pane_id, "")
+        _log_change("bound", loc, "", pane_id)
+        return Binding(pane_id, loc.platform, loc.account, loc.chat_id, loc.thread_id, loc.title, now,
+                       verbosity, group_chat_id=group_chat_id), left
+
+    def unbind_group_chat(self, group_chat_id: str) -> Binding | None:
+        return self.unbind(GROUP_CHAT_PANE_PREFIX + group_chat_id)
+
+    def set_group_chat_verbosity(self, group_chat_id: str, verbosity: str) -> Binding | None:
+        return self.set_verbosity(GROUP_CHAT_PANE_PREFIX + group_chat_id, verbosity)
 
     def bind(self, pane_id: str, loc: Location, *, verbosity: str = DEFAULT_VERBOSITY,
              parent_pane_id: str = "", auto: bool = False) -> Binding:
         now = int(time.time())
         with self._db.transaction() as cur:
+            # A group chat's location is never taken by a pane: checked with the write.
+            group = cur.execute("SELECT * FROM channel_bindings WHERE platform = ? AND account = ?"
+                                " AND chat_id = ? AND thread_id = ? AND group_chat_id != ''",
+                                (loc.platform, loc.account, loc.chat_id, loc.thread_id)).fetchone()
+            if group is not None:
+                raise LocationTaken(self._binding(group))
             # One pane <-> one location: rebinding either side replaces the old row.
             replaced = cur.execute("SELECT pane_id FROM channel_bindings WHERE platform = ? AND account = ?"
                                    " AND chat_id = ? AND thread_id = ?",
@@ -510,6 +666,7 @@ class ChannelStore:
                 return None
             cur.execute("DELETE FROM channel_bindings WHERE pane_id = ?", (pane_id,))
             removed = self._binding(r)
+            _drop_outbound_at(cur, removed.location())
         _log_change("removed", removed.location(), pane_id, "")
         return removed
 
@@ -607,8 +764,14 @@ class ChannelStore:
         return True
 
     def set_commander_paused(self, commander_id: str, paused: bool) -> int:
-        return self._exec("UPDATE channel_bindings SET paused = ? WHERE commander_id = ?",
-                          (int(bool(paused)), commander_id))
+        with self._db.transaction() as cur:
+            if paused:  # what was kept for its chats is not sent once it resumes
+                for r in cur.execute("SELECT * FROM channel_bindings WHERE commander_id = ?",
+                                     (commander_id,)).fetchall():
+                    _drop_outbound_at(cur, self._binding(r).location())
+            cur.execute("UPDATE channel_bindings SET paused = ? WHERE commander_id = ?",
+                        (int(bool(paused)), commander_id))
+            return cur.rowcount
 
     # --- offsets (Telegram OffsetStore protocol) --------------------------------
 
@@ -623,6 +786,18 @@ class ChannelStore:
         self._exec("INSERT INTO channel_offsets VALUES (?, ?, ?, ?) ON CONFLICT(platform, account)"
                    " DO UPDATE SET bot_id = excluded.bot_id, offset = excluded.offset",
                    (platform, account, bot_id, int(offset)))
+
+    def update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> bool:
+        return bool(self._rows("SELECT 1 FROM channel_seen_updates WHERE platform = ? AND account = ?"
+                               " AND bot_id = ? AND update_id = ?", (platform, account, bot_id, int(update_id))))
+
+    def mark_update_seen(self, platform: str, account: str, bot_id: str, update_id: int) -> None:
+        """Record a handled update; rows older than SEEN_UPDATE_TTL_S go in the same write."""
+        now = time.time()
+        with self._db.transaction() as cur:
+            cur.execute("DELETE FROM channel_seen_updates WHERE seen_at < ?", (now - SEEN_UPDATE_TTL_S,))
+            cur.execute("INSERT OR IGNORE INTO channel_seen_updates VALUES (?, ?, ?, ?, ?)",
+                        (platform, account, bot_id, int(update_id), now))
 
     # --- inbound messages not yet settled (survive a restart) -------------------------
 

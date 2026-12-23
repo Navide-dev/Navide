@@ -54,6 +54,9 @@ class FakeAdapter:
         self.menus: list[tuple[Location, str, list]] = []
         self.menu_edits: list[tuple[str, str, list]] = []
         self.button_edits: list[tuple[str, list]] = []
+        self.plain: set[str] = set()  # texts sent without markup
+        self.fail_sends_after: int | None = None  # fail the send after this many were sent
+        self.fail_times = 1  # ... this many tries in a row
 
     async def start(self, emit) -> None:
         self.emit = emit
@@ -64,8 +67,15 @@ class FakeAdapter:
         self.status.lifecycle = "stopped"
         self.status.connected = False
 
-    async def send_text(self, loc: Location, text: str, *, buttons=None) -> list[str]:
+    async def send_text(self, loc: Location, text: str, *, buttons=None, plain=False) -> list[str]:
+        if self.fail_sends_after is not None and len(self.sent) >= self.fail_sends_after:
+            self.fail_times -= 1
+            if self.fail_times <= 0:
+                self.fail_sends_after, self.fail_times = None, 1
+            raise RuntimeError("send failed")
         self.sent.append((loc, text))
+        if plain:
+            self.plain.add(text)
         if buttons:
             self.buttons[text] = buttons
         return [str(len(self.sent))]
@@ -117,7 +127,9 @@ class FakeSeams:
         self.secrets: dict[str, str | None] = {}
         self.kind = "permission"
         self.prompt = "Allow Bash(npm run build)?"
+        self.awaiting_extra: dict[str, Any] = {}  # more getStatus fields (command, command_cut)
         self.options: list[str] = []
+        self.hook_msgs: dict[str, str] = {}
         self.agent = ""  # "" keeps the window-reports-no-vendor behaviour
         self.gone: set[str] = set()
         self.turn_texts: list[str] = []  # what the log gives on a direct read, in turn
@@ -137,10 +149,13 @@ class FakeSeams:
         self.window_keys: set[str] = set()  # msg_keys the window already took
         self.handed: dict[str, str] = {}  # msg_key -> status in the persisted message log
         self.reused: list[str] = []  # the msg_key each deliver was asked to reuse ("" none)
+        self.user_chats: list[dict[str, Any] | None] = []  # user_chat each deliver got
         self._n = 0
 
-    async def deliver(self, pane_id: str, text: str, from_display: str, msg_key: str = "") -> dict[str, Any]:
+    async def deliver(self, pane_id: str, text: str, from_display: str, msg_key: str = "",
+                      user_chat: dict[str, Any] | None = None) -> dict[str, Any]:
         self.reused.append(msg_key)
+        self.user_chats.append(user_chat)
         if msg_key and msg_key in self.window_keys:
             # A window that outlived the backend already holds this key: it does not take it twice.
             return {"ok": True, "msg_key": msg_key, "pane_id": pane_id}
@@ -171,7 +186,8 @@ class FakeSeams:
         return self.states.get(pane_id, {"exists": True, "busy": False, "display_status": "idle"})
 
     async def awaiting_info(self, pane_id: str) -> dict[str, Any]:
-        return {"kind": self.kind, "prompt": self.prompt, "options": self.options, "agent": self.agent}
+        return {"kind": self.kind, "prompt": self.prompt, "options": self.options, "agent": self.agent,
+                **self.awaiting_extra}
 
     async def limit_info(self, pane_id: str) -> dict[str, Any]:
         self.limit_probes += 1
@@ -216,7 +232,8 @@ class FakeSeams:
                      agent_mcp=lambda a: [dict(r) for r in self.mcp_native.get(a, [])],
                      navide_mcp=self.navide_mcp, navide_mcp_tools=self.navide_mcp_tools,
                      cancel=self.cancel, resume=self.resume, turn_text=self.turn_text,
-                     handed_status=lambda key: self.handed.get(key, ""))
+                     handed_status=lambda key: self.handed.get(key, ""),
+                     hook_turn_msgs=lambda pane_id: self.hook_msgs.pop(pane_id, ""))
 
 
 def _said(env: "Env", needle: str) -> bool:
@@ -243,6 +260,8 @@ async def _until(pred, timeout: float = 3.0) -> None:
 @pytest.fixture(autouse=True)
 def fast_timers(monkeypatch):
     monkeypatch.setattr(mgr_mod, "VERDICT_POLL_S", 0.01)
+    monkeypatch.setattr(mgr_mod, "QUEUE_POSITION_WAIT_S", 0.05)
+    monkeypatch.setattr(mgr_mod, "QUEUE_POSITION_EVERY_S", 0.01)
     monkeypatch.setattr(mgr_mod, "DEBOUNCE_S", 0.0)
     monkeypatch.setattr(mgr_mod, "TYPING_EVERY_S", 0.05)
     monkeypatch.setattr(mgr_mod, "STATUS_EDIT_EVERY_S", 0.05)
@@ -348,6 +367,105 @@ async def test_a_built_adapter_reads_the_navide_language(env: Env, monkeypatch) 
     assert env.tg.command_language() == "ja-JP"
     env.fake.settings = {}
     assert env.tg.command_language() == "zh-TW"
+
+
+async def test_the_chat_language_follows_the_app_until_one_is_chosen(env: Env, monkeypatch) -> None:
+    # Settings → Channels → "Chat message language": unset is "same as the App".
+    monkeypatch.setattr(FakeAdapter, "command_language", None, raising=False)
+    assert (await env.m.configure("telegram", {}, {"token": "tok-A"}))["ok"]
+    env.fake.settings = {"agent-team:language": "en-US"}
+    assert env.m.store.chat_language() is None
+    assert await env.m._lang() == "en-US"
+    assert env.tg.command_language() == "en-US"
+    await env.m.set_chat_language("zh-TW")
+    assert env.m.store.chat_language() == "zh-TW"
+    assert await env.m._lang() == "zh-TW"
+    assert env.tg.command_language() == "zh-TW"
+    await env.m.set_chat_language(None)
+    assert await env.m._lang() == "en-US"
+
+
+async def test_chat_text_uses_the_chosen_chat_language_not_the_app_one(env: Env) -> None:
+    env.fake.settings = {"agent-team:language": "en-US"}
+    await env.m.set_chat_language("zh-TW")
+    await env.inbound("hi", sender="99", chat="99", thread="", direct=True)
+    assert "配對" in env.tg.texts()[-1]
+
+
+async def test_an_unknown_chat_language_is_refused_and_keeps_the_old_one(env: Env) -> None:
+    await env.m.set_chat_language("ja-JP")
+    with pytest.raises(ValueError):
+        await env.m.set_chat_language("fr")
+    assert env.m.store.chat_language() == "ja-JP"
+
+
+async def test_choosing_a_chat_language_rewrites_the_menu_at_once(env: Env, monkeypatch) -> None:
+    # Telegram's "/" menu is only written at connect; a new choice must not wait for a reconnect.
+    calls: list[str] = []
+
+    async def refresh_commands(self) -> None:
+        calls.append(self.account)
+
+    monkeypatch.setattr(FakeAdapter, "refresh_commands", refresh_commands, raising=False)
+    assert (await env.m.configure("telegram", {}, {"token": "tok-A"}))["ok"]
+    calls.clear()
+    await env.m.set_chat_language("en-US")
+    assert calls == ["default"]
+
+
+async def test_the_chat_language_over_ws(env: Env) -> None:
+    from agent_team_backend.channels import ws_api
+
+    assert {"channels.get_chat_language", "channels.set_chat_language"} <= set(ws_api.MESSAGE_TYPES)
+    assert await ws_api._dispatch(env.m, "channels.get_chat_language", {}) == {"ok": True, "language": None}
+    assert await ws_api._dispatch(env.m, "channels.set_chat_language", {"language": "ja-JP"}) == {
+        "ok": True, "language": "ja-JP"}
+    assert env.m.store.chat_language() == "ja-JP"
+    bad = await ws_api._dispatch(env.m, "channels.set_chat_language", {"language": "fr"})
+    assert bad["ok"] is False and env.m.store.chat_language() == "ja-JP"
+    assert await ws_api._dispatch(env.m, "channels.set_chat_language", {"language": None}) == {
+        "ok": True, "language": None}
+
+
+async def test_changing_the_app_language_rewrites_the_menu_at_once(monkeypatch) -> None:
+    # With the chat language left at "Same as App", the "/" menu follows the App's language.
+    from types import SimpleNamespace
+
+    from agent_team_backend import app, channels, prompt_skills, ws_handlers
+
+    stored: dict[str, Any] = {}
+
+    def fake_set(updates: dict[str, Any]) -> dict[str, Any]:
+        delta = {k: v for k, v in updates.items() if stored.get(k) != v}
+        stored.update(updates)
+        return delta
+
+    async def no_broadcast(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    refreshed: list[str] = []
+
+    async def refresh_language() -> None:
+        refreshed.append(stored.get(prompt_skills.LANGUAGE_KEY))
+
+    class Window:
+        async def send_json(self, _msg: Any) -> None:
+            return None
+
+    monkeypatch.setattr(app, "ui_settings_store", SimpleNamespace(set=fake_set, get=lambda: stored))
+    monkeypatch.setattr(app, "broadcast", no_broadcast)
+    monkeypatch.setattr(channels, "_manager", SimpleNamespace(refresh_language=refresh_language))
+    window = Window()
+    await ws_handlers.ui_settings_set(window, "m1", "ui.settings.set",
+                                      {"updates": {prompt_skills.LANGUAGE_KEY: "en-US"}})
+    assert refreshed == ["en-US"]
+    await ws_handlers.ui_settings_set(window, "m2", "ui.settings.set", {"updates": {"theme": "dark"}})
+    await ws_handlers.ui_settings_set(window, "m3", "ui.settings.set",
+                                      {"updates": {prompt_skills.LANGUAGE_KEY: "en-US"}})
+    assert refreshed == ["en-US"]  # another key, or the same language again, leaves it alone
+    monkeypatch.setattr(channels, "_manager", None)  # no chat channels running: nothing to reword
+    await ws_handlers.ui_settings_set(window, "m4", "ui.settings.set",
+                                      {"updates": {prompt_skills.LANGUAGE_KEY: "ja-JP"}})
 
 
 async def test_stranger_dm_gets_pairing_code_group_stranger_dropped(env: Env) -> None:
@@ -571,7 +689,7 @@ async def test_outbound_after_turn_complete_only(env: Env) -> None:
     # Still queued: a turn ending now is the one the message is waiting behind. It is
     # not this message's reply, but the bound chat still hears it, from the keyboard.
     env.turn_complete("pane-1", "not the reply")
-    await _until(lambda: "✅ 完成 · 🖥 本機\nnot the reply" in env.tg.texts())
+    await _until(lambda: "✅ 完成 · 🤖 pane-1\nnot the reply" in env.tg.texts())
     env.fake.verdicts["k1"] = {"status": "delivered"}
     await _until(lambda: _status_posted(env))
     env.turn_complete("pane-1", "the **answer**")
@@ -582,7 +700,7 @@ async def test_outbound_after_turn_complete_only(env: Env) -> None:
     assert env.tg.typing >= 1
     # A later turn with no new message is relayed too, as a local turn.
     env.turn_complete("pane-1", "unsolicited")
-    await _until(lambda: "✅ 完成 · 🖥 本機\nunsolicited" in env.tg.texts())
+    await _until(lambda: "✅ 完成 · 🤖 pane-1\nunsolicited" in env.tg.texts())
 
 
 async def test_long_reply_is_chunked(env: Env) -> None:
@@ -728,7 +846,7 @@ async def test_awaiting_posts_relay_prompt_once(env: Env) -> None:
     env.fake.options = ["Keep", "Discard"]
     await _until(lambda: any(t.startswith("⏸ 分格需要確認（question）") for t in env.tg.texts()))
     await asyncio.sleep(0.1)
-    assert sum(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()) == 1
+    assert sum(_is_prompt(t) for t in env.tg.texts()) == 1
 
 
 async def test_kill_switch_stops_everything(env: Env) -> None:
@@ -901,7 +1019,7 @@ async def test_binding_a_stranger_dm_says_its_sender_must_be_approved_first(env:
     assert any(b.pane_id == "pane-2" and b.chat_id == "42" for b in env.store.bindings())  # the bind stands
     text = await _bound_text(env, env.tg)
     assert text == mgr_mod.MSG_BOUND_NEEDS_APPROVAL.format(name="api-refactor", how=mgr_mod.MSG_APPROVE_SEND_FIRST)
-    assert "Settings → Channels" in text
+    assert "私訊" in text and "Telegram" not in text  # the card is in the user's direct messages, on any platform
     assert not env.m.gate.is_allowed("telegram", "42")  # telling the truth admits nobody
 
 
@@ -1216,7 +1334,7 @@ async def test_usage_limit_menu_tells_the_chat_once_and_keeps_the_run(env: Env) 
     await env.inbound("long job")
     env.fake.verdicts["k1"] = {"status": "delivered"}
     await _until(lambda: MSG_WORKING in env.tg.texts())
-    env.fake.limit = {"buffer": _LIMIT_SCREEN}
+    env.fake.limit = {"menu": True, "screen": _LIMIT_SCREEN}  # the window: parked on the menu now
     await _until(lambda: _said(env, "額度已用完"))
     notice = next(t for t in env.tg.texts() if "額度已用完" in t)
     assert "Oct 16 at 12pm (Asia/Taipei) 重置" in notice
@@ -1346,17 +1464,23 @@ def _relay_posted(env: Env) -> bool:
     return any(req.message_id for req in env.m.relay._by_id.values())
 
 
+def _is_prompt(text: str) -> bool:
+    """A relay prompt in the chat: a question (or a permission without a card)
+    opens on its head, a permission card on its bold question."""
+    return text.startswith(("⏸", "**允許"))
+
+
 async def _until_relay_prompt(env: Env) -> None:
     # The relay registers its id before the prompt is sent, so waiting on the id
     # alone lets a slow runner assert (or send the next message) before the
-    # prompt has reached the chat. Wait for the prompt itself, and its message id.
-    await _until(lambda: env.m.relay._by_id and any(t.startswith("⏸") for t in env.tg.texts())
+    # prompt has reached the chat. Wait for the prompt itself (it names its id), and its message id.
+    await _until(lambda: env.m.relay._by_id and any(rid in t for rid in env.m.relay._by_id for t in env.tg.texts())
                  and _relay_posted(env))
 
 
 async def test_stale_relay_off_config_is_ignored(env: Env) -> None:
     await _awaiting(env, stale_off_config=True)
-    await _until(lambda: any(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()))
+    await _until(lambda: any(_is_prompt(t) for t in env.tg.texts()))
     assert env.m.relay._by_id != {}
     assert "⏸ 分格等待確認（permission）" not in env.tg.texts()
 
@@ -1365,10 +1489,10 @@ async def test_relay_on_prompt_buttons_and_yes(env: Env) -> None:
     import re
 
     await _awaiting(env)
-    await _until(lambda: any(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()) and _relay_posted(env))
+    await _until(lambda: any(_is_prompt(t) for t in env.tg.texts()) and _relay_posted(env))
     rid = _relay_id(env)
     assert re.fullmatch(r"[a-km-z]{5}", rid)
-    text = next(t for t in env.tg.texts() if t.startswith("⏸"))
+    text = next(t for t in env.tg.texts() if _is_prompt(t))
     assert "Allow Bash(npm run build)?" in text and f"yes {rid} / no {rid}" in text
     delivered_before = len(env.fake.delivered)
     await env.inbound(f"YES {rid}")
@@ -1402,7 +1526,7 @@ async def test_relay_buttons_via_callback_and_question_option(env: Env) -> None:
         callback_data=f"nv1:{rid}:2"))
     await env.m.wait_idle()
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
-    assert env.tg.texts()[-1] == "✅ 已送出：選項 2"
+    assert env.tg.texts()[-1] == "✅ 已送出：選項 2「Discard」"
 
 
 async def test_relay_rejects_stranger_and_reports_seam_error(env: Env) -> None:
@@ -1416,7 +1540,7 @@ async def test_relay_rejects_stranger_and_reports_seam_error(env: Env) -> None:
     assert env.tg.texts()[-1] == "⚠️ 送出失敗：unsupported for aider"
 
 
-async def test_relay_id_expires_when_pane_leaves_awaiting_or_ttl(clocked, monkeypatch) -> None:
+async def test_relay_id_expires_when_pane_leaves_awaiting_or_ttl(clocked) -> None:
     env, clock = clocked
     await _awaiting(env)
     clock.t += 1  # the fake clock only moves when told: let the awaiting probe run
@@ -1436,7 +1560,7 @@ async def test_relay_id_expires_when_pane_leaves_awaiting_or_ttl(clocked, monkey
 
 def _prompt_message(env: Env) -> tuple[str, str]:
     """(message id, text) of the relay prompt the FakeAdapter sent last."""
-    i = max(n for n, t in enumerate(env.tg.texts()) if t.startswith("⏸"))
+    i = max(n for n, t in enumerate(env.tg.texts()) if _is_prompt(t))
     return str(i + 1), env.tg.texts()[i]
 
 
@@ -1516,7 +1640,7 @@ def _fail_relay_sends(env: Env, times: int) -> list[int]:
     orig = env.tg.send_text
 
     async def flaky(loc, text, *, buttons=None):
-        if text.startswith("⏸") and failed[0] < times:
+        if _is_prompt(text) and failed[0] < times:
             failed[0] += 1
             raise RuntimeError("chat unreachable")
         return await orig(loc, text, buttons=buttons)
@@ -1528,10 +1652,10 @@ def _fail_relay_sends(env: Env, times: int) -> list[int]:
 async def test_failed_relay_prompt_is_resent_on_next_probe(env: Env) -> None:
     failed = _fail_relay_sends(env, 1)
     await _awaiting(env)
-    await _until(lambda: any(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()))
+    await _until(lambda: any(_is_prompt(t) for t in env.tg.texts()))
     await asyncio.sleep(0.1)
     assert failed[0] == 1
-    assert sum(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()) == 1
+    assert sum(_is_prompt(t) for t in env.tg.texts()) == 1
     assert len(env.m.relay._by_id) == 1  # only the delivered prompt's id is answerable
 
 
@@ -1549,7 +1673,7 @@ async def test_awaiting_info_failure_is_retried(env: Env) -> None:
     await _awaiting(env)
     await _until(lambda: any("Allow Bash(npm run build)?" in t for t in env.tg.texts()))
     await asyncio.sleep(0.1)
-    assert sum(t.startswith("⏸") for t in env.tg.texts()) == 1
+    assert sum(_is_prompt(t) for t in env.tg.texts()) == 1
 
 
 async def test_failed_relay_send_leaves_no_answerable_id(env: Env) -> None:
@@ -1559,7 +1683,7 @@ async def test_failed_relay_send_leaves_no_answerable_id(env: Env) -> None:
     await asyncio.sleep(0.3)  # every retry the cap allows has run by now
     assert env.m.relay._by_id == {}
     assert failed[0] == mgr_mod.AWAITING_RETRY_MAX  # capped: no tight retry loop
-    assert not any(t.startswith("⏸") for t in env.tg.texts())
+    assert not any(_is_prompt(t) for t in env.tg.texts())
 
 
 # --- receive loop never waits on a slow chat ------------------------------------------
@@ -1582,11 +1706,11 @@ async def test_stuck_seam_does_not_block_other_chats(env: Env, stuck: str) -> No
     seen: list[str] = []  # texts that reached the deliver seam, stuck or not
     real_deliver = env.fake.deliver
 
-    async def deliver(pane_id, text, from_display):
+    async def deliver(pane_id, text, from_display, **kw):
         seen.append(text)
         if stuck == "deliver":
             return await gate.block()
-        return await real_deliver(pane_id, text, from_display)
+        return await real_deliver(pane_id, text, from_display, **kw)
 
     env.m._seams.deliver = deliver
     env.store.bind("pane-2", Location("telegram", "default", "-200", "", "other"))
@@ -1675,7 +1799,7 @@ async def test_options_not_starting_with_yes_relay_as_question(env: Env) -> None
     await _awaiting(env)
     await _until_relay_prompt(env)
     rid = _relay_id(env)
-    text = next(t for t in env.tg.texts() if t.startswith("⏸"))
+    text = next(t for t in env.tg.texts() if _is_prompt(t))
     assert "（question）" in text and "1. Keep it" in text and f"回覆 <選項編號> {rid}" in text
     await env.inbound(f"2 {rid}")
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
@@ -1687,7 +1811,7 @@ async def test_options_starting_with_yes_relay_as_permission(env: Env) -> None:
     await _awaiting(env)
     await _until_relay_prompt(env)
     rid = _relay_id(env)
-    assert f"yes {rid} / no {rid}" in next(t for t in env.tg.texts() if t.startswith("⏸"))
+    assert f"yes {rid} / no {rid}" in next(t for t in env.tg.texts() if _is_prompt(t))
     await env.inbound(f"no {rid}")
     assert env.fake.answers == [("pane-1", {"kind": "permission", "choice": "deny"})]
 
@@ -1709,11 +1833,12 @@ async def test_permanent_allow_option_is_neither_offered_nor_accepted(env: Env) 
     rid = _relay_id(env)
     # Offered options keep their on-screen numbers; the permanent one is left out.
     assert sent_buttons[0] == [("1. Run it once", f"nv1:{rid}:1"), ("3. Cancel", f"nv1:{rid}:3")]
-    text = next(t for t in env.tg.texts() if t.startswith("⏸"))
+    text = next(t for t in env.tg.texts() if _is_prompt(t))
     assert "2. Always allow" not in text and "3. Cancel" in text
     await env.inbound(f"2 {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_PERMANENT
+    # Chosen in a group, it goes to a private chat to be confirmed (none yet: write to the bot first).
+    assert env.tg.texts()[-1] == mgr_mod.notices.text("zh-TW", "relay_dm_first")
 
 
 async def test_yes_refused_when_option_one_is_permanent_allow(env: Env) -> None:
@@ -1730,10 +1855,10 @@ async def test_yes_refused_when_option_one_is_permanent_allow(env: Env) -> None:
     await _awaiting(env)
     await _until(lambda: sent_buttons)
     rid = _relay_id(env)
-    assert sent_buttons[0] == [("拒絕", f"nv1:{rid}:n")]
+    assert sent_buttons[0] == [("到私訊確認", f"nv1:{rid}:y"), ("拒絕", f"nv1:{rid}:n")]
     await env.inbound(f"yes {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_PERMANENT
+    assert env.tg.texts()[-1] == mgr_mod.notices.text("zh-TW", "relay_dm_first")
 
 
 # --- MSG blocks addressed to the chat sender ------------------------------------
@@ -2485,7 +2610,7 @@ async def test_answered_question_leaves_no_second_prompt_in_the_chat(clocked) ->
     for _ in range(3):
         clock.t += mgr_mod.AWAITING_PROBE_EVERY_S + 1
         await asyncio.sleep(0.05)
-    assert sum(t.startswith("⏸") for t in env.tg.texts()) == 1
+    assert sum(_is_prompt(t) for t in env.tg.texts()) == 1
     assert not any("esc to interrupt" in t for t in env.tg.texts())
     assert not any(m == mid for m, _ in env.tg.edits)  # the question's prompt is not superseded
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
@@ -2500,7 +2625,7 @@ async def test_input_box_alone_is_not_relayed_as_a_prompt(clocked) -> None:
     for _ in range(3):
         clock.t += mgr_mod.AWAITING_PROBE_EVERY_S + 1
         await asyncio.sleep(0.05)
-    assert not any(t.startswith("⏸") for t in env.tg.texts())
+    assert not any(_is_prompt(t) for t in env.tg.texts())
     assert env.m.relay._by_id == {}
     # The menu that paints next is relayed.
     env.fake.prompt = _CLAUDE_PERMISSION
@@ -2718,3 +2843,857 @@ async def test_a_log_end_stamped_after_the_hook_is_not_its_copy(env: Env) -> Non
                                       "event_wall": time.time() + 5.0, "ts_monotonic": env.clock() + 1e-6})
     await _until(lambda: sum("好。" in t for t in env.tg.texts()) == 2)
     assert env.m._pending.get("pane-1") is None
+
+
+# --- MSG blocks written before the turn's final message (2026-12-09) -----------------
+
+
+_EARLY = "---MSG-START--- to: telegram:alice re: k1\nback online\n---MSG-END---"
+_SECOND = "---MSG-START--- to: telegram:alice re: k1\nand one more thing\n---MSG-END---"
+
+
+async def test_an_msg_block_before_the_turns_last_words_reaches_the_chat(env: Env) -> None:
+    await env.inbound("are you back?")
+    await _delivered(env)
+    env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": "standing by", "source": "log",
+                                      "turn_msgs": _EARLY, "ts_monotonic": env.clock() + 1e-6})
+    await _until(lambda: _said(env, "back online"))
+    assert not _said(env, "standing by")  # an MSG reply posts its blocks, not the prose
+
+
+async def test_each_msg_block_of_a_turn_goes_as_its_own_message_and_once(env: Env) -> None:
+    await env.inbound("status?")
+    await _delivered(env)
+    final = f"{_EARLY}\n\n{_SECOND}"  # the earlier block repeated in the final message
+    env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": final, "source": "log",
+                                      "turn_msgs": _EARLY, "ts_monotonic": env.clock() + 1e-6})
+    await _until(lambda: _said(env, "and one more thing"))
+    await asyncio.sleep(0.1)
+    sent = [t for t in env.tg.texts() if "back online" in t or "and one more thing" in t]
+    assert len(sent) == 2
+    assert sum("back online" in t for t in sent) == 1
+    assert not any("back online" in t and "and one more thing" in t for t in sent)
+
+
+async def test_a_turn_that_ended_with_no_words_posts_its_msg_block(env: Env) -> None:
+    """Review 2026-12-09: MSG, tool call, a thinking-only turn end, the next prompt: the
+    chat got the empty-reply notice and never the block."""
+    await env.inbound("are you back?")
+    await _delivered(env)
+    env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": "", "source": "log",
+                                      "turn_msgs": _EARLY, "ts_monotonic": env.clock() + 1e-6})
+    await _until(lambda: _said(env, "back online"))  # at the grace
+    assert not _said(env, mgr_mod.MSG_EMPTY_REPLY)
+
+
+async def test_a_two_line_turn_end_posts_its_msg_block_once(env: Env) -> None:
+    await env.inbound("are you back?")
+    await _delivered(env)
+    for final in ("", "standing by"):
+        env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": final, "source": "log",
+                                          "turn_msgs": _EARLY, "ts_monotonic": env.clock() + 1e-6})
+    await _until(lambda: _said(env, "back online"))
+    await asyncio.sleep(0.4)  # past the grace
+    assert sum("back online" in t for t in env.tg.texts()) == 1
+
+
+async def test_a_summary_between_the_halves_of_a_turn_end_keeps_its_msg_block(env: Env) -> None:
+    """Review 2026-12-09, seen 3 times in transcripts: thinking-only end_turn (holding the
+    block), stop_hook_summary, then the end_turn with words. The reader dropped the held
+    block at the summary, so the words' half came without it and replaced the hold."""
+    await env.inbound("are you back?")
+    await _delivered(env)
+    env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": "", "source": "log",
+                                      "turn_msgs": _EARLY, "ts_monotonic": env.clock() + 1e-6})
+    env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": "standing by", "source": "log",
+                                      "turn_msgs": "", "ts_monotonic": env.clock() + 1e-6})
+    await _until(lambda: _said(env, "back online"))
+    await asyncio.sleep(0.4)  # past the grace
+    assert sum("back online" in t for t in env.tg.texts()) == 1
+
+
+async def test_a_hooked_turn_that_ended_with_no_words_posts_its_msg_block(env: Env) -> None:
+    await env.inbound("are you back?")
+    await _delivered(env)
+    _hook_end(env)  # the hook carried no words
+    env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": "", "source": "log",
+                                      "turn_msgs": _EARLY, "ts_monotonic": env.clock() + 1e-6})
+    _log_prompt(env)  # the log moved on: no words are coming
+    await _until(lambda: _said(env, "back online"))
+    assert not _said(env, mgr_mod.MSG_EMPTY_REPLY)
+
+
+async def test_a_wordless_hooked_turn_replies_with_its_chat_blocks_only(env: Env) -> None:
+    """A turn that ended without words: its blocks to the chat are its reply; blocks to
+    other panes (and the prose around them) never go to the chat."""
+    env.fake.hook_msgs = {"pane-1": "---MSG-START--- to: reviewer\nplease review\n---MSG-END---"}
+    await env.inbound("go")
+    await _delivered(env)
+    _hook_reply(env, "")
+    await asyncio.sleep(0.1)
+    assert not _said(env, "please review") and "pane-1" in env.m._pending  # left to the log
+    env.fake.hook_msgs = {"pane-1": _EARLY}
+    _hook_reply(env, "")
+    await _until(lambda: _said(env, "back online"))
+    assert env.m._pending.get("pane-1") is None
+
+
+async def test_a_stop_hook_brings_the_turns_earlier_msg_blocks(env: Env) -> None:
+    env.fake.hook_msgs = {"pane-1": _EARLY}
+    await env.inbound("are you back?")
+    await _delivered(env)
+    _hook_reply(env, "standing by")
+    await _until(lambda: _said(env, "back online"))
+    assert env.fake.hook_msgs == {}  # used up
+    _log_end(env, "standing by")  # the log's copy of the same turn comes later
+    await asyncio.sleep(0.3)
+    assert sum("back online" in t for t in env.tg.texts()) == 1
+
+
+async def test_only_an_allowed_senders_direct_message_counts_as_the_user(env: Env) -> None:
+    def msg(sender: str = "7", direct: bool = True, platform: str = "telegram") -> InboundMessage:
+        return InboundMessage(platform=platform, account="default", chat_id=sender, thread_id="",
+                              sender_id=sender, sender_name="alice", text="刪掉", message_id="m",
+                              is_direct=direct, ts=time.time())
+
+    assert env.m.counts_as_user(msg())
+    assert not env.m.counts_as_user(msg(direct=False))
+    assert not env.m.counts_as_user(msg(sender="99"))
+    assert not env.m.counts_as_user(msg(platform="discord"))  # not on the Discord bot's list
+    env.store.add_allow("discord", "7", "alice", 1)
+    env.store.add_allow("slack", "7", "alice", 1)
+    env.store.add_allow("matrix", "7", "alice", 1)
+    assert env.m.counts_as_user(msg(platform="discord"))
+    assert env.m.counts_as_user(msg(platform="slack"))
+    assert not env.m.counts_as_user(msg(platform="discord", direct=False))
+    assert not env.m.counts_as_user(msg(platform="matrix"))  # no buttons to press there
+    await env.inbound("hello from the group")
+    assert env.fake.user_chats[-1] is None
+
+
+async def test_a_change_card_is_answered_once_and_only_by_the_user(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    applied: list[str] = []
+
+    async def apply(items):
+        applied.extend(i["id"] for i in items)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+    change_gate.post_request_to_chat = env.m.post_change_request
+    try:
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.remove", "", [{"id": "j1", "label": "nightly"}], "/w",
+                                    apply=apply, chat_ref=ref)
+        await change_gate.cards_sent()
+        loc, card = env.tg.sent[-1]
+        assert loc.chat_id == "7" and "nightly" in card and "lead" in card
+        (approve_label, approve), (_, reject) = env.tg.buttons[card]
+        assert approve_label == "執行" and approve.startswith("nv4:cg:") and len(approve.encode()) <= 64
+        # A group press does not count, even from an allowed sender.
+        await env.inbound("", callback=approve, direct=False)
+        assert applied == []
+        await env.inbound("", callback=approve, direct=True, chat="7", thread="")
+        assert applied == ["j1"] and env.tg.sent[-1][1] == "已執行。"
+        await env.inbound("", callback=approve, direct=True, chat="7", thread="")
+        await env.inbound("", callback=reject, direct=True, chat="7", thread="")
+        assert applied == ["j1"] and env.tg.sent[-1][1] == "這個按鈕已經用過或已過期。"
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_change_card_on_discord_is_answered_by_the_users_dm_and_explains_otherwise(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    assert (await env.m.configure("discord", {}, {"token": "tok-" + "D"}))["ok"]
+    d = env.adapters["discord"]
+    env.store.add_allow("discord", "7", "alice", 1)
+    applied: list[str] = []
+
+    async def apply(items):
+        applied.extend(i["id"] for i in items)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    ref = {"channel": "discord", "account": "default", "chat_id": "900", "lang": "zh-TW"}
+    change_gate.post_request_to_chat = env.m.post_change_request
+    try:
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.remove", "", [{"id": "j1", "label": "nightly"}], "/w",
+                                    apply=apply, chat_ref=ref)
+        await change_gate.cards_sent()
+        card = d.sent[-1][1]
+        (_, approve), _ = d.buttons[card]
+        # Someone not on the list, in a direct message: told why, nothing applied.
+        await env.inbound("", callback=approve, direct=True, chat="901", thread="", sender="99",
+                          platform="discord")
+        assert applied == [] and "允許名單" in d.sent[-1][1]
+        # Someone not on the list, in a group: told why too.
+        await env.inbound("", callback=approve, direct=False, chat="-5", thread="", sender="98",
+                          platform="discord")
+        assert applied == [] and "允許名單" in d.sent[-1][1]
+        # The user, in a group: told to press it in a direct message.
+        await env.inbound("", callback=approve, direct=False, chat="-5", thread="", platform="discord")
+        assert applied == [] and "私訊" in d.sent[-1][1]
+        # The user, in a direct message: done.
+        await env.inbound("", callback=approve, direct=True, chat="900", thread="", platform="discord")
+        assert applied == ["j1"] and d.sent[-1][1] == "已執行。"
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_long_change_card_goes_in_parts_with_the_buttons_on_the_last(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    applied: list[str] = []
+
+    async def apply(items):
+        applied.extend(i["id"] for i in items)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    prompt = ("Run <step> & check " * 50).strip()
+    items = [{"id": f"j{i}", "label": f"Job {i}", "detail": {"action": {
+        "kind": "message", "workspace": "/w", "pane_id": "p", "pane_name": "worker", "text": prompt}}}
+        for i in range(8)]
+    ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+    change_gate.post_request_to_chat = env.m.post_change_request
+    try:
+        before = len(env.tg.sent)
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.update", "", items, "/w", apply=apply, chat_ref=ref)
+        await change_gate.cards_sent()
+        cards = [text for _, text in env.tg.sent[before:]]
+        assert len(cards) > 1
+        for i, card in enumerate(cards, 1):
+            assert card.startswith(f"（{i}/{len(cards)}）")
+            assert card.count(prompt) == card.count("\u2022 Job ")
+        assert sum(card.count(prompt) for card in cards) == 8
+        assert [card in env.tg.buttons for card in cards] == [False] * (len(cards) - 1) + [True]
+        (_, approve), _ = env.tg.buttons[cards[-1]]
+        await env.inbound("", callback=approve, direct=True, chat="7", thread="")
+        assert applied == [f"j{i}" for i in range(8)] and env.tg.sent[-1][1] == "已執行。"
+        # Sent as plain text: what shows is what is applied.
+        assert all(card in env.tg.plain for card in cards)
+        # The parts before the last stay as they were sent.
+        assert env.tg.edits == []
+    finally:
+        change_gate._reset_for_test()
+
+
+async def _post_card(env: Env, items: list[dict]) -> tuple[list[str], list[tuple[str, str]], list[str]]:
+    """Post a change request with ``items`` to chat 7: what was sent, the buttons, what was applied."""
+    from agent_team_backend import change_gate
+
+    applied: list[str] = []
+
+    async def apply(chosen):
+        applied.extend(i["id"] for i in chosen)
+        return [{"id": i["id"], "ok": True} for i in chosen]
+
+    ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+    change_gate.post_request_to_chat = env.m.post_change_request
+    before = len(env.tg.sent)
+    await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                "scheduler.update", "", items, "/w", apply=apply, chat_ref=ref)
+    await change_gate.cards_sent()
+    sent = [text for _, text in env.tg.sent[before:]]
+    rec = change_gate.requests.pending()[-1]
+    return sent, list(rec.button_tokens.items()), applied
+
+
+def _long_items(n: int) -> list[dict]:
+    prompt = ("Run step and check " * 150).strip()
+    return [{"id": f"j{i}", "label": f"Job {i}", "detail": {"action": {
+        "kind": "message", "workspace": "/w", "pane_id": "p", "pane_name": "worker", "text": prompt}}}
+        for i in range(n)]
+
+
+def _card_messages(sent: list[str]) -> list[str]:
+    """The messages of one card in ``sent``: the numbered run that ends with its buttons."""
+    return [text for text in sent if text.startswith("（")]
+
+
+async def _press(env: Env, token: str) -> None:
+    await env.inbound("", callback="nv4:cg:" + token, direct=True, chat="7", thread="")
+
+
+async def test_a_change_card_of_thirty_items_is_sent_whole_with_the_buttons_on_the_last(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        sent, tokens, applied = await _post_card(env, _long_items(30))
+        assert len(sent) > change_gate_text_parts_old_cap() and sent == _card_messages(sent)
+        assert all(text.startswith(f"（{i}/{len(sent)}）") for i, text in enumerate(sent, 1))
+        assert sum(text.count("\u2022 Job ") for text in sent) == 30
+        assert [text in env.tg.buttons for text in sent] == [False] * (len(sent) - 1) + [True]
+        approve = next(t for t, d in tokens if d == "approve")
+        await _press(env, approve)
+        assert applied == [f"j{i}" for i in range(30)]
+    finally:
+        change_gate._reset_for_test()
+
+
+def change_gate_text_parts_old_cap() -> int:
+    return 8  # the cap there was: a card is never cut short of the chat any more
+
+
+async def test_a_message_that_fails_is_tried_again(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        env.tg.fail_sends_after = len(env.tg.sent) + 1
+        sent, tokens, _ = await _post_card(env, _long_items(4))
+        assert sent == _card_messages(sent) and len(sent) > 1
+        assert sent[-1] in env.tg.buttons and len(tokens) == 2
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_card_that_still_fails_says_how_to_resend_and_keeps_its_buttons(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        env.tg.fail_sends_after, env.tg.fail_times = len(env.tg.sent) + 1, 2
+        sent, tokens, applied = await _post_card(env, _long_items(4))
+        assert sent[-1] == "卡片沒送完整，回覆「重送」就會重新送一次。"
+        assert len(tokens) == 2
+        await _press(env, next(t for t, d in tokens if d == "approve"))
+        assert applied == [f"j{i}" for i in range(4)]
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_change_that_crashes_is_told_as_not_applied_without_its_error(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        detail = "boom at " + "/Users/" + "someone/.ssh/id"
+
+        async def apply(chosen):
+            raise RuntimeError(detail)
+
+        ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+        change_gate.post_request_to_chat = env.m.post_change_request
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.update", "", _long_items(1), "/w", apply=apply, chat_ref=ref)
+        await change_gate.cards_sent()
+        rec = change_gate.requests.pending()[-1]
+        await _press(env, next(t for t, d in rec.button_tokens.items() if d == "approve"))
+        reply = env.tg.sent[-1][1]
+        assert reply == "沒有套用。" and "boom" not in reply
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_resend_sends_the_whole_card_again_and_spends_the_old_buttons(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        env.tg.fail_sends_after, env.tg.fail_times = len(env.tg.sent) + 1, 2
+        _, old, applied = await _post_card(env, _long_items(4))
+        # Only the user's own direct message resends: not a group, not a stranger.
+        before = len(env.tg.sent)
+        await env.inbound("重送", direct=False, chat="7", thread="")
+        await env.inbound("重送", sender="99", direct=True, chat="99", thread="")
+        assert not _card_messages([text for _, text in env.tg.sent[before:]])
+        await env.inbound("重送", direct=True, chat="7", thread="")
+        await change_gate.cards_sent()
+        again = _card_messages([text for _, text in env.tg.sent[before:]])
+        assert len(again) > 1 and all(text.startswith(f"（{i}/{len(again)}）") for i, text in enumerate(again, 1))
+        assert sum(text.count("\u2022 Job ") for text in again) == 4
+        assert again[-1] in env.tg.buttons
+        new = list(change_gate.requests.pending()[-1].button_tokens.items())
+        assert new and not set(dict(new)) & set(dict(old))
+        await _press(env, next(t for t, d in old if d == "approve"))
+        assert applied == [] and env.tg.sent[-1][1] == "這個按鈕已經用過或已過期。"
+        await _press(env, next(t for t, d in new if d == "approve"))
+        assert applied == [f"j{i}" for i in range(4)]
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_resend_once_every_card_is_decided_goes_to_the_pane_as_usual(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        _seen_dm(env, "7")
+        await env.m.bind("pane-2", "api-refactor", "telegram", "existing", "7", "")
+        _, tokens, applied = await _post_card(env, _long_items(2))
+        await _press(env, next(t for t, d in tokens if d == "reject"))
+        before = len(env.tg.sent)
+        await env.inbound("重送", direct=True, chat="7", thread="")
+        await change_gate.cards_sent()
+        await _until(lambda: any("重送" in d[1] for d in env.fake.delivered))
+        assert env.tg.sent[before:] == [] and applied == []
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_card_of_many_messages_does_not_hold_up_the_request(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    gate = asyncio.Event()
+    real = env.tg.send_text
+
+    async def slow(loc, text, **kw):
+        await gate.wait()
+        return await real(loc, text, **kw)
+
+    env.tg.send_text = slow  # type: ignore[method-assign]
+    try:
+        ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+        change_gate.post_request_to_chat = env.m.post_change_request
+        before = len(env.tg.sent)
+        d = await asyncio.wait_for(change_gate.authorize(
+            {"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+            "scheduler.update", "", _long_items(30), "/w", chat_ref=ref), 2)
+        assert d.answer()["status"] == "pending_confirmation" and env.tg.sent[before:] == []
+        gate.set()
+        await change_gate.cards_sent()
+        sent = [text for _, text in env.tg.sent[before:]]
+        assert len(sent) > 8 and sent[-1] in env.tg.buttons
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_card_that_fails_in_the_background_still_says_how_to_resend(env: Env, caplog) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        env.tg.fail_sends_after, env.tg.fail_times = len(env.tg.sent) + 1, 2
+        sent, tokens, _ = await _post_card(env, _long_items(4))
+        assert sent[-1] == "卡片沒送完整，回覆「重送」就會重新送一次。" and len(tokens) == 2
+        assert "change card not sent in full" in caplog.text
+    finally:
+        change_gate._reset_for_test()
+
+
+# --- a request no chat asked for goes to a direct chat of the user ------------------------
+
+
+def _chat(env: Env, chat_id: str, kind: str, seen: int = 1, allowed: bool = True) -> None:
+    # On Telegram a direct chat's id is the person's.
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), chat_id, chat_id, kind, False, seen,  # noqa: SLF001
+                            chat_id if kind == "direct" else "")
+    if allowed and kind == "direct":
+        env.store.add_allow("telegram", chat_id, f"user {chat_id}", 1)
+
+
+async def _unasked(env: Env, actor: dict | None = None, *, kind: str = "scheduler.remove",
+                   chat_ref: dict | None = None) -> tuple[list[tuple[str, str]], list[str], str]:
+    """An agent's request with no instruction and no chat behind it: where its
+    card went (chat id, text), what was applied, and the request id."""
+    from agent_team_backend import change_gate
+
+    applied: list[str] = []
+
+    async def apply(chosen):
+        applied.extend(i["id"] for i in chosen)
+        return [{"id": i["id"], "ok": True} for i in chosen]
+
+    change_gate.post_request_to_chat = env.m.post_change_request
+    change_gate.find_user_chat = env.m.find_change_chat
+    before = len(env.tg.sent)
+    d = await change_gate.authorize(actor or {"kind": "pane", "pane_id": "pane-2", "pane_name": "lead",
+                                              "workspace": "/w"},
+                                    kind, "", [{"id": "j1", "label": "nightly"}], "/w", apply=apply,
+                                    chat_ref=chat_ref)
+    assert d.decision == "request"
+    await change_gate.cards_sent()
+    return [(loc.chat_id, text) for loc, text in env.tg.sent[before:]], applied, d.request_id
+
+
+@pytest.fixture
+def gate_reset():
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    yield
+    change_gate._reset_for_test()
+
+
+async def test_an_unasked_card_goes_to_the_panes_own_direct_chat(env: Env, gate_reset) -> None:
+    _chat(env, "41", "direct", seen=5)
+    _chat(env, "42", "direct", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "41", ""))
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env)
+    assert [chat for chat, _ in sent] == ["41"]
+
+
+async def test_an_unasked_card_goes_to_the_parents_direct_chat(env: Env, gate_reset) -> None:
+    _chat(env, "43", "direct", seen=5)
+    _chat(env, "42", "direct", seen=9)
+    env.m._seams.pane_directory = lambda: [{"pane_id": "pane-2", "spawned_by": "pane-1"},  # noqa: SLF001
+                                            {"pane_id": "pane-1", "spawned_by": ""}]
+    env.store.bind("pane-1", Location("telegram", "default", "43", ""))
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env)
+    assert [chat for chat, _ in sent] == ["43"]
+
+
+async def test_an_unasked_card_goes_up_to_the_commanders_direct_chat(env: Env, gate_reset) -> None:
+    _chat(env, "43", "direct", seen=5)
+    env.m._seams.pane_directory = lambda: [{"pane_id": "pane-2", "spawned_by": "pane-1"},  # noqa: SLF001
+                                            {"pane_id": "pane-1", "spawned_by": "pane-0"},
+                                            {"pane_id": "pane-0", "spawned_by": ""}]
+    env.store.unbind("pane-1")
+    env.store.bind("pane-0", Location("telegram", "default", "43", ""))
+    sent, _, _ = await _unasked(env)
+    assert [chat for chat, _ in sent] == ["43"]
+
+
+async def test_an_unasked_card_of_a_pane_bound_to_the_main_bots_group_goes_to_its_latest_direct_chat(
+    env: Env, gate_reset,
+) -> None:
+    """The group takes no card; the main bot it is on is the pane's: its direct chat
+    that last had a message in, as in 0.2.57."""
+    _chat(env, "-100", "group", seen=9)
+    _chat(env, "41", "direct", seen=3)
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-7", Location("telegram", "default", "41", ""))
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env)
+    assert [chat for chat, _ in sent] == ["42"]
+
+
+async def test_a_main_bot_group_panes_card_may_go_to_the_main_bots_direct_chat_on_another_platform(
+    env: Env, gate_reset,
+) -> None:
+    """As in 0.2.57: any main bot's direct chat, whichever platform the group is on."""
+    assert (await env.m.configure("discord", {}, {"token": "tok-" + "D"}))["ok"]
+    d = env.adapters["discord"]
+    env.store.remember_chat("discord", mgr_mod._bot_key(d), "61", "61", "direct", False, 9, "u-61")  # noqa: SLF001
+    env.store.add_allow("discord", "u-61", "alice", 1)
+    env.store.bind("pane-8", Location("discord", "default", "61", ""))
+    _chat(env, "-100", "group", seen=9)
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-7", Location("telegram", "default", "42", ""))
+    await _unasked(env)
+    assert [loc.chat_id for loc, _ in d.sent] == ["61"]
+
+
+async def test_an_unasked_card_of_a_pane_bound_to_a_client_bots_group_stays_on_the_computer(
+    env: Env, gate_reset,
+) -> None:
+    from agent_team_backend import change_gate
+
+    b = await _second_bot(env)
+    env.store.remember_chat("telegram", mgr_mod._bot_key(b), "-200", "client", "group", False, 9)  # noqa: SLF001
+    env.store.bind("pane-2", Location("telegram", "bot-b1", "-200", ""))
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, rid = await _unasked(env)
+    assert sent == [] and b.sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_an_unasked_card_of_a_pane_no_chat_is_bound_to_stays_on_the_computer(env: Env, gate_reset) -> None:
+    """Only a chat related to the pane takes its card (2026-12-17: a plan card of a
+    pane no chat was bound to reached another project's chat): never the main bot's
+    latest direct chat."""
+    from agent_team_backend import change_gate
+
+    _chat(env, "41", "direct", seen=5)
+    _chat(env, "42", "direct", seen=9)
+    _chat(env, "44", "direct", seen=7)
+    for pane, chat in (("pane-7", "41"), ("pane-8", "42"), ("pane-9", "44")):
+        env.store.bind(pane, Location("telegram", "default", chat, ""))
+    sent, _, rid = await _unasked(env)
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_an_unasked_card_of_an_outside_tool_stays_on_the_computer(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    _chat(env, "42", "direct", seen=9)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, rid = await _unasked(env, {"kind": "external"})
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_an_unasked_card_with_no_direct_chat_stays_in_the_window(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    _chat(env, "-100", "group", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    sent, _, rid = await _unasked(env)
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_an_unasked_card_answered_in_the_chat_closes_the_window_card(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    announced: list[dict] = []
+
+    async def announce(request: dict) -> None:
+        announced.append(request)
+
+    change_gate.announce_request = announce
+    _chat(env, "42", "direct", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "42", ""))
+    sent, applied, rid = await _unasked(env)
+    assert sent and sent[-1][1] in env.tg.buttons
+    (_, approve), _ = env.tg.buttons[sent[-1][1]]
+    await env.inbound("", callback=approve, direct=True, chat="42", thread="")
+    assert applied == ["j1"]
+    assert [(a["request_id"], a["status"]) for a in announced][-1] == (rid, "completed")
+
+
+async def test_an_unasked_card_says_the_user_did_not_ask_for_it(env: Env, gate_reset) -> None:
+    _chat(env, "42", "direct", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env)
+    assert sent[0][1].split("\n")[1] == "這不是你下的指令，是 lead 自己提出的。"
+
+
+def _at(chat_id: str) -> dict:
+    return {"channel": "telegram", "account": "default", "chat_id": chat_id, "thread_id": ""}
+
+
+async def test_an_unasked_card_skips_the_direct_chat_of_someone_no_longer_allowed(env: Env, gate_reset) -> None:
+    _chat(env, "41", "direct", seen=5, allowed=False)
+    _chat(env, "42", "direct", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "41", ""))
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env)
+    assert sent == []
+    # Asked from that chat, it still does not go back there.
+    sent, _, _ = await _unasked(env, kind="pairing.approve", chat_ref=_at("41"))
+    assert sent == []
+
+
+async def test_an_unasked_card_skips_a_client_bots_direct_chat(env: Env, gate_reset) -> None:
+    b = await _second_bot(env)
+    env.store.remember_chat("telegram", mgr_mod._bot_key(b), "51", "51", "direct", False, 9, "51")  # noqa: SLF001
+    env.store.add_allow("telegram", "51", "client", 1, "bot-b1")
+    env.store.bind("pane-2", Location("telegram", "bot-b1", "51", ""))
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env)
+    assert sent == [] and b.sent == []
+
+
+async def test_an_unasked_card_skips_a_direct_chat_whose_buttons_cannot_be_pressed(env: Env, gate_reset) -> None:
+    assert (await env.m.configure("discord", {}, {"token": "tok-" + "D"}))["ok"]
+    d = env.adapters["discord"]
+    d.capabilities = NO_BUTTONS
+    env.store.remember_chat("discord", mgr_mod._bot_key(d), "61", "61", "direct", False, 9, "u-61")  # noqa: SLF001
+    env.store.add_allow("discord", "u-61", "alice", 1)
+    env.store.bind("pane-2", Location("discord", "default", "61", ""))
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env)
+    assert sent == [] and d.sent == []
+
+
+@pytest.mark.parametrize("platform", ["discord", "slack"])
+async def test_an_unasked_card_reaches_a_direct_chat_whose_id_is_not_the_persons(
+    env: Env, gate_reset, platform: str,
+) -> None:
+    """On Discord and Slack a direct chat's id is a channel's, not the person's:
+    who it is with is the chat's remembered sender."""
+    assert (await env.m.configure(platform, {}, {"token": "tok-" + "P"}))["ok"]
+    ad = env.adapters[platform]
+    env.store.remember_chat(platform, mgr_mod._bot_key(ad), "D61", "alice", "direct", False, 9, "U61")  # noqa: SLF001
+    env.store.add_allow(platform, "U61", "alice", 1)
+    env.store.bind("pane-2", Location(platform, "default", "D61", ""))
+    await _unasked(env)
+    assert [loc.chat_id for loc, _ in ad.sent] == ["D61"]
+
+
+async def test_a_telegram_private_chat_remembered_without_its_sender_still_takes_a_card(
+    env: Env, gate_reset,
+) -> None:
+    """A row remembered before senders were kept: a Telegram private chat's id is the
+    person's own, so the card still reaches it."""
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "41", "alice", "direct", False, 9)  # noqa: SLF001
+    env.store.add_allow("telegram", "41", "alice", 1)
+    env.store.bind("pane-2", Location("telegram", "default", "41", ""))
+    sent, _, _ = await _unasked(env)
+    assert [chat for chat, _ in sent] == ["41"]
+
+
+async def test_a_notice_of_a_pane_no_chat_is_bound_to_reaches_no_chat(env: Env) -> None:
+    """A plan in review of a pane no chat is bound to: never the main bot's latest direct chat."""
+    env.store.unbind("pane-1")
+    _chat(env, "41", "direct", seen=9)
+    env.store.bind("pane-8", Location("telegram", "default", "41", ""))
+    assert env.m._user_dms_for("pane-9") == []  # noqa: SLF001
+    assert [loc.chat_id for loc in env.m._user_dms_for("pane-8")] == ["41"]  # noqa: SLF001
+
+
+async def test_a_group_remembered_without_a_sender_is_never_taken_for_a_private_chat(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    env.store.unbind("pane-1")
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "-1005", "dev", "group", True, 9)  # noqa: SLF001
+    env.store.add_allow("telegram", "-1005", "dev", 1)
+    env.store.bind("pane-2", Location("telegram", "default", "-1005", ""))
+    sent, _, rid = await _unasked(env)
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
+    assert env.m._user_dms_for("pane-9") == []  # noqa: SLF001
+
+
+@pytest.mark.parametrize("platform", ["discord", "slack"])
+async def test_a_private_chat_off_telegram_remembered_without_its_sender_waits_for_its_next_message(
+    env: Env, gate_reset, platform: str,
+) -> None:
+    assert (await env.m.configure(platform, {}, {"token": "tok-" + "P"}))["ok"]
+    ad = env.adapters[platform]
+    env.store.remember_chat(platform, mgr_mod._bot_key(ad), "61", "alice", "direct", False, 9)  # noqa: SLF001
+    env.store.add_allow(platform, "61", "alice", 1)
+    env.store.bind("pane-2", Location(platform, "default", "61", ""))
+    await _unasked(env)
+    assert ad.sent == []
+
+
+async def test_an_unasked_card_stays_in_the_window_when_no_direct_chat_can_press(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    _chat(env, "41", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "41", ""))
+    env.tg.capabilities = NO_BUTTONS
+    sent, _, rid = await _unasked(env)
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_a_dm_only_card_never_goes_to_the_group_it_was_asked_from(env: Env, gate_reset) -> None:
+    _chat(env, "-100", "group", seen=9)
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env, kind="channel.bind_group", chat_ref=_at("-100"))
+    assert {chat for chat, _ in sent} == {"42"}
+
+
+async def test_a_dm_only_card_asked_from_a_direct_chat_goes_back_there(env: Env, gate_reset) -> None:
+    _chat(env, "41", "direct", seen=5)
+    _chat(env, "42", "direct", seen=9)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env, kind="pairing.approve", chat_ref=_at("41"))
+    assert {chat for chat, _ in sent} == {"41"}
+
+
+async def test_a_dm_only_card_with_no_direct_chat_stays_in_the_window(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    _chat(env, "-100", "group", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    sent, _, rid = await _unasked(env, kind="channel.bind_new_chat", chat_ref=_at("-100"))
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def _discord_main_dm(env: Env, chat_id: str = "61", seen: int = 9):
+    """The main bot on Discord too, with an allowed direct chat: its adapter."""
+    assert (await env.m.configure("discord", {}, {"token": "tok-" + "D"}))["ok"]
+    d = env.adapters["discord"]
+    env.store.remember_chat("discord", mgr_mod._bot_key(d), chat_id, chat_id, "direct", False, seen,  # noqa: SLF001
+                            "u-" + chat_id)
+    env.store.add_allow("discord", "u-" + chat_id, "alice", 1)
+    return d
+
+
+async def test_a_dm_only_card_asked_from_a_telegram_group_stays_on_telegram(env: Env, gate_reset) -> None:
+    """2026-12-17 (user, option b): a card asked from a chat goes only to that
+    platform's main bot, never another platform's, even its latest chat."""
+    d = await _discord_main_dm(env)
+    env.store.bind("pane-8", Location("discord", "default", "61", ""))
+    _chat(env, "-100", "group", seen=9)
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-7", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env, kind="channel.bind_group", chat_ref=_at("-100"))
+    assert [chat for chat, _ in sent] == ["42"] and d.sent == []
+
+
+async def test_a_dm_only_card_asked_from_a_platform_with_no_direct_chat_stays_in_the_window(
+    env: Env, gate_reset,
+) -> None:
+    from agent_team_backend import change_gate
+
+    d = await _discord_main_dm(env)
+    env.store.bind("pane-8", Location("discord", "default", "61", ""))
+    _chat(env, "-100", "group", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    sent, _, rid = await _unasked(env, kind="channel.bind_group", chat_ref=_at("-100"))
+    assert sent == [] and d.sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_a_developer_application_card_goes_to_a_direct_chat_never_a_group(env: Env, gate_reset) -> None:
+    # The application carries the user's legal name and email: a group never sees it.
+    _chat(env, "-100", "group", seen=9)
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env, kind="developer.apply", chat_ref=_at("-100"))
+    assert {chat for chat, _ in sent} == {"42"}
+
+
+async def test_a_developer_application_card_with_no_direct_chat_stays_in_the_window(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    _chat(env, "-100", "group", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    sent, _, rid = await _unasked(env, kind="developer.apply", chat_ref=_at("-100"))
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_a_change_filed_with_no_receipt_through_run_reaches_the_users_direct_chat(env: Env, gate_reset) -> None:
+    """A host's consent or any change an agent starts by itself goes through run()
+    with no receipt and no chat: its card still reaches the user's direct chat."""
+    from agent_team_backend import change_gate
+
+    _chat(env, "41", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "41", ""))
+    change_gate.post_request_to_chat = env.m.post_change_request
+    change_gate.find_user_chat = getattr(env.m, "find_change_chat", None)
+    before = len(env.tg.sent)
+
+    async def apply(items):
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    out = await change_gate.run({"kind": "pane", "pane_id": "pane-2", "pane_name": "lead", "workspace": "/w"},
+                                "plugin.install", "Install Notes", [{"id": "notes", "label": "Notes"}], "/w", "",
+                                apply)
+    assert out["status"] == "pending_confirmation"
+    await change_gate.cards_sent()
+    assert [loc.chat_id for loc, _ in env.tg.sent[before:]] == ["41"]
+
+
+async def test_a_card_button_pressed_in_another_chat_does_not_count(env: Env, gate_reset) -> None:
+    """A press counts only in the chat its card went to: a token carried to
+    another chat (a synced instruction, a forwarded card) carries nothing out."""
+    sent, tokens, applied = await _post_card(env, [{"id": "j1", "label": "Nightly"}])
+    approve = next(t for t, d in tokens if d == "approve")
+    before = len(env.tg.sent)
+    await env.inbound("", callback="nv4:cg:" + approve, direct=True, chat="8", thread="")
+    assert applied == [] and [text for _, text in env.tg.sent[before:]] == ["這張卡片不在這個聊天。"]
+    # In the card's own chat the same button still answers it.
+    await _press(env, approve)
+    assert applied == ["j1"]
+
+
+async def test_pending_in_a_chat_without_buttons_leaves_change_cards_where_they_are(env: Env, gate_reset) -> None:
+    """A change card is answered only by its buttons: /pending in a chat that has
+    none does not move it there, where it could not be answered."""
+    from agent_team_backend import change_gate
+
+    env.tg.capabilities = NO_BUTTONS
+    _, _, rid = await _unasked(env)
+    before = len(env.tg.sent)
+    await env.inbound("/pending", sender="7", chat="7", thread="", direct=True)
+    await change_gate.cards_sent()
+    assert change_gate.requests.get(rid).chat_ref is None
+    assert not any("要執行嗎" in text for _, text in env.tg.sent[before:])

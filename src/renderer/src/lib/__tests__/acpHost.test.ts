@@ -157,3 +157,115 @@ describe('createAcpHost', () => {
     expect(await host.deliver('gone', 'envelope')).toBeNull()
   })
 })
+
+describe('bringing ACP panes back after a restart', () => {
+  function memoryStore(initial: unknown[] = []) {
+    const data = new Map<string, string>([['navide.acpPanes', JSON.stringify(initial)]])
+    return {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => { data.set(k, v) },
+      saved: () => JSON.parse(data.get('navide.acpPanes') ?? '[]'),
+    }
+  }
+
+  function hostWith(store: ReturnType<typeof memoryStore>, live: Set<string>) {
+    const panes = new Map<string, AcpHostPane>()
+    const api: AcpPaneApi = {
+      spawn: vi.fn(async () => {}),
+      kill: vi.fn(async () => {}),
+      interrupt: vi.fn(async () => true),
+      prompt: vi.fn(async () => 'sent' as const),
+      status: 'running',
+      displayStatus: 'idle',
+      setStopped: vi.fn(),
+    }
+    const host = createAcpHost({
+      port: { send: vi.fn(), on: vi.fn(() => () => {}) },
+      pane: (id: string) => panes.get(id) ?? (live.has(id) ? { id, agentKey: 'claude' } : undefined),
+      started: vi.fn(), stopLoop: vi.fn(), persistPaneStopped: vi.fn(),
+      runDir: () => undefined, history: () => undefined, store,
+    } as never)
+    // What spawnPane does for an ACP pane: a new id, claim, mount, start.
+    const spawn = vi.fn(async (p: { agentKey: string; workspacePath: string }) => {
+      const id = `new-${spawn.mock.calls.length}`
+      panes.set(id, { id, agentKey: p.agentKey, workspacePath: p.workspacePath })
+      host.claim(id, { display: 'acp', agentKey: p.agentKey, workspacePath: p.workspacePath })
+      host.setRef(id, api)
+      await host.start(id, { agentKey: p.agentKey, workspacePath: p.workspacePath })
+      return id
+    })
+    return { host, api, spawn }
+  }
+
+  it('lists a started ACP pane and forgets it once closed', async () => {
+    const store = memoryStore()
+    const { host, spawn } = hostWith(store, new Set())
+    const id = await spawn({ agentKey: 'claude', workspacePath: '/work' })
+    expect(store.saved()).toEqual([{ paneId: id, agentKey: 'claude', workspacePath: '/work' }])
+
+    await host.kill(id)
+    expect(store.saved()).toEqual([])
+  })
+
+  it('reopens each saved pane of the workspace, asking for the session of the pane it replaces', async () => {
+    const store = memoryStore([
+      { paneId: 'old-a', agentKey: 'claude', workspacePath: '/work' },
+      { paneId: 'old-b', agentKey: 'claude', workspacePath: '/elsewhere' },
+    ])
+    const { host, api, spawn } = hostWith(store, new Set())
+
+    expect(host.hasSaved('/work')).toBe(true)
+    await host.restore('/work', spawn)
+
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(api.spawn).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work', agentKey: 'claude', resumeFromPane: 'old-a' }))
+    expect(store.saved()).toEqual([
+      { paneId: 'old-b', agentKey: 'claude', workspacePath: '/elsewhere' },
+      { paneId: 'new-1', agentKey: 'claude', workspacePath: '/work' },
+    ])
+    // Restoring again finds nothing new: the pane is open.
+    expect(host.hasSaved('/work')).toBe(false)
+  })
+
+  it('leaves a pane that is still open alone, and a pane opened from the menu asks for nothing', async () => {
+    const store = memoryStore([{ paneId: 'open-1', agentKey: 'claude', workspacePath: '/work' }])
+    const { host, api, spawn } = hostWith(store, new Set(['open-1']))
+
+    expect(host.hasSaved('/work')).toBe(false)
+    await host.restore('/work', spawn)
+    expect(spawn).not.toHaveBeenCalled()
+
+    await spawn({ agentKey: 'claude', workspacePath: '/work' })
+    expect(api.spawn).toHaveBeenCalledWith(expect.not.objectContaining({ resumeFromPane: expect.anything() }))
+  })
+
+  it('drops a saved pane that could not be brought back, and keeps going', async () => {
+    const store = memoryStore([
+      { paneId: 'old-a', agentKey: 'claude', workspacePath: '/work' },
+      { paneId: 'old-b', agentKey: 'claude', workspacePath: '/work' },
+    ])
+    const { host, spawn } = hostWith(store, new Set())
+    const failing = vi.fn(async (p: { agentKey: string; workspacePath: string }) => {
+      if (failing.mock.calls.length === 1) throw new Error('no window')
+      return spawn(p)
+    })
+
+    await host.restore('/work', failing)
+
+    expect(failing).toHaveBeenCalledTimes(2)
+    expect(store.saved().map((p: { paneId: string }) => p.paneId)).toEqual(['new-1'])
+  })
+})
+
+describe('an ACP pane\'s badge word', () => {
+  it('is the pane\'s own once mounted, and starting before', () => {
+    const { host, api } = setup()
+    host.claim('p1', { display: 'acp', agentKey: 'opencode' })
+    expect(host.displayStatus('p1')).toBe('starting')
+
+    host.setRef('p1', api)
+    expect(host.displayStatus('p1')).toBe('idle')
+    host.setRef('p1', { ...api, displayStatus: 'running' })
+    expect(host.displayStatus('p1')).toBe('running')
+  })
+})

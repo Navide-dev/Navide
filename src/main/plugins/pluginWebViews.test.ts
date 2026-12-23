@@ -493,6 +493,134 @@ describe('user in control', () => {
   })
 })
 
+describe('the user takes over: the agent waits', () => {
+  // Fake values built at run time: nothing here is a real secret.
+  const typedPassword = () => ['typed', Math.random().toString(36).slice(2)].join('-')
+
+  /** A page with one password field holding `value()` (empty for none). */
+  function passwordPage(contents: FakeContents, value: () => string) {
+    const calls: Array<{ method: string; params?: Record<string, unknown> }> = []
+    contents.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      calls.push({ method, ...(params === undefined ? {} : { params }) })
+      if (method === 'DOMSnapshot.captureSnapshot') {
+        const current = value()
+        // strings: 0 INPUT, 1 type, 2 password, 3 frame-main, 4 url, 5 the value
+        return {
+          strings: ['INPUT', 'type', 'password', 'frame-main', 'https://example.com/login', current],
+          documents: [{
+            frameId: 3,
+            documentURL: 4,
+            nodes: {
+              nodeName: [0], backendNodeId: [301], attributes: [[1, 2]],
+              ...(current === '' ? {} : { inputValue: { index: [0], value: [5] } }),
+            },
+          }],
+        }
+      }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 7 }
+      if (method === 'DOM.resolveNode') return { object: { objectId: 'node-301' } }
+      return { ok: method }
+    }
+    return calls
+  }
+
+  it('refuses every agent call while the user drives the view, with a clear answer and no reload', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    registry.takeControl('navide.browser', viewId)
+    for (const method of ['Runtime.evaluate', 'Page.captureScreenshot', 'DOMSnapshot.captureSnapshot', 'Input.dispatchKeyEvent', 'Page.navigate']) {
+      const error = await rejectionOf(registry.cdp('navide.browser', viewId, method, { url: 'https://example.com' }))
+      expect(error, method).toMatchObject({ code: 'USER_IN_CONTROL', reason: 'manual_takeover' })
+      expect(error.message).toContain('until the user hands it back')
+    }
+    expect(errorOf(() => registry.close('navide.browser', viewId, true))).toMatchObject({ code: 'USER_IN_CONTROL' })
+    expect(contents.sent).toEqual([])
+    expect(contents.reloads).toBe(0)
+  })
+
+  it('answers a command in flight when the user takes over with USER_IN_CONTROL, not what it read', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    contents.debugger.sendCommand = async (method: string) => {
+      if (method === 'DOMSnapshot.captureSnapshot') contents.emit('before-input-event', {}, { type: 'keyDown' })
+      return { ok: method }
+    }
+    await expect(registry.cdp('navide.browser', viewId, 'DOMSnapshot.captureSnapshot', {}))
+      .rejects.toMatchObject({ code: 'USER_IN_CONTROL', reason: 'manual_takeover' })
+  })
+
+  it('empties the password fields the user typed in before the agent gets the page back', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    let field = ''
+    const calls = passwordPage(contents, () => field)
+    registry.takeControl('navide.browser', viewId)
+    field = typedPassword()
+    registry.returnControl('navide.browser', viewId)
+    expect(registry.list('navide.browser')[0].control).toBe('agent')
+    await registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory')
+    const order = calls.map(call => call.method)
+    const cleared = calls.findIndex(call => call.method === 'Runtime.callFunctionOn')
+    expect(cleared).toBeGreaterThan(-1)
+    expect(calls[cleared].params).toMatchObject({ objectId: 'node-301', functionDeclaration: expect.stringContaining('this.value = ""') })
+    expect(order.indexOf('Page.getNavigationHistory')).toBeGreaterThan(cleared)
+    expect(contents.reloads).toBe(0)
+  })
+
+  it('reloads the page instead when its password fields cannot be emptied', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    passwordPage(contents, typedPassword)
+    const send = contents.debugger.sendCommand
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'DOM.resolveNode') throw new Error('No node with given id')
+      return send(method, params)
+    }
+    contents.reload = () => {
+      contents.reloads += 1
+      contents.emit('did-navigate')
+      contents.emit('did-stop-loading')
+    }
+    registry.takeControl('navide.browser', viewId)
+    registry.returnControl('navide.browser', viewId)
+    await registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory')
+    expect(contents.reloads).toBe(1)
+  })
+
+  it('keeps the user in control when that reload does not bring a new page', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = views[0].webContents
+    passwordPage(contents, typedPassword)
+    const send = contents.debugger.sendCommand
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'DOM.resolveNode') throw new Error('No node with given id')
+      return send(method, params)
+    }
+    // Loading stops, but no new document committed: the typed page is still there.
+    contents.reload = () => { contents.reloads += 1; contents.emit('did-stop-loading') }
+    registry.takeControl('navide.browser', viewId)
+    registry.returnControl('navide.browser', viewId)
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'read()' }))
+      .rejects.toMatchObject({ code: 'USER_IN_CONTROL' })
+    expect(registry.list('navide.browser')[0].control).toBe('user')
+    expect(contents.sent.filter(call => call.params?.expression === 'read()')).toEqual([])
+  })
+
+  it('also empties them when the user hands a Space they drove to agents', async () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'mine' }, 'user')
+    const calls = passwordPage(views[0].webContents, typedPassword)
+    registry.setOwner('navide.browser', viewId, 'agent')
+    await registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory')
+    expect(calls.some(call => call.method === 'Runtime.callFunctionOn')).toBe(true)
+  })
+})
+
 describe('agent script since load', () => {
   it('is set by Runtime.evaluate and callFunctionOn and cleared when the main frame loads a new document', async () => {
     const { registry, views } = setup()
@@ -761,6 +889,48 @@ describe('attach and lifecycle', () => {
     expect(registry.create('navide.browser', { space: 'again' }, 'user').viewId).toEqual(expect.any(String))
   })
 
+  it('closes a view that was never attached when its attach is denied for want of a host', async () => {
+    const { registry, views, changes } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'a' }, 'user')
+    await nextTick()
+    changes.length = 0
+    const denied = (): never => { throw new WebViewError('CAPABILITY_DENIED', { message: 'no host' }) }
+    expect(errorOf(() => registry.attach('navide.browser', viewId, { x: 0, y: 0, width: 10, height: 10 }, denied)).code)
+      .toBe('CAPABILITY_DENIED')
+    expect(views[0].webContents.closed).toBe(1)
+    expect(registry.list('navide.browser')).toEqual([])
+    await nextTick()
+    expect(changes).toEqual([{ pluginId: 'navide.browser', views: [] }])
+  })
+
+  it('keeps an agent view that was never attached when its attach is denied', () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'a' }, 'agent')
+    const denied = (): never => { throw new WebViewError('CAPABILITY_DENIED', { message: 'no host' }) }
+    expect(errorOf(() => registry.attach('navide.browser', viewId, { x: 0, y: 0, width: 10, height: 10 }, denied)).code)
+      .toBe('CAPABILITY_DENIED')
+    expect(views[0].webContents.closed).toBe(0)
+    expect(registry.list('navide.browser').map(view => view.viewId)).toEqual([viewId])
+  })
+
+  it('keeps a view that was attached before when its attach is denied, so it can move between views', () => {
+    const { registry, views } = setup()
+    const surface = host()
+    const { viewId } = registry.create('navide.browser', { space: 'a' }, 'user')
+    const rect = { x: 0, y: 0, width: 10, height: 10 }
+    registry.attach('navide.browser', viewId, rect, surface)
+    const denied = (): never => { throw new WebViewError('CAPABILITY_DENIED', { message: 'no host' }) }
+    // Still attached to its window view.
+    expect(errorOf(() => registry.attach('navide.browser', viewId, rect, denied)).code).toBe('CAPABILITY_DENIED')
+    expect(surface.children).toEqual([views[0]])
+    // Its window closed, so it runs on no window, yet it was attached once.
+    registry.hostClosed('host-1')
+    expect(errorOf(() => registry.attach('navide.browser', viewId, rect, denied)).code).toBe('CAPABILITY_DENIED')
+    expect(views[0].webContents.closed).toBe(0)
+    registry.attach('navide.browser', viewId, rect, () => host('host-2'))
+    expect(registry.list('navide.browser')[0].attached).toBe(true)
+  })
+
   it('keeps views running when their window closes and destroys them with the plugin', () => {
     const { registry, views } = setup()
     const surface = host()
@@ -803,6 +973,106 @@ describe('attach and lifecycle', () => {
     await expect(registry.capture('navide.browser', viewId, 200)).resolves.toEqual({
       dataUrl: `data:image/jpeg;base64,${Buffer.from('jpeg').toString('base64')}`,
     })
+  })
+
+  it('puts a pane\'s view in the browser panel only while the person drives it, and takes it out on give back', () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const panel = host('pane-panel:1', { x: 0, y: 0, width: 1400, height: 900 })
+    const rect = { x: 700, y: 100, width: 600, height: 700 }
+    expect(registry.paneView('p-a')).toMatchObject({ control: 'agent' })
+    expect(registry.paneEmbed('p-a', rect, panel)).toBe(false)
+    expect(panel.children).toHaveLength(0)
+    registry.paneControl('p-a', true)
+    expect(registry.paneView('p-a')).toMatchObject({ control: 'user' })
+    expect(registry.paneEmbed('p-a', rect, panel)).toBe(true)
+    expect(panel.children).toEqual([views[0]])
+    expect(views[0].bounds).toEqual(rect)
+    expect(registry.paneEmbed('p-a', null, panel)).toBe(true)
+    expect(panel.children).toHaveLength(0)
+    registry.paneEmbed('p-a', rect, panel)
+    registry.paneControl('p-a', false)
+    expect(panel.children).toHaveLength(0)
+    expect(registry.paneView('p-a')).toMatchObject({ control: 'agent' })
+    expect(registry.paneEmbed('p-a', rect, panel)).toBe(false)
+    expect(registry.paneEmbed('p-none', rect, panel)).toBe(false)
+    // A newer view of the pane takes the panel's place: the earlier one leaves.
+    registry.paneControl('p-a', true)
+    registry.paneEmbed('p-a', rect, panel)
+    const second = registry.create('navide.browser', { space: 'agent2' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    registry.paneControl('p-a', true)
+    expect(registry.paneEmbed('p-a', rect, panel)).toBe(true)
+    expect(panel.children).toEqual([views[1]])
+    registry.paneEmbed('p-a', rect, panel)
+    expect(registry.paneEmbed('p-a', null, panel)).toBe(true)
+    expect(panel.children).toHaveLength(0)
+    // Handing the view to the user's own Space takes it off the panel too.
+    registry.paneEmbed('p-a', rect, panel)
+    registry.setOwner('navide.browser', second.viewId, 'user')
+    expect(panel.children).toHaveLength(0)
+    expect(registry.paneView('p-none')).toBeNull()
+    expect(() => registry.paneControl('p-none', true)).toThrow(WebViewError)
+    void viewId
+  })
+
+  it('takes the pane\'s newer view even when both were used within one clock tick', () => {
+    // Windows' clock moves in steps of up to ~16 ms: the whole sequence can
+    // read one Date.now().
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    try {
+      const { registry, views } = setup()
+      const panel = host('pane-panel:1', { x: 0, y: 0, width: 1400, height: 900 })
+      const rect = { x: 700, y: 100, width: 600, height: 700 }
+      registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+      registry.paneControl('p-a', true)
+      registry.paneEmbed('p-a', rect, panel)
+      registry.create('navide.browser', { space: 'agent2' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+      registry.paneControl('p-a', true)
+      expect(registry.paneEmbed('p-a', rect, panel)).toBe(true)
+      expect(panel.children).toEqual([views[1]])
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('captures the view a pane used last for its live thumbnail, password fields drawn as discs in every frame', async () => {
+    const { registry, views } = setup()
+    registry.create('navide.browser', { space: 'other' }, 'agent', { paneId: 'p-b', workspace: '/w' })
+    registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const contents = views[1].webContents
+    const steps: string[] = []
+    contents.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main' }, childFrames: [{ frame: { id: 'login' } }] } }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: params?.frameId === 'main' ? 1 : 2 }
+      if (method === 'Runtime.evaluate') {
+        steps.push(`${String(params?.expression).includes('if (true)') ? 'mask' : 'unmask'} ${String(params?.contextId)}`)
+        return { result: {} }
+      }
+      return {}
+    }
+    const capturePage = contents.capturePage.bind(contents)
+    contents.capturePage = () => { steps.push('capture'); return capturePage() }
+    await expect(registry.paneShot('p-a', 200)).resolves.toEqual({
+      dataUrl: `data:image/jpeg;base64,${Buffer.from('jpeg').toString('base64')}`,
+    })
+    expect(steps).toEqual(['mask 1', 'mask 2', 'capture', 'unmask 1', 'unmask 2'])
+    await expect(registry.paneShot('p-none')).resolves.toEqual({ dataUrl: '' })
+  })
+
+  it('gives no live thumbnail when a frame cannot be masked', async () => {
+    const { registry, views } = setup()
+    registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const contents = views[0].webContents
+    let captured = false
+    contents.debugger.sendCommand = async (method: string) => {
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main' } } }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 }
+      if (method === 'Runtime.evaluate') return { exceptionDetails: { text: 'blocked' } }
+      return {}
+    }
+    contents.capturePage = async () => { captured = true; return { isEmpty: () => false } as never }
+    await expect(registry.paneShot('p-a')).resolves.toEqual({ dataUrl: '' })
+    expect(captured).toBe(false)
   })
 })
 
@@ -1094,7 +1364,8 @@ describe('file upload', () => {
       const error = await rejectionOf(registry.cdp('navide.browser', shared.viewId, 'DOM.setFileInputFiles', files, caller))
       expect(error.code, JSON.stringify(caller)).toBe('CAPABILITY_DENIED')
     }
-    expect(views[1].webContents.sent).toEqual([])
+    // Only the Host's own read that empties password fields on the hand-over.
+    expect(views[1].webContents.sent.filter(call => call.method !== 'DOMSnapshot.captureSnapshot')).toEqual([])
   })
 })
 
@@ -1126,5 +1397,289 @@ describe('PluginWebViewRegistry — the user\'s limits and memory pressure', () 
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('filling a sign-in from the credential vault', () => {
+  // Fake values built at run time: nothing here is a real secret.
+  const secret = () => ({ username: 'alice@example.com', password: ['pw', Math.random().toString(36).slice(2)].join('-') })
+
+  /** A sign-in form (email + password) in a document at `documentUrl`. */
+  function signInPage(contents: FakeContents, documentUrl = 'https://example.com/login', focuses = true) {
+    const calls: Array<{ method: string; params?: Record<string, unknown> }> = []
+    contents.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      calls.push({ method, ...(params === undefined ? {} : { params }) })
+      if (method === 'DOMSnapshot.captureSnapshot') {
+        // strings: 0 INPUT, 1 type, 2 email, 3 password, 4 frame-main, 5 url
+        return {
+          strings: ['INPUT', 'type', 'email', 'password', 'frame-main', documentUrl],
+          documents: [{
+            frameId: 4,
+            documentURL: 5,
+            nodes: { nodeName: [0, 0], backendNodeId: [201, 202], attributes: [[1, 2], [1, 3]] },
+          }],
+        }
+      }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 9 }
+      if (method === 'DOM.resolveNode') return { object: { objectId: `node-${String(params?.backendNodeId)}` } }
+      if (method === 'Runtime.callFunctionOn') return { result: { value: focuses } }
+      return {}
+    }
+    return calls
+  }
+
+  function agentView(url = 'https://example.com/login') {
+    const harness = setup()
+    const { viewId } = harness.registry.create('navide.browser', { space: 'agent' }, 'agent')
+    const contents = harness.views[0].webContents
+    contents.url = url
+    return { ...harness, viewId, contents }
+  }
+
+  const typed = (calls: Array<{ method: string; params?: Record<string, unknown> }>) =>
+    calls.filter(call => call.method === 'Input.insertText' || call.method === 'DOM.resolveNode')
+      .map(call => (call.method === 'DOM.resolveNode' ? `node ${String(call.params?.backendNodeId)}` : `text ${String(call.params?.text)}`))
+
+  it('types the user name and the password into the form on the same origin', async () => {
+    const { registry, viewId, contents } = agentView()
+    const calls = signInPage(contents)
+    const value = secret()
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', value)).resolves.toBe('filled')
+    expect(typed(calls)).toEqual(['node 201', `text ${value.username}`, 'node 202', `text ${value.password}`])
+    expect(contents.reloads).toBe(0)
+  })
+
+  it('reloads first when the agent ran script in the page since it loaded', async () => {
+    const { registry, viewId, contents } = agentView()
+    const calls = signInPage(contents)
+    await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
+    expect(registry.list('navide.browser')[0]).toMatchObject({ agentScriptSinceLoad: true })
+    contents.reload = () => {
+      contents.reloads += 1
+      contents.emit('did-navigate')
+      contents.emit('did-stop-loading')
+    }
+    const value = secret()
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', value)).resolves.toBe('filled')
+    expect(contents.reloads).toBe(1)
+    expect(typed(calls)).toContain(`text ${value.password}`)
+  })
+
+  it('fills nothing on another origin, off https, or into a frame of another origin', async () => {
+    const other = agentView('https://evil.example/login')
+    expect(await other.registry.fillSecret('navide.browser', other.viewId, undefined, 'https://example.com', secret())).toBe('origin-mismatch')
+    const plain = agentView('http://example.com/login')
+    expect(await plain.registry.fillSecret('navide.browser', plain.viewId, undefined, 'http://example.com', secret())).toBe('not-https')
+    const framed = agentView()
+    const calls = signInPage(framed.contents, 'https://evil.example/frame')
+    expect(await framed.registry.fillSecret('navide.browser', framed.viewId, undefined, 'https://example.com', secret())).toBe('no-field')
+    expect(typed(calls)).toEqual([])
+  })
+
+  it('types nothing when the field does not take the focus', async () => {
+    const { registry, viewId, contents } = agentView()
+    const calls = signInPage(contents, 'https://example.com/login', false)
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret()))
+      .rejects.toMatchObject({ code: 'CDP_ERROR', message: expect.stringContaining('fill-not-focused') })
+    expect(calls.filter(call => call.method === 'Input.insertText')).toEqual([])
+  })
+
+  it('refuses the agent cdp while it fills, so no script slips in between the reload and the typing', async () => {
+    const { registry, viewId, contents } = agentView()
+    signInPage(contents)
+    await registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })
+    let reloaded!: () => void
+    contents.reload = () => { reloaded = () => { contents.emit('did-navigate'); contents.emit('did-stop-loading') } }
+    const fill = registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'steal()' }))
+      .rejects.toMatchObject({ code: 'CDP_ERROR', message: expect.stringContaining('credential-fill-in-progress') })
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret()))
+      .rejects.toMatchObject({ code: 'CDP_ERROR' })
+    reloaded()
+    await expect(fill).resolves.toBe('filled')
+    await expect(registry.cdp('navide.browser', viewId, 'DOM.getBoxModel', { backendNodeId: 202 })).resolves.toBeDefined()
+  })
+
+  it('the agent reads back no password it filled, and runs no script while one is in a field', async () => {
+    const { registry, viewId, contents } = agentView()
+    const value = secret()
+    let filled = false
+    const page = signInPage(contents)
+    const send = contents.debugger.sendCommand
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'Input.insertText' && params?.text === value.password) filled = true
+      if (method === 'DOMSnapshot.captureSnapshot' && filled) {
+        // The form as it now stands: the password field holds the value.
+        return {
+          strings: ['INPUT', 'type', 'password', 'frame-main', 'https://example.com/login', value.password],
+          documents: [{ frameId: 3, documentURL: 4, nodes: { nodeName: [0], backendNodeId: [202], attributes: [[1, 2]], inputValue: { index: [0], value: [5] } } }],
+        }
+      }
+      return send(method, params)
+    }
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', value)).resolves.toBe('filled')
+    // No read that carries text runs: snapshot, accessibility tree, script, screenshot.
+    for (const method of ['DOMSnapshot.captureSnapshot', 'Accessibility.getFullAXTree']) {
+      await expect(registry.cdp('navide.browser', viewId, method, {}), method)
+        .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    }
+    expect(page.filter(call => call.method === 'Accessibility.getFullAXTree')).toEqual([])
+    // Driving the page goes on.
+    await expect(registry.cdp('navide.browser', viewId, 'DOM.getBoxModel', { backendNodeId: 202 })).resolves.toBeDefined()
+    // The history holds URLs and titles the page sets: refused too.
+    await expect(registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory'))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    expect(registry.credentialFilled('navide.browser', viewId)).toBe(true)
+    expect(registry.credentialFilled('other.plugin', viewId)).toBe(false)
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'steal()' }))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    // The agent's own typing alters the field; script still waits for a new page.
+    await registry.cdp('navide.browser', viewId, 'Input.insertText', { text: 'x' })
+    filled = false
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: 'steal()' }))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    expect(page.filter(call => call.params?.expression === 'steal()')).toEqual([])
+    // A "show password" click then a screenshot would show it in clear: no picture.
+    await registry.cdp('navide.browser', viewId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: 1, y: 1 })
+    await expect(registry.cdp('navide.browser', viewId, 'Page.captureScreenshot', {}))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('screenshots resume') })
+    expect(page.filter(call => call.method === 'Page.captureScreenshot')).toEqual([])
+    await expect(registry.capture('navide.browser', viewId)).resolves.toEqual({ dataUrl: '' })
+    // Submitted: a new document holds none of it.
+    contents.emit('did-navigate')
+    filled = false
+    await expect(registry.cdp('navide.browser', viewId, 'Runtime.evaluate', { expression: '1' })).resolves.toBeDefined()
+    await expect(registry.capture('navide.browser', viewId)).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/jpeg/) })
+  })
+
+  it('gives the pane\'s live thumbnail no picture of a page holding a vault-filled password', async () => {
+    const harness = setup()
+    const { viewId } = harness.registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const contents = harness.views[0].webContents
+    contents.url = 'https://example.com/login'
+    signInPage(contents)
+    let captured = 0
+    const capturePage = contents.capturePage.bind(contents)
+    contents.capturePage = () => { captured += 1; return capturePage() }
+    await expect(harness.registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())).resolves.toBe('filled')
+    await expect(harness.registry.paneShot('p-a')).resolves.toEqual({ dataUrl: '' })
+    expect(captured).toBe(0)
+    // Submitted: a new document holds none of it.
+    contents.emit('did-navigate')
+    await expect(harness.registry.paneShot('p-a')).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/jpeg/) })
+    expect(captured).toBe(1)
+  })
+
+  it('throws away the pane\'s live thumbnail when a fill landed while it was taken', async () => {
+    const harness = setup()
+    const { viewId } = harness.registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const contents = harness.views[0].webContents
+    contents.url = 'https://example.com/login'
+    signInPage(contents)
+    let painted!: () => void
+    let asked = false
+    const capturePage = contents.capturePage.bind(contents)
+    contents.capturePage = async () => { asked = true; await new Promise<void>(resolve => { painted = resolve }); return capturePage() }
+    const image = harness.registry.paneShot('p-a')
+    while (!asked) await new Promise(resolve => setTimeout(resolve, 0))
+    await expect(harness.registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())).resolves.toBe('filled')
+    painted()
+    await expect(image).resolves.toEqual({ dataUrl: '' })
+  })
+
+  it('throws away the pane\'s live thumbnail when a fill and a new page both landed while it was taken', async () => {
+    const harness = setup()
+    const { viewId } = harness.registry.create('navide.browser', { space: 'agent' }, 'agent', { paneId: 'p-a', workspace: '/w' })
+    const contents = harness.views[0].webContents
+    contents.url = 'https://example.com/login'
+    signInPage(contents)
+    let painted!: () => void
+    let asked = false
+    const capturePage = contents.capturePage.bind(contents)
+    contents.capturePage = async () => { asked = true; await new Promise<void>(resolve => { painted = resolve }); return capturePage() }
+    const image = harness.registry.paneShot('p-a')
+    while (!asked) await new Promise(resolve => setTimeout(resolve, 0))
+    await harness.registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())
+    contents.emit('did-navigate')
+    painted()
+    await expect(image).resolves.toEqual({ dataUrl: '' })
+  })
+
+  it('throws away a read in flight when a fill landed, and reads again on the next page', async () => {
+    const { registry, viewId, contents } = agentView()
+    signInPage(contents)
+    const send = contents.debugger.sendCommand
+    let release!: () => void
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'Accessibility.getFullAXTree') {
+        await new Promise<void>(resolve => { release = resolve })
+        return { nodes: [{ nodeId: '1', backendDOMNodeId: 202, value: { type: 'string', value: 'drawn' } }] }
+      }
+      return send(method, params)
+    }
+    const tree = registry.cdp('navide.browser', viewId, 'Accessibility.getFullAXTree', {})
+    await nextTick()
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())).resolves.toBe('filled')
+    contents.emit('did-navigate')
+    release()
+    await expect(tree).rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    const fresh = registry.cdp('navide.browser', viewId, 'Accessibility.getFullAXTree', {})
+    await nextTick()
+    release()
+    await expect(fresh).resolves.toMatchObject({ nodes: [{ value: { value: 'drawn' } }] })
+  })
+
+  it('throws away a screenshot or a card image taken while a fill landed', async () => {
+    const { registry, viewId, contents } = agentView()
+    const page = signInPage(contents)
+    const value = secret()
+    const send = contents.debugger.sendCommand
+    let release!: () => void
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'Page.captureScreenshot') {
+        await new Promise<void>(resolve => { release = resolve })
+        return { data: 'frame' }
+      }
+      return send(method, params)
+    }
+    const shot = registry.cdp('navide.browser', viewId, 'Page.captureScreenshot', {})
+    await nextTick()
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', value)).resolves.toBe('filled')
+    release()
+    await expect(shot).rejects.toMatchObject({ code: 'CAPABILITY_DENIED', message: expect.stringContaining('credential-filled') })
+    expect(page.some(call => call.params?.text === value.password)).toBe(true)
+
+    // The same, when the page was replaced before the frame came back.
+    const again = registry.cdp('navide.browser', viewId, 'Page.captureScreenshot', {})
+    await nextTick()
+    contents.emit('did-navigate')
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret())).resolves.toBe('filled')
+    contents.emit('did-navigate')
+    release()
+    await expect(again).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+
+    const card = agentView()
+    signInPage(card.contents)
+    let painted!: () => void
+    const capturePage = card.contents.capturePage.bind(card.contents)
+    card.contents.capturePage = async () => { await new Promise<void>(resolve => { painted = resolve }); return capturePage() }
+    const image = card.registry.capture('navide.browser', card.viewId)
+    await card.registry.fillSecret('navide.browser', card.viewId, undefined, 'https://example.com', secret())
+    painted()
+    await expect(image).resolves.toEqual({ dataUrl: '' })
+    card.contents.emit('did-navigate')
+    const replaced = card.registry.capture('navide.browser', card.viewId)
+    await card.registry.fillSecret('navide.browser', card.viewId, undefined, 'https://example.com', secret())
+    card.contents.emit('did-navigate')
+    painted()
+    await expect(replaced).resolves.toEqual({ dataUrl: '' })
+  })
+
+  it('refuses while the user is in control', async () => {
+    const { registry, viewId, contents } = agentView()
+    signInPage(contents)
+    registry.takeControl('navide.browser', viewId)
+    await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret()))
+      .rejects.toMatchObject({ code: 'USER_IN_CONTROL' })
   })
 })

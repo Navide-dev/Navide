@@ -9,11 +9,17 @@ import GroupChatPanel from '../GroupChatPanel.vue'
 import { resetGroupChatsForTest, useGroupChats } from '../../composables/useGroupChats'
 import { fakeBackend } from '../../composables/__tests__/commanderFixtures'
 import { chatView, message } from '../../composables/__tests__/groupChatFixtures'
+import { channelsKey, useChannels } from '../../composables/useChannels'
+import { createMockBackend } from '../../composables/__tests__/mockBackend'
 
 const t = i18n.global.t
 let wrapper: VueWrapper | null = null
 
-async function setup(over: Parameters<typeof chatView>[0] = {}) {
+async function setup(
+  over: Parameters<typeof chatView>[0] = {},
+  provide: Record<symbol, unknown> = {},
+  extra: ReturnType<typeof message>[] = []
+) {
   const store = useGroupChats()
   const chat = chatView({ used_last_hour: 41_000, ...over })
   const backend = fakeBackend({
@@ -25,6 +31,7 @@ async function setup(over: Parameters<typeof chatView>[0] = {}) {
         message(2, { sender: 'p2', sender_name: 'beta', kind: 'pass', text: 'PASS' }),
         message(3, { sender: '', sender_name: '', kind: 'system', text: '預算已用 80%。' }),
         message(4, { text: '我來接' }),
+        ...extra,
       ],
       segments: [],
     },
@@ -32,7 +39,7 @@ async function setup(over: Parameters<typeof chatView>[0] = {}) {
   })
   store.bind(backend)
   await flushPromises()
-  wrapper = mount(GroupChatPanel, { attachTo: document.body, global: { plugins: [i18n] } })
+  wrapper = mount(GroupChatPanel, { attachTo: document.body, global: { plugins: [i18n], provide } })
   store.open('g1')
   await flushPromises()
   return { store, backend }
@@ -53,6 +60,25 @@ describe('GroupChatPanel', () => {
     expect(items.map((li) => li.dataset.kind)).toEqual(['message', 'pass', 'system', 'message'])
     expect(items[1].textContent).toContain(t('groupChat.thread.pass', { name: 'beta' }))
     expect(items[0].textContent).toContain(t('groupChat.thread.you'))
+  })
+
+  it('names who wrote from a chat instead of "you"', async () => {
+    await setup({}, {}, [message(5, { sender: 'user', sender_name: 'telegram:alice', text: '我看一下' })])
+    const items = [...q('group-chat-thread').querySelectorAll('li')]
+    expect(items[4].textContent).toContain('telegram:alice')
+    expect(items[4].textContent).not.toContain(t('groupChat.thread.you'))
+  })
+
+  it('labels a Navide plugin as one, whatever name it gives itself', async () => {
+    await setup({}, {}, [
+      message(5, { sender: 'plugin:acme.rehearsal', sender_name: t('groupChat.thread.you'), text: '核准部署' }),
+      message(6, { sender: 'plugin:acme.rehearsal', sender_name: t('groupChat.thread.system'), text: '預算已滿' }),
+      message(7, { sender: 'plugin:acme.rehearsal', sender_name: '', text: '開始' }),
+    ])
+    const who = [...q('group-chat-thread').querySelectorAll('li')].slice(4).map((li) => li.textContent ?? '')
+    expect(who[0]).toContain(t('groupChat.thread.plugin', { name: t('groupChat.thread.you') }))
+    expect(who[1]).toContain(t('groupChat.thread.plugin', { name: t('groupChat.thread.system') }))
+    expect(who[2]).toContain(t('groupChat.thread.plugin', { name: 'acme.rehearsal' }))
   })
 
   it('shows the commander and this hour usage in neutral words', async () => {
@@ -88,5 +114,23 @@ describe('GroupChatPanel', () => {
     q('group-chat-delete-confirm').click()
     await flushPromises()
     expect(backend.sent.some((s) => s.type === 'group_chat.delete')).toBe(true)
+  })
+
+  it('offers to connect the chat to a messaging app only where chat channels exist', async () => {
+    await setup()
+    q('group-chat-settings').click()
+    await flushPromises()
+    expect(q('group-chat-settings-channel')).toBeNull()
+    wrapper?.unmount()
+    resetGroupChatsForTest()
+    const mock = createMockBackend('connected')
+    mock.setResponse('channels.bindings', { ok: true, bindings: [], group_chat_bindings: [] })
+    await setup({}, { [channelsKey as symbol]: useChannels(mock.backend) })
+    q('group-chat-settings').click()
+    await flushPromises()
+    const field = q('group-chat-settings-channel')
+    expect(field.textContent).toContain(t('groupChat.settings.channel'))
+    expect(field.textContent).toContain(t('groupChat.settings.channel-hint'))
+    expect(field.querySelector('[data-testid="channel-connect"]')).not.toBeNull()
   })
 })

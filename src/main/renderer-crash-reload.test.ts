@@ -21,7 +21,7 @@ function fakeWindow() {
   return win
 }
 
-function setup(overrides: { now?: () => number } = {}) {
+function setup(overrides: { now?: () => number; gaveUp?: (line: string) => void } = {}) {
   const win = fakeWindow()
   const log = vi.fn()
   watchRendererCrashes(win, { kind: 'main', log, ...overrides })
@@ -72,6 +72,17 @@ describe('watchRendererCrashes', () => {
     expect(log).toHaveBeenLastCalledWith(expect.stringContaining('reload limit reached'))
   })
 
+  it('tells gaveUp once the reload limit leaves the window as it is', () => {
+    let t = 0
+    const gaveUp = vi.fn()
+    const { win } = setup({ now: () => t, gaveUp })
+    for (let i = 0; i < 3; i++) { win.gone('crashed'); t += 10_000 }
+    expect(gaveUp).not.toHaveBeenCalled()
+    win.gone('crashed')
+    expect(gaveUp).toHaveBeenCalledTimes(1)
+    expect(gaveUp).toHaveBeenCalledWith(expect.stringContaining('kind=main reason=crashed'))
+  })
+
   it('reloads again once the earlier crashes fall out of the window', () => {
     let t = 0
     const { win } = setup({ now: () => t })
@@ -99,6 +110,9 @@ describe('watchRendererCrashes — fault hook', () => {
     expect(fault).not.toHaveBeenCalled()
     win.gone('crashed', 11)
     expect(fault).toHaveBeenCalledTimes(1)
-    expect(fault).toHaveBeenCalledWith(expect.stringContaining('kind=plans reason=crashed exitCode=11'))
+    expect(fault).toHaveBeenCalledWith(
+      expect.stringContaining('kind=plans reason=crashed exitCode=11'),
+      expect.objectContaining({ reason: 'crashed', exitCode: 11 }),
+    )
   })
 })

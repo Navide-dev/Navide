@@ -23,7 +23,7 @@ describe('plain terminal panes over MCP', () => {
   it('registers terminals in the messaging registry like any other pane', () => {
     const fn = block('function registerPaneMessaging(', '\n}\n')
     expect(fn).not.toContain("'terminal'")
-    expect(fn).toContain('messaging.registerPane(pane.id, pane.agentKey, preferred)')
+    expect(fn).toContain('messaging.registerPane(pane.id, pane.agentKey, preferred, pane.workspacePath)')
   })
 
   it('whitelists terminal for both spawn gates but counts agent panes only', () => {

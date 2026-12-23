@@ -6,6 +6,7 @@
 // the Marketplace developer token's expiry (read from the main process, never
 // the token) and a pane's "Login expired".
 
+import { reactive } from 'vue'
 import type { DeveloperPublicState } from '../../../shared/marketplaceDeveloper'
 
 export type IdentityKind = 'cloud' | 'marketplace' | 'cli' | 'bot'
@@ -17,6 +18,8 @@ export interface IdentityNotice {
   status: Exclude<IdentityStatus, 'ok'>
   label?: string
   days?: number
+  /** When a sign-in nearing its end stops working (ms): days left are counted from it. */
+  endsAt?: number
 }
 
 interface Backend {
@@ -97,6 +100,28 @@ export function cliNoticeAccount(key: string): { agentKey: string; profileId: st
   return { agentKey, profileId }
 }
 
+/** Sign-ins nearing their end, by `<agent>:<profile id>` (the built-in
+ *  Default is `__default__`): what Settings → Accounts and the usage badge
+ *  show for as long as the notice is open. */
+export const expiringLogins = reactive(new Map<string, { days?: number; endsAt?: number }>())
+
+/** The account a login-end notice names (`cli:<agent>:<profile id>:expiry`). */
+export function expiryNoticeAccount(key: string): string | null {
+  const [kind, agentKey, profileId, part] = key.split(':')
+  if (kind !== 'cli' || !agentKey || !profileId || part !== 'expiry') return null
+  return `${agentKey}:${profileId}`
+}
+
+/** Whole days left before an account's sign-in ends, or null when it is not ending soon. */
+export function loginDaysLeft(agentKey: string, profileId: string, now: number = Date.now()): number | null {
+  const entry = expiringLogins.get(`${agentKey}:${profileId}`)
+  if (!entry) return null
+  if (typeof entry.endsAt === 'number' && Number.isFinite(entry.endsAt)) {
+    return Math.max(1, Math.ceil((entry.endsAt - now) / DAY_MS))
+  }
+  return typeof entry.days === 'number' ? Math.max(1, entry.days) : null
+}
+
 /** Show each `identity.notice` until its `identity.notice_cleared`; returns a stop. */
 export function installIdentityNotices(
   backend: Backend,
@@ -113,6 +138,8 @@ export function installIdentityNotices(
   const offNotice = backend.on('identity.notice', (raw) => {
     const ev = raw as Partial<IdentityNotice>
     if (!ev?.key || !ev.kind || !ev.status) return
+    const account = expiryNoticeAccount(ev.key)
+    if (account && ev.status === 'expiring') expiringLogins.set(account, { days: ev.days, endsAt: ev.endsAt })
     dismiss(ev.key)
     notify.toast(
       t(`identity.notice.${ev.kind}-${ev.status}`, { name: ev.label ?? '', days: ev.days ?? '' }),
@@ -127,7 +154,10 @@ export function installIdentityNotices(
   })
   const offCleared = backend.on('identity.notice_cleared', (raw) => {
     const key = (raw as { key?: string })?.key
-    if (key) dismiss(key)
+    if (!key) return
+    const account = expiryNoticeAccount(key)
+    if (account) expiringLogins.delete(account)
+    dismiss(key)
   })
   return () => {
     offNotice?.()

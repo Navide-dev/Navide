@@ -1,0 +1,14 @@
+  › run the shell command: echo navide-probe > /tmp/navide-probe.txt
+
+╭─ ◆ Approval required ─────────────────────────────────────────────────────── Bash ─╮
+│ Run this command?                                                                    │
+│                                                                                      │
+│   $ echo navide-probe > /tmp/navide-probe.txt                                        │
+│                                                                                      │
+│ › 1 Allow for this conversation                                                      │
+│     MCode asks again in a new conversation                                           │
+│   2 Always allow matching actions                                                    │
+│   3 Deny and guide MCode                                                             │
+├──────────────────────────────────────────────────────────────────────────────────────┤
+│ ↑/↓ choose · Enter confirm · Esc deny · Ctrl+C stop                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────╯

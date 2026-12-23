@@ -248,6 +248,9 @@ class Prepared:
     findings: list[share_scan.Finding]
     title: str
     sha256: str  # of the masked text, i.e. of what was published
+    #: The masked text has the file's lines, numbered as the findings are
+    #: (masking a block that spans lines, a private key, joins them).
+    lines_kept: bool = True
 
 
 #: ``ShareRefused.code`` while the user has the built-in Navide plugin Plans
@@ -260,11 +263,14 @@ PLANS_DISABLED_MESSAGE = "Navide plugin Plans is disabled. Enable it in Settings
 CHANGED_SINCE_PREVIEW_CODE = "changed"
 
 
-def preview(raw_path: str, kind: str, ttl_seconds: int | None = None) -> dict[str, Any]:
+def preview(raw_path: str, kind: str, ttl_seconds: int | None = None, *, with_text: bool = False) -> dict[str, Any]:
     """What publishing ``raw_path`` would send, for a confirmation: nothing is
     uploaded and the masked values are never returned, only where they are.
     ``ttlSeconds`` is how long the link would last, so the question can name
-    the day it expires."""
+    the day it expires. ``with_text`` adds the masked text itself, the one
+    ``sha256`` is of, for a confirmation that shows what is published; left
+    out when masking joined lines, as the findings' line numbers would then
+    point at the wrong lines of it."""
     prepared = prepare(raw_path, kind)
     ttl = _ttl(kind, ttl_seconds)
     return {
@@ -273,6 +279,7 @@ def preview(raw_path: str, kind: str, ttl_seconds: int | None = None) -> dict[st
         "fileName": prepared.path.name,
         "sha256": prepared.sha256,
         "findings": [{"line": f.line, "category": f.category, "action": f.action} for f in prepared.findings],
+        **({"text": prepared.text} if with_text and prepared.lines_kept else {}),
     }
 
 
@@ -336,6 +343,7 @@ def prepare(raw_path: str, kind: str) -> Prepared:
         findings=result.findings,
         title=_title(result.text, real),
         sha256=hashlib.sha256(result.text.encode("utf-8")).hexdigest(),
+        lines_kept=result.text.count("\n") == text.count("\n"),
     )
 
 
@@ -359,9 +367,12 @@ def _http_put(url: str, data: bytes) -> None:
     urllib sets from ``data``."""
     if not url.startswith("https://"):
         raise ShareError("refusing to upload over a non-https URL")
+    from . import server_link
+
     req = Request(url, data=data, method="PUT", headers={"Content-Type": "application/octet-stream"})
     try:
-        with urlopen(req, timeout=_HTTP_TIMEOUT_S) as resp:  # noqa: S310 - a presigned https URL from the server
+        # The trust store a packaged build can find (server_link._tls_context).
+        with urlopen(req, timeout=_HTTP_TIMEOUT_S, context=server_link._tls_context()) as resp:  # noqa: S310 - a presigned https URL from the server
             if not 200 <= resp.status < 300:
                 raise ShareError(f"upload failed with HTTP {resp.status}")
     except HTTPError as err:
@@ -374,9 +385,12 @@ def _http_get(url: str) -> bytes:
     """GET a presigned object, refusing anything past the size a link may have."""
     if not url.startswith("https://"):
         raise ShareError("refusing to download over a non-https URL")
+    from . import server_link
+
     limit = MAX_PLAINTEXT + HEADER_LEN + SEGMENT_OVERHEAD * (MAX_PLAINTEXT // SEGMENT_SIZE + 1)
     try:
-        with urlopen(Request(url, method="GET"), timeout=_HTTP_TIMEOUT_S) as resp:  # noqa: S310 - presigned https
+        with urlopen(Request(url, method="GET"), timeout=_HTTP_TIMEOUT_S,
+                     context=server_link._tls_context()) as resp:  # noqa: S310 - presigned https
             if not 200 <= resp.status < 300:
                 raise ShareError(f"download failed with HTTP {resp.status}")
             body = resp.read(limit + 1)

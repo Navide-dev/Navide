@@ -875,15 +875,26 @@ describe('SyncSettings', () => {
       expect(rows.map((r) => r.text())).toEqual(['NODE_OPTIONS=--require /tmp/x.js', 'TOKEN=••••••'])
     })
 
-    it('offers no Approve for a record it cannot show in full', async () => {
+    it('says a record cannot be shown in full and still lets the user approve it', async () => {
       const stub = { ...held, displayable: false, summary: { name: 'runner', truncated: true } }
-      const { backend } = mockBackend({ 'sync.approvals': { ok: true, payload: { approvals: [stub] } } })
+      const { backend, send } = mockBackend({
+        'sync.approvals': { ok: true, payload: { approvals: [stub] } },
+        'sync.approval.decide': { ok: true, payload: { approval: { status: 'applied' }, approvals: [] } },
+      })
       wrapper = mount(SyncSettings, { props: { backend }, global: { plugins: [i18n] } })
       await flushPromises()
       const card = wrapper.find('.sync-approval')
-      expect(card.find('button.sync-approve').exists()).toBe(false)
+      expect(card.find('.sync-approval-undisplayable').text()).toBe("This item can't be shown in full; approving applies all of it.")
       expect(card.find('button.sync-reject').exists()).toBe(true)
-      expect(card.find('.sync-approval-undisplayable').exists()).toBe(true)
+      expect(card.find('button.sync-expand').exists()).toBe(false)
+      await card.find('button.sync-approve').trigger('click')
+      await flushPromises()
+      expect(send).toHaveBeenCalledWith('sync.approval.decide', {
+        scope: 'mcp',
+        itemId: 'runner',
+        approve: true,
+        digest: 'd1',
+      })
     })
 
     it('escapes blank-looking, separator and combining characters too', async () => {
@@ -895,7 +906,7 @@ describe('SyncSettings', () => {
       expect(text).toContain('a\\u{00A0}b\\u{3164}c\\u{0301}d e')
     })
 
-    it('says why a held large skill cannot be approved', async () => {
+    it('says why a held large skill cannot be shown in full', async () => {
       const stuck = {
         ...held,
         scope: 'skill-files',
@@ -906,8 +917,10 @@ describe('SyncSettings', () => {
       wrapper = mount(SyncSettings, { props: { backend }, global: { plugins: [i18n] } })
       await flushPromises()
       const card = wrapper.find('.sync-approval')
-      expect(card.find('button.sync-approve').exists()).toBe(false)
-      expect(card.find('.sync-approval-undisplayable').text()).toContain('could not be downloaded for review: gone')
+      expect(card.find('button.sync-approve').exists()).toBe(true)
+      expect(card.find('.sync-approval-undisplayable').text()).toBe(
+        "This item can't be shown in full; approving applies all of it. its files could not be downloaded for review: gone",
+      )
     })
 
     it('shows a skill frontmatter whole and calls out hooks and allowed-tools', async () => {

@@ -261,3 +261,17 @@ def test_pane_activity_reader_reads_hook_and_log_activity_only(monkeypatch):
     assert app._pane_cli_activity_at("b") == 6.0
     assert app._pane_cli_activity_at("c") is None
     assert app._pane_cli_activity_at("missing") is None
+
+
+@pytest.mark.asyncio
+async def test_output_idle_s_is_the_quietest_gap_of_the_named_sessions():
+    svc, session, _ = _make(_StuckFirstFrame())
+    now = time.monotonic()
+    svc._last_output_at[session.id] = now - 90
+    svc._last_output_at["other"] = now - 5
+    assert 89 <= svc.output_idle_s([session.id]) <= 91
+    # The newest output of any of them counts.
+    assert svc.output_idle_s([session.id, "other"]) <= 6
+    assert svc.output_idle_s(["unknown"]) is None
+    if svc._stall_probe is not None:
+        svc._stall_probe.cancel()

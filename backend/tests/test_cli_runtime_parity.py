@@ -33,6 +33,7 @@ import pytest
 
 from agent_team_backend import cli_runtime, osplat, rich_images
 from agent_team_backend.cli_vendors.registry import vendor as cli_vendor
+from agent_team_backend.log_readers.base import ENTRY_OUTPUT_MAX_CHARS
 from agent_team_backend.log_readers.claude import encode_claude_cwd
 from tests import cli_runtime_build
 from tests.vendors import test_qwen_0_25_fixture as qwen_t
@@ -102,7 +103,7 @@ def _scenarios() -> dict[str, dict]:
     qwen_more = [
         # A response holding `error` fails even when the record says success.
         qwen_result("t3", "t2", 6, "success", {"error": None, "output": "x"}, {"error": {"code": 2}}),
-        qwen_result("t4", "t3", 7, "success", {"output": "o" * 8001}),
+        qwen_result("t4", "t3", 7, "success", {"output": "o" * (ENTRY_OUTPUT_MAX_CHARS + 1)}),
         qwen_parts("assistant", "a2", "t4", 8, {"text": "w" * 4100}),
         qwen_t._reply("a3", "a2", 9, "One file.", 900, 20, 100, 0),
         qwen_parts("user", "u2", "a3", 10, {"text": "again"}, {"inlineData": {"mimeType": "image/png", "data": pixel}}),

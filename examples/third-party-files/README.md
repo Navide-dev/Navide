@@ -7,7 +7,9 @@
 
 This example is intentionally outside Navide's package workspace boundary. It
 uses only the public `@navide/plugin-contracts`, `@navide/plugin-sdk`, and
-`@navide/plugin-ui` packages.
+`@navide/plugin-ui` packages. They are not on npm: `package.json` names their
+`plugin-packages` GitHub Release tarballs, never a version range, so an
+install never asks the npm registry for these names.
 
 The manifest declares `fs`, so activation may call `fs.readFile`. It does not
 declare `shell`, so the same activation deliberately calls `shell.run` and
@@ -22,8 +24,8 @@ external build and packaging workflow; for the runtime pattern Navide executes,
 see
 [SDK interface](../../docs/en-US/plugin-development-v2.md#sdk-interface).
 
-Before the public packages are published to npm, run the external workspace
-smoke test from the Navide repository root:
+To check unreleased package sources, run the external workspace smoke test
+from the Navide repository root:
 
 ```text
 bun run test:run src/main/plugins/pluginExternalWorkspace.test.ts
@@ -40,7 +42,10 @@ Vue peer runtime, then uses the repository's TypeScript and Vite CLI entries to
 typecheck and build the external project. The smoke test does not install
 TypeScript, Vite, Vue, or vue-i18n tarballs offline.
 
-After the public packages are published, run the workflow from this directory:
+To build against the released packages, first compare the tarballs' SHA-256
+with the sums in
+[Build for Navide](../../docs/en-US/build-for-navide.md#1-five-minutes-to-a-running-plugin),
+then run the workflow from this directory:
 
 ```text
 pnpm install

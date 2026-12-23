@@ -1,8 +1,10 @@
 """group_* MCP tools: a member pane speaking in the group chats it belongs to.
 
 Every tool acts as the calling pane only, in chats it is a member of. Creating
-a chat, choosing its members and commander, and changing its budget are the
-user's to do in the window (group_chat_ws); none of it is on a tool.
+a chat, choosing its members and commander, and changing its budget are done
+in the window (group_chat_ws), or through the change gate with
+group_chat_create / group_chat_update / group_chat_members / group_chat_delete
+(gated_admin_tools) once the user confirms; none of it is on these tools.
 
 Registered on the core server from its own module, after the commander tools,
 so the tools/list before it stays main's.
@@ -56,7 +58,7 @@ async def group_list(ctx: Context) -> dict[str, Any]:
     """The group chats you are a member of. Read-only.
 
     A group chat is a thread several panes share, set up by the user in
-    Navide's window. Messages reach you as packets starting with "[群組頻道]"
+    Navide's window or with group_chat_create once the user confirmed it. Messages reach you as packets starting with "[群組頻道]"
     (the rules, the rolling summary and what you have not seen yet); answer
     with group_say, or group_pass when you have nothing new to add.
 
@@ -213,7 +215,8 @@ async def group_moderate_start(
 
     Use it when the members need to state a position one by one, split work, or
     pick between proposals. `order` is the speaking order, member names (or
-    pane ids). Navide then hands the floor to one member at a time — only that
+    pane ids); "user" puts the user in the order too — on their turn the
+    segment waits for them to speak or pass in the window. Navide then hands the floor to one member at a time — only that
     member receives the topic, the summary and this segment's messages — and
     cuts each answer at `word_limit` characters. After `max_rounds` rounds (0 =
     the chat's setting, which may have no limit), a whole round in which every
@@ -267,14 +270,30 @@ async def group_moderate_end(chat_id: str, conclusion: str, reason: str, ctx: Co
 
 
 @core.server.tool()
-async def group_intervene(chat_id: str, action: str, reason: str, ctx: Context) -> dict[str, Any]:
+async def group_intervene(chat_id: str, action: str, reason: str, ctx: Context, to: str = "") -> dict[str, Any]:
     """Commander only: a lighter intervention than a segment — ask for shorter
     messages, ask one member to hold off for now — posted to the chat as
     "🎙 指揮：<action>｜理由：<reason>". It is a note to the members, not a
     switch: it changes no one's permissions, account or mode.
-    Returns {ok, seq} or {ok: false, error_code?, error}."""
+    `to` (a member's name or pane id) addresses one member only. During a
+    moderated segment the note goes at once to `to`, or else to the member
+    whose turn it is, and is repeated in that member's later turns.
+    Returns {ok, seq, delivered_to} or {ok: false, error_code?, error}."""
     async def run(eng: Any, me: str) -> dict[str, Any]:
-        msg = await eng.intervene(chat_id, me, action or "", reason or "")
-        return {"seq": msg.seq}
+        msg, delivered = await eng.intervene_detail(chat_id, me, action or "", reason or "", to=to or "")
+        return {"seq": msg.seq, "delivered_to": delivered}
+
+    return await _commander_call(ctx, chat_id, run)
+
+
+@core.server.tool()
+async def group_brief(chat_id: str, member: str, text: str, ctx: Context) -> dict[str, Any]:
+    """Commander only: give one member a private brief (a role, a persona, what
+    to look out for), at most 20000 characters; empty text clears it. Only that
+    member sees it, in every packet it gets from this chat; it is not posted to
+    the chat. `member` is a member's name or pane id.
+    Returns {ok, member} (the member's pane id) or {ok: false, error_code?, error}."""
+    async def run(eng: Any, me: str) -> dict[str, Any]:
+        return {"member": await eng.set_brief(chat_id, me, member or "", text or "")}
 
     return await _commander_call(ctx, chat_id, run)

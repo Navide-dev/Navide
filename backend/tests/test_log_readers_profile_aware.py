@@ -118,7 +118,7 @@ def test_claude_preflight_sees_shared_home_session(
     ws = "/Users/me/proj"
     encoded = encode_claude_cwd(ws)
     _write_jsonl(
-        tmp_path / ".claude" / "projects" / encoded / "abc123.jsonl", [{"type": "x"}]
+        tmp_path / ".claude" / "projects" / encoded / "abc123.jsonl", [{"type": "user"}]
     )
     # Only under a profile home → invisible to the single-root preflight.
     _write_jsonl(

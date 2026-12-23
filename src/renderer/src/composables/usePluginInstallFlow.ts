@@ -3,8 +3,10 @@ import { useI18n } from 'vue-i18n'
 import { useNotify } from '@navide/plugin-ui/foundation'
 import { usePluginInventory } from './usePluginInventory'
 import { usePluginUpdates } from './usePluginUpdates'
+import { progress } from './useProgressIsland'
 import { formatBytes } from '../lib/formatBytes'
 import { localizeDeveloperModeError } from '../lib/developerModeErrors'
+import { diffDisclosure, type ManifestDisclosure } from '../../../shared/pluginDisclosure'
 
 // The verified install flow shared by the Marketplace (install/update) and the
 // Extensions page (update): prepare → optional publisher/risk confirmation →
@@ -37,6 +39,45 @@ export interface PendingInstall {
   /** #643 review L3: failed approvals so far, so that a second failure in the
    *  same words is announced again instead of updating a silent alert. */
   commitFailures?: number
+}
+
+/** What an approved agent file request fails with (autoFailureReason reads them). */
+export const AGENT_FILE_DIGEST_CHANGED = 'the file is not the one the request showed'
+/** The verified package asks for more than the chat card the user approved
+ *  listed: nothing is installed, and the chat is sent a card with the full list. */
+export const APPROVED_DISCLOSURE_DIFFERS = 'disclosure-changed'
+export class ApprovedDisclosureWidened extends Error {
+  constructor(readonly verified: ManifestDisclosure) {
+    super(APPROVED_DISCLOSURE_DIFFERS)
+  }
+}
+/** The chat card listed permissions the package has nothing to confirm them
+ *  by: nothing is installed, and the chat is sent a card that says so. */
+export const APPROVED_DISCLOSURE_UNCONFIRMED = 'disclosure-unconfirmed'
+export class ApprovedDisclosureUnconfirmed extends Error {
+  constructor() {
+    super(APPROVED_DISCLOSURE_UNCONFIRMED)
+  }
+}
+
+/** How the user approved an agent's request: on a chat card that listed its
+ *  permissions, or in their own words (no card). */
+export type ApprovedConsent = 'card' | 'instruction'
+
+/** The verified disclosure of a package an agent's approved request goes to;
+ *  approved on a chat card that listed less, it is handed back instead. */
+function checkApproved(
+  prepared: PreparedInstallSummary, approved: ManifestDisclosure | null, consent: ApprovedConsent,
+): ManifestDisclosure | null {
+  const verified = (prepared.disclosure ?? null) as ManifestDisclosure | null
+  // A card that said nothing could be listed was approved knowing so; one
+  // that listed permissions was not, when nothing confirms them.
+  if (consent === 'card' && approved && !verified) throw new ApprovedDisclosureUnconfirmed()
+  if (consent === 'card' && verified && approved && (verified.plugin.id !== approved.plugin.id
+    || verified.plugin.version !== approved.plugin.version || diffDisclosure(approved, verified).widened)) {
+    throw new ApprovedDisclosureWidened(verified)
+  }
+  return verified
 }
 
 /** What the dialog says about a failed approval: a version installed already
@@ -126,11 +167,16 @@ export function usePluginInstallFlow() {
 
   async function commit(
     id: string,
-    approval: { publisherConfirmed?: boolean; riskConfirmed?: boolean }
+    approval: { publisherConfirmed?: boolean; riskConfirmed?: boolean; publisherTrustOnce?: boolean },
+    // An approved agent request's package, committed without the dialog.
+    held?: PreparedInstallSummary
   ): Promise<void> {
     const plugins = api()
     if (!plugins) return
-    const pendingSource = pendingConfirm.value?.prepared.id === id ? pendingConfirm.value.prepared.source : undefined
+    // An error from an earlier attempt must not outlive one that succeeds.
+    error.value = ''
+    const dialog = held ? undefined : pendingConfirm.value?.prepared.id === id ? pendingConfirm.value.prepared : undefined
+    const pendingSource = (held ?? dialog)?.source
     const local = pendingSource === 'local-unsigned'
     const replace = replaceConfirmed.value
       ? { replaceConfirmed: true, ...(reattachBackendData.value ? { reattachBackendData: true } : {}) }
@@ -138,7 +184,7 @@ export function usePluginInstallFlow() {
     // The commit names the folder or file digest the dialog showed, so another
     // prepare of the same id meanwhile (an agent's request, a second pick)
     // is refused instead of installed.
-    const shown = pendingConfirm.value?.prepared.id === id ? pendingConfirm.value.prepared : undefined
+    const shown = held ?? dialog
     let committed: { restartRequired?: boolean; activationError?: string } | undefined
     if (pendingSource === 'developer-unpacked') {
       if (!plugins.commitFolderLoad) throw new Error('loading from a folder is unavailable')
@@ -156,8 +202,10 @@ export function usePluginInstallFlow() {
     } else {
       committed = await plugins.commitInstall(id, { ...approval, ...replace })
     }
-    pendingConfirm.value = null
-    pendingStep.value = null
+    if (!held) {
+      pendingConfirm.value = null
+      pendingStep.value = null
+    }
     await Promise.all([inventory.refresh(), pluginUpdates.refresh()])
     // L3: an approved update takes effect now, through the same Restart the
     // list offers (the dialog said so before approval, and the switch is
@@ -185,6 +233,10 @@ export function usePluginInstallFlow() {
     if (!plugins) return
     busy.value = true
     error.value = ''
+    // The status bar's progress island: a spinner while the package downloads
+    // and installs. Held for the trust dialog, it leaves without a summary.
+    const label = `${namespace}.${name}`
+    const job = progress.start({ label: t('progressIsland.job.pluginInstall', { name: label }) })
     try {
       const prepared = await plugins.prepareInstall({
         namespace,
@@ -203,11 +255,101 @@ export function usePluginInstallFlow() {
         publisherConfirmed.value = false
         replaceConfirmed.value = false
         reattachBackendData.value = false
+        job.finish()
         return
       }
       await commit(prepared.id, {})
     } catch (err) {
       fail(err)
+    } finally {
+      busy.value = false
+      if (error.value) job.fail({ summary: t('progressIsland.job.pluginInstallFailed', { name: label }), details: [error.value] })
+      else job.finish({ summary: t('progressIsland.job.pluginInstalled', { name: label }) })
+    }
+  }
+
+  /** An agent's request the user approved in a chat or by their own
+   *  instruction, on a card that listed what this package may do: the
+   *  package is prepared (and its signatures verified) as always, then
+   *  committed with no dialog. Approved on a card that listed less than the
+   *  verified disclosure asks for, it is not installed (the card is sent
+   *  again); approved in the user's own words, it is, and the chat is told
+   *  what it was given. Its publisher is trusted for this install only.
+   *  Resolves with the verified disclosure; a failure is thrown as the main
+   *  process words it. */
+  async function commitApproved(
+    prepared: PreparedInstallSummary, approved: ManifestDisclosure | null, consent: ApprovedConsent,
+  ): Promise<ManifestDisclosure | null> {
+    const verified = checkApproved(prepared, approved, consent)
+    replaceConfirmed.value = replacesAnother(prepared)
+    reattachBackendData.value = false
+    try {
+      await commit(prepared.id, {
+        publisherConfirmed: prepared.requiresPublisherTrust === true,
+        riskConfirmed: true,
+        publisherTrustOnce: true,
+      }, prepared)
+    } finally {
+      replaceConfirmed.value = false
+    }
+    return verified
+  }
+
+  /** An approved agent rollback: no confirmation and no consent dialog. A
+   *  kept file version is read first, and goes back only if it asks for no
+   *  more than the card listed (when approved on one). */
+  async function rollbackApproved(
+    id: string, approved: ManifestDisclosure | null, consent: ApprovedConsent,
+  ): Promise<ManifestDisclosure | null> {
+    const plugins = api()
+    if (!plugins) throw new Error('rolling back is unavailable')
+    busy.value = true
+    try {
+      const row = (await plugins.listInstalled()).find((p) => p.id === id)
+      let verified: ManifestDisclosure | null = null
+      if (row?.rollbackNeedsConsent === true) {
+        if (!plugins.prepareLocalRollback) throw new Error('rolling back is unavailable')
+        verified = checkApproved(await plugins.prepareLocalRollback(id), approved, consent)
+        await plugins.rollback(id, { consentConfirmed: true })
+      } else {
+        await plugins.rollback(id)
+      }
+      await Promise.all([inventory.refresh(), pluginUpdates.refresh()])
+      return verified
+    } finally {
+      busy.value = false
+    }
+  }
+
+  async function installApproved(
+    namespace: string, name: string, version: string, approved: ManifestDisclosure | null, consent: ApprovedConsent,
+  ): Promise<ManifestDisclosure | null> {
+    const plugins = api()
+    if (!plugins) throw new Error('installing plugins is unavailable')
+    busy.value = true
+    try {
+      return await commitApproved(await plugins.prepareInstall({ namespace, name, version }), approved, consent)
+    } finally {
+      busy.value = false
+    }
+  }
+
+  /** An approved agent file request: the staged copy whose digest the card
+   *  showed (the card warned when its signature was revoked). */
+  async function installAgentFileApproved(
+    stagingId: string,
+    expectedDigest: string | null,
+    approved: ManifestDisclosure | null,
+    consent: ApprovedConsent,
+    requesterIdentity?: { callerKind: string; paneName?: string },
+  ): Promise<ManifestDisclosure | null> {
+    const plugins = api()
+    if (!plugins?.prepareAgentFileInstall) throw new Error('installing from a file is unavailable')
+    busy.value = true
+    try {
+      const prepared = await plugins.prepareAgentFileInstall(stagingId, requesterIdentity)
+      if (expectedDigest !== null && prepared.digest !== expectedDigest) throw new Error(AGENT_FILE_DIGEST_CHANGED)
+      return await commitApproved(prepared, approved, consent)
     } finally {
       busy.value = false
     }
@@ -331,7 +473,8 @@ export function usePluginInstallFlow() {
   /** D7: the user agreed to replace the installed package of this id. */
   async function confirmReplace(reattach = false): Promise<void> {
     const pending = pendingConfirm.value
-    if (!pending) return
+    // An approval already committing is not sent again (a second click).
+    if (!pending || busy.value) return
     replaceConfirmed.value = true
     reattachBackendData.value = reattach === true && pending.prepared.reattachableBackendData !== undefined
     const prepared = pending.prepared
@@ -354,7 +497,7 @@ export function usePluginInstallFlow() {
   }
 
   async function confirmPublisher(): Promise<void> {
-    if (!pendingConfirm.value) return
+    if (!pendingConfirm.value || busy.value) return
     publisherConfirmed.value = true
     if (
       pendingConfirm.value.prepared.requiresRiskConfirmation ??
@@ -395,7 +538,7 @@ export function usePluginInstallFlow() {
   }
 
   async function confirmRisk(): Promise<void> {
-    if (!pendingConfirm.value) return
+    if (!pendingConfirm.value || busy.value) return
     if (pendingConfirm.value.rollbackFrom !== undefined) {
       const id = pendingConfirm.value.prepared.id
       busy.value = true
@@ -459,6 +602,9 @@ export function usePluginInstallFlow() {
     loadFromFolder,
     prepareLinkedFolder,
     prepareAgentFile,
+    installApproved,
+    installAgentFileApproved,
+    rollbackApproved,
     reloadDeveloperPlugin,
     uninstall,
     confirmReplace,

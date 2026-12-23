@@ -214,9 +214,10 @@ def test_auto_published_registry_facts(signed_env: SignedEnv) -> None:
         "publisher": {"name": "Acme", "verifiedDomain": None, "domainVerifiedAt": None},
         "signature": {"signed": True, "keyId": "registry-2026-01"},
         "review": {"status": "not-required", "reviewedAt": None, "nativeCodeInspected": None},
-        "scan": {"secretScan": "not-run", "secretFindings": 0, "similarityWarning": False,
-                 "similarTo": None, "scannedAt": None},
+        "scan": {"secretScan": "clean", "secretFindings": 0, "similarityWarning": False,
+                 "similarTo": None, "scannedAt": version["registry"]["scan"]["scannedAt"]},
     }
+    assert version["registry"]["scan"]["scannedAt"] is not None
 
 
 def test_auto_published_native_backend_is_not_inspected(signed_env: SignedEnv) -> None:

@@ -9,8 +9,13 @@ dependency.
 
 ## Install
 
+The package is not on npm; install the tarball from the
+[`plugin-packages-1.0.4`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.4)
+GitHub Release, after comparing its SHA-256 with the sum in
+[Build for Navide](https://github.com/Navide-dev/Navide/blob/main/docs/en-US/build-for-navide.md#1-five-minutes-to-a-running-plugin):
+
 ```bash
-npm install @navide/plugin-contracts
+npm install https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-contracts-1.0.4.tgz
 ```
 
 The JSON Schemas are exported as

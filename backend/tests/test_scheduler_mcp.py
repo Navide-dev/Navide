@@ -87,10 +87,10 @@ async def test_tools_are_registered_with_their_arguments() -> None:
     tools = {tool.name: tool for tool in await plan_mcp.server.list_tools()}
     expected = {
         "scheduler_list": {"scope", "enabled_only", "limit", "cursor"},
-        "scheduler_upsert": {"job"},
-        "scheduler_remove": {"id"},
-        "scheduler_set_enabled": {"id", "enabled"},
-        "scheduler_run_now": {"id"},
+        "scheduler_upsert": {"job", "user_instruction"},
+        "scheduler_remove": {"id", "user_instruction"},
+        "scheduler_set_enabled": {"id", "enabled", "user_instruction"},
+        "scheduler_run_now": {"id", "user_instruction"},
         "scheduler_runs": {"id", "limit"},
     }
     for name, args in expected.items():
@@ -121,7 +121,7 @@ async def test_tools_drive_the_same_service_and_announce_changes(wired) -> None:
     assert runs["ok"] is True and runs["runs"][0]["status"] == "ok"
 
     before = len(changed(wired["events"]))
-    assert await plan_mcp.scheduler_remove(job_id, ctx) == {"ok": True}
+    assert (await plan_mcp.scheduler_remove(job_id, ctx))["ok"] is True
     assert len(changed(wired["events"])) == before + 1
     assert (await plan_mcp.scheduler_remove(job_id, ctx))["ok"] is False
 

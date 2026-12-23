@@ -5973,6 +5973,72 @@ describe('immutable package restart frontend seam', () => {
     expect(onFailure).not.toHaveBeenCalled()
   })
 
+  describe('candidate preflight readiness budget', () => {
+    const candidate = (): PluginLaunchDescriptor => ({
+      id: 'acme.slow-candidate', packageVersion: '2.0.0', packageDir: process.cwd(), requires: [], devUrl: '',
+      entryFile: '/plugins/acme.slow-candidate/index.html',
+      views: [{
+        id: 'main', contributionKey: 'acme.slow-candidate.main', kind: 'custom', location: 'main', title: 'Candidate',
+        entryFile: '/plugins/acme.slow-candidate/index.html',
+      }],
+    })
+
+    it('starts the 10 second budget when the entry has loaded, not when the view mounts', async () => {
+      vi.useFakeTimers()
+      const mgr = new FrontendPluginManager()
+      const host = new FakeBrowserWindow()
+      try {
+        const preflight = mgr.preflightPackageFrontend(candidate(), asHost(host))
+        const outcome = preflight.then(() => 'ready', (error: Error) => error.message)
+        const surface = host.children[0] as FakeViewLike
+        // A loaded machine: the entry takes longer than the whole budget to load.
+        await vi.advanceTimersByTimeAsync(15_000)
+        surface.webContents.emit('did-finish-load')
+        await vi.advanceTimersByTimeAsync(9_000)
+        ipcListeners.get('plugin:ready')?.({ sender: { id: surface.webContents.id } })
+        await expect(outcome).resolves.toBe('ready')
+        expect(host.children).toHaveLength(0)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('fails a candidate whose entry neither loads nor fails within 60 seconds', async () => {
+      vi.useFakeTimers()
+      const mgr = new FrontendPluginManager()
+      const host = new FakeBrowserWindow()
+      try {
+        const preflight = mgr.preflightPackageFrontend(candidate(), asHost(host))
+        const outcome = preflight.then(() => 'ready', (error: Error) => error.message)
+        await vi.advanceTimersByTimeAsync(59_999)
+        expect(host.children).toHaveLength(1)
+        await vi.advanceTimersByTimeAsync(1)
+        // Settles, so the commit that awaits it leaves its transaction.
+        await expect(outcome).resolves.toBe('plugin readiness handshake timed out')
+        expect(host.children).toHaveLength(0)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('still fails a candidate that loaded but never completes the handshake within 10 seconds', async () => {
+      vi.useFakeTimers()
+      const mgr = new FrontendPluginManager()
+      const host = new FakeBrowserWindow()
+      try {
+        const preflight = mgr.preflightPackageFrontend(candidate(), asHost(host))
+        const outcome = preflight.then(() => 'ready', (error: Error) => error.message)
+        const surface = host.children[0] as FakeViewLike
+        surface.webContents.emit('did-finish-load')
+        await vi.advanceTimersByTimeAsync(10_000)
+        await expect(outcome).resolves.toBe('plugin readiness handshake timed out')
+        expect(host.children).toHaveLength(0)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
   it('reports a destroyed Host window explicitly instead of treating the placement as restored', async () => {
     const mgr = new FrontendPluginManager()
     const pluginId = 'acme.destroyed-host'
@@ -14039,6 +14105,8 @@ describe('first-party Git private bridge', () => {
       pluginName: 'Acme Share', packageVersion: '0.1.0', fileName: 'feature.html', title: 'Feature',
       findings: [{ line: 3, category: 'heuristic', action: 'warned' }],
       document: { workspacePath, relPath: '.agent-team/plans/feature.html' },
+      // T4: no text in the preview reply, so the card says what the dialog said.
+      content: null,
     })
     // The dialog names the day the link would expire, from the backend's ttl.
     const expires = Date.parse(String((shown as unknown as { expiresAt: string }).expiresAt))
@@ -14047,7 +14115,7 @@ describe('first-party Git private bridge', () => {
     const doc = resolve(workspacePath, '.agent-team', 'plans', 'feature.html')
     expect(sent).toEqual([
       { type: 'share.caps', payload: {} },
-      { type: 'share.preview', payload: { path: doc, kind: 'plan' } },
+      { type: 'share.preview', payload: { path: doc, kind: 'plan', withText: true } },
       // Recorded as the package's publish, so the Share list can tell.
       { type: 'share.create', payload: { path: doc, kind: 'plan', expectSha256: 'a'.repeat(64), createdByPlugin: PLANS_PLUGIN_ID } },
     ])
@@ -17951,6 +18019,58 @@ describe('agent capability requests the Host cannot serve', () => {
     }
   })
 
+  it('registers the agent methods of an available Plans backend, and withdraws them with it', async () => {
+    const mgr = new FrontendPluginManager()
+    const packageVersion = '1.0.0'
+    mgr.registerDescriptor({
+      id: PLANS_PLUGIN_ID, packageVersion, packageDir: process.cwd(), requires: ['fs'],
+      capabilityPolicy: manifestV2CapabilityPolicy({ system: ['fs'] }),
+      devUrl: '', entryFile: '/plugins/navide.plans/frontend/window/index.html', views: [],
+    }, { builtin: true })
+    mgr.registerBackendActivation({
+      pluginId: PLANS_PLUGIN_ID, packageVersion, packageDir: process.cwd(),
+      entryFile: '/plugins/navide.plans/backend/navide-plans', protocolVersion: 1, activation: 'startup',
+      approvedMethods: ['plans.list', 'plans.rename'], agentMethods: ['plans.rename', 'plans.list'],
+      approvedEvents: ['plans.changed'], approvedBridgePorts: ['filesystem'],
+    })
+    mgr.setCapabilityGrantResolver(() => ({ packageVersion, system: ['fs'], storage: true }))
+    mgr.setExecutionPolicyResolver(() => ({
+      policy: { schemaVersion: 1, mode: 'allowlist', system: ['fs'], shell: [] }, revision: 1, state: 'user',
+    }))
+    mgr.open(
+      asHost(new FakeBrowserWindow()),
+      { id: 'acme.agent-plans-methods', requires: ['terminal'], devUrl: '', entryFile: '/plugins/acme.agent-plans-methods/index.html' },
+      { x: 0, y: 0, width: 10, height: 10 },
+    )
+    mgr.setBackendHostToken('host-token')
+    mgr.setBackendWsUrl('ws://acme.agent-plans-methods')
+    const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+    socket.open()
+    const answered = new Set<string>()
+    const registrations = (): Array<{ features?: Record<string, unknown> }> => {
+      const sent = sentOf(socket).filter((message) => message.type === 'host.register')
+      for (const message of sent) {
+        if (answered.has(message.id)) continue
+        answered.add(message.id)
+        socket.receive({ id: message.id, type: 'host.register', ok: true, payload: { registered: true }, error: null, timestamp: '' })
+      }
+      return sent.map((message) => message.payload as { features?: Record<string, unknown> })
+    }
+    try {
+      expect(mgr.isPlansBackendAvailable()).toBe(true)
+      expect(mgr.plansAgentMethods()).toEqual(['plans.list', 'plans.rename'])
+      expect(registrations().at(-1)?.features?.plans_agent_methods).toEqual(['plans.list', 'plans.rename'])
+      await flush()
+      mgr.markPlansBackendUnavailable('child-unavailable')
+      await flush()
+      expect(mgr.plansAgentMethods()).toEqual([])
+      const last = registrations().at(-1)?.features ?? {}
+      expect('plans_agent_methods' in last).toBe(false)
+    } finally {
+      await mgr.closeBackendPlugins()
+    }
+  })
+
   it('keeps the registration through a Plans call that re-marks an already withdrawn backend', async () => {
     const mgr = new FrontendPluginManager()
     const packageVersion = '1.0.0'
@@ -18393,8 +18513,11 @@ describe('agent tool call request shape (shared fixture with the core proxy)', (
     const parsed = parseAgentToolCallRequest(entry.request)
     expect(parsed).not.toBeNull()
     const caller = entry.request.caller as { kind: string; paneId: string | null }
+    const sent = entry.request.caller as { workspace: string | null; origin?: string; channel?: string | null }
     expect(parsed!.caller).toEqual({
-      kind: caller.kind, paneId: caller.paneId, workspace: (entry.request.caller as { workspace: string | null }).workspace,
+      kind: caller.kind, paneId: caller.paneId, workspace: sent.workspace,
+      // 0.2.59: a caller without origin is unknown.
+      origin: sent.origin ?? 'unknown', channel: sent.channel ?? null,
     })
     // The Host never keeps the sent label; it derives its own from the kind.
     expect(parsed!.caller).not.toHaveProperty('verifiedTo')
@@ -18728,7 +18851,7 @@ describe('third-party agent tool calls (contract 4.2)', () => {
       expect(callOptions.timeoutMs).toBeGreaterThan(25_000)
       expect(callOptions.initiator).toEqual({
         kind: 'agent', source: 'mcp', id: expect.any(String),
-        caller: { kind: 'pane', paneId: 'p-41', workspace: f.workspace, verifiedTo: 'pane' },
+        caller: { kind: 'pane', paneId: 'p-41', workspace: f.workspace, verifiedTo: 'pane', origin: 'unknown', channel: null },
       })
       // One headless binding per package version and workspace.
       await ask(f, toolRequest(f, { request_id: 'mcp:2', tool: { name: 'devmap_read', plugin_version: '0.2.0', sync_revision: 1 }, payload: { arguments: {} } }))
@@ -18803,7 +18926,9 @@ describe('third-party agent tool calls (contract 4.2)', () => {
       await f.gate.setSwitches({ externalCallers: true })
       await expect(ask(f, toolRequest(f, { request_id: 'mcp:ext2', caller: external }))).resolves.toMatchObject({ ok: true })
       const last = f.call.mock.calls.at(-1) as unknown as [string, string, unknown, { initiator: { caller: unknown } }]
-      expect(last[3].initiator.caller).toEqual({ kind: 'external', paneId: null, workspace: null, verifiedTo: 'caller-kind' })
+      expect(last[3].initiator.caller).toEqual({
+        kind: 'external', paneId: null, workspace: null, verifiedTo: 'caller-kind', origin: 'unknown', channel: null,
+      })
     } finally {
       await f.cleanup()
     }
@@ -19935,7 +20060,7 @@ describe('web.* view capabilities (Host web view registry)', () => {
     })).rejects.toThrow(/execution policy/)
   })
 
-  it('refuses to attach to a frame-carried view', async () => {
+  it('refuses to attach to a frame-carried view, says how to host one, and closes the never-attached view', async () => {
     const mgr = newManager()
     const a = await openWeb(mgr, 'acme.web-frame')
     const viewId = (await a.call('create', { space: 's' }, gesture)).result!.viewId as string
@@ -19950,11 +20075,15 @@ describe('web.* view capabilities (Host web view registry)', () => {
         scope: 'plugin',
         args: { viewId, rect: { x: 0, y: 0, width: 10, height: 10 } },
         runtime: record.capabilityContext!.runtimeBinding!,
-      })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      })).rejects.toMatchObject({
+        code: 'CAPABILITY_DENIED',
+        message: 'only a window view can host a web view; open one with ui.openPluginWindow',
+      })
     } finally {
       record.carrier = 'surface'
     }
     expect(a.host.children).toHaveLength(1)
+    await expect(a.call('list')).resolves.toMatchObject({ ok: true, result: { views: [] } })
   })
 
   it('attaches several views at once and answers RESOURCE_LIMIT past a number the user set', async () => {

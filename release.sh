@@ -199,6 +199,10 @@ fi
 version_changed=false
 rollback_version_files() {
   status=$?
+  # The EXIT trap runs in the scope that exited: a gate failing inside
+  # run_gates leaves its `local IFS=' '` in force, and bash 5.3 then joined
+  # the quoted array into one pathspec, so nothing was restored (0.2.58).
+  local IFS=$'\n\t'
   if [[ $status -ne 0 && "$version_changed" == true ]]; then
     echo "Release preparation failed; restoring version files." >&2
     git restore -- "${VERSION_FILES[@]}"
@@ -243,6 +247,7 @@ echo "=== Building release artifacts ==="
 CSC_IDENTITY_AUTO_DISCOVERY=false pnpm dist
 # The dev-only web mode (NAVIDE_DEV_WEB=1) must never reach a release build.
 node scripts/check-no-dev-web.mjs out
+node scripts/check-no-dev-web.mjs backend/dist/agent_team_backend
 
 unexpected_changes="$(
   git status --porcelain --untracked-files=all \

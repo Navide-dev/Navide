@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "id": "x",
+  "title": "x",
+  "layouts": {
+    "small": {
+      "type": "list",
+      "bind": "$.a",
+      "max": 11,
+      "item": {
+        "type": "text",
+        "bind": "@.n"
+      }
+    }
+  }
+}

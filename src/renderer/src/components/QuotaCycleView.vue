@@ -62,7 +62,7 @@ const totalCount = computed(() => tab.value === 'cycle' ? (cyclesApi.data.value?
 const refreshedAt = computed(() => tab.value === 'cycle' ? cyclesApi.data.value?.refreshed_at : periodsApi.data.value?.refreshed_at)
 const hasNext = computed(() => tab.value === 'cycle' ? !!cyclesApi.data.value?.next_cursor : periodsApi.data.value?.next_offset != null)
 const summary = computed(() => tab.value === 'cycle' ? cyclesApi.data.value?.summary?.[windowKind.value] : periodsApi.data.value?.summary)
-const KIND_ORDER = ['session', 'weekly', 'weekly-model', 'monthly', 'cycle']
+const KIND_ORDER = ['session', 'session-model', 'weekly', 'weekly-model', 'monthly', 'cycle']
 const baseKind = (kind: string): string => kind.split(':')[0]
 const windowKinds = computed(() => {
   const kinds = retainedKinds.value

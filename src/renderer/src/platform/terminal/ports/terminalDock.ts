@@ -184,7 +184,7 @@ export interface TerminalDockPort {
    *  reattaching under a new id cannot derive from its own id.
    *  `bypass_dropped` maps one to the command it really runs, when it was asked
    *  to start with a permission bypass and did not get one. */
-  reattach(sessionIds: string[], cols: number, rows: number): Promise<PortResponse<{ alive: string[]; dead: string[]; logs?: Record<string, string>; bypass_dropped?: Record<string, string> }>>
+  reattach(sessionIds: string[], cols: number, rows: number): Promise<PortResponse<{ alive: string[]; dead: string[]; logs?: Record<string, string>; bypass_dropped?: Record<string, string>; output_idle_ms?: Record<string, number> }>>
   resize(sessionId: string, cols: number, rows: number): Promise<PortResponse>
   interrupt(sessionId: string): Promise<PortResponse>
   /** `retireRestore`: the user stopped this CLI (an embedded panel's Stop), so
@@ -194,6 +194,9 @@ export interface TerminalDockPort {
 
   onOutput(callback: (payload: TerminalOutputEvent) => void): () => void
   onExit(callback: (payload: TerminalExitEvent) => void): () => void
+  /** Output the backend dropped for a session before the window took it.
+   *  Optional: a port without it never reports a loss. */
+  onOutputLost?(callback: (payload: { terminal_session_id: string; bytes: number }) => void): () => void
   /** Steps a terminal.create reports while it works. Optional: a port without
    *  it keeps each create on one fixed deadline. */
   onCreateProgress?(callback: (payload: TerminalCreateProgressEvent) => void): () => void

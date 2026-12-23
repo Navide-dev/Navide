@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,8 @@ LANGUAGE_KEY = "agent-team:language"  # LANGUAGE_KEY in plugin-ui's i18n
 # the bot/channel text has each of them.
 LANGUAGES = ("zh-TW", "en-US", "ja-JP", "zh-CN", "ko-KR", "es-ES", "fr-FR", "de-DE", "pt-BR", "ru-RU", "vi-VN")
 DEFAULT_LANGUAGE = "zh-TW"  # the renderer's fallbackLocale
+# The OS language main hands a starting backend (SYSTEM_LOCALE_ENV in src/main/backend.ts).
+SYSTEM_LOCALE_ENV = "NAVIDE_SYSTEM_LOCALE"
 
 _SEED_PATH = Path(__file__).with_name("prompt_skill_seed.json")
 
@@ -31,10 +34,27 @@ def load_seed() -> dict[str, Any]:
     return json.loads(_SEED_PATH.read_text("utf-8"))
 
 
+def _system_language(raw: str) -> str:
+    """normalizeSystemLocale in plugin-ui's uiLocales.ts: an OS language tag as a UI locale."""
+    tag = raw.strip().replace("_", "-")
+    if re.match(r"zh-(TW|HK|MO|Hant)(-|$)", tag, re.I):
+        return "zh-TW"
+    for prefix, code in (("zh", "zh-CN"), ("en", "en-US"), ("ja", "ja-JP"), ("ko", "ko-KR"),
+                         ("es", "es-ES"), ("fr", "fr-FR"), ("de", "de-DE"), ("pt", "pt-BR"),
+                         ("ru", "ru-RU"), ("vi", "vi-VN")):
+        if re.match(rf"{prefix}(-|$)", tag, re.I):
+            return code
+    return "en-US"
+
+
 def language(settings: dict[str, Any]) -> str:
+    """The user's chosen language; with none chosen, the system's (as the renderer does)."""
     saved = settings.get(LANGUAGE_KEY)
     if saved in LANGUAGES:
         return saved
+    system = os.environ.get(SYSTEM_LOCALE_ENV, "").strip()
+    if system:
+        return _system_language(system)
     return DEFAULT_LANGUAGE
 
 

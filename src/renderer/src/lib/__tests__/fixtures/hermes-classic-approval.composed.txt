@@ -1,0 +1,20 @@
+☤ Hermes
+  I'll check the disk usage of the project folder.
+
+  ┊ terminal  du -sh {{TMP}}/project
+
+╭────────────────────────────────────────────────────────────╮
+│ ⚠️  Dangerous Command                                       │
+│                                                            │
+│ du -sh {{TMP}}/project                                     │
+│                                                            │
+│ ❯ 1. Allow once                                            │
+│   2. Allow for this session                                │
+│   3. Add to permanent allowlist                            │
+│   4. Deny                                                  │
+│                                                            │
+│ Shell command via terminal tool                            │
+╰────────────────────────────────────────────────────────────╯
+  ↑/↓ to select, Enter to confirm · 4m 58s
+────────────────────────────────────────────────────────────────
+⚠ ❯

@@ -38,6 +38,19 @@ describe('trust:confirm action list', () => {
     expect(actions()).toContain('plugins.agent_request.finish')
   })
 
+  it('mints confirmations for pairing, trusting, declining and removing a phone', () => {
+    expect(actions()).toEqual(expect.arrayContaining([
+      'p2p.mobile.offer',
+      'p2p.mobile.trust',
+      'p2p.mobile.reject',
+      'p2p.mobile.remove',
+    ]))
+  })
+
+  it('mints confirmations for removing a computer from the account', () => {
+    expect(actions()).toContain('p2p.account.device.remove')
+  })
+
   it('is only reachable from an app window', () => {
     const handler = source.slice(source.indexOf("ipcMain.handle('trust:confirm'"))
     const body = handler.slice(0, handler.indexOf('\n})'))

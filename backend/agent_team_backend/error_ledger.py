@@ -55,9 +55,10 @@ class ErrorLedger:
 
     def record(
         self, source: str, level: str, code: str, message: str,
-        *, pane_id: str = "", workspace: str = "",
+        *, pane_id: str = "", workspace: str = "", window: str = "",
     ) -> dict[str, Any] | None:
-        """Append one entry; returns it, or None when it could not be written."""
+        """Append one entry; returns it, or None when it could not be written.
+        ``window`` names the main window it came from (its page-load id)."""
         entry: dict[str, Any] = {
             "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
             "source": source if source in SOURCES else "backend",
@@ -69,6 +70,8 @@ class ErrorLedger:
             entry["pane_id"] = str(pane_id)[:128]
         if workspace:
             entry["workspace"] = str(workspace)[:1024]
+        if window:
+            entry["window"] = str(window)[:128]
         try:
             line = json.dumps(entry, ensure_ascii=False)
             with self._lock:

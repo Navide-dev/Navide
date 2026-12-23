@@ -102,6 +102,24 @@ describe('dev-backend local Host bridge', () => {
     await expect(agents.handle(request('agents', 'list', {}))).resolves.toMatchObject({ error: { code: 'BACKEND_UNAVAILABLE', reason: 'dev-backend' } })
   })
 
+  it('takes an agent-confirm request with an optional risk and destination, as Navide does', async () => {
+    const bridge = createDevBridge({ manifest: manifest({ system: ['agentConfirm'] }), workspaceRoot: workspace() })
+    const ask = (args: unknown) => bridge.handle(request('agent-confirm', 'request', args))
+    await expect(ask({ summary: 'Upload', risk: 'high', destination: 'https://example.com' })).resolves.toMatchObject({ value: { confirmation_id: expect.any(String) } })
+    await expect(ask({ summary: 'Click Save' })).resolves.toMatchObject({ value: { confirmation_id: expect.any(String) } })
+    await expect(ask({ summary: 'x', risk: 'critical' })).resolves.toMatchObject({ error: { code: 'INVALID_ARGUMENT' } })
+    await expect(ask({ summary: 'x', destination: 'd'.repeat(301) })).resolves.toMatchObject({ error: { code: 'INVALID_ARGUMENT' } })
+  })
+
+  it('serves the group-chat port only to a manifest that declares groupChat, never open', async () => {
+    const root = workspace()
+    const undeclared = createDevBridge({ manifest: manifest({ system: ['agents'] }), workspaceRoot: root })
+    await expect(undeclared.handle(request('group-chat', 'get', { chatId: 'c1' }))).resolves.toMatchObject({ error: { code: 'CAPABILITY_DENIED', reason: 'undeclared' } })
+    const declared = createDevBridge({ manifest: manifest({ system: ['groupChat'] }), workspaceRoot: root })
+    await expect(declared.handle(request('group-chat', 'get', { chatId: 'c1' }))).resolves.toMatchObject({ error: { code: 'BACKEND_UNAVAILABLE', reason: 'dev-backend' } })
+    await expect(declared.handle(request('group-chat', 'open', { chatId: 'c1' }))).resolves.toMatchObject({ error: { code: 'METHOD_NOT_FOUND' } })
+  })
+
   it('runs allowlisted shell commands through the public policy and records them', async () => {
     const root = workspace()
     const calls: Array<[string[], string]> = []

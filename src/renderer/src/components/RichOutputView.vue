@@ -4,21 +4,28 @@
 // the terminal is never resized, redrawn or cleared by switching views.
 // Opening it reads the turns from before this window opened back from the
 // CLI's own log; what it already holds shows at once while that runs.
-import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { renderMarkdown, isSafeLinkHref, canLoadFullReply, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
+import { vTruncate } from '@navide/plugin-ui/foundation'
+import { renderMarkdown, renderScreenText, isSafeLinkHref, canLoadFullReply, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { richCopyText } from '../lib/richCopyText'
 import { linkTarget } from '../lib/richLinks'
 import { inputText, toolCopyText } from '../lib/richSteps'
 import { interruptKeyBytes } from '../lib/richInterruptKeys'
-import RichInterruptBar from './RichInterruptBar.vue'
-import RichLiveStrip from './RichLiveStrip.vue'
+import { addPick, NO_TURN, picksFor } from '../lib/richPicks'
+import RichScreenStatus from './RichScreenStatus.vue'
 import RichComposer from './RichComposer.vue'
 import RichPromptCard from './RichPromptCard.vue'
 import RichTurnSteps from './RichTurnSteps.vue'
 import RichFullReply from './RichFullReply.vue'
+import RichPromptText from './RichPromptText.vue'
+import RichProgressCard from './RichProgressCard.vue'
+import RichModelChip from './RichModelChip.vue'
+import ComposerMeta from './ComposerMeta.vue'
+import ComposerChip from './ComposerChip.vue'
+import { DEFAULT_CHAT_FONT_SIZE, DEFAULT_FONT_SIZE, chatFontSize, chatFontStack, codeFontStack, paneText, terminalFontSize } from '@navide/terminal'
 
 const props = defineProps<{
   turns: readonly RichTurn[]
@@ -26,8 +33,27 @@ const props = defineProps<{
   /** The turn to open at, the one the terminal was showing; null opens at the bottom. */
   anchorTurnId?: number | null
 }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const store = inject(richTurnsKey, null)
+
+// Pane text (Settings ▸ Appearance): conversation text and code text. An
+// unset value adds nothing here, so the view keeps the theme's look.
+const paneTextClass = computed(() => ({
+  'pt-chat-size': chatFontSize.value !== DEFAULT_CHAT_FONT_SIZE,
+  'pt-chat-font': !!paneText.chatFontFamily.value,
+  'pt-chat-color': !!paneText.chatColor.value,
+  'pt-chat-bg': !!paneText.chatBackground.value,
+}))
+const paneTextStyle = computed(() => ({
+  '--pane-chat-scale': chatFontSize.value !== DEFAULT_CHAT_FONT_SIZE ? String(chatFontSize.value / DEFAULT_CHAT_FONT_SIZE) : undefined,
+  '--pane-chat-font-family': chatFontStack(paneText.chatFontFamily.value) || undefined,
+  '--pane-chat-color': paneText.chatColor.value || undefined,
+  '--pane-chat-bg': paneText.chatBackground.value || undefined,
+  '--pane-code-scale': terminalFontSize.value !== DEFAULT_FONT_SIZE ? String(terminalFontSize.value / DEFAULT_FONT_SIZE) : undefined,
+  '--pane-code-font-family': paneText.codeFontFamily.value ? codeFontStack(paneText.codeFontFamily.value) : undefined,
+  '--pane-code-color': paneText.codeColor.value || undefined,
+  '--pane-code-bg': paneText.codeBackground.value || undefined,
+}))
 
 // Per turn, the reply it was last rendered from: a turn's reply is filled in
 // place when its turn ends, so the cache is checked against the text itself.
@@ -41,7 +67,7 @@ const rendered = computed(() => {
     if (!turn.reply) return { turn, out: null }
     let hit = cache.get(turn.id)
     if (!hit || hit.reply !== turn.reply || hit.copy !== copy) {
-      hit = { reply: turn.reply, copy, out: renderMarkdown(turn.reply, { copy }) }
+      hit = { reply: turn.reply, copy, out: turn.screen ? renderScreenText(turn.reply) : renderMarkdown(turn.reply, { copy }) }
       cache.set(turn.id, hit)
       while (cache.size > RENDER_CACHE_MAX) cache.delete(cache.keys().next().value as number)
     } else {
@@ -52,6 +78,13 @@ const rendered = computed(() => {
     return { turn, out: hit.out }
   })
 })
+
+// What the prompt card picked stays under the turn it was picked in.
+const picked = (turnId: number): string[] => (props.paneId ? picksFor(props.paneId, turnId) : [])
+
+function onPicked(label: string): void {
+  if (props.paneId) addPick(props.paneId, props.turns.length ? props.turns[props.turns.length - 1].id : NO_TURN, label)
+}
 
 const history = computed(() => (props.paneId && store ? store.historyFor(props.paneId) : null))
 const hasOlder = computed(() => !!props.paneId && !!store?.hasOlder(props.paneId))
@@ -121,6 +154,44 @@ function showFull(turn: RichTurn): void {
   if (props.paneId) void store?.loadFull(props.paneId, turn)
 }
 
+// A cut reply loads whole by itself, in segments. Once per turn: only the
+// last few full replies are kept, and one let go shows its button instead
+// of reloading behind the person's back.
+const autoLoaded = new Set<number>()
+watch(
+  () => props.turns,
+  (turns) => {
+    for (const turn of turns) {
+      if (autoLoaded.has(turn.id) || !canLoadFullReply(turn)) continue
+      autoLoaded.add(turn.id)
+      showFull(turn)
+    }
+  },
+  { immediate: true }
+)
+
+// A turn the last quit cut off, on a pane a restore resumed: the latest turn
+// that started before the resume (the latest one, when turns carry no start).
+const relaunch = computed(() => input?.relaunchInterrupted?.value ?? null)
+const relaunchTurnId = computed<number | null>(() => {
+  const mark = relaunch.value
+  if (!mark) return null
+  for (let i = props.turns.length - 1; i >= 0; i--) {
+    const started = Date.parse(props.turns[i].startedAt ?? '')
+    if (Number.isNaN(started) || started <= mark.resumedAt) return props.turns[i].id
+  }
+  return null
+})
+// The date too when the resume was not today.
+const relaunchTime = computed(() => {
+  if (!relaunch.value) return ''
+  const at = new Date(relaunch.value.resumedAt)
+  const today = at.toDateString() === new Date().toDateString()
+  return at.toLocaleString(locale.value, today
+    ? { hour: '2-digit', minute: '2-digit' }
+    : { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+})
+
 function reload(): void {
   if (props.paneId) void store?.load(props.paneId)
 }
@@ -138,6 +209,8 @@ async function loadOlder(): Promise<void> {
 onMounted(reload)
 
 defineExpose({
+  /** Read the log again: the pane header's "⋯" offers it where ↻ is folded. */
+  reload,
   /** The turn at the top of the view, or null when it is at the bottom. */
   topTurnId(): number | null {
     const el = scroller.value
@@ -175,7 +248,7 @@ function rawFor(node: HTMLElement): string | null {
     if (node.dataset.full !== undefined) return fullText(turn) || turn.reply
     if (node.dataset.step === undefined) return turn.reply
     const s = step(node.dataset.step)
-    return s?.kind === 'text' ? s.text : null
+    return s?.kind === 'text' || s?.kind === 'thinking' ? s.text : null
   }
   const card = node.closest<HTMLElement>('.rich-tool')
   if (!card) return null
@@ -185,7 +258,11 @@ function rawFor(node: HTMLElement): string | null {
   const r = result?.kind === 'tool_result' ? result : undefined
   if (node === card) return toolCopyText(c, r)
   if (node.dataset.stepRaw === 'input') return c ? inputText(c.input) : null
-  if (node.dataset.stepRaw === 'output') return r?.output ?? null
+  if (node.dataset.stepRaw === 'output') {
+    // Shown whole after "show full output": a whole copy is the whole output.
+    const whole = node.dataset.full !== undefined && r ? store?.fullOutputFor(turn.id, r.id) : null
+    return whole?.status === 'ready' ? whole.text : (r?.output ?? null)
+  }
   return null
 }
 
@@ -207,6 +284,70 @@ function onContextMenu(): void {
 
 // Esc and Ctrl+C do here what they do in Terminal: the same bytes, typed.
 const input = inject(paneInputKey, null)
+
+const working = computed(() => ['running', 'starting'].includes(input?.displayStatus.value ?? ''))
+/** The CLI works and no live step on the latest turn shows it: the progress
+ *  card closes the transcript (a turn with no steps yet, a reply that has not
+ *  begun, or a CLI whose turn text Navide cannot read). */
+const progressShown = computed(() => {
+  if (!working.value) return false
+  const last = props.turns[props.turns.length - 1]
+  if (!last || last.reply || last.id === relaunchTurnId.value) return true
+  return !last.steps?.length && !last.stepsDropped
+})
+watch(progressShown, (on) => {
+  if (on && pinnedToBottom) void nextTick(() => { if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight })
+})
+// The latest turn while it has no reply: its steps are the CLI's process, in a
+// card under the prompt that says where the CLI is and for how long. The
+// person may fold it; it opens again for the next turn.
+const DEAD_STATUSES = new Set(['error', 'exited', 'stopped'])
+const processTurnId = computed<number | null>(() => {
+  const last = props.turns[props.turns.length - 1]
+  if (!last || last.reply || last.id === relaunchTurnId.value) return null
+  return last.steps?.length || last.stepsDropped ? last.id : null
+})
+const processFolded = ref(false)
+watch(processTurnId, () => (processFolded.value = false))
+const processState = computed(() => {
+  const status = input?.displayStatus.value ?? ''
+  if (status === 'awaiting') return 'awaiting'
+  if (status === 'error') return 'error'
+  if (DEAD_STATUSES.has(status)) return 'stopped'
+  return working.value ? 'working' : 'idle'
+})
+/** When the process card first showed for a turn with no start time. */
+const processSeenAt = new Map<number, number>()
+const now = ref(Date.now())
+let tick: ReturnType<typeof setInterval> | null = null
+watch(
+  () => processState.value === 'working' && processTurnId.value !== null,
+  (on) => {
+    if (tick) clearInterval(tick)
+    tick = on ? setInterval(() => (now.value = Date.now()), 1000) : null
+    now.value = Date.now()
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => { if (tick) clearInterval(tick) })
+const processElapsed = computed(() => {
+  const id = processTurnId.value
+  if (id === null || processState.value !== 'working') return ''
+  const turn = props.turns[props.turns.length - 1]
+  let start = Date.parse(turn.startedAt ?? '')
+  if (Number.isNaN(start)) {
+    if (!processSeenAt.has(id)) processSeenAt.set(id, Date.now())
+    start = processSeenAt.get(id) as number
+  }
+  const s = Math.max(0, Math.floor((now.value - start) / 1000))
+  const mmss = `${String(Math.floor(s / 60) % 60).padStart(s >= 3600 ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${mmss}` : mmss
+})
+const processStatusText = computed(() => {
+  const state = processState.value
+  return state === 'idle' ? '' : t(`pane.rich.process.${state}`)
+})
+
 function onKeydown(e: KeyboardEvent): void {
   const bytes = interruptKeyBytes(e)
   if (!bytes || !input) return
@@ -291,7 +432,8 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 <template>
   <div
     class="rich-view"
-    :class="{ 'drag-over': dragOver }"
+    :class="[{ 'drag-over': dragOver }, paneTextClass]"
+    :style="paneTextStyle"
     data-testid="rich-view"
     tabindex="-1"
     @keydown="onKeydown"
@@ -335,7 +477,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       @contextmenu.prevent="onContextMenu"
       @copy="onCopy"
     >
-      <template v-if="rendered.length === 0">
+      <template v-if="rendered.length === 0 && !progressShown">
         <p v-if="history?.status === 'loading'" class="rich-empty" data-testid="rich-loading">{{ $t('pane.rich.loading') }}</p>
         <p v-else-if="unavailable" class="rich-empty" data-testid="rich-unavailable">{{ unavailable }}</p>
         <p v-else class="rich-empty" data-testid="rich-empty">{{ $t('pane.rich.empty') }}</p>
@@ -345,24 +487,49 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
         <section v-for="(item, i) in rendered" :key="item.turn.id" class="rich-turn" :data-turn-id="item.turn.id">
           <div v-if="item.turn.prompt" class="rich-prompt" data-testid="rich-prompt">
             <span class="rich-prompt-who">{{ $t('pane.rich.you') }}</span>
-            <span class="rich-prompt-text">{{ item.turn.promptFull || item.turn.prompt }}</span>
+            <RichPromptText :text="item.turn.promptFull || item.turn.prompt" />
           </div>
-          <!-- Live steps grow on the latest turn until its reply lands. -->
-          <RichTurnSteps
+          <!-- Live steps grow on the latest turn until its reply lands, in the
+               process card: a row to fold it, then where the CLI is. -->
+          <div
             v-if="item.turn.steps?.length || item.turn.stepsDropped"
-            :steps="item.turn.steps ?? []"
-            :dropped="item.turn.stepsDropped"
-            :live="i === rendered.length - 1 && !item.turn.reply"
+            :class="{ 'rich-process': item.turn.id === processTurnId }"
+            :data-state="item.turn.id === processTurnId ? processState : undefined"
+            :data-testid="item.turn.id === processTurnId ? 'rich-process' : undefined"
           >
-            <template #text="{ out, at }">
-              <!-- v-html: same renderMarkdown output and guarantees as the reply below -->
-              <div class="rich-reply" data-testid="rich-step-text" :data-step="at" @click="onClick($event, out)" v-html="out.html"></div>
-            </template>
-          </RichTurnSteps>
+            <button
+              v-if="item.turn.id === processTurnId"
+              type="button"
+              class="rich-process-toggle"
+              data-testid="rich-process-toggle"
+              data-copy-skip
+              :aria-expanded="!processFolded"
+              @click="processFolded = !processFolded"
+            >
+              <span class="rich-process-caret" :class="{ open: !processFolded }" aria-hidden="true">›</span>
+              <span class="rich-process-dot" aria-hidden="true"></span>
+              <span v-truncate class="rich-process-label">{{ $t('pane.rich.process.title') }}<template v-if="processStatusText"> · {{ processStatusText }}</template><template v-if="processElapsed"> · {{ processElapsed }}</template></span>
+            </button>
+            <div v-show="item.turn.id !== processTurnId || !processFolded" :class="{ 'rich-process-card': item.turn.id === processTurnId }">
+              <RichTurnSteps
+                :steps="item.turn.steps ?? []"
+                :dropped="item.turn.stepsDropped"
+                :live="i === rendered.length - 1 && !item.turn.reply && item.turn.id !== relaunchTurnId"
+                :cut-off="item.turn.id === relaunchTurnId"
+                :turn="item.turn"
+              >
+                <template #text="{ out, at }">
+                  <!-- v-html: same renderMarkdown output and guarantees as the reply below -->
+                  <div class="rich-reply" data-testid="rich-step-text" :data-step="at" @click="onClick($event, out)" v-html="out.html"></div>
+                </template>
+              </RichTurnSteps>
+            </div>
+          </div>
           <!-- v-html: escaped by markdownToHtml, sanitized by DOMPurify (renderMarkdown fails closed) -->
           <RichFullReply
             v-if="item.turn.truncated && fullText(item.turn)"
             :text="fullText(item.turn)"
+            :screen="item.turn.screen"
             @piece-click="onClick"
           />
           <div v-else-if="item.out" class="rich-reply" data-testid="rich-reply" @click="onClick($event, item.out)" v-html="item.out.html"></div>
@@ -384,20 +551,60 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
             </template>
             <template v-else>{{ $t('pane.rich.truncated') }}</template>
           </p>
+          <p v-for="(label, j) in picked(item.turn.id)" :key="`picked-${j}`" class="rich-picked" data-testid="rich-picked" data-copy-skip>
+            {{ $t('pane.rich.prompt.picked', { label }) }}
+          </p>
+          <div v-if="relaunch && item.turn.id === relaunchTurnId" class="rich-relaunch" data-testid="rich-relaunch" data-copy-skip>
+            <span class="rich-relaunch-text">{{ $t('pane.rich.relaunch.note') }}</span>
+            <span class="rich-relaunch-time">{{ $t('pane.rich.relaunch.resumed-at', { time: relaunchTime }) }}</span>
+            <span v-if="relaunch.continued" class="rich-relaunch-done" data-testid="rich-relaunch-continued">{{ $t('pane.rich.relaunch.continued') }}</span>
+            <button
+              v-else-if="input?.continueAvailable?.value"
+              type="button"
+              class="rich-full-btn"
+              data-testid="rich-relaunch-continue"
+              @click="input?.continueResume?.()"
+            >{{ $t('pane.rich.relaunch.continue') }}</button>
+          </div>
         </section>
       </template>
+      <p v-for="(label, j) in picked(NO_TURN)" :key="`picked-none-${j}`" class="rich-picked" data-testid="rich-picked" data-copy-skip>
+        {{ $t('pane.rich.prompt.picked', { label }) }}
+      </p>
+      <RichScreenStatus />
+      <RichProgressCard v-if="progressShown" />
     </div>
-    <!-- The pane's live, interactive part, under the transcript and never
-         scrolled away with it. Top to bottom: the prompt the CLI is waiting
-         on, the live screen strip (what the log does not carry), the input
-         box. Each is its own component, mounted here with one line, and every
-         one of them reaches the CLI only through paneInputKey. -->
+    <!-- The pane's interactive part, under the transcript and never scrolled
+         away with it. Top to bottom: the prompt the CLI is waiting on, the
+         input box; under it the model chip and STOP. What the screen holds that
+         the log does not (an exit message, a panel the CLI opened) is in the
+         transcript, under the latest reply. Each reaches the CLI only
+         through paneInputKey. -->
     <div class="rich-dock" data-testid="rich-dock">
-      <RichPromptCard />
-      <RichInterruptBar />
-      <RichLiveStrip />
+      <RichPromptCard @picked="onPicked" />
       <RichComposer ref="composer" />
     </div>
+    <!-- Outside the dock's scroller: a tall prompt never pushes these out of view. -->
+    <ComposerMeta class="rich-meta">
+      <RichModelChip />
+      <ComposerChip
+        v-if="input?.canSwitchCli?.value"
+        class="rich-switch-cli"
+        :label="$t('paneCliSwitch.button')"
+        :title="$t('paneCliSwitch.button-tooltip')"
+        interactive
+        data-testid="rich-switch-cli"
+        @click.stop="input.switchCli?.()"
+      />
+      <button
+        v-if="input && working"
+        type="button"
+        class="rich-stop"
+        data-testid="rich-interrupt-stop"
+        :title="$t('pane.rich.interrupt.stop-title')"
+        @click="input.stop()"
+      >{{ $t('pane.rich.interrupt.stop') }}</button>
+    </ComposerMeta>
   </div>
 </template>
 
@@ -416,21 +623,98 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   line-height: 1.6;
 }
 .rich-view.drag-over { box-shadow: inset 0 0 0 2px var(--accent-focus); }
+/* Pane text (Settings ▸ Appearance). Conversation text scales the type
+   tokens (semantic.css values) in the transcript and the prompt card;
+   monospace text takes the code size instead (--pane-code-scale). */
+.rich-view.pt-chat-size .rich-output,
+.rich-view.pt-chat-size .rich-prompt-card {
+  --font-3xs: calc(10px * var(--pane-chat-scale));
+  --font-2xs: calc(11px * var(--pane-chat-scale));
+  --font-xs: calc(12px * var(--pane-chat-scale));
+  --font-sm: calc(13px * var(--pane-chat-scale));
+  --font-md: calc(14px * var(--pane-chat-scale));
+  --font-lg: calc(16px * var(--pane-chat-scale));
+}
+.rich-view.pt-chat-font .rich-output,
+.rich-view.pt-chat-font .rich-prompt-card { font-family: var(--pane-chat-font-family); }
+.rich-view.pt-chat-color .rich-output,
+.rich-view.pt-chat-color .rich-prompt-card {
+  --text-primary: var(--pane-chat-color);
+  --text-bright: var(--pane-chat-color);
+}
+.rich-view.pt-chat-bg { --bg-base: var(--pane-chat-bg); }
 .rich-output {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px 16px 24px;
+  padding: 16px 24px;
+  font-size: var(--font-md);
+  line-height: var(--lh-loose);
   user-select: text;
+  scroll-padding-bottom: 24px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-primary) 18%, transparent) transparent;
+  /* The last 24px fade out, so a turn running under the dock is not cut hard. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+}
+.rich-output::-webkit-scrollbar { width: 8px; }
+.rich-output::-webkit-scrollbar-track { background: transparent; }
+.rich-output::-webkit-scrollbar-thumb {
+  border: 2px solid var(--bg-base);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-primary) 18%, transparent);
 }
 .rich-dock {
   flex: none;
   max-height: 60%;
   overflow-y: auto;
+  padding: 0 24px;
 }
+/* The model chip and STOP sit inside the input box, at its bottom left. */
+.rich-meta {
+  position: relative;
+  z-index: 2;
+  max-width: calc(880px + 48px);
+  margin-top: -34px;
+  padding: 0 34px 20px;
+  pointer-events: none;
+}
+.rich-meta > :deep(*) { pointer-events: auto; }
+.rich-meta :deep(.composer-chip) {
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+.rich-meta :deep(.composer-chip)::before {
+  content: '';
+  flex: none;
+  width: 11px;
+  height: 11px;
+  background: currentColor;
+  -webkit-mask: var(--chip-icon) center / contain no-repeat;
+  mask: var(--chip-icon) center / contain no-repeat;
+  --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Crect x='9.5' y='9.5' width='5' height='5' rx='1'/%3E%3Cpath d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'/%3E%3C/svg%3E");
+}
+.rich-meta :deep(.composer-chip.rich-switch-cli)::before { --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h13l-3-3'/%3E%3Cpath d='M20 16H7l3 3'/%3E%3C/svg%3E"); }
 .rich-dock:empty { display: none; }
+.rich-stop {
+  flex: none;
+  height: 20px;
+  padding: 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: var(--font-2xs);
+  cursor: pointer;
+}
+.rich-stop:hover { border-color: var(--accent-focus); }
 .rich-view:focus { outline: none; }
+.rich-view button:focus-visible { outline: var(--focus-ring-brand); outline-offset: 2px; }
 .rich-empty,
 .rich-note {
   color: var(--text-secondary);
@@ -440,10 +724,23 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 .rich-bar {
   flex: none;
   display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  padding: 4px 16px 0;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  /* "Load earlier" sits centered at the top of the conversation, between two
+     thin rules; ↻ floats over the top right corner. */
+  padding: 16px 24px 0;
 }
+.rich-bar::before,
+.rich-bar::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border-muted);
+}
+.rich-bar:has(> .rich-reload:only-child) { padding: 0; }
+.rich-bar:has(> .rich-reload:only-child)::before,
+.rich-bar:has(> .rich-reload:only-child)::after { display: none; }
 .rich-bar-btn {
   height: 22px;
   border: 1px solid var(--border-default);
@@ -456,10 +753,60 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-bar-btn:hover:not(:disabled) { border-color: var(--accent-focus); color: var(--text-primary); }
 .rich-bar-btn:disabled { cursor: default; opacity: 0.7; }
-.rich-reload { width: 22px; padding: 0; font-size: var(--font-xs); }
+.rich-bar-btn[data-testid='rich-load-older'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-base);
+  font-size: var(--font-xs);
+}
+.rich-bar-btn[data-testid='rich-load-older']::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: var(--older-icon) center / contain no-repeat;
+  mask: var(--older-icon) center / contain no-repeat;
+  --older-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5'/%3E%3Cpath d='m5 12 7-7 7 7'/%3E%3C/svg%3E");
+}
+.rich-reload {
+  position: absolute;
+  top: 12px;
+  right: 1px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  padding: 0;
+  border-color: var(--border-muted);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-base) 90%, transparent);
+  color: var(--text-muted);
+  font-size: 0;
+}
+/* A clock with a back arrow: read the log again (not the rebuild arrow). */
+.rich-reload::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask: var(--reload-icon) center / contain no-repeat;
+  mask: var(--reload-icon) center / contain no-repeat;
+  --reload-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 3-6.7L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
+}
 .rich-reload.spinning { animation: rich-spin 0.9s linear infinite; }
 @keyframes rich-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .rich-reload.spinning { animation: none; } }
+.rich-picked {
+  margin: 6px 0 0;
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
 .rich-truncated {
   display: flex;
   align-items: center;
@@ -481,28 +828,123 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-full-btn:hover:not(:disabled) { border-color: var(--accent-focus); }
 .rich-full-btn:disabled { cursor: default; opacity: 0.7; }
+.rich-relaunch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border: 1px solid var(--attention-muted);
+  border-left: 3px solid var(--attention-fg);
+  border-radius: var(--radius-sm);
+  background: var(--attention-subtle);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  user-select: none;
+}
+.rich-relaunch-text { flex: 1 1 auto; min-width: 0; }
+.rich-relaunch-time,
+.rich-relaunch-done { color: var(--text-secondary); }
 .rich-turn {
   max-width: 880px;
   margin: 0 auto 20px;
 }
+/* The latest turn's process: a row to fold it, the steps in a card under it. */
+.rich-process {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: 4px 0 12px;
+}
+.rich-process-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 12px 4px 8px;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+.rich-process-toggle:hover { color: var(--text-primary); }
+.rich-process-caret { transition: transform 0.15s ease; }
+.rich-process-caret.open { transform: rotate(90deg); }
+.rich-process-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+}
+.rich-process[data-state='working'] .rich-process-dot {
+  background: var(--accent-fg);
+  animation: rich-process-pulse 1.2s ease-in-out infinite;
+}
+.rich-process[data-state='awaiting'] .rich-process-dot { background: var(--accent-fg); }
+@keyframes rich-process-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .rich-process-dot { animation: none !important; } }
+.rich-process-label { min-width: 0; }
+.rich-process-card {
+  align-self: stretch;
+  margin-top: 8px;
+  padding: 8px 12px 4px;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md);
+  background: var(--bg-base);
+}
+.rich-process[data-state='awaiting'] .rich-process-card {
+  border-color: color-mix(in srgb, var(--accent-fg) 45%, var(--border-muted));
+}
+.rich-turn + .rich-turn {
+  padding-top: 20px;
+  border-top: 1px solid var(--border-muted);
+}
 .rich-prompt {
   display: flex;
+  align-items: flex-start;
   gap: 8px;
   margin-bottom: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-muted);
-  color: var(--text-secondary);
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent-fg) 15%, var(--bg-base));
+  border-radius: var(--radius-tile);
+  background: color-mix(in srgb, var(--accent-fg) 5%, var(--bg-base));
+  color: var(--text-primary);
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* "You" as a small round avatar in the brand gradient. */
 .rich-prompt-who {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -1px 10px 0 0;
+  border-radius: 50%;
+  background: var(--brand-gradient);
+  box-shadow: 0 0 0 2px var(--bg-base), 0 0 0 3px color-mix(in srgb, var(--accent-fg) 15%, var(--bg-base));
+  color: #fff;
+  font-size: var(--font-2xs);
   font-weight: 600;
-  color: var(--accent-fg);
+  line-height: 1;
 }
-.rich-reply { word-break: break-word; }
+.rich-reply { word-break: break-word; line-height: 1.7; color: var(--text-primary); }
+.rich-reply > :deep(:last-child) { margin-bottom: 0; }
 .rich-reply :deep(.rich-plain) { white-space: pre-wrap; }
+.rich-reply :deep(.rich-screen) {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
+  font-size: calc(12px * var(--pane-code-scale, 1));
+  line-height: 1.45;
+}
 .rich-reply :deep(h1),
 .rich-reply :deep(h2),
 .rich-reply :deep(h3),
@@ -514,7 +956,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 .rich-reply :deep(h1) { font-size: 1.4em; }
 .rich-reply :deep(h2) { font-size: 1.25em; border-bottom: 1px solid var(--border-muted); padding-bottom: 4px; }
 .rich-reply :deep(h3) { font-size: 1.1em; }
-.rich-reply :deep(p) { margin: 0 0 10px; }
+.rich-reply :deep(p) { margin: 8px 0; }
 .rich-reply :deep(ul),
 .rich-reply :deep(ol) { margin: 0 0 10px; padding-left: 22px; }
 .rich-reply :deep(li) { margin: 2px 0; }
@@ -531,31 +973,43 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   color: var(--text-secondary);
 }
 .rich-reply :deep(code) {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.92em;
-  padding: 1px 4px;
+  font-family: var(--pane-code-font-family, var(--font-mono, ui-monospace, monospace));
+  /* Follows the code size, not the conversation size around it. */
+  font-size: calc(0.9em * var(--pane-code-scale, 1) / var(--pane-chat-scale, 1));
+  padding: 1px 5px;
   border-radius: var(--radius-xs);
-  background: var(--bg-muted);
+  background: var(--pane-code-bg, color-mix(in srgb, var(--text-primary) 6%, var(--bg-base)));
+  color: var(--pane-code-color, var(--text-primary));
 }
+/* As wide as its content, never the whole column. */
 .rich-reply :deep(table) {
-  border-collapse: collapse;
-  margin: 0 0 12px;
-  display: block;
-  overflow-x: auto;
+  display: inline-table;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  margin: 12px 0;
+  border: 1px solid var(--border-muted);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  font-size: var(--font-sm);
 }
 .rich-reply :deep(th),
 .rich-reply :deep(td) {
-  border: 1px solid var(--border-default);
-  padding: 4px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border-muted);
+  padding: 6px 16px;
   text-align: left;
 }
-.rich-reply :deep(th) { background: var(--bg-subtle); font-weight: 600; }
+.rich-reply :deep(tr:last-child td) { border-bottom: 0; }
+.rich-reply :deep(th) { background: var(--bg-subtle); font-weight: 600; color: var(--text-secondary); }
 .rich-reply :deep(hr) { border: none; border-top: 1px solid var(--border-muted); margin: 14px 0; }
 .rich-reply :deep(.rich-code) {
   margin: 0 0 12px;
   border: 1px solid var(--border-muted);
   border-radius: var(--radius-sm);
-  background: var(--bg-inset, var(--bg-subtle));
+  background: var(--pane-code-bg, var(--bg-inset, var(--bg-subtle)));
   overflow: hidden;
 }
 .rich-reply :deep(.rich-code-bar) {
@@ -583,7 +1037,11 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   padding: 8px 10px;
   overflow-x: auto;
 }
-.rich-reply :deep(pre code) { padding: 0; background: none; font-size: var(--font-xs); }
+.rich-reply :deep(pre code) {
+  padding: 0;
+  background: none;
+  font-size: calc(12px * var(--pane-code-scale, 1));
+}
 .rich-reply :deep(.hljs-comment),
 .rich-reply :deep(.hljs-quote) { color: var(--syntax-comment); font-style: italic; }
 .rich-reply :deep(.hljs-keyword),

@@ -4,9 +4,11 @@ type UpdateActionResult = import('../../shared/updater').UpdateActionResult
 type UpdateSettingsResult = import('../../shared/updater').UpdateSettingsResult
 type UpdaterSettings = import('../../shared/updater').UpdaterSettings
 type UpdateState = import('../../shared/updater').UpdateState
+type VersionsBridge = import('../../shared/releaseCatalog').VersionsBridge
 type ExecutionPolicyApi = import('../../shared/executionPolicy').ExecutionPolicyApi
 type FnKeyApi = import('../../shared/fnKey').FnKeyApi
 type AppLockApi = import('../../shared/appLock').AppLockApi
+type WebCredentialSettingsApi = import('../../shared/webCredentialSettings').WebCredentialSettingsApi
 type DeepLinkApi = import('../../shared/deepLink').DeepLinkApi
 type DeveloperApi = import('../../shared/marketplaceDeveloper').DeveloperApi
 type ManifestPermissionsSummary = import('../../shared/executionPolicy').ManifestPermissionsSummary
@@ -138,6 +140,10 @@ declare global {
       getHomeDir: () => Promise<string>
       getTotalMemory?: () => Promise<number>
       reclaimIdlePluginWebViews?: (idleMinutes: number) => Promise<number>
+      paneBrowserShot?: (paneId: string) => Promise<{ dataUrl: string }>
+      paneBrowserView?: (paneId: string) => Promise<{ url: string; title: string; control: 'agent' | 'user'; state: string } | null>
+      paneBrowserControl?: (paneId: string, take: boolean) => Promise<boolean>
+      paneBrowserEmbed?: (paneId: string, rect: { x: number; y: number; width: number; height: number } | null) => Promise<boolean>
       dockSurfaceProvided?: (surface: string) => Promise<boolean>
       listOpenWorkspaces: () => Promise<string[]>
       focusWorkspaceWindow: (workspacePath: string) => Promise<boolean>
@@ -393,6 +399,13 @@ declare global {
         /** A reopen skipped these folders because they no longer exist. */
         onReopenMissing?: (cb: (missing: string[]) => void) => () => void
       }
+      /** Settings → Privacy & network: the background Marketplace trust refresh. */
+      trustRefresh?: {
+        get: () => Promise<boolean>
+        set: (enabled: boolean) => Promise<boolean>
+      }
+      /** Settings → Updates → Install another version. */
+      versions?: VersionsBridge
       updater?: {
         getState: () => Promise<UpdateState>
         check: () => Promise<UpdateActionResult>
@@ -401,6 +414,8 @@ declare global {
         onStateChanged: (cb: (state: UpdateState) => void) => () => void
         getSettings: () => Promise<UpdaterSettings>
         setSettings: (patch: Partial<UpdaterSettings>) => Promise<UpdateSettingsResult>
+        /** Whether this launch follows an update restart. */
+        isUpdateRestart?: () => Promise<boolean>
       }
       gitAccounts?: {
         isAvailable: () => Promise<{ ok: boolean; available?: boolean; error?: string }>
@@ -424,6 +439,7 @@ declare global {
         askMicrophone: () => Promise<{ granted: boolean; status: string; prompted?: boolean }>
       }
       appLock?: AppLockApi
+      webCredentials?: WebCredentialSettingsApi
       fnKey?: FnKeyApi
       deepLink?: DeepLinkApi
       developer?: DeveloperApi
@@ -564,7 +580,7 @@ declare global {
         }) => Promise<PreparedInstallSummary>
         commitInstall: (
           id: string,
-          approval?: { publisherConfirmed?: boolean; riskConfirmed?: boolean; replaceConfirmed?: boolean; reattachBackendData?: boolean }
+          approval?: { publisherConfirmed?: boolean; riskConfirmed?: boolean; replaceConfirmed?: boolean; reattachBackendData?: boolean; publisherTrustOnce?: boolean }
         ) => Promise<{ id: string; requires: string[]; restartRequired: boolean; activatedVersion?: string; activationError?: string }>
         installFromFile?: () => Promise<PreparedInstallSummary | null>
         commitLocalInstall?: (
@@ -654,6 +670,7 @@ declare global {
         onAutoPaused?: (handler: (notice: import('../../shared/pluginStop').PluginAutoPauseNotice) => void) => () => void
         setDisabled: (id: string, disabled: boolean) => Promise<{ id: string; disabled: boolean }>
         setNetworkStrict?: (id: string, strict: boolean) => Promise<{ id: string; networkStrict: boolean }>
+        setGuardMaster?: (on: boolean) => Promise<{ on: boolean }>
         marketplacePackMembers: (members: string[]) => Promise<PackMemberSummary[]>
         preparePack: (args: { namespace: string; name: string }) => Promise<PreparedPackSummary>
         finishPack: (id: string) => Promise<{ recorded: boolean; pack?: InstalledPackRecord }>
@@ -700,6 +717,8 @@ declare global {
 
   interface InstalledPluginSummary {
     id: string
+    /** The manifest's `name`, when the plugin is loaded. */
+    displayName?: string
     requires: string[]
     sensitive: string[]
     packageVersion?: string

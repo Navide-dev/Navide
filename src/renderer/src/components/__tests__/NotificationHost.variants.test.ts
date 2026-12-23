@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { useNotify } from '@navide/plugin-ui/foundation'
 import NotificationHost from '../NotificationHost.vue'
@@ -111,5 +113,54 @@ describe('NotificationHost toast variants', () => {
     expect((el.textContent ?? '').split('ℹ').length - 1).toBe(1)
     expect(el.querySelector('.toast-band')?.textContent?.trim()).toBe('Prompt cleared in dev')
     wrapper.unmount()
+  })
+
+  // No layout in happy-dom: stub the boxes the placement reads.
+  function box(el: Element, l: number, t: number, r: number, b: number): void {
+    el.getBoundingClientRect = () => ({ left: l, top: t, right: r, bottom: b, width: r - l, height: b - t, x: l, y: t, toJSON: () => ({}) }) as DOMRect
+  }
+
+  it('stacks toasts top-right of the pane area, under the tallest header of the top pane row', async () => {
+    document.body.innerHTML = `<div class="app"><div class="stage"><div class="stage-tab-bar"></div>
+      <div class="pane-header" id="h1"></div><div class="pane-header" id="h2"></div><div class="pane-header" id="h3"></div></div></div>`
+    box(document.querySelector('.stage')!, 360, 38, 1244, 836)
+    box(document.getElementById('h1')!, 369, 84, 797, 187)
+    box(document.getElementById('h2')!, 807, 84, 1235, 149)
+    box(document.getElementById('h3')!, 807, 460, 1235, 505) // a lower row: not in the way of the top-right corner
+    const wrapper = mount(NotificationHost, { attachTo: document.body })
+    useNotify().toast('a')
+    await flushPromises()
+    const stack = document.querySelector<HTMLElement>('.toast-stack')!
+    expect(stack.style.top).toBe('199px')
+    expect(stack.style.right).toBe(`${window.innerWidth - 1244 + 12}px`)
+    wrapper.unmount()
+  })
+
+  it('falls back to under the tab bar when the pane area has no panes', async () => {
+    document.body.innerHTML = '<div class="app"><div class="stage"><div class="stage-tab-bar"></div></div></div>'
+    box(document.querySelector('.stage')!, 360, 38, 1244, 836)
+    box(document.querySelector('.stage-tab-bar')!, 368, 38, 1236, 75)
+    const wrapper = mount(NotificationHost, { attachTo: document.body })
+    useNotify().toast('a')
+    await flushPromises()
+    expect(document.querySelector<HTMLElement>('.toast-stack')!.style.top).toBe('87px')
+    wrapper.unmount()
+  })
+
+  it('goes under the title bar in the editor and plan windows, and keeps the CSS corner elsewhere', async () => {
+    document.body.innerHTML = '<div class="ide-titlebar"></div>'
+    box(document.querySelector('.ide-titlebar')!, 0, 0, 1000, 36)
+    const wrapper = mount(NotificationHost, { attachTo: document.body })
+    useNotify().toast('a')
+    await flushPromises()
+    const stack = document.querySelector<HTMLElement>('.toast-stack')!
+    expect(stack.style.top).toBe('48px')
+    expect(stack.style.right).toBe('')
+    wrapper.unmount()
+    const css = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/NotificationHost.vue'), 'utf8')
+    const rule = css.match(/\n\.toast-stack \{[^}]*\}/)![0]
+    expect(rule).toContain('top: 16px;')
+    expect(rule).toContain('right: 16px;')
+    expect(rule).not.toMatch(/\bbottom:/)
   })
 })

@@ -112,6 +112,21 @@ describe('runAgentSignIn', () => {
     expect(d.spawned).toEqual([{ kind: 'isolated', agentKey: 'codex', profileId: 'p-parked' }])
   })
 
+  it('T12: a check opens nothing and asks nothing, and names the account', async () => {
+    const d = deps()
+    expect(await runAgentSignIn({ ...args, check: true }, 'pa', d)).toEqual({ status: 'ok', accountLabel: 'label:p-parked' })
+    expect(d.asked).toEqual([])
+    expect(d.spawned).toEqual([])
+    expect((await runAgentSignIn({ ...args, check: true }, 'pb', d)).status).toBe('wrong-workspace')
+  })
+
+  it('T12: the card\'s Allow opens the sign-in without the dialog', async () => {
+    const d = deps()
+    expect(await runAgentSignIn({ ...args, confirmed: true }, 'pa', d)).toEqual({ status: 'started', loginPaneId: 'login-1' })
+    expect(d.asked).toEqual([])
+    expect(d.spawned).toEqual([{ kind: 'isolated', agentKey: 'codex', profileId: 'p-parked' }])
+  })
+
   it('opens nothing when the user declines', async () => {
     const d = deps({ confirm: async () => 'declined' })
     expect((await runAgentSignIn(args, 'pa', d)).status).toBe('declined')

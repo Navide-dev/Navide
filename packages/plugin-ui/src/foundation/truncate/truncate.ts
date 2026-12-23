@@ -66,8 +66,10 @@ export function tooltipText(el: HTMLElement, title: string): string {
   return text.length > MAX_CHARS ? `${text.slice(0, MAX_CHARS - 1)}…` : text
 }
 
+// Above every overlay the app draws (the highest is --z-toast + 200), below
+// the window's own buttons (--z-window-controls), which nothing may cover.
 const STYLE = `
-.${TIP_CLASS}{position:fixed;z-index:2147483000;max-width:min(420px,calc(100vw - 16px));
+.${TIP_CLASS}{position:fixed;z-index:calc(var(--z-toast, 3000) + 300);max-width:min(420px,calc(100vw - 16px));
 padding:6px 9px;border-radius:6px;border:1px solid var(--border-default,#30363d);
 background:var(--bg-overlay,#161b22);color:var(--text-bright,#e6edf3);
 font:12px/1.45 -apple-system,BlinkMacSystemFont,"PingFang TC","Segoe UI",sans-serif;

@@ -18,7 +18,7 @@ Navide 採用 **Local-first**，但不代表所有情況都完全離線。Electr
 - Claude Code 與 Codex 的 API key 帳號：金鑰本身，以及每個帳號的本機紀錄（帳號名稱、金鑰末四碼、每月預算備註與自動切換的選擇）。各金鑰存放在哪裡，見[憑證](#憑證)
 - 應用程式資料夾中 `workbench.json` 裡的動作按鈕，以及你接受過的 Repository `.navide/workbench.json` 版本。兩者都不會寫入 Repository
 
-Navide 不營運專案 Telemetry 服務，也不要求建立 Navide 帳號。
+Navide 預設不收集任何使用情形，也不要求建立 Navide 帳號。匿名使用統計與當機回報只在你自己打開後才會送出，見[匿名使用統計與當機回報](#匿名使用統計與當機回報)。
 
 解除安裝 Navide 外掛會在 Cleanup 成功後刪除該外掛的本機 Storage；之後重新
 安裝不會還原。內建 Git 外掛的 Preference 使用同樣驗證過的 Package／Workspace
@@ -33,6 +33,35 @@ Storage Partition；升級時可以將前一個 Active Snapshot 複製到新的 
 
 未來的可攜功能應使用具有 Redaction 與 Selection Control 的明確本機 Export／Import。Navide 絕不能無聲地把私有專案智慧轉換成雲端或 Repository 狀態。
 
+## App 會連到哪些地方、怎麼關
+
+| 連線 | 目的地 | 什麼時候 | 怎麼關 |
+|---|---|---|---|
+| 更新檢查 | dl.navide.dev；連不上時改連 GitHub | 預設開啟 | 「自動檢查更新」，在 設定 › 系統 › 更新 或 設定 › 系統 › 隱私與網路 |
+| Navide 市集信任狀態刷新 | server.navide.dev/registry，或你核准的 self-hosted Registry | 有安裝 Navide 市集的 Navide 外掛時，App 啟動時及每 15 分鐘；預設開啟 | 設定 › 系統 › 隱私與網路 的「Navide 市集信任狀態刷新」。關掉後，安裝或更新 Navide 外掛時仍會即時檢查一次信任狀態 |
+| Navide Cloud 連線 | 你登入的 Navide Cloud 伺服器 | 只在你登入後；送出 App 版本、裝置名稱與裝置 ID | 登出即停止 |
+| 你自己按下的操作 | Navide 市集搜尋、分享連結、Skills 安裝 | 只在你按下時 | 不需要 |
+| 匿名使用統計與當機回報 | server.navide.dev/telemetry/v1 | 預設關閉；只在你同意後 | 設定 › 系統 › 隱私與網路 的「匿名使用統計」與「當機回報」 |
+
+## 匿名使用統計與當機回報
+
+Navide 預設不收集任何資料。第一次啟動不會詢問：設定 › 系統 › 隱私與網路 的「分享給 Navide（預設關閉）」裡的兩個開關，在你打開前都維持關閉。
+
+- **匿名使用統計**，每週一次：功能使用次數、各種 CLI 的呼叫次數、用過的分格數，以及分成四組的錯誤次數，數字都以區間表示；另含 App 版本、更新頻道、作業系統與架構。
+- **當機回報**，當機後下一次啟動時：當機種類、原因、結束代碼、固定的錯誤代碼、App 版本、作業系統、架構與次數。
+
+永遠不送：任何內容、prompt 或回覆、檔案內容、路徑、repo／工作區／分格名稱、Navide 外掛名稱、帳號、email、主機名稱、裝置識別碼、金鑰或 token、錯誤訊息原文、stack、minidump。
+
+每份資料都附一個隨機的安裝 ID，和你的帳號或裝置無關，用來刪除已送出的資料；刪除後會換一個新的。
+
+打開任一開關前，Navide 會先顯示將要送出的確切內容，和實際送出的逐位元組相同，按「同意並開啟」才會開啟；之後隨時可以按「預覽內容」再看一次。按「刪除已送出的資料」，就能在 App 內立即刪除伺服器現行資料中已送出的內容；關掉開關時也會問你要不要一併刪除。
+
+資料只透過 HTTPS 送到 `https://server.navide.dev/telemetry/v1`，不經過 CDN，存放在日本東京。伺服器的負載平衡器不保留存取紀錄。伺服器保存使用統計 12 個月、當機回報 90 天，到期後刪除。
+<!-- TODO(q27): IP retention pending infra/log review -->
+自動備份保留 7 天，部署前建立的資料庫快照 30 天後自動刪除。你刪除資料後，所有副本會在 30 天內移除。
+
+Navide 手機 App 不送任何統計。
+
 ## 可能對外通訊的功能
 
 | 功能 | 可能接收者 | 涉及資料 |
@@ -43,9 +72,10 @@ Storage Partition；升級時可以將前一個 Active Snapshot 複製到新的 
 | Context7 Injection | Context7 及其 MCP Distribution／Runtime 相依套件 | 偵測到的 Library Name 與文件查詢 |
 | Web Search | Search Provider | 搜尋查詢文字 |
 | Git Operation 與 Issue Detection | 設定的 Git Host，透過本機 `git`、`gh` 或 `glab` CLI | Repository／Issue 資料，以及由 CLI 或 Host Account Flow 處理的憑證 |
-| Update Check | dl.navide.dev；連不上時改連 GitHub Releases | 應用程式版本與一般網路 Metadata |
+| Update Check | dl.navide.dev；連不上時改連 GitHub Releases | 應用程式版本與一般網路 Metadata。預設開啟；見[App 會連到哪些地方](#app-會連到哪些地方怎麼關) |
 | Navide Cloud 登入 | 你登入的 Navide Cloud 伺服器 | 本機主機名稱，用作裝置名稱 |
-| Plugin Registry Trust Refresh | 所選的 Official Registry，或明確核准的 self-hosted Registry | 已安裝 marketplace plugin 的 namespace/name；Refresh 不會傳送 Plugin Source 或 Archive |
+| Plugin Registry Trust Refresh | 所選的 Official Registry，或明確核准的 self-hosted Registry | 已安裝 marketplace plugin 的 namespace/name；Refresh 不會傳送 Plugin Source 或 Archive。預設開啟；可在 設定 › 系統 › 隱私與網路 關閉 |
+| 匿名使用統計與當機回報 | server.navide.dev/telemetry/v1 | 預設關閉；見[匿名使用統計與當機回報](#匿名使用統計與當機回報) |
 | Skills package retrieval | GitHub API and codeload | Requested repository/ref and normal network metadata; downloads a public archive without uploading local skill contents |
 | CLI risk DNS lookups | Operating system resolver and its configured upstream service | Declared expected hostnames and configured allowed hostnames |
 | MCP Server | 設定的 MCP Server 與它使用的服務 | 完全取決於該 Server 的 Tool 與設定 |
@@ -98,9 +128,9 @@ Source、Package Archive 或 Workspace File。
 
 Navide 會在 Plugin Installation 旁的本機資料中保留最新的已簽署 Trust
 Snapshot，讓重新啟動後仍能進行檢查；Registry 自己的 Request Log 則由該
-Registry 決定保存方式。目前沒有獨立的 Refresh 開關；移除已安裝的
-marketplace plugin 後，這項資料流就會停止，其他外部服務資料流仍由各自的
-設定控制。
+Registry 決定保存方式。在 設定 › 系統 › 隱私與網路 關掉「Navide 市集信任狀態刷新」，
+或移除已安裝的 marketplace plugin，這項資料流就會停止；安裝或更新 Navide 外掛時仍會
+即時檢查一次信任狀態。其他外部服務資料流仍由各自的設定控制。
 
 ## CLI risk observation data
 

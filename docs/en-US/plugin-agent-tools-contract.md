@@ -156,10 +156,10 @@ served by one of its views ([2.9](#29-view-served-tools-contributesagenttools)).
 
 A derived prefix in this list is refused (`AGENT_TOOL_PREFIX_RESERVED`):
 
-`channels_` `cli_` `commander_` `credentials_` `evolve_` `git_` `group_`
+`change_` `channels_` `cli_` `commander_` `credentials_` `devices_` `evolve_` `git_` `group_` `guard_`
 `marketplace_` `mcp_` `memory_` `miniide_` `navide_` `pipeline_` `plan_` `plans_` `plugins_`
 `preview_` `prompt_` `role_` `scheduler_` `settings_` `share_` `ship_` `skills_` `stage_` `ui_`
-`window_` `workspace_`
+`widget_` `window_` `workspace_`
 
 `git_`, `plans_` and `miniide_` are the prefixes the built-in packages
 (`navide.git`, `navide.plans`, `navide.mini-ide`) derive, so a third-party
@@ -168,18 +168,34 @@ tool cannot read as first-party.
 `commander_` holds the core `commander_*` tools (0.2.51: read-only commander
 views and a commander's own memory note).
 
+`devices_` holds the core `devices_*` tools (0.2.57: blocking, unblocking,
+unpairing or setting aside another machine, and rebuilding the trust record,
+each through the change gate).
+
+`change_` holds the core `change_*` tools (0.2.58: `change_request_status`,
+where a change waiting for the user's confirmation stands).
+
 `settings_` holds the core `settings_*` tools (0.2.54: reading Navide's
 settings and changing them for the user).
 
 `group_` holds the core `group_*` tools (0.2.52: a member pane speaking in the
 group chats it belongs to).
 
+`guard_` holds the core `guard_*` tools (0.2.57: `guard_rules_change`, changing
+Guard's rules as Settings → Security does, through the change gate when a change
+loosens them).
+
+`widget_` holds the core `widget_*` tools (0.2.59: `widget_publish`,
+`widget_update_data`, `widget_remove` and `widget_list`, an agent's home-screen
+widgets for the user's phones).
+
 `ship_` holds the `ship_log_*` tools of the core Shipped Log (0.2.44;
-`ship_log_config_register` and `ship_log_config_list` joined in 0.2.46; a
+`ship_log_config_register` and `ship_log_config_list` joined in 0.2.46,
+`ship_log_detection` in 0.2.58; a
 built-in backend plugin until 0.2.53).
 
 Every core tool name is also refused (`AGENT_TOOL_NAME_RESERVED`). The list is
-pinned in `agent-tools-fixtures/reserved-names-v1.json` (`coreToolNames`, 80
+pinned in `agent-tools-fixtures/reserved-names-v1.json` (`coreToolNames`, 182
 names: `mcp_server/server.py` plus the plan and skills tools the built-in
 packages install). `test_every_live_core_tool_is_reserved` fails when a core
 tool exists that is neither listed nor under a reserved prefix; adding a core
@@ -954,6 +970,27 @@ sent label: it derives its own from `kind` for the initiator it passes on.
 Both sides test against the same wire fixture,
 `docs/plugin-contracts/agent-tools-fixtures/agent-tool-call-requests.json`.
 
+Since 0.2.59 `caller` also carries `origin` and `channel`, always together:
+where the instruction the pane acts on came from, computed by the core from
+the receipts it issued for that pane (`user_commands.origin_of`; the newest
+receipt still valid for the pane decides), never from tool arguments.
+`origin` is `local` (a line the user typed in that pane; `channel: null`),
+`chat` (a chat message, sent directly or passed on from another pane;
+`channel` names the chat app, such as `telegram`, at most 32 characters) or
+`unknown` (no such receipt, or something else put into the pane since;
+`channel: null`). Only a `pane` caller can be `local` or `chat`; `external`
+and `host` callers are always `unknown`. The Host refuses a request where one
+is present without the other, `chat` comes without a channel, any other
+origin comes with one, or a non-pane caller is not `unknown`. A caller
+without them (an older core) is passed on as `unknown`. The Host copies both
+into the backend's `initiator.caller`; a plugin treats anything but `local`
+as not local.
+
+```json
+"caller": { "kind": "pane", "paneId": "p-41", "workspace": "/Users/me/project",
+            "verifiedTo": "pane", "origin": "chat", "channel": "telegram" }
+```
+
 The Host answers through the existing `resolve_agent_capability(request_id,
 result)` path:
 
@@ -1178,8 +1215,9 @@ switch, recorded with `via: "mcp"` and the plugin's activity at that moment
 ### 4.3.2 Backend → Host: `plugins.stop` (plan P2)
 
 A chat command in a bound Channels chat (`/plugins status`, `/plugins stop
-<id>`; the sender is one the user approved) reaches the Host as the event
-`plugins.stop.request` `{request_id, action: "status" | "stop" | "stop-all", plugin_id?, requester?}`
+<id>`; the sender is one the user approved), or the Resume button on a chat's
+automatic-pause notice, reaches the Host as the event
+`plugins.stop.request` `{request_id, action: "status" | "stop" | "resume" | "stop-all", plugin_id?, requester?}`
 over its authenticated session, and the Host answers with the message
 `plugins.stop.result` `{request_id, ok, ...}`; the backend waits 30 s.
 
@@ -1188,7 +1226,9 @@ over its authenticated session, and the Host answers with the message
 - `stop`: the user's own stop, `via: "telegram"`: `{ok: true, pluginId,
   changed}`, or `{ok: false, error_code: "NOT_INSTALLED" | "BAD_REQUEST" |
   "ACTION_FAILED" | "HOST_UNAVAILABLE", error}`. A bundled Navide plugin is
-  `NOT_INSTALLED` here. There is no `start`: enabling stays in the window.
+  `NOT_INSTALLED` here.
+- `resume`: the user's own enable, the Extensions page's Disabled switch turned
+  off: `{ok: true, pluginId, changed}` or the same errors as `stop`.
 - `stop-all` (plan P3): from a chat (`/plugins stop all`, no `requester`, the
   user's own, `via: "telegram"`) or from `plugins_disable_all` (with the
   `requester` the backend resolved from the MCP credential, an agent's stop,
@@ -1838,7 +1878,7 @@ detail lists, so it can be polled every few seconds. Records only.
 The page adds the Host's live numbers itself: the status from the installed
 list and the backend's resources from the watchdog (section 5.2).
 
-#### Automatic pauses (plan P5)
+#### Anomaly notices (plan P5)
 
 The Host checks every running third-party plugin every 30 s against fixed
 thresholds (0.2.40; one Settings switch, on by default, turns the checks off):
@@ -1852,15 +1892,18 @@ thresholds (0.2.40; one Settings switch, on by default, turns the checks off):
 | `R5` | a notification refused for the per-minute limit of `agentNotify.send` | the Host's limit |
 
 A shell command's destination is not recorded (only the executable and the
-subcommand), so `R2` does not judge `git push` or `git clone`. A pause is a
-stop (section 4.3.2) with `via: "auto"` and the `rule` in its record, owned by
-the user, so an agent cannot enable it again. Nothing is paused during a
-global stop. The Host then sends `plugins.auto_paused` (`PLUGIN_AUTO_PAUSED_MESSAGE`,
+subcommand), so `R2` does not judge `git push` or `git clone`. A rule that
+trips does not stop the plugin (2026-12-13): the user is told, and the chat
+notice offers Disable this plugin, a `stop` (section 4.3.2) of the user's own.
+The same plugin and rule are told at most once every 10 minutes, and nothing
+is told during a global stop. Records with `via: "auto"` from earlier versions,
+when a rule paused the plugin, still read as before. The Host sends
+`plugins.auto_paused` (`PLUGIN_AUTO_PAUSED_MESSAGE`,
 Host session only) `{plugin_id, plugin_version, rule, value, threshold, detail}`:
 `value` is the number that tripped the rule, `detail` a host (`R2`), a resource
 item (`R4`) or a fixed word. The backend writes it to `plugin_auto_pauses`
 (`PLUGIN_AUTO_PAUSES_DDL`, its own schema component; a removed plugin's rows
-are forgotten) and tells every bound direct chat. A report lists the last 30
+are forgotten) and tells the main bot's direct chats. A report lists the last 30
 days of them as `autoPauses[]`, newest first: `at`, `rule`, `value`,
 `threshold`, `detail`, `pluginVersion` (`[]` from an older backend).
 
@@ -1991,6 +2034,17 @@ The tools and messages:
   deletes the package's own secrets and tells the user how many went. A
   rejection deletes nothing. Recovery counts one a restart left `applying` as
   `failed` (`interrupted`): the package list cannot show a deletion.
+
+- `plugin-disable`: filed by `plugins_disable` for a bundled Navide plugin
+  (`navide.plans`, `navide.git`, `navide.mini-ide`, `navide.browser`), which
+  only the user turns off; `plugins_enable` of one files a `plugin-enable`
+  with `disabled.by` "user". Both go through the change gate (gate kinds
+  `plugin.disable`, `plugin.enable`): a chat card says it is a plugin built
+  into Navide. `owner` `<kind>:<id>@`, `target.version` and `fromVersion`
+  null, `card` null, `reason` empty. On approval the window flips the user's
+  own Disabled switch (`plugins:setDisabled`, which routes a bundled id to the
+  built-in switch). Recovery counts it `completed` when the plugin is listed
+  and disabled (enabled for `plugin-enable`).
 
 - `marketplace_request_install` / `_update` / `_rollback` `(namespace, name,
   version, reason)` and `plugins_request_remove` `(namespace, name, reason)`

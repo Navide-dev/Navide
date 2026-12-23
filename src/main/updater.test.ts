@@ -10,7 +10,17 @@ const h = vi.hoisted(() => {
   const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>()
   const appHandlers = new Map<string, () => void>()
   const autoUpdater = {
-    channel: '' as string,
+    _channel: '' as string,
+    // Like electron-updater's AppUpdater: assigning a channel turns
+    // downgrades on as a side effect.
+    get channel(): string {
+      return this._channel
+    },
+    set channel(value: string) {
+      this._channel = value
+      this.allowDowngrade = true
+    },
+    allowDowngrade: false,
     allowPrerelease: false,
     autoDownload: true,
     autoInstallOnAppQuit: true,
@@ -84,6 +94,67 @@ describe('initUpdater lifecycle', () => {
     initUpdater({ enabled: true, currentVersion: '1.0.0' })
     expect(h.autoUpdater.channel).toBe('latest')
     expect(h.autoUpdater.allowPrerelease).toBe(false)
+  })
+
+  // Setting the channel makes electron-updater accept an older feed version as
+  // an update. Without the override, a feed that lags behind the installed
+  // version (switching beta back to stable, a mirror not yet refreshed) would
+  // offer — and, within one minor, silently download — a downgrade.
+  it('reports no staged update while nothing is armed for quit', async () => {
+    vi.resetModules()
+    const mod = await import('./updater')
+    expect(mod.updateStagedForQuit()).toBe(false)
+    mod.initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    expect(mod.updateStagedForQuit()).toBe(false)
+  })
+
+  // Installing another version replaces the App on quit; a regular update
+  // armed during the switch would race it.
+  it('arms no quit-time install while a version switch holds it, and re-arms on release', async () => {
+    vi.resetModules()
+    const mod = await import('./updater')
+    mod.initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    const setSettings = h.ipcHandlers.get('updater:set-settings')!
+    await setSettings({}, { autoInstallOnQuit: true } as Partial<UpdaterSettings>)
+
+    expect(mod.holdQuitInstallForSwitch()).toBe(true)
+    emit('update-available', { version: '1.0.1' })
+    await flush()
+    emit('update-downloaded', { version: '1.0.1' })
+    await flush()
+    await setSettings({}, { autoInstallOnQuit: true } as Partial<UpdaterSettings>)
+    await flush()
+    expect(h.autoUpdater.autoInstallOnAppQuit).toBe(false)
+    expect(mod.updateStagedForQuit()).toBe(false)
+
+    mod.releaseQuitInstallForSwitch()
+    await flush()
+    expect(h.autoUpdater.autoInstallOnAppQuit).toBe(true)
+  })
+
+  it('refuses to hold once an update is already armed for quit', async () => {
+    vi.resetModules()
+    const mod = await import('./updater')
+    mod.initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    await h.ipcHandlers.get('updater:set-settings')!({}, { autoInstallOnQuit: true } as Partial<UpdaterSettings>)
+    emit('update-available', { version: '1.0.1' })
+    await flush()
+    emit('update-downloaded', { version: '1.0.1' })
+    await flush()
+    expect(mod.updateStagedForQuit()).toBe(true)
+    expect(mod.holdQuitInstallForSwitch()).toBe(false)
+  })
+
+  it('keeps downgrades off after applying the channel', async () => {
+    const initUpdater = await loadInitUpdater()
+    initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    expect(h.autoUpdater.allowDowngrade).toBe(false)
+
+    const setSettings = h.ipcHandlers.get('updater:set-settings')!
+    await setSettings({}, { channel: 'beta' } as Partial<UpdaterSettings>)
+    expect(h.autoUpdater.allowDowngrade).toBe(false)
+    await setSettings({}, { channel: 'stable' } as Partial<UpdaterSettings>)
+    expect(h.autoUpdater.allowDowngrade).toBe(false)
   })
 
   it('runs a periodic silent check and stops it on will-quit', async () => {
@@ -254,6 +325,49 @@ describe('initUpdater lifecycle', () => {
     // Order matters: quitAndInstall can take the app down synchronously.
     expect(onInstallStarting.mock.invocationCallOrder[0])
       .toBeLessThan(h.autoUpdater.quitAndInstall.mock.invocationCallOrder[0])
+  })
+
+  it('installs from the owner chat exactly as the button does and reports each state', async () => {
+    const onInstallStarting = vi.fn()
+    vi.resetModules()
+    const updater = await import('./updater')
+    const seen: string[] = []
+    updater.onUpdaterStateChanged((state) => seen.push(state.status))
+    updater.initUpdater({ enabled: true, currentVersion: '1.0.0', onInstallStarting })
+
+    emit('update-available', { version: '1.0.1' })
+    await flush()
+    emit('update-downloaded', { version: '1.0.1' })
+    await flush()
+    expect(updater.getUpdaterState()).toMatchObject({ status: 'downloaded', availableVersion: '1.0.1' })
+
+    expect(updater.installUpdate().ok).toBe(true)
+    expect(onInstallStarting).toHaveBeenCalledOnce()
+    expect(h.autoUpdater.quitAndInstall).toHaveBeenCalled()
+    expect(seen).toEqual(expect.arrayContaining(['available', 'downloaded', 'installing']))
+  })
+
+  it('shares settings with the window: the exported setter is the one the ipc handler runs', async () => {
+    vi.resetModules()
+    const updater = await import('./updater')
+    expect(updater.getUpdaterSettings()).toBeNull()
+    updater.initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    const result = updater.setUpdaterSettings({ channel: 'beta' })
+    expect(result).toMatchObject({ ok: true, settings: { channel: 'beta' } })
+    expect(h.autoUpdater.allowPrerelease).toBe(true)
+    expect(await h.ipcHandlers.get('updater:get-settings')!()).toEqual(updater.getUpdaterSettings())
+    const viaIpc = await h.ipcHandlers.get('updater:set-settings')!({}, { channel: 'stable' } as Partial<UpdaterSettings>) as UpdateSettingsResult
+    expect(viaIpc.settings.channel).toBe('stable')
+    expect(updater.getUpdaterSettings()?.channel).toBe('stable')
+  })
+
+  it('checks through the exported function like the window does', async () => {
+    vi.resetModules()
+    const updater = await import('./updater')
+    updater.initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    h.autoUpdater.checkForUpdates.mockClear()
+    await updater.checkForUpdate()
+    expect(h.autoUpdater.checkForUpdates).toHaveBeenCalledOnce()
   })
 
   it('hands back the waived quit confirmation when the install is refused outright', async () => {

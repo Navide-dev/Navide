@@ -97,10 +97,10 @@ describe('Settings CLI agent cards and drawer', { timeout: 15000 }, () => {
       expect(languageRow.isVisible()).toBe(false)
       const languageButtons = wrapper!.findAll('.ap-lang-btn')
       expect(languageButtons.map(button => button.text().replace('✓', '').trim()))
-        .toEqual(['繁體中文', 'English', '日本語', '한국어 Beta', '简体中文 Beta', 'Deutsch Beta', 'Español (España) Beta', 'Français Beta', 'Português (Brasil) Beta', 'Русский Beta', 'Tiếng Việt Beta'])
+        .toEqual(['Follow system', '繁體中文', 'English', '日本語', '한국어 Beta', '简体中文 Beta', 'Deutsch Beta', 'Español (España) Beta', 'Français Beta', 'Português (Brasil) Beta', 'Русский Beta', 'Tiếng Việt Beta'])
       // Only the new languages carry the Beta badge.
       expect(languageButtons.map(button => button.find('.scope-badge').exists()))
-        .toEqual([false, false, false, true, true, true, true, true, true, true, true])
+        .toEqual([false, false, false, false, true, true, true, true, true, true, true, true])
       await wrapper!.get('.s-search-input').setValue('Japanese')
       const result = wrapper!.findAll('.s-search-result').find(item => item.text().includes('Language'))!
       expect(result).toBeDefined()
@@ -108,7 +108,7 @@ describe('Settings CLI agent cards and drawer', { timeout: 15000 }, () => {
       expect(languageRow.isVisible()).toBe(true)
       expect(wrapper!.get('.s-search-input').element).toHaveProperty('value', '')
       for (const [index, locale] of ['zh-TW', 'en-US', 'ja-JP'].entries()) {
-        await wrapper!.findAll('.ap-lang-btn')[index].trigger('click')
+        await wrapper!.findAll('.ap-lang-btn')[index + 1].trigger('click')
         expect(settings.language.value).toBe(locale)
         expect(settingsGet('agent-team:language', '')).toBe(locale)
         settings.loadLanguage({ language: 'en-US' })

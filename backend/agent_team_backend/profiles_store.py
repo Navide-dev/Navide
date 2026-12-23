@@ -56,6 +56,19 @@ def _supported_agent_keys() -> tuple[str, ...]:
 SUPPORTED_AGENT_KEYS = _supported_agent_keys()
 
 
+def _key_only_agent_keys() -> tuple[str, ...]:
+    """CLIs with no sign-in accounts that still take API key accounts (the
+    vendor declares ``api_key`` but no credential slot layout)."""
+    from .cli_vendors.registry import VENDORS
+
+    return tuple(sorted(
+        k for k, spec in VENDORS.items() if spec.slot_file is None and spec.api_key is not None
+    ))
+
+
+KEY_ONLY_AGENT_KEYS = _key_only_agent_keys()
+
+
 def declared_scopes(agent_key: str) -> tuple[str, ...]:
     """Provider scopes a profile of ``agent_key`` may bind to — the vendor's
     ``account_switch.scopes``; () for a whole-file vendor."""
@@ -254,7 +267,7 @@ class CliProfilesStore:
                     doc["defaultNames"][key] = value
         pane_defaults = data.get("paneDefaults")
         if isinstance(pane_defaults, dict):
-            for key in SUPPORTED_AGENT_KEYS:
+            for key in SUPPORTED_AGENT_KEYS + KEY_ONLY_AGENT_KEYS:
                 value = pane_defaults.get(key)
                 if isinstance(value, str) and value:
                     doc["paneDefaults"][key] = value
@@ -370,16 +383,22 @@ class CliProfilesStore:
             }
             if scope:
                 profile["scope"] = scope
+            if _AUTO_NAME_RE.match(clean_name):
+                # Named after the email it signs in with, once that is known
+                # (adopt_email_name). Only accounts added from here on: an
+                # existing "Account N" keeps its name.
+                profile["nameFromEmail"] = True
             doc["profiles"].append(profile)
             self._write(doc)
             return profile
 
     def create_api_key(
         self, *, agent_key: str, name: str, last4: str, monthly_reminder_usd: float | None,
+        scope: str | None = None,
     ) -> dict[str, Any]:
         """An API key account: ``create`` plus the fields that mark the kind.
         The key itself is never here; see ``api_key_accounts``."""
-        self._validate_agent_key(agent_key)
+        self._validate_agent_key(agent_key, key_only=True)
         with self._lock:
             doc = self._read()
             existing = {p.get("id") for p in doc["profiles"]}
@@ -395,7 +414,10 @@ class CliProfilesStore:
                 "last4": last4,
                 "monthlyReminderUsd": monthly_reminder_usd,
                 "autoSwitch": False,
+                "allowAgents": False,
             }
+            if scope:
+                profile["scope"] = scope
             doc["profiles"].append(profile)
             self._write(doc)
             return profile
@@ -428,9 +450,31 @@ class CliProfilesStore:
                             doc["profiles"], str(p.get("agentKey") or ""), profile_id
                         )
                         p.pop("nameIsCustom", None)
+                    p.pop("nameFromEmail", None)
                     self._write(doc)
                     return p
             raise KeyError(f"profile not found: {profile_id}")
+
+    def adopt_email_name(self, profile_id: str, email: str) -> bool:
+        """Name a newly added account after the email it signed in with, once:
+        only a row ``create`` marked (``nameFromEmail``) and the user has not
+        renamed. An email too long for a name leaves "Account N". True when
+        the name changed."""
+        try:
+            clean = _clean_name(email)
+        except ValueError:
+            clean = ""
+        with self._lock:
+            doc = self._read()
+            for p in doc["profiles"]:
+                if p.get("id") != profile_id or not p.get("nameFromEmail"):
+                    continue
+                p.pop("nameFromEmail", None)
+                if clean and not p.get("nameIsCustom"):
+                    p["name"] = clean
+                self._write(doc)
+                return bool(clean) and p["name"] == clean
+        return False
 
     def set_default_name(self, agent_key: str, name: str) -> dict[str, str]:
         """Alias the built-in Default slot of ``agent_key``; a blank name
@@ -603,8 +647,9 @@ class CliProfilesStore:
 
     def set_pane_default(self, agent_key: str, profile_id: str | None) -> dict[str, str]:
         """Choose the account new panes start on without touching the live
-        credential; None clears the choice. Returns every pane default."""
-        self._validate_agent_key(agent_key)
+        credential; None clears the choice. Returns every pane default.
+        A CLI with no sign-in accounts takes only its API key accounts."""
+        self._validate_agent_key(agent_key, key_only=True)
         with self._lock:
             doc = self._read()
             if profile_id:
@@ -617,6 +662,8 @@ class CliProfilesStore:
                     raise ValueError(
                         f"profile {profile_id} does not belong to agent {agent_key!r}"
                     )
+                if agent_key in KEY_ONLY_AGENT_KEYS and profile.get("authKind") != "api-key":
+                    raise ValueError(f"{agent_key!r} takes API key accounts only")
                 doc["paneDefaults"][agent_key] = profile_id
             else:
                 doc["paneDefaults"].pop(agent_key, None)
@@ -679,7 +726,10 @@ class CliProfilesStore:
         home.mkdir(parents=True, exist_ok=True)
         return home
 
-    def _validate_agent_key(self, agent_key: str) -> None:
+    def _validate_agent_key(self, agent_key: str, *, key_only: bool = False) -> None:
+        """``key_only``: CLIs that take only API key accounts pass too."""
+        if key_only and agent_key in KEY_ONLY_AGENT_KEYS:
+            return
         if agent_key not in SUPPORTED_AGENT_KEYS:
             raise ValueError(
                 f"unsupported agent for CLI profiles: {agent_key!r} "

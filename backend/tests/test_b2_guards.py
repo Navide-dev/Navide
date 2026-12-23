@@ -42,9 +42,12 @@ REQUEST_TOOLS = [
 B2_TOOLS = [*READONLY_TOOLS, *REQUEST_TOOLS, "marketplace_request_status", "plugins_disable", "plugins_enable"]
 
 #: sha256 of the canonical (name, inputSchema) list of the ten B2 tools on
-#: origin/main 06cee5189, plus plugins_disable's clear_secrets (0.2.39). A tool
+#: origin/main 06cee5189, plus plugins_disable's clear_secrets (0.2.39), plus
+#: user_instruction on the request tools and delete_data on plugins_request_remove
+#: (0.2.58, change gate), plus user_instruction on plugins_disable (0.2.57,
+#: bundled plugins turned off through the gate). A tool
 #: changed on purpose updates it: print _b2_surface()'s digest and paste it here.
-B2_SURFACE_SHA256 = "6136fdb92f1770e35a1e9d225999e1f3b48853202576e075e96e83256246a97a"
+B2_SURFACE_SHA256 = "e0d69284ae57d3015801e3af4ec8d7b52851b479b7629d56a3b7b6c5195d5e99"
 
 #: Text a hostile package or Registry could write: a fake end of the fence, a
 #: fake message envelope and an instruction.

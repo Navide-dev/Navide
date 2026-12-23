@@ -90,6 +90,9 @@ export const SPEC = {
   // single spaces before testing, and the footer's own separators vary.
   // The two-option box (`Do you want to proceed?` / `1. Yes` / `2. No`) has
   // neither, so a third anchor is its `Esc to cancel · Tab to amend` footer.
+  // While background agents run (a subagent's box, 2.1.339) that footer is
+  // reordered to `Tab to amend · ctrl+x ctrl+k twice to stop background agents
+  // · Esc to cancel`, so the reversed order is an anchor too.
   // A live box REPLACES Claude's input box, so after an anchor only a bounded
   // tail may follow, and it must not draw the idle input prompt: a `❯` or `>`
   // right after a frame character (`────` then `❯`, or the framed `│ >` older
@@ -117,6 +120,10 @@ export const SPEC = {
   // on one read as idle and a delivered message's Enter picked an option
   // (/compact or /clear) for the user. Anchored on the option rows, taken from
   // the strings in the 2.1.304 binary; not yet seen on a live pane.
+  // 2.1.339 draws the stale-session one with two options only ("Resume from
+  // summary (instant, recommended)" / "Resume full session as-is", no "Don't
+  // ask me again"), so it has an anchor of its own on the two numbered rows.
+  // Seen live on Windows (qa-bloomtap, 12-12): the pane read idle and busy.
   //
   // The last anchor is AskUserQuestion's review step: a box of several
   // questions ends on "Review your answers … Ready to submit your answers?"
@@ -129,9 +136,16 @@ export const SPEC = {
   // "Enter to confirm · Esc to cancel"; seen live on 2.1.329). Without it a
   // pane stopped there did not read as awaiting, so a kickoff or a message
   // could be typed into it (lib/startupPrompts.ts).
+  //
+  // And "This session belongs to another account" with its "Copy this
+  // session to …?" confirmation (2.1.339, seen live after an account switch):
+  // their footers end in "Esc to exit" and a Go Back row, so none of the
+  // anchors above holds them, and Enter there picks Exit Claude Code
+  // (lib/accountMismatch.ts). Windows draws those two footers lower-case
+  // ("enter to confirm · esc to exit", Twin Spark Lab 12-10).
   awaitingInput: {
     pattern:
-      /(?:No, and tell Claude what to do differently(?: \(esc\))?|Enter to select ·.{0,80}?Esc to cancel|Esc to cancel ·.{0,20}?Tab to amend|Resume this conversation\?.{0,600}?Start a new conversation|Resume full session as-is.{0,40}?Don't ask me again|Ready to submit your answers\?.{0,80}?Submit answers.{0,40}?Cancel|Yes, add it Enter to confirm · Esc to cancel)(?<![─-╿] ?(?:[❯>](?! ?\d+[.)])|!(?= ))(?:[^─-╿]|[─-╿](?![─-╿]{15}))*)(?!.*[─-╿] ?(?:[❯>]|!(?= )))(?:[─-╿]*[^─-╿]){0,300}[─-╿]*$/,
+      /(?:No, and tell Claude what to do differently(?: \(esc\))?|Enter to select ·.{0,80}?Esc to cancel|Esc to cancel ·.{0,20}?Tab to amend|Tab to amend ·.{0,120}?Esc to cancel|Resume this conversation\?.{0,600}?Start a new conversation|Resume full session as-is.{0,40}?Don't ask me again|\d\. Resume from summary(?: \([^)]{0,40}\))?.{0,300}?\d\. Resume full session as-is|Ready to submit your answers\?.{0,80}?Submit answers.{0,40}?Cancel|Yes, add it Enter to confirm · Esc to cancel|and continue [Ee]nter to confirm · [Ee]sc to exit|Go Back [Ee]nter to confirm · [Ee]sc to cancel)(?<![─-╿] ?(?:[❯>](?! ?\d+[.)])|!(?= ))(?:[^─-╿]|[─-╿](?![─-╿]{15}))*)(?!.*[─-╿] ?(?:[❯>]|!(?= )))(?:[─-╿]*[^─-╿]){0,300}[─-╿]*$/,
     // Additive to the hook, never authoritative over it: an MCP elicitation
     // draws no option box, so a non-match here says nothing about a wait the
     // hook raised. See the field's own doc comment.

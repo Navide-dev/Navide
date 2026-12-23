@@ -59,9 +59,99 @@ def add_secret(secret: str) -> None:
     _filter.add_secret(secret)
 
 
+#: What looks like a secret whether or not it was registered. One set, shared
+#: by every caller of redact_text (the chat, a card): only shapes that ordinary
+#: chat text does not have. redact_secret_strict adds the looser ones.
+#: A private key block, whole: with no end line (a preview cut it off), up to
+#: the first character that is not part of its body.
+_PEM_BLOCK = re.compile(
+    r"-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----(?:.*?-----END[A-Z0-9 ]*PRIVATE KEY-----|[A-Za-z0-9+/=\s]*)", re.S)
+#: A JSON (or quoted) key a credential sits under; its value is masked, its quotes kept.
+#: A password, a secret or a token: its value is masked whatever it is.
+_ALWAYS_NAME = re.compile(r"(?i)[a-z0-9_.-]*(?:pass(?:word|wd)|secret|token)|pwd")
+_SECRET_NAME = (r"(?:[a-z0-9_.-]*(?:pass(?:word|wd)|secret|token)|pwd"
+                r"|[a-z0-9_.-]*key|[a-z0-9_.-]*credentials?|authorization|auth)")
+_QUOTED_SECRET = re.compile(r"(?i)([\"'](" + _SECRET_NAME + r")[\"']\s*:\s*)([\"'])((?:\\.|(?!\3)[^\\])+)\3")
+#: Under an ambiguous name (auth, *key), every value but one word or a known
+#: setting is masked.
+_KEY_MIN = 16
+_ONE_WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+")
+_SAFE_VALUES = frozenset({"basic", "bearer", "none", "oauth", "true", "false", "null"})
+#: A URL query value that is a credential by its name: an exact one
+#: (?key=, &access_token=), or one ending in _password, _token, _secret,
+#: _api_key (or with hyphens).
+_SECRET_QUERY = re.compile(
+    r"(?i)([?&;](?:key|api_key|apikey|access_token|token|secret|client_secret|password|sig|signature"
+    r"|[a-z0-9_.-]*[_-](?:password|token|secret|api[_-]key))=)[^&#\s]+")
+#: An API key header (``x-api-key: …``).
+_KEY_HEADER = re.compile(r"(?i)((?<![\w-])(?:[a-z0-9-]*-)?api-key\s*:\s*)[^\s\"']+")
+
+
+def _quoted_secret(match: re.Match[str]) -> str:
+    value = match.group(4)
+    if not _ALWAYS_NAME.fullmatch(match.group(2)) and (
+            _ONE_WORD.fullmatch(value) or value.lower() in _SAFE_VALUES):
+        return match.group(0)
+    return match.group(1) + match.group(3) + REDACTED + match.group(3)
+
+
 def redact_text(text: str) -> str:
-    """``text`` with every registered secret (and bot-token URL segment) masked."""
-    return _filter.redact(text)
+    """``text`` with every registered secret (and bot-token URL segment) masked,
+    and what looks like one: a private key block, a credential's JSON value,
+    URL query value or API key header."""
+    text = _PEM_BLOCK.sub(REDACTED, _filter.redact(text))
+    text = _QUOTED_SECRET.sub(_quoted_secret, text)
+    text = _KEY_HEADER.sub(r"\1" + REDACTED, text)
+    return _SECRET_QUERY.sub(r"\1" + REDACTED, text)
+
+
+#: ``-k <value>``: not when what follows is a flag, a path or a URL (curl's -k
+#: takes none); masked only when the value looks like a key (``_keylike``).
+_SHORT_K = re.compile(r"(?<!\S)(-k(?:=|\s+))(['\"]?)(?![-/.~]|https?://)([^\s'\"]+)")
+#: A token's own prefix: a value starting with one is a key at any length.
+_TOKEN_PREFIX = re.compile(r"(?:sk-|sk_|pk_|rk_|ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xox[abprs]-|AKIA|ASIA|AIza)"
+                           r"[A-Za-z0-9_-]{8,}")
+#: A long run of base64, url-safe too; ``_long_base64`` tells a key from a
+#: path, a hash or a name (snake_case, CamelCase).
+_BASE64_RUN = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9+/=_-])")
+#: A word inside a name (``Account``, ``quota``): a name is mostly these.
+_NAME_WORD = re.compile(r"[A-Z]?[a-z]{2,}")
+
+
+def _wordy(core: str) -> bool:
+    """Whether ``core`` is mostly words, as a CamelCase or snake_case name is."""
+    letters = sum(c.isalnum() for c in core)
+    return letters > 0 and sum(map(len, _NAME_WORD.findall(core))) * 2 >= letters
+
+
+def _keylike(value: str) -> bool:
+    """``-k``'s value is a key: a token prefix, or 16+ characters mixing lower
+    and upper case and digits that are not mostly words."""
+    if _TOKEN_PREFIX.fullmatch(value):
+        return True
+    return (len(value) >= _KEY_MIN and any(c.islower() for c in value) and any(c.isupper() for c in value)
+            and any(c.isdigit() for c in value) and not _wordy(value))
+
+
+def _short_k(match: re.Match[str]) -> str:
+    return match.group(1) + match.group(2) + REDACTED if _keylike(match.group(3)) else match.group(0)
+
+
+def _long_base64(match: re.Match[str]) -> str:
+    run = match.group(0)
+    core = run.rstrip("=")
+    mixed = (sum(c.isdigit() for c in core) >= 2 and sum(c.isupper() for c in core) >= 4
+             and sum(c.islower() for c in core) >= 4)
+    path = "/" in core and "+" not in core and not run.endswith("=")
+    return REDACTED if mixed and not path and not _wordy(core) else run
+
+
+def redact_secret_strict(text: str) -> str:
+    """redact_text, plus shapes ordinary chat text can have, for text shown
+    where a key must never get through (a synced record's card): ``-k``'s value
+    when it looks like a key, and a long base64 run."""
+    text = _SHORT_K.sub(_short_k, redact_text(text))
+    return _BASE64_RUN.sub(_long_base64, text)
 
 
 _EMAIL_RE = re.compile(r"(?<![\w.%+-])([A-Za-z0-9])[A-Za-z0-9._%+-]*@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})")

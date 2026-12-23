@@ -22,6 +22,20 @@ export function helpKey(command: string, prefer?: string): string {
   return spec ? formatKeySpec(spec) : '—'
 }
 
+// Every key bound to `command` that works on this platform, user keys first;
+// empty when it has none. For a menu item that lists all of an action's keys.
+export function helpKeysAll(command: string): string[] {
+  const mac = isMacPlatform()
+  const specs = buildRows(getUserRules())
+    .filter((r) => r.command === command)
+    .flatMap((r) => r.keys)
+    .sort((a, b) => Number(b.source === 'user') - Number(a.source === 'user'))
+    .map((k) => k.key)
+  // As helpKey: off macOS a `cmd` key is shown only when nothing else is bound.
+  const usable = mac ? specs : specs.filter((spec) => !usesMeta(spec))
+  return [...new Set((usable.length ? usable : specs.slice(0, 1)).map((spec) => formatKeySpec(spec)))]
+}
+
 // A fixed spec rendered for this platform. Use it for keys that are not
 // rebindable rules — menu accelerators ('mod+o' reads ⌘O on macOS, Ctrl+O
 // elsewhere) and keys the CLI or terminal owns.

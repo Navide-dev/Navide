@@ -14,8 +14,12 @@
 //   proveWindow would return, for the shim in src/renderer/src/devWeb/
 //
 // The backend is an ISOLATED one by default: its own data dir, HOME and port
-// (8931), so it never touches the dev or installed app's data. Set
-// NAVIDE_DEV_WEB_BACKEND=dev to talk to the dev Electron's backend instead.
+// (8931), so it never touches the dev or installed app's data. It keeps app
+// secrets in 0600 files under <run dir>/secrets instead of the Keychain it
+// cannot reach (backend/agent_team_backend/dev_web_vault.py), and
+// NAVIDE_DEV_WEB_SERVER_URL, when set, becomes its NAVIDE_SERVER_URL (a local
+// relay to link to). Set NAVIDE_DEV_WEB_BACKEND=dev to talk to the dev
+// Electron's backend instead.
 import type { Connect, Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -199,6 +203,16 @@ function attachedBackend(env: NodeJS.ProcessEnv): DevWebBackend {
  * bin/ goes first on the backend's PATH — a dir someone else made first
  * would let them plant executables there.
  */
+/** The isolated backend's macOS sandbox: exec of the real `security` is
+ * denied, so no keychain is reached. `/bin/ps` is setuid, and a sandboxed
+ * process may not exec a setuid binary at all, so without its own rule the
+ * backend cannot read the process table (pane.reclaim_probe fails and no idle
+ * pane is ever reclaimed). That one literal path runs outside the sandbox;
+ * nothing else changes. */
+export const BACKEND_SANDBOX_PROFILE =
+  '(version 1)(allow default)(deny process-exec (literal "/usr/bin/security"))' +
+  '(allow process-exec (literal "/bin/ps") (with no-sandbox))'
+
 export function ensurePrivateDir(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const st = lstatSync(dir)
@@ -218,6 +232,10 @@ function isolatedBackend(env: NodeJS.ProcessEnv, repoRoot: string): DevWebBacken
   const bin = join(runDir, 'bin')
   ensurePrivateDir(runDir)
   for (const d of [dataDir, home, tmp, bin]) mkdirSync(d, { recursive: true })
+  // The server's own PID, whatever shell started it: `cd x && node … &` in
+  // bash backgrounds a subshell, so `$!` there is not this process and killing
+  // it leaves the server and the backend running. Killing this PID stops both.
+  writeFileSync(join(runDir, 'server.pid'), String(process.pid))
   const isWin = process.platform === 'win32'
   const venvBin = join(repoRoot, 'backend', '.venv', isWin ? 'Scripts' : 'bin')
   const python = join(venvBin, isWin ? 'python.exe' : 'python')
@@ -243,13 +261,19 @@ function isolatedBackend(env: NodeJS.ProcessEnv, repoRoot: string): DevWebBacken
       AGENT_TEAM_ISOLATED_HOME: '1',
       AGENT_TEAM_PARENT_PID: String(process.pid),
       PYTHONPATH: join(repoRoot, 'backend'),
+      // App secrets go to owner-only files here; the backend honours these
+      // only together with NAVIDE_DEV_WEB=1, and release builds lack the code.
+      NAVIDE_DEV_WEB: '1',
+      NAVIDE_DEV_WEB_DIR: runDir,
+      NAVIDE_DEV_WEB_SECRETS_DIR: join(runDir, 'secrets'),
+      ...(env.NAVIDE_DEV_WEB_SERVER_URL ? { NAVIDE_SERVER_URL: env.NAVIDE_DEV_WEB_SERVER_URL } : {}),
       PATH: [bin, venvBin, ...(isWin ? [env.PATH ?? ''] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(isWin ? ';' : ':'),
     }
     const args = ['-m', 'agent_team_backend', '--host', '127.0.0.1', '--port', String(port), '--log-level', 'warning']
     // macOS: also deny exec of the real `security`, whatever PATH a child builds.
     const [cmd, argv] =
       process.platform === 'darwin'
-        ? ['/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)(deny process-exec (literal "/usr/bin/security"))', python, ...args]]
+        ? ['/usr/bin/sandbox-exec', ['-p', BACKEND_SANDBOX_PROFILE, python, ...args]]
         : [python, args]
     child = spawn(cmd, argv, { cwd: runDir, env: childEnv, stdio: ['pipe', 'inherit', 'inherit'] })
     child.stdin?.write(`${randomBytes(32).toString('hex')} ${hostToken}\n`)

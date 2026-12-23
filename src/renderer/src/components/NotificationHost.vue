@@ -1,11 +1,43 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useNotify } from '@navide/plugin-ui/foundation'
 import { useDialogFocus } from '../composables/useDialogFocus'
 
 const { toasts, dialog, promptValue, dialogCheckbox, dismissToast, pauseToast, resumeToast, resolveDialog } = useNotify()
 
 const toastIcon = { success: '✓', error: '✕', info: 'ℹ' } as const
+
+// The stack sits top-right, under every bar whose buttons live there: the
+// title bar, the main window's tab bar and layout switch, and the header row
+// of the top-right pane. Those heights and the panel beside the panes vary,
+// so the spot is measured whenever a toast shows and on resize.
+const stackStyle = ref<Record<string, string>>({})
+function placeStack(): void {
+  const gap = 12
+  const stage = document.querySelector('.app .stage')
+  if (stage) {
+    const box = stage.getBoundingClientRect()
+    const heads = [...stage.querySelectorAll('.pane-header')]
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.height > 0)
+    const topRow = Math.min(...heads.map((r) => r.top))
+    const under = heads.length
+      ? Math.max(...heads.filter((r) => r.top - topRow < 1).map((r) => r.bottom))
+      : (stage.querySelector('.stage-tab-bar')?.getBoundingClientRect().bottom ?? box.top)
+    stackStyle.value = { top: `${under + gap}px`, right: `${window.innerWidth - box.right + gap}px` }
+    return
+  }
+  const bar = document.querySelector('.ide-titlebar, .plan-titlebar')?.getBoundingClientRect()
+  stackStyle.value = bar && bar.height > 0 ? { top: `${bar.bottom + gap}px` } : {}
+}
+watch(() => toasts.value.length, async (n, prev) => {
+  if (n > 0 && !prev) {
+    await nextTick()
+    placeStack()
+  }
+})
+window.addEventListener('resize', placeStack)
+onBeforeUnmount(() => window.removeEventListener('resize', placeStack))
 
 const modalEl = ref<HTMLDivElement | null>(null)
 const promptInput = ref<HTMLInputElement | null>(null)
@@ -26,7 +58,7 @@ watch(dialog, async (d) => {
 <template>
   <Teleport to="body">
     <!-- Toast stack (non-blocking, auto-dismiss) -->
-    <div class="toast-stack">
+    <div class="toast-stack" :style="stackStyle">
       <transition-group name="toast">
         <div
           v-for="t in toasts"
@@ -122,6 +154,7 @@ watch(dialog, async (d) => {
 
 <style scoped>
 /* ── Toast stack ──────────────────────────────────────────────────────── */
+/* Top-right; placeStack() moves it under the bars there. */
 .toast-stack {
   position: fixed;
   top: 16px;
@@ -493,3 +526,4 @@ button.ghost:hover {
   }
 }
 </style>
+

@@ -113,7 +113,7 @@ import type {
   PluginPackageRestartTransaction,
 } from './frontendPluginManager'
 import { BUILTIN_PLUGIN_NAMES, isReservedPluginId } from './frontendPluginManager'
-import { answerPluginAgentAction, type PluginAgentActionNotice, type PluginAgentRequester } from './pluginAgentAction'
+import { agentInitiatorFor, answerPluginAgentAction, type PluginAgentActionNotice, type PluginAgentRequester } from './pluginAgentAction'
 import { refreshBundledOfficialPlugins, type BundledRefreshOutcome } from './bundledOfficialRefresh'
 import type { ContributionIcon } from './pluginContributionIcon'
 import type { BackendCallConcurrency, BackendResourceUsage } from './pluginBackendHost'
@@ -129,6 +129,7 @@ import {
 } from '../../shared/pluginStop'
 import { PluginCapabilityGrantStore } from './pluginCapabilityGrantStore'
 import { PluginNetworkStrictStore } from './pluginNetworkStrictStore'
+import { PluginGuardMasterStore } from './pluginGuardMasterStore'
 import { PluginDisabledStore } from './pluginDisabledStore'
 import { PluginDisableSourceStore, type DisableSource, type DisablingAgent } from './pluginDisableSource'
 import { PluginGlobalStopStore } from './pluginGlobalStopStore'
@@ -211,7 +212,7 @@ const DEV_MARKETPLACE_URL = 'http://localhost:8787'
  * resolved through the independent packaged root pin and cannot be downgraded
  * by approval. The path is part of the identity: the Registry API is served
  * under the `/registry` prefix of the Navide server host, and stays there
- * although its website moved to marketplace.navide.dev and developers.navide.dev. */
+ * although its website moved to marketplace.navide.dev and the account site. */
 export const OFFICIAL_MARKETPLACE_URL = OFFICIAL_REGISTRY_API_URL
 
 /** Packaged builds talk to the Official Registry; development builds keep the
@@ -276,6 +277,8 @@ export function resolveConfiguredMarketplace(
 
 interface InstalledSummary {
   id: string
+  /** The manifest's `name`, when the plugin is loaded. */
+  displayName?: string
   requires: string[]
   sensitive: string[]
   packageVersion?: string
@@ -576,6 +579,10 @@ export interface PluginTrustRefreshController {
   /** D-f: rescans of installed versions that found new items since the last
    *  call, each reported once. Notice only. */
   takeRescanNotices(): PluginRescanNotice[]
+  /** Run one periodic pass (trust refresh, bundled refresh, update check) so
+   *  that each extension's Registry detail is read once and shared; a read
+   *  that failed is not shared. Results are the same as reading per step. */
+  shareExtensionDetails<T>(run: () => Promise<T>): Promise<T>
   /** Card K4: at startup, load the developer folders the user consented to,
    *  when Developer Mode is on. A folder whose permissions or backend changed
    *  since is left unloaded until the user consents again. */
@@ -743,6 +750,9 @@ export interface PluginIpcOptions {
   /** An agent disabled or enabled an installed Marketplace package (B2-c):
    *  tell the user who, with a one-click undo. */
   onPluginAgentAction?: (notice: PluginAgentActionNotice) => void
+  /** plan_set_pinned: pin or unpin one plan of a workspace in the Plans
+   *  storage; null while that storage is unavailable. */
+  setPlanPinned?: (workspacePath: string, relPath: string, pinned: boolean) => Promise<{ before: string[]; after: string[] } | null>
   /** Decision d5: the one-time dialog about a local install whose `.vsix`
    *  Navide blocked since; resolves to the user's choice. Absent, nobody is
    *  asked and only the list labels it. */
@@ -872,8 +882,10 @@ function requestingAgent(value: unknown): DisablingAgent | null {
   return { callerKind: record.callerKind, paneId: record.paneId, paneName: record.paneName }
 }
 
-/** Plan P5: present while the user has turned automatic pauses off. */
+/** Plan P5: present while the user has turned the anomaly notices off. */
 export const AUTO_PAUSE_OFF_FILE = '.navide-plugins-auto-pause-off'
+/** The same plugin and anomaly rule are told at most this often. */
+export const ANOMALY_NOTICE_INTERVAL_MS = 10 * 60_000
 
 export function registerPluginIpc(
   manager: FrontendPluginManager,
@@ -890,8 +902,27 @@ export function registerPluginIpc(
   const marketplaceFetchTimeoutMs = options.marketplaceFetchTimeoutMs ?? MARKETPLACE_FETCH_TIMEOUT_MS
   const registryFetch = (url: string | URL, init: RequestInit = {}): Promise<Response> =>
     fetch(url, { ...init, signal: AbortSignal.timeout(marketplaceFetchTimeoutMs) })
+  // Extension details read during one periodic pass (shareExtensionDetails),
+  // keyed by URL; null outside a pass. Only successful reads are kept.
+  let passDetails: Map<string, { status: number; detail: unknown }> | null = null
+  const extensionDetailFetch = async (
+    url: string,
+    load: () => Promise<Response>,
+  ): Promise<Pick<Response, 'ok' | 'status' | 'json'>> => {
+    const details = passDetails
+    const shared = details?.get(url)
+    if (shared) return { ok: true, status: shared.status, json: async () => shared.detail }
+    const res = await load()
+    if (!details || !res.ok) return res
+    const detail: unknown = await res.json()
+    details.set(url, { status: res.status, detail })
+    return { ok: true, status: res.status, json: async () => detail }
+  }
   // Packages verified by prepareInstall, awaiting a commit, keyed by plugin id.
   const prepared = new Map<string, { pkg: PreparedInstall }>()
+  // The entry a prepare replaced, so the bundled refresh can hand back a
+  // package the user prepared while it was downloading the same id.
+  const preparedReplaced = new WeakMap<{ pkg: PreparedInstall }, { pkg: PreparedInstall }>()
   // Local packages awaiting consent (card K3). Kept apart from Registry
   // prepares so commitInstall can never commit one, nor the reverse.
   const preparedLocal = new Map<string, PreparedInstall>()
@@ -1176,15 +1207,17 @@ export function registerPluginIpc(
   const disabledPlugins = new PluginDisabledStore(pluginsRoot)
   // C1: the per-package network switch; the manager reads it on every request.
   const networkStrictPlugins = new PluginNetworkStrictStore(pluginsRoot)
+  // Guard's master switch: off, no package's network switch applies.
+  const guardMaster = new PluginGuardMasterStore(pluginsRoot)
   // Optional call: the tests' partial managers do not implement it.
-  manager.setNetworkStrictResolver?.((pluginId) => networkStrictPlugins.has(pluginId))
+  manager.setNetworkStrictResolver?.((pluginId) => guardMaster.on() && networkStrictPlugins.has(pluginId))
   // Who disabled each Marketplace package (B2-c option B). A write that fails
   // leaves an older entry behind, but the Disabled list changed since, so an
   // agent's entry then reads as the user: the conservative side.
   const disableSources = new PluginDisableSourceStore(pluginsRoot)
   // Plan P3: the global stop in effect, kept across restarts.
   const globalStops = new PluginGlobalStopStore(pluginsRoot)
-  // Plan P5: automatic pauses are on unless the user turned them off.
+  // Plan P5: the anomaly notices are on unless the user turned them off.
   const autoPauseOff = join(pluginsRoot, AUTO_PAUSE_OFF_FILE)
   const autoPauseOn = (): boolean => !existsSync(autoPauseOff)
   // Plan P4: the user's per-plugin "Notify agent panes" switch, off by default.
@@ -1430,7 +1463,12 @@ export function registerPluginIpc(
 
   ipcMain.handle('plugins:listInstalled', (event): InstalledSummary[] => {
     assertAuthorized(event)
-    return listInstalledSummaries()
+    // The manifest's own name, for surfaces that name a plugin the user did not open.
+    const names = new Map(manager.listDescriptors().map((d) => [d.id, d.displayName]))
+    return listInstalledSummaries().map((summary) => {
+      const displayName = names.get(summary.id)
+      return typeof displayName === 'string' ? { ...summary, displayName } : summary
+    })
   })
 
   ipcMain.handle('plugins:listCommands', (event) => {
@@ -1601,8 +1639,11 @@ export function registerPluginIpc(
     async (event, args: { id?: unknown } | null) => {
       assertAuthorized(event)
       const id = assertPluginRemovalTarget(pluginsRoot, args?.id)
-      // Built-ins are never removed any more, so there is nothing to restore.
-      if (isReservedPluginId(id)) throw new Error(`first-party plugin ${id} cannot be removed or restored`)
+      // Built-ins are never removed any more; only the Host's factory packages
+      // (the Git recovery panel's reinstall) are restored from their bundled bytes.
+      if (isReservedPluginId(id) && !options.factoryPackageIds?.includes(id)) {
+        throw new Error(`first-party plugin ${id} cannot be removed or restored`)
+      }
       if (!options.restoreFactoryPackage) throw new Error('factory package restore is unavailable')
       await options.restoreFactoryPackage(id)
       return { ok: true }
@@ -1894,9 +1935,12 @@ export function registerPluginIpc(
     answerMarketplaceQuery(query, {
       search: (text, searchOptions) => marketplaceSearch(text, undefined, searchOptions),
       detail: (namespace, name) => marketplaceDetail({ namespace, name }),
-      installed: () =>
-        listInstalledSummaries().map((summary) => ({
+      installed: () => {
+        // The manifest's own name, for telling same-named plugins apart on a card.
+        const names = new Map(manager.listDescriptors().map((d) => [d.id, d.displayName]))
+        return listInstalledSummaries().map((summary) => ({
           id: summary.id,
+          ...(typeof names.get(summary.id) === 'string' ? { name: names.get(summary.id) as string } : {}),
           packageVersion: summary.packageVersion,
           disabled: summary.disabled,
           hasBackend: manager.installedPackageHasBackend(summary.id),
@@ -1904,7 +1948,13 @@ export function registerPluginIpc(
             ? { source: summary.localSignature === 'verified' ? 'local-signed' : summary.source }
             : {}),
           ...(summary.localSignature === 'revoked' ? { signatureRevoked: true } : {}),
-        })),
+          // A local file version waiting for a restart, which a Marketplace
+          // update replaces (stagedLocalCandidate): for the approval card.
+          ...(summary.source !== 'local-unsigned' && stagedLocalCandidate(summary.id)
+            ? { stagedLocalVersion: lifecycleSelector.read(summary.id)?.candidate?.packageVersion ?? '' }
+            : {}),
+        }))
+      },
       // W1 (S1, S1b): plugins_validate_package and plugins_package. The same
       // checks a local install applies, with the lists refreshed first.
       localValidate: async (path) => {
@@ -1941,6 +1991,15 @@ export function registerPluginIpc(
     // A folder is checked as Developer Mode loads it (K4), in place.
     const report = folder ? developerFolderReport(path) : await validateLocalBytes(path, bytes!, signature, deps)
     if (!report.valid) return report
+    // A request for a version already installed could only fail once approved.
+    if (!folder && report.id && report.version && report.target &&
+      localVersionAlreadyInstalled({ id: report.id, version: report.version, localTarget: report.target }, pluginsRoot)) {
+      return {
+        ...report,
+        valid: false,
+        errors: [`${report.id}@${report.version} is already installed; raise the version to install a changed package`],
+      }
+    }
     const { id: stagingId } = agentStaging().stage(
       folder ? null : bytes,
       folder ? { kind: 'folder', path } : { kind: 'file', signature },
@@ -1957,7 +2016,7 @@ export function registerPluginIpc(
       assertFolderIdFree(described.pluginId, path)
       const disclosure = described.summary.disclosure as ManifestDisclosure
       return {
-        ...base, valid: true, id: described.pluginId, version: String(described.summary.version),
+        ...base, valid: true, id: described.pluginId, name: described.name, version: String(described.summary.version),
         disclosure, risk: cardRiskLevel(disclosure, null),
       }
     } catch (error) {
@@ -2025,9 +2084,8 @@ export function registerPluginIpc(
         const namespace = pkg.id.slice(0, dot)
         const name = pkg.id.slice(dot + 1)
         try {
-          const res = await registryFetch(
-            `${base}/api/extensions/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`
-          )
+          const url = `${base}/api/extensions/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`
+          const res = await extensionDetailFetch(url, () => registryFetch(url))
           // A Testplace build is not listed publicly until it is promoted.
           if (res.status === 404 && activeRegistryChannel(pkg) === 'testplace') return null
           if (!res.ok) return { failed: pkg.id, reason: `HTTP ${res.status}` }
@@ -2119,10 +2177,15 @@ export function registerPluginIpc(
   // verified and staged for the next launch; one that discloses more is
   // offered as an update. Offline or unverifiable: the bundled copy serves.
   const bundledRefreshTimeoutMs = options.bundledRefreshTimeoutMs ?? 15_000
+  // A version that needed approval or failed is downloaded once per launch,
+  // not on every pass; the user's own update flow does not read this.
+  const bundledRefreshSettled = new Map<string, BundledRefreshOutcome>()
   const refreshBundledOfficial = async (): Promise<BundledRefreshOutcome[]> => {
     const marketplace = resolveConfiguredMarketplace(trust)
     const base = marketplace.registryUrl.replace(/\/+$/, '')
     const hostTarget = marketplace.trust.expectedTarget ?? currentPluginHostTarget()
+    // The prepared entries this refresh made: discard drops only these.
+    const own = new Map<string, { pkg: PreparedInstall }>()
     const outcomes = await refreshBundledOfficialPlugins({
       candidates: () => manager.listInstalledPackages()
         .filter((pkg) => pkg.provenance === 'factory-bundled' && pkg.packageVersion && isOfficialPluginId(pkg.id))
@@ -2148,10 +2211,8 @@ export function registerPluginIpc(
       marketplaceIsOfficial: () => marketplace.trust.registryAuthority === 'official',
       newestVersion: async (id) => {
         const dot = id.indexOf('.')
-        const res = await fetch(
-          `${base}/api/extensions/${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`,
-          { signal: AbortSignal.timeout(bundledRefreshTimeoutMs) }
-        )
+        const url = `${base}/api/extensions/${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`
+        const res = await extensionDetailFetch(url, () => fetch(url, { signal: AbortSignal.timeout(bundledRefreshTimeoutMs) }))
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const detail = (await res.json()) as { versions?: Parameters<typeof newestInstallableVersion>[0] }
         // Stable versions only: the pre-release opt-in is per installed package.
@@ -2161,7 +2222,9 @@ export function registerPluginIpc(
       prepare: async (id, version) => {
         const dot = id.indexOf('.')
         const summary = await prepareRegistryInstall({ namespace: id.slice(0, dot), name: id.slice(dot + 1), version })
-        const held = prepared.get(id)?.pkg
+        const entry = prepared.get(id)
+        if (entry) own.set(id, entry)
+        const held = entry?.pkg
         return {
           official: held?.official === true,
           disclosure: held && isManifestV2(held.manifest)
@@ -2176,10 +2239,18 @@ export function registerPluginIpc(
       commit: async (id) => {
         await commitRegistryInstall({ id, riskConfirmed: true })
       },
+      // As remove does: a package the user prepared meanwhile is never
+      // dropped, and one this refresh replaced is put back.
       discard: (id) => {
-        prepared.delete(id)
+        const entry = own.get(id)
+        own.delete(id)
+        if (!entry || prepared.get(id) !== entry) return
+        const replaced = preparedReplaced.get(entry)
+        if (replaced) prepared.set(id, replaced)
+        else prepared.delete(id)
       },
       warn: (message) => console.warn(message),
+      settled: bundledRefreshSettled,
     })
     bundledPendingUpdates = outcomes.flatMap((outcome) => {
       if (outcome.result !== 'needs-approval') return []
@@ -2199,14 +2270,17 @@ export function registerPluginIpc(
   // D2: the per-extension "Get pre-releases" switch, default off. Turning it
   // on or off only changes which versions count as candidates; nothing is
   // installed until the user runs the normal update/install flow.
+  const setPrereleaseFor = (args: { id?: unknown; enabled?: unknown } | null) => {
+    if (!isValidManifestV2PluginId(args?.id)) throw new Error('invalid plugin id')
+    if (typeof args?.enabled !== 'boolean') throw new Error('invalid pre-release setting')
+    prereleases.set(args.id, args.enabled)
+    return { id: args.id, enabled: args.enabled }
+  }
   ipcMain.handle(
     'plugins:setPrerelease',
     async (event, args: { id?: unknown; enabled?: unknown } | null) => {
       assertAuthorized(event)
-      if (!isValidManifestV2PluginId(args?.id)) throw new Error('invalid plugin id')
-      if (typeof args?.enabled !== 'boolean') throw new Error('invalid pre-release setting')
-      prereleases.set(args.id, args.enabled)
-      return { id: args.id, enabled: args.enabled }
+      return setPrereleaseFor(args)
     }
   )
 
@@ -2374,20 +2448,22 @@ export function registerPluginIpc(
     return { recorded: true, pack: record }
   })
 
-  ipcMain.handle('plugins:listPacks', (event): InstalledPackRecord[] => {
-    assertAuthorized(event)
+  const listPacks = (): InstalledPackRecord[] => {
     const installed = installedPluginIds()
     const all = packs.list()
     // A member the user already removed on its own, or that another installed
     // pack still uses, is not offered.
     return all.map((pack) => ({ ...pack, installedByPack: packOnlyMembers(pack, all, installed) }))
+  }
+  ipcMain.handle('plugins:listPacks', (event): InstalledPackRecord[] => {
+    assertAuthorized(event)
+    return listPacks()
   })
 
   // D8: uninstalling a pack removes the pack record and only the members the
   // user chose. The Host removes those members itself, so no caller can take
   // out a member this pack did not install or another pack still uses.
-  ipcMain.handle('plugins:removePack', async (event, args: { id?: unknown; members?: unknown } | null) => {
-    assertAuthorized(event)
+  const removePackFor = async (args: { id?: unknown; members?: unknown } | null) => {
     const id = args?.id
     if (!isValidManifestV2PluginId(id)) throw new Error('invalid extension pack id')
     const members = args?.members ?? []
@@ -2401,6 +2477,10 @@ export function registerPluginIpc(
     if (refused) throw new Error(`${refused} is not removable with ${id}`)
     for (const member of new Set(members)) await uninstallPlugin(member)
     return { removed: packs.remove(id) !== null }
+  }
+  ipcMain.handle('plugins:removePack', async (event, args: { id?: unknown; members?: unknown } | null) => {
+    assertAuthorized(event)
+    return removePackFor(args)
   })
 
   ipcMain.handle('plugins:checkUpdates', async (event) => {
@@ -2472,8 +2552,7 @@ export function registerPluginIpc(
   })
 
   /** Join with what the user pasted: a personal invite (`tpi_`) or a public test code (`tpc_`). */
-  ipcMain.handle('plugins:testplaceJoin', async (event, args: { code?: unknown } | null): Promise<{ id: string }> => {
-    assertAuthorized(event)
+  const testplaceJoinFor = async (args: { code?: unknown } | null): Promise<{ id: string }> => {
     const token = typeof args?.code === 'string' ? /\btp[ic]_[A-Za-z0-9_-]+/.exec(args.code)?.[0] : undefined
     const via = token ? testplaceJoinVia(token) : null
     if (!token || !via) throw new Error('TESTPLACE_ERROR [BAD_CODE]: not a Testplace invite or test code')
@@ -2485,11 +2564,14 @@ export function registerPluginIpc(
     if (!isValidManifestV2PluginId(id)) throw new Error('TESTPLACE_ERROR [BAD_RESPONSE]: the Registry did not name a Navide plugin')
     testplaceStore.recordJoin(id, via)
     return { id }
+  }
+  ipcMain.handle('plugins:testplaceJoin', async (event, args: { code?: unknown } | null): Promise<{ id: string }> => {
+    assertAuthorized(event)
+    return testplaceJoinFor(args)
   })
 
   /** Leave a test. An installed build stays installed; it just stops getting new test builds. */
-  ipcMain.handle('plugins:testplaceLeave', async (event, args: { id?: unknown } | null): Promise<{ ok: true }> => {
-    assertAuthorized(event)
+  const testplaceLeaveFor = async (args: { id?: unknown } | null): Promise<{ ok: true }> => {
     if (!isValidManifestV2PluginId(args?.id)) throw new Error('invalid plugin id')
     const dot = args.id.indexOf('.')
     await testplaceRegistryCall(
@@ -2498,6 +2580,10 @@ export function registerPluginIpc(
     )
     testplaceStore.forgetJoin(args.id)
     return { ok: true }
+  }
+  ipcMain.handle('plugins:testplaceLeave', async (event, args: { id?: unknown } | null): Promise<{ ok: true }> => {
+    assertAuthorized(event)
+    return testplaceLeaveFor(args)
   })
 
   /** The invite form's Send (the user's, never an agent's): one invitation per
@@ -2531,13 +2617,9 @@ export function registerPluginIpc(
    *  agent's): list a package's test builds and public test codes, send a
    *  build to Marketplace review, create or revoke a code. A created code is
    *  returned to that page only; nothing here logs it. */
-  ipcMain.handle(
-    'plugins:testplaceManage',
-    async (
-      event,
+  const testplaceManageFor = async (
       args: { id?: unknown; action?: unknown; version?: unknown; codeId?: unknown; maxTesters?: unknown } | null,
     ): Promise<DeveloperCallResult> => {
-      assertAuthorized(event)
       if (!isValidManifestV2PluginId(args?.id)) throw new Error('invalid plugin id')
       const dot = args.id.indexOf('.')
       const base = `/api/testplace/${encodeURIComponent(args.id.slice(0, dot))}/${encodeURIComponent(args.id.slice(dot + 1))}`
@@ -2578,6 +2660,15 @@ export function registerPluginIpc(
       if (res.status === 201 || res.status === 200) return { ok: true, status: res.status, body: res.body }
       const { code, message, doc } = registryError(res.body)
       return { ok: false, status: res.status, code, message, doc }
+    }
+  ipcMain.handle(
+    'plugins:testplaceManage',
+    async (
+      event,
+      args: { id?: unknown; action?: unknown; version?: unknown; codeId?: unknown; maxTesters?: unknown } | null,
+    ): Promise<DeveloperCallResult> => {
+      assertAuthorized(event)
+      return testplaceManageFor(args)
     }
   )
 
@@ -2677,7 +2768,10 @@ export function registerPluginIpc(
       if (isManifestV2(result.manifest) && result.manifest.extensionPack) {
         throw new Error(`${result.id} is an extension pack; install it from its Marketplace page`)
       }
-      prepared.set(result.id, { pkg: result })
+      const replaced = prepared.get(result.id)
+      const entry = { pkg: result }
+      prepared.set(result.id, entry)
+      if (replaced) preparedReplaced.set(entry, replaced)
       const disclosureDiff = updateDisclosureDiff(result)
       // Declared agent tools, for the trust dialog; absent when there are none.
       const agentTools = isManifestV2(result.manifest) ? computeDisclosure(result.manifest).agentTools : []
@@ -2885,6 +2979,9 @@ export function registerPluginIpc(
 
   type CommitInstallArgs = {
     id: string; publisherConfirmed?: boolean; riskConfirmed?: boolean; replaceConfirmed?: boolean; reattachBackendData?: boolean
+    /** The user agreed to this install only (an agent's request approved in a
+     *  chat): its publisher is not added to the trusted publishers. */
+    publisherTrustOnce?: boolean
   }
   // Bookkeeping only: a failed save means the first start asks instead.
   const noteInstallConsent = (pluginId: string, packageVersion: string): void => {
@@ -2919,18 +3016,23 @@ export function registerPluginIpc(
       if (publisherRequiresTrust && args.publisherConfirmed !== true) {
         throw new Error(`publisher trust confirmation is required for ${pkg.publisherId}`)
       }
+      const rememberPublisher = publisherRequiresTrust && args.publisherTrustOnce !== true
       if (pkg.requiresConfirmation && args.riskConfirmed !== true) {
         throw new Error(`capability and backend risk confirmation is required for ${args.id}`)
       }
       // Commit deliberately stages only. It never drains the selected package,
       // registers a candidate descriptor, or changes a production grant.
       activeTransactions.add(pkg.id)
-      prepared.delete(args.id)
+      // A v2 commit that fails before its candidate is selected (a preflight
+      // that timed out, say) keeps the prepared package, so the user can
+      // retry from the same dialog; every retry re-resolves trust and
+      // verifies again. A v1 install is used up at once, as before.
+      if (!isManifestV2(pkg.manifest)) prepared.delete(args.id)
       try {
         // Manifest v1 packages have no activation to stage, so they keep the
         // mutable install path; v2 installs are staged immutably below.
         if (!isManifestV2(pkg.manifest)) {
-          return await commitLegacyInstall(pkg, publisherRequiresTrust, commitTrust)
+          return await commitLegacyInstall(pkg, rememberPublisher, commitTrust)
         }
         const staged = stageInstallCandidate(pkg, pluginsRoot)
         const scanned = loadPluginDir(staged.candidateDir)
@@ -2983,6 +3085,9 @@ export function registerPluginIpc(
         } else {
           candidateGrant = { packageVersion: candidate.packageVersion, system: [], storage: true }
         }
+        // Used up from here on: a selected candidate is never committed twice.
+        // A package prepared anew meanwhile stays.
+        if (prepared.get(args.id) === pending) prepared.delete(args.id)
         lifecycleSelector.stageCandidate(pkg.id, candidate, {
           candidateGrant: { selection: candidate, grant: candidateGrant },
         })
@@ -2995,7 +3100,7 @@ export function registerPluginIpc(
         } catch (error) {
           console.warn(`[plugins] install scan record for ${pkg.id} failed: ${error instanceof Error ? error.message : String(error)}`)
         }
-        if (publisherRequiresTrust) {
+        if (rememberPublisher) {
           publisherTrust.trust(pkg.publisherId, pkg.id)
         }
         return {
@@ -3326,6 +3431,7 @@ export function registerPluginIpc(
   /** What the consent dialog shows for a developer folder, from its manifest. */
   const describeFolder = (dir: string): {
     pluginId: string
+    name: string
     permissionsDigest: string
     summary: Record<string, unknown>
   } => {
@@ -3351,6 +3457,7 @@ export function registerPluginIpc(
     const permissionsDigest = developerPermissionsDigest(manifest)
     return {
       pluginId: manifest.id,
+      name: manifest.name,
       permissionsDigest,
       summary: {
         id: manifest.id,
@@ -3789,6 +3896,40 @@ export function registerPluginIpc(
     return { alreadyLoaded: false as const, prepared: described.summary }
   })
 
+  /** The user's consent to a developer folder as it is now: recorded, with
+   *  who loaded it, after the plugin is unloaded. The caller activates it. */
+  const consentToFolder = async (
+    id: string,
+    dir: string,
+    permissionsDigest: string,
+    loadedBy: DeveloperFolderLoadedBy,
+    version: unknown,
+  ): Promise<void> => {
+    // No install prepared for this id before the folder took it may commit.
+    prepared.delete(id)
+    preparedLocal.delete(id)
+    await unloadDeveloperFolder(id)
+    // The first load of an id takes no data an earlier package of it kept
+    // (review HIGH-3 / MED-4 on #425): a developer folder's id is only what
+    // its manifest claims. A reload of the same folder keeps its own data.
+    const dataRoot = options.nativeBackendDataRoot
+    if (!developerMode.folder(id) && dataRoot) {
+      const kept = keptNativeBackendDataSource(dataRoot, id)
+      if (kept !== null) {
+        setAsideNativeBackendData(dataRoot, id, kept)
+        forgetKeptNativeBackendDataSource(dataRoot, id)
+      }
+    }
+    await developerMode.consent({
+      path: dir,
+      pluginId: id,
+      permissionsDigest,
+      consentedAt: new Date().toISOString(),
+    })
+    folderMeta.setLoadedBy(id, dir, loadedBy)
+    if (typeof version === 'string') noteInstallConsent(id, version)
+  }
+
   ipcMain.handle('plugins:commitFolderLoad', async (event, args: { id?: unknown; riskConfirmed?: unknown; expectedFolder?: unknown } | null) => {
     assertAuthorized(event)
     if (!developerModeOn()) throw new Error('DEVELOPER_MODE_OFF: turn on Developer Mode to load a Navide plugin from a folder')
@@ -3809,29 +3950,7 @@ export function registerPluginIpc(
       throw new Error(`DEVELOPER_FOLDER_CHANGED [${id}]: the permissions or backend of ${id} changed; choose the folder again`)
     }
     assertFolderIdFree(id, pending.dir)
-    // No install prepared for this id before the folder took it may commit.
-    prepared.delete(id)
-    preparedLocal.delete(id)
-    await unloadDeveloperFolder(id)
-    // The first load of an id takes no data an earlier package of it kept
-    // (review HIGH-3 / MED-4 on #425): a developer folder's id is only what
-    // its manifest claims. A reload of the same folder keeps its own data.
-    const dataRoot = options.nativeBackendDataRoot
-    if (!developerMode.folder(id) && dataRoot) {
-      const kept = keptNativeBackendDataSource(dataRoot, id)
-      if (kept !== null) {
-        setAsideNativeBackendData(dataRoot, id, kept)
-        forgetKeptNativeBackendDataSource(dataRoot, id)
-      }
-    }
-    await developerMode.consent({
-      path: pending.dir,
-      pluginId: id,
-      permissionsDigest: pending.permissionsDigest,
-      consentedAt: new Date().toISOString(),
-    })
-    folderMeta.setLoadedBy(id, pending.dir, pending.loadedBy)
-    if (typeof described.summary.version === 'string') noteInstallConsent(id, described.summary.version)
+    await consentToFolder(id, pending.dir, pending.permissionsDigest, pending.loadedBy, described.summary.version)
     activateDeveloperFolder(id, 'user-load')
     return developerModeState()
   })
@@ -3884,8 +4003,7 @@ export function registerPluginIpc(
     if (typeof args?.stagingId === 'string') agentStaging().discard(args.stagingId)
   })
 
-  ipcMain.handle('plugins:reloadDeveloperPlugin', async (event, args: { id?: unknown } | null) => {
-    assertAuthorized(event)
+  const reloadDeveloperPluginFor = async (args: { id?: unknown } | null) => {
     if (!developerModeOn()) throw new Error('DEVELOPER_MODE_OFF: turn on Developer Mode to reload a developer folder')
     const id = typeof args?.id === 'string' ? args.id : ''
     // A2-5 (G5): an entry another program wrote is consented to again, from
@@ -3928,7 +4046,74 @@ export function registerPluginIpc(
       preparedFolders.set(changed.pluginId, { dir: consent.path, permissionsDigest: changed.permissionsDigest, loadedBy: { kind: 'user' } })
       return { reloaded: false as const, requiresConsent: true as const, prepared: changed.summary }
     })
+  }
+  ipcMain.handle('plugins:reloadDeveloperPlugin', async (event, args: { id?: unknown } | null) => {
+    assertAuthorized(event)
+    return reloadDeveloperPluginFor(args)
   })
+
+  // An agent's plugins_dev_reload, through the change gate. The folder it
+  // would reload, as the consent dialog would show it; nothing is unloaded.
+  const developerReloadFolder = (id: string): { path: string; consented: string | null } => {
+    if (!developerModeOn()) throw new Error('DEVELOPER_MODE_OFF: turn on Developer Mode to reload a developer folder')
+    const consent = developerMode.folder(id)
+    if (consent) return { path: consent.path, consented: consent.permissionsDigest }
+    const untrusted = developerMode.untrustedFolders().find((folder) => folder.pluginId === id)
+    if (untrusted) return { path: untrusted.path, consented: null }
+    throw new Error(`${id} is not a developer folder`)
+  }
+  const previewDeveloperReloadFor = async (id: string) => {
+    const { path, consented } = developerReloadFolder(id)
+    const described = describeFolder(path)
+    if (described.pluginId !== id) throw new Error(`DEVELOPER_FOLDER_CHANGED [${id}]: the folder of ${id} now holds ${described.pluginId}`)
+    const disclosure = described.summary.disclosure as ManifestDisclosure
+    return {
+      changed: described.permissionsDigest !== consented,
+      permissionsDigest: described.permissionsDigest,
+      folder: path,
+      trusted: consented !== null,
+      capabilities: disclosure.summary.clauses,
+      risk: disclosure.risk.level,
+    }
+  }
+  // The approved card is the user's consent to what it showed: the folder is
+  // read again and loaded only while its folder and digest are still the card's. A changed
+  // permission set is recorded as consented to, by the agent's request the
+  // user approved, as plugins:commitFolderLoad records the dialog's.
+  const reloadDeveloperPluginForAgent = async (
+    id: string, expectedDigest: string, expectedFolder: string, requester: PluginAgentRequester,
+  ) => {
+    developerReloadFolder(id)
+    // Review MED-2 on #543: behind any automatic reload of the same folder.
+    return await enqueueFolderTask(id, async () => {
+      const { path, consented } = developerReloadFolder(id)
+      if (path !== expectedFolder) {
+        throw new Error(`DEVELOPER_FOLDER_CHANGED [${id}]: ${id} now loads from another folder than the approved request showed; it was not reloaded`)
+      }
+      const described = describeFolder(path)
+      if (described.pluginId !== id || described.permissionsDigest !== expectedDigest) {
+        throw new Error(`DEVELOPER_FOLDER_CHANGED [${id}]: the permissions or backend of ${id} changed after the request was approved; it was not reloaded`)
+      }
+      await preflightDeveloperFolder(path)
+      if (consented === expectedDigest) {
+        await unloadDeveloperFolder(id)
+      } else {
+        assertFolderIdFree(id, path)
+        await consentToFolder(id, path, expectedDigest, {
+          kind: 'agent',
+          callerKind: requester.callerKind,
+          ...(requester.paneName ? { paneName: requester.paneName } : {}),
+          approvedAt: new Date().toISOString(),
+        }, described.summary.version)
+      }
+      if (!activateDeveloperFolder(id, 'manual-reload')) {
+        if (!developerModeOn()) throw new Error('DEVELOPER_MODE_OFF: Developer Mode was turned off during the reload')
+        throw new Error(`DEVELOPER_FOLDER_CHANGED [${id}]: the permissions or backend of ${id} changed during the reload; it was not reloaded`)
+      }
+      reloadErrors.delete(id)
+      return { reloaded: true as const }
+    })
+  }
 
   // G1: the per-folder automatic reload switch, on by default.
   ipcMain.handle('plugins:setDeveloperFolderAutoReload', async (event, args: { id?: unknown; enabled?: unknown } | null) => {
@@ -3942,8 +4127,7 @@ export function registerPluginIpc(
     return developerModeState()
   })
 
-  ipcMain.handle('plugins:removeDeveloperFolder', async (event, args: { id?: unknown } | null) => {
-    assertAuthorized(event)
+  const removeDeveloperFolderFor = async (args: { id?: unknown } | null) => {
     const id = typeof args?.id === 'string' ? args.id : ''
     await unloadDeveloperFolder(id)
     // Its backend data stays, recorded as local, so no later install of the
@@ -3957,6 +4141,10 @@ export function registerPluginIpc(
     stopWatchingFolder(id)
     reloadErrors.delete(id)
     return developerModeState()
+  }
+  ipcMain.handle('plugins:removeDeveloperFolder', async (event, args: { id?: unknown } | null) => {
+    assertAuthorized(event)
+    return removeDeveloperFolderFor(args)
   })
 
   // D6: a package installed from a self-hosted Registry is quarantined in a
@@ -4100,7 +4288,8 @@ export function registerPluginIpc(
     const marketplace = resolveConfiguredMarketplace(trust)
     const base = marketplace.registryUrl.replace(/\/+$/, '')
     const dot = id.indexOf('.')
-    const res = await registryFetch(`${base}/api/extensions/${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`)
+    const url = `${base}/api/extensions/${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`
+    const res = await extensionDetailFetch(url, () => registryFetch(url))
     if (!res.ok) return false
     const detail = (await res.json()) as {
       trust_metadata: RegistryTrustMetadata
@@ -4248,8 +4437,7 @@ export function registerPluginIpc(
     }
   }
 
-  ipcMain.handle('plugins:restart', async (event, args: { id?: unknown } | null) => {
-    assertAuthorized(event)
+  const restartFor = async (args: { id?: unknown } | null) => {
     const id = assertPluginRemovalTarget(pluginsRoot, args?.id)
     // L1: a first install is active once approved, so a Restart that still
     // follows the commit (an older flow, a second click) has nothing to do.
@@ -4258,6 +4446,10 @@ export function registerPluginIpc(
       return { id, packageVersion: selected.active.packageVersion, restoredInstances: 0, skippedDestroyedHostWindows: 0 }
     }
     return restartStagedCandidate(id)
+  }
+  ipcMain.handle('plugins:restart', async (event, args: { id?: unknown } | null) => {
+    assertAuthorized(event)
+    return restartFor(args)
   })
 
   /** A first install staged and not yet promoted: a candidate with no active
@@ -5306,6 +5498,8 @@ export function registerPluginIpc(
       }
       // Its activity "first write in a workspace" rows go with it (D-e).
       manager.forgetPluginActivity(id)
+      // The panes it opened (aiCli.openAgents) stay open; the user is told.
+      manager.releaseAiCliOpenedPanes(id)
       if (options.factoryPackageIds?.includes(id)) {
         if (!options.onFactoryPackageRemoved) {
           throw new Error('factory package removal is unavailable')
@@ -5411,35 +5605,48 @@ export function registerPluginIpc(
   // C1: the user's "Only allow declared network hosts" switch for one package.
   // It takes effect on the next request a view makes (the session hook) and on
   // the next load of a composed frame (its CSP).
+  const setNetworkStrictFor = (args: { id?: unknown; strict?: unknown } | null) => {
+    const id = assertPluginRemovalTarget(pluginsRoot, args?.id)
+    const strict = args?.strict
+    if (typeof strict !== 'boolean') throw new Error('invalid plugin network setting')
+    if (strict) networkStrictPlugins.add(id)
+    else networkStrictPlugins.remove(id)
+    return { id, networkStrict: networkStrictPlugins.has(id) }
+  }
   ipcMain.handle(
     'plugins:setNetworkStrict',
     (event, args: { id?: unknown; strict?: unknown } | null) => {
       assertAuthorized(event)
-      const id = assertPluginRemovalTarget(pluginsRoot, args?.id)
-      const strict = args?.strict
-      if (typeof strict !== 'boolean') throw new Error('invalid plugin network setting')
-      if (strict) networkStrictPlugins.add(id)
-      else networkStrictPlugins.remove(id)
-      return { id, networkStrict: networkStrictPlugins.has(id) }
+      return setNetworkStrictFor(args)
     },
   )
+  // The main window reports Guard's master switch (the backend keeps it).
+  ipcMain.handle('plugins:setGuardMaster', (event, on: unknown) => {
+    assertAuthorized(event)
+    if (typeof on !== 'boolean') throw new Error('invalid Guard switch')
+    guardMaster.set(on)
+    return { on: guardMaster.on() }
+  })
 
   // Plan P4: the user's "Notify agent panes" switch for a package that
   // declares `agentNotify`. Turning it on lets the plugin notify the agent
   // panes of its workspace; off (the default), every notification is refused.
+  const setNotifyAgentsFor = (args: { id?: unknown; allowed?: unknown } | null) => {
+    const id = assertPluginRemovalTarget(pluginsRoot, args?.id)
+    const allowed = args?.allowed
+    if (typeof allowed !== 'boolean') throw new Error('invalid plugin notification setting')
+    if (allowed && !activeDisclosure(id)?.permissions.system.includes('agentNotify')) {
+      throw new Error(`${id} does not declare agentNotify`)
+    }
+    if (allowed) notifySwitches.add(id)
+    else notifySwitches.remove(id)
+    return { id, notifyAgents: notifySwitches.has(id) }
+  }
   ipcMain.handle(
     'plugins:setNotifyAgents',
     (event, args: { id?: unknown; allowed?: unknown } | null) => {
       assertAuthorized(event)
-      const id = assertPluginRemovalTarget(pluginsRoot, args?.id)
-      const allowed = args?.allowed
-      if (typeof allowed !== 'boolean') throw new Error('invalid plugin notification setting')
-      if (allowed && !activeDisclosure(id)?.permissions.system.includes('agentNotify')) {
-        throw new Error(`${id} does not declare agentNotify`)
-      }
-      if (allowed) notifySwitches.add(id)
-      else notifySwitches.remove(id)
-      return { id, notifyAgents: notifySwitches.has(id) }
+      return setNotifyAgentsFor(args)
     },
   )
 
@@ -5617,8 +5824,6 @@ export function registerPluginIpc(
     // P3: a global stop stamps each plugin's record with its own time, which
     // is how Resume all tells its stops from any later disable.
     at = Date.now(),
-    // P5: the anomaly rule an automatic pause names.
-    rule?: PluginAutoPauseRule,
   ): Promise<{ id: string; disabled: true; changed: boolean; summary: PluginStopSummary }> => {
     if (!stoppableId(id)) {
       throw new Error(`the bundled Navide plugin ${id} is turned off with its own Disabled switch`)
@@ -5629,7 +5834,7 @@ export function registerPluginIpc(
     // otherwise the agent could enable what the user meant to stop. A package
     // the user already disabled keeps its first record.
     const takesOver = !result.changed && who.by === 'user' && disableSources.get(id).by !== 'user'
-    if (result.changed || takesOver) recordDisableSource(id, true, { ...who, at, stop: { at, via, summary, ...(rule ? { rule } : {}) } })
+    if (result.changed || takesOver) recordDisableSource(id, true, { ...who, at, stop: { at, via, summary } })
     return { id: result.id, disabled: true, changed: result.changed, summary }
   }
 
@@ -5685,25 +5890,46 @@ export function registerPluginIpc(
     return { stopped, failed, record }
   }
 
-  // "Resume all": the user's own, in Settings only. The plugins the global
-  // stop disabled are enabled again, then the switches are put back as they
-  // were. Only a plugin whose disable is still this global stop's own record
-  // is enabled: one removed, enabled meanwhile, or disabled again since for
-  // any other reason (a block, the user's or an agent's own disable) is left.
-  const resumeAllPlugins = async (): Promise<{ resumed: string[]; failed: Array<{ id: string; error: string }> }> => {
+  // The plugins the global stop disabled that "Resume all" would enable
+  // again: only one whose disable is still this global stop's own record. One
+  // removed, enabled meanwhile, or disabled again since for any other reason
+  // (a block, the user's or an agent's own disable) is left. `byUser` is who
+  // that plugin's disable belongs to: a user's stop (or a user's stop-all that
+  // took an agent's over) is the user's; an agent's plugins_disable_all is the
+  // agent's.
+  const globalStopTargets = (record: PluginGlobalStopRecord): Array<{ id: string; byUser: boolean }> => {
+    const installed = new Set(stoppableRows().map((row) => row.id))
+    return record.stopped.flatMap((id) => {
+      const source = disableSources.get(id)
+      const stop = source.stop
+      if (!installed.has(id) || !disabledPlugins.has(id) || stop?.at !== record.at || stop.via !== record.via) return []
+      return [{ id, byUser: source.by === 'user' }]
+    })
+  }
+
+  // "Resume all". The window's button resumes everything (includeUserStopped
+  // true): the plugins are enabled again, then the switches are put back as
+  // they were. An agent may resume only what an agent stopped: with
+  // includeUserStopped false the user's stops stay, and so does the global
+  // stop (switches still off) while any of them, or the user's own stop-all,
+  // is left.
+  const resumeAllPlugins = async (includeUserStopped: boolean): Promise<{ resumed: string[]; failed: Array<{ id: string; error: string }> }> => {
     const record = globalStops.get()
     if (!record) return { resumed: [], failed: [] }
+    const targets = globalStopTargets(record)
+    const kept = includeUserStopped ? [] : targets.filter((target) => target.byUser).map((target) => target.id)
+    const ending = kept.length === 0 && (includeUserStopped || record.by !== 'user')
     const resumed: string[] = []
     const failed: Array<{ id: string; error: string }> = []
-    try {
-      await options.globalStopSwitches?.restore(record.previous)
-    } catch (error) {
-      failed.push({ id: '', error: error instanceof Error ? error.message : String(error) })
+    if (ending) {
+      try {
+        await options.globalStopSwitches?.restore(record.previous)
+      } catch (error) {
+        failed.push({ id: '', error: error instanceof Error ? error.message : String(error) })
+      }
     }
-    const installed = new Set(stoppableRows().map((row) => row.id))
-    for (const id of record.stopped) {
-      const stop = disableSources.get(id).stop
-      if (!installed.has(id) || !disabledPlugins.has(id) || stop?.at !== record.at || stop.via !== record.via) continue
+    for (const { id, byUser } of targets) {
+      if (byUser && !includeUserStopped) continue
       try {
         const result = await setInstalledPackageDisabled(id, false)
         if (result.changed) {
@@ -5714,7 +5940,8 @@ export function registerPluginIpc(
         failed.push({ id, error: error instanceof Error ? error.message : String(error) })
       }
     }
-    globalStops.clear()
+    if (ending) globalStops.clear()
+    else globalStops.set({ ...record, stopped: kept })
     return { resumed, failed }
   }
 
@@ -5728,7 +5955,7 @@ export function registerPluginIpc(
 
   ipcMain.handle('plugins:resumeAll', async (event) => {
     assertAuthorized(event)
-    return resumeAllPlugins()
+    return resumeAllPlugins(true)
   })
 
   ipcMain.handle('plugins:globalStopState', (event): PluginGlobalStopRecord | null => {
@@ -5737,28 +5964,25 @@ export function registerPluginIpc(
   })
 
   // Plan P5: the anomaly rules (section 4.2), with the fixed thresholds of
-  // 0.2.40. An automatic pause is a P2 stop (`via: 'auto'`, the rule kept in
-  // its record, the user's own so an agent cannot enable it again), recorded
-  // in Activity with the number that tripped it, and told to the main windows
-  // and the bound chats. Nothing pauses while a global stop is in effect or
-  // while the user has turned automatic pauses off; R1 to R3 read only what
-  // happened since the previous check, so old records never pause a plugin.
-  const pausing = new Set<string>()
+  // 0.2.40. A rule that trips only tells the user (2026-12-13, the user's
+  // decision): it is recorded in Activity with the number that tripped it and
+  // told to the main windows and the bound chats, whose notice offers to
+  // disable the plugin; the plugin keeps running. The same plugin and rule are
+  // told at most once per ANOMALY_NOTICE_INTERVAL_MS. Nothing is told while a
+  // global stop is in effect or while the user has turned these notices off;
+  // R1 to R3 read only what happened since the previous check.
+  const lastAnomalyNotice = new Map<string, number>()
   const autoPause = async (id: string, rule: PluginAutoPauseRule, value: number, threshold: number, detail: string): Promise<void> => {
-    if (!autoPauseOn() || globalStops.get() || pausing.has(id)) return
+    if (!autoPauseOn() || globalStops.get()) return
     const row = stoppableRows().find((entry) => entry.id === id && entry.disabled === false)
     if (!row) return
-    pausing.add(id)
-    try {
-      const result = await stopPlugin(id, 'auto', { by: 'user', agent: null }, Date.now(), rule)
-      if (!result.changed) return
-      manager.reportPluginAutoPause?.({ plugin_id: id, plugin_version: row.packageVersion ?? '', rule, value, threshold, detail })
-      options.onPluginAutoPaused?.({ pluginId: id, rule, value, threshold, detail })
-    } catch (error) {
-      console.warn(`[plugins] automatic pause of ${id} (${rule}) failed: ${errorText(error)}`)
-    } finally {
-      pausing.delete(id)
-    }
+    const key = `${id}\u0000${rule}`
+    const now = Date.now()
+    const last = lastAnomalyNotice.get(key)
+    if (last !== undefined && now - last < ANOMALY_NOTICE_INTERVAL_MS) return
+    lastAnomalyNotice.set(key, now)
+    manager.reportPluginAutoPause?.({ plugin_id: id, plugin_version: row.packageVersion ?? '', rule, value, threshold, detail })
+    options.onPluginAutoPaused?.({ pluginId: id, rule, value, threshold, detail })
   }
   manager.setAgentNotifyLimitHandler?.((pluginId) => {
     void autoPause(pluginId, 'R5', PLUGIN_AUTO_PAUSE_THRESHOLDS.notificationsPerMinute + 1,
@@ -5835,9 +6059,9 @@ export function registerPluginIpc(
     if (globalStops.get() || row.disabled === true) return 'plugin-stopped'
     return 'ok'
   })
-  // A chat command (`/plugins status`, `/plugins stop <id>`), relayed by the
-  // backend over the Host session. It can stop, never start: enabling stays
-  // in this window.
+  // A chat command (`/plugins status`, `/plugins stop <id>`) or a chat
+  // notice's Resume button, relayed by the backend over the Host session.
+  // Every one is the user's own, like the switches in this window.
   manager.setPluginStopHandler?.(async (request) => {
     const record = typeof request === 'object' && request !== null && !Array.isArray(request)
       ? request as Record<string, unknown>
@@ -5870,13 +6094,19 @@ export function registerPluginIpc(
       }
     }
     const id = record.plugin_id
-    if (record.action !== 'stop' || typeof id !== 'string' || Object.keys(record).length !== 2) {
+    if ((record.action !== 'stop' && record.action !== 'resume') || typeof id !== 'string' || Object.keys(record).length !== 2) {
       return { ok: false, error: 'plugin stop request is malformed', error_code: 'BAD_REQUEST' }
     }
     if (!stoppable.some((row) => row.id === id)) {
       return { ok: false, error: `${id} is not an installed third-party Navide plugin`, error_code: 'NOT_INSTALLED' }
     }
     try {
+      if (record.action === 'resume') {
+        // The Extensions page's own switch, recorded the same way.
+        const result = await setInstalledPackageDisabled(id, false)
+        if (result.changed) recordDisableSource(id, false, { by: 'user', at: Date.now(), agent: null })
+        return { ok: true, pluginId: id, changed: result.changed }
+      }
       const result = await stopPlugin(id, 'telegram', { by: 'user', agent: null })
       return { ok: true, pluginId: id, changed: result.changed }
     } catch (error) {
@@ -5901,6 +6131,14 @@ export function registerPluginIpc(
         return result
       },
       notify: (notice) => options.onPluginAgentAction?.(notice),
+      readSetting: async (pluginId, key) => {
+        const current = await manager.readPluginSettings(pluginId)
+        return current && current.settings.some((setting) => setting.key === key) ? current.values[key] : undefined
+      },
+      writeSetting: (pluginId, key, value, requester) =>
+        manager.writePluginSetting(pluginId, key, value, agentInitiatorFor(requester)),
+      describeSetting: (pluginId, key) => manager.describePluginSetting(pluginId, key),
+      setPlanPinned: options.setPlanPinned,
       isDisabled: (pluginId) => disabledPlugins.has(pluginId),
       disableSource: (pluginId) => disableSources.get(pluginId),
       now: () => Date.now(),
@@ -5955,6 +6193,36 @@ export function registerPluginIpc(
       },
       discardUpdate: (pluginId) => {
         prepared.delete(pluginId)
+      },
+      // The change gate decided; each action runs the window's own handler body.
+      admin: {
+        resumeAll: (includeUserStopped) => resumeAllPlugins(includeUserStopped),
+        globalStopState: async () => {
+          const record = globalStops.get()
+          return record ? globalStopTargets(record) : []
+        },
+        setNetworkStrict: async (pluginId, strict) => {
+          const before = networkStrictPlugins.has(pluginId)
+          return { before, networkStrict: setNetworkStrictFor({ id: pluginId, strict }).networkStrict }
+        },
+        setPrerelease: async (pluginId, enabled) => {
+          const before = prereleases.has(pluginId)
+          return { before, enabled: setPrereleaseFor({ id: pluginId, enabled }).enabled }
+        },
+        setNotifyAgents: async (pluginId, allowed) => {
+          const before = notifySwitches.has(pluginId)
+          return { before, notifyAgents: setNotifyAgentsFor({ id: pluginId, allowed }).notifyAgents }
+        },
+        restart: (pluginId) => restartFor({ id: pluginId }),
+        listPacks: async () => listPacks(),
+        removePack: (packId, members) => removePackFor({ id: packId, members }),
+        previewDeveloperReload: (pluginId) => previewDeveloperReloadFor(pluginId),
+        reloadDeveloperPlugin: (pluginId, expectedDigest, expectedFolder, requester) =>
+          reloadDeveloperPluginForAgent(pluginId, expectedDigest, expectedFolder, requester),
+        removeDeveloperFolder: (pluginId) => removeDeveloperFolderFor({ id: pluginId }),
+        testplaceJoin: (code) => testplaceJoinFor({ code }),
+        testplaceLeave: (pluginId) => testplaceLeaveFor({ id: pluginId }),
+        testplaceManage: (args) => testplaceManageFor(args),
       },
     })
   )
@@ -6045,6 +6313,16 @@ export function registerPluginIpc(
         revalidatingLocalInstalls = null
       })
       return revalidatingLocalInstalls
+    },
+    async shareExtensionDetails(run) {
+      const details = new Map<string, { status: number; detail: unknown }>()
+      passDetails = details
+      try {
+        return await run()
+      } finally {
+        // A pass that overlapped this one keeps its own map.
+        if (passDetails === details) passDetails = null
+      }
     },
     takeRescanNotices() {
       const taken = rescanNotices
@@ -6143,9 +6421,8 @@ export function registerPluginIpc(
         const [namespace, ...nameParts] = packageId.split('.')
         if (!namespace || nameParts.length === 0) continue
         try {
-          const response = await registryFetch(
-            `${base}/api/extensions/${namespace}/${nameParts.join('.')}`
-          )
+          const url = `${base}/api/extensions/${namespace}/${nameParts.join('.')}`
+          const response = await extensionDetailFetch(url, () => registryFetch(url))
           if (!response.ok) {
             lastRefreshError = new Error(
               `trust metadata refresh failed: HTTP ${response.status}`

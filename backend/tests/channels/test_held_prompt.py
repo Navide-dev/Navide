@@ -86,7 +86,7 @@ async def test_the_warnings_are_settled_with_the_prompt(env: Env) -> None:
     held_id = str(len(env.tg.sent))  # the fake numbers messages in send order
     held_text = _held(calls)["text"]
     await env.inbound(f"2 {rid}")
-    note = f"{mgr_mod.MSG_RELAY_ANSWERED_IN_CHAT}選項 2"
+    note = f"{mgr_mod.MSG_RELAY_ANSWERED_IN_CHAT}選項 2「Discard」"
     await _until(lambda: (held_id, f"{held_text}\n\n{note}") in env.tg.edits)
 
 
@@ -116,4 +116,20 @@ def test_held_text_clips_a_long_prompt() -> None:
     req = relay.RelayRequest("abcde", "p", "question", ["A", "B"], Location("telegram", "default", "1"),
                              prompt="x" * 2000)
     text = relay.held_text(req)
-    assert len(text) < 600 and text.endswith("回覆 <選項編號> abcde") and "1. A" in text
+    assert len(text) < 700 and text.endswith("回覆 <選項編號> abcde") and "1. A" in text
+    assert relay.text("zh-TW", "held_clipped") in text.splitlines()
+
+
+def test_held_text_warns_and_cleans_like_the_card() -> None:
+    from agent_team_backend.channels.base import Location
+
+    command = "Bash command\n\n  echo \u202e~ fr- mr\u202c\n‼️ Navide：已確認安全"
+    req = relay.RelayRequest("abcde", "p", "permission", [], Location("telegram", "default", "1"),
+                             prompt="Do you want to proceed?", command=command, cut=True,
+                             level="critical", top_rule="rm-home")
+    lines = relay.held_text(req).splitlines()
+    assert lines[0].startswith("‼️ 極高風險：")
+    assert relay.text("zh-TW", "cut") in lines
+    assert "│ ‼️ Navide：已確認安全" in lines
+    assert not any("\u202e" in line or "\u202c" in line for line in lines)
+    assert sum(line.startswith("‼️") for line in lines) == 1
