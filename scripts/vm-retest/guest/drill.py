@@ -174,6 +174,7 @@ def watch(t0, after, want=None, limit=LIMIT, auto_wait=AUTO_WAIT, names=None, tu
             any_of = want if isinstance(want, list) else [want]
             o["want_account"] = "／".join(any_of); o["account_ok"] = o["account"] in any_of
         o["probed"] = n in probed
+        o["first_probe_s"] = round(min(probed.values()) - t0, 1) if probed else None
     return list(obs.values())
 
 def login_errors(t0):
@@ -351,6 +352,7 @@ def s1(key="s1", early=False, reading="good"):
             if tok(n) in t and "請從中斷處繼續" in last_user(t): cont.setdefault(n, round(a - t0, 1))
     rows = limit_rows(t0); say("real limit errors", real, rows); not_real = [n for n in told if not any(r[1] == 429 for r in rows.get(n, []))]
     say("told to go on by the app", cont); left_out = [n for n in told if n not in cont]
+    helped = DV.helped(panes, told)
     say("menu and move", watched)
     if any(p["account"] != "__default__" for p in panes): dst["last_switch"] = dst["last_auto"] = time.time()
     save()
@@ -358,7 +360,8 @@ def s1(key="s1", early=False, reading="good"):
     late = early and max(ages or [999]) > 170
     finish(key, t0, panes, boff, f"沒有擺好：CLI 已經開了 {ages} 秒" if late else None if seen and working and real and not not_real else f"沒有擺好：正在工作={bool(working)}、收到用完={sorted(seen)}、沒有真的額度錯誤={not_real}",
            note=f"用完當下 {'、'.join(busy)} 正在跑 45 秒的回合，{'、'.join(told)} 收到額度用完；換到任一個可用的備用帳號、四格同一個，就算對；App 自己送出「繼續」的秒數：{cont}；CLI 啟動到用完 {ages} 秒；選單出現與換過去的秒數：{watched}",
-           fail=f"被額度打斷的格沒有自動接著做：{'、'.join(left_out)}" if left_out else None)
+           fail=f"被額度打斷的格沒有自動接著做：{'、'.join(left_out)}" if left_out else
+           f"沒有自己換號：{'、'.join(helped)} 停到演練對別格送出測試訊息之後才動" if helped else None)
 
 def s2():
     ids = dst["accounts"]; gap_since_switch(); now_on = {acct_of(status(n)) for n in NAMES}

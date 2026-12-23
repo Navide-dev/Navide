@@ -143,5 +143,22 @@ class Excerpt(unittest.TestCase):
         self.assertEqual(len(out), 3)
 
 
+class Helped(unittest.TestCase):
+    def rows(self, probe, back):
+        return [{"pane": "d1", "back_s": 289.7, "first_probe_s": probe}, {"pane": "d3", "back_s": back, "first_probe_s": probe}]
+
+    def test_moved_only_after_the_drill_wrote_to_another_pane(self):
+        self.assertEqual(V.helped(self.rows(285.1, 294.7), ["d3"]), ["d3"])
+
+    def test_never_moved(self):
+        self.assertEqual(V.helped(self.rows(285.1, None), ["d3"]), ["d3"])
+
+    def test_moved_before_the_probe(self):
+        self.assertEqual(V.helped(self.rows(285.1, 58.0), ["d3"]), [])
+
+    def test_no_probe_was_needed(self):
+        self.assertEqual(V.helped(self.rows(None, 58.0), ["d3"]), [])
+
+
 if __name__ == "__main__":
     unittest.main()

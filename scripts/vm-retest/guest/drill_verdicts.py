@@ -126,6 +126,13 @@ def scenario(panes, precondition=None, limit=LIMIT_S):
     return PASS, f"{len(panes)}/{len(panes)} 格{'符合預期' if ruled else '接回'}", slow
 
 
+def helped(panes, untouched):
+    """The panes nobody wrote to that had not moved when the drill first wrote to another one. That message can meet the
+    limit too and make the app move them all, so what they did later is not the app acting by itself."""
+    return [p["pane"] for p in panes if p["pane"] in untouched and p.get("first_probe_s") is not None
+            and (p.get("back_s") is None or p["back_s"] >= p["first_probe_s"])]
+
+
 def first_run(steps, usable, limit=LIMIT_S):
     """steps: [{name, s (seconds, None if not measured), manual (the user has to do it themselves)}]. usable: the
     first pane completed a turn. Total = the measured steps only; manual steps are listed, not timed."""
