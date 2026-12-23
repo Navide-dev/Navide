@@ -305,11 +305,13 @@ def fresh_panes():
     """Four new panes on the first account, once the app may switch by itself again (10 min after its last switch)."""
     for n in NAMES: ext("cli_close_agent", {"target": f"wm/{n}", "workspace_path": ws})
     wait_for(lambda: not any(status(n).get("ok") for n in NAMES), 60, 3); set_default(None)  # None is the first account; its slot name is refused without a word
+    left = dst.get("last_auto", 0) + 610 - time.time()  # before they open: an early limit comes within 3 min of the start
+    if left > 0: say("waiting", round(left), "s: the app may not switch by itself yet"); time.sleep(left)
     off = stub_off()
     for n in NAMES:
         r = ext("cli_open_agent", {"agent": "claude", "name": n, "task": f"{tok(n)} start: reply with the word ready.", "workspace_path": ws})
         say("open", n, json.dumps(r, ensure_ascii=False)[:120]); time.sleep(3)
-    first_turns(NAMES, off); dst["setup_at"] = max(time.time(), dst.get("last_auto", 0) + 610 - 370); save()
+    first_turns(NAMES, off); dst["setup_at"] = time.time(); save()
 def s1a(): s1("s1a", True)
 def s1u(): s1("s1u", True, "fail")   # run it first, with DRILL_FIRST_USAGE=fail: the app then never had a reading
 def s1o(): s1("s1o", True, "stale")
