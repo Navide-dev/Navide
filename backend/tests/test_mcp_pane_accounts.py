@@ -135,7 +135,7 @@ async def test_get_status_adds_account_and_keeps_every_other_key(
 
 @pytest.mark.asyncio
 async def test_accounts_list_adds_panes_and_reads_the_store_once(world: _FakeProfilesStore) -> None:
-    result = await plan_mcp.cli_accounts_list(_ctx())
+    result = await plan_mcp.cli_accounts_list(_ctx(), include_panes=True)
 
     assert result["active"] == {"claude": "a13", "codex": "__default__"}
     assert sorted(result["panes"], key=lambda row: row["address"]) == [
@@ -150,8 +150,18 @@ async def test_accounts_list_adds_panes_and_reads_the_store_once(world: _FakePro
     ]
     assert world.calls == 1
 
-    narrowed = await plan_mcp.cli_accounts_list(_ctx(), agent="codex")
+    narrowed = await plan_mcp.cli_accounts_list(_ctx(), agent="codex", include_panes=True)
     assert [row["paneId"] for row in narrowed["panes"]] == ["pc"]
+
+
+@pytest.mark.asyncio
+async def test_accounts_list_counts_panes_unless_asked_for_the_rows(world: _FakeProfilesStore) -> None:
+    result = await plan_mcp.cli_accounts_list(_ctx())
+
+    assert "panes" not in result
+    assert result["paneCounts"] == {"claude": {"a13": 2, "a14": 1}, "codex": {"__default__": 1}}
+    narrowed = await plan_mcp.cli_accounts_list(_ctx(), agent="codex")
+    assert narrowed["paneCounts"] == {"codex": {"__default__": 1}}
 
 
 def _scheme_a_term(pane_id: str, account: str, *, home: bool, fixed: bool) -> SimpleNamespace:

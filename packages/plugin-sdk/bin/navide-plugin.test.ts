@@ -320,7 +320,7 @@ describe('navide-plugin developer workflow', { timeout: 30_000 }, () => {
     expect(created.status, created.stderr).toBe(0)
     expect(created.stdout).toContain('cd hello && npm install')
     expect(created.stdout).toContain('npm run check && npm run package')
-    expect(created.stdout).toContain('https://developers.navide.dev/developer')
+    expect(created.stdout).toContain('https://cloud.navide.dev/developer')
     expect(created.stdout).toContain('docs/en-US/build-for-navide.md')
     const manifest = JSON.parse(readFileSync(join(directory, 'hello', 'manifest.json'), 'utf8'))
     expect(manifest).toMatchObject({ schemaVersion: 2, id: 'acme.hello-world', publisher: 'acme', name: 'Hello World' })
@@ -562,7 +562,7 @@ describe('navide-plugin developer workflow', { timeout: 30_000 }, () => {
     expect(run(['package', directory, '--out', 'f.vsix'], directory).status).toBe(0)
     for (const [status, detail, shown] of [
       [403, { detail: 'invalid package signature' }, 'build-for-navide.md#4-publishing-is-the-business-process'],
-      [403, { detail: { code: 'QUALIFICATION_REQUIRED', message: 'not approved' } }, 'https://developers.navide.dev/developer'],
+      [403, { detail: { code: 'QUALIFICATION_REQUIRED', message: 'not approved' } }, 'https://cloud.navide.dev/developer'],
       [409, { detail: '“hello” is 91% similar to “navide.hello”' }, 'marketplace-publishing.md#5-review'],
       [500, { detail: 'boom' }, ''],
     ] as const) {
@@ -676,7 +676,7 @@ describe('navide-plugin developer workflow', { timeout: 30_000 }, () => {
 describe('navide-plugin login page', () => {
   it('signs in on the developer console for the Official Registry and keeps its API', () => {
     expect(OFFICIAL_REGISTRY).toBe('https://server.navide.dev/registry')
-    expect(pagesUrl(registryUrl('https://server.navide.dev/registry/'))).toBe('https://developers.navide.dev')
+    expect(pagesUrl(registryUrl('https://server.navide.dev/registry/'))).toBe('https://cloud.navide.dev')
     for (const other of [
       'https://registry.acme.test/registry',
       'https://server.navide.dev/registry/evil',

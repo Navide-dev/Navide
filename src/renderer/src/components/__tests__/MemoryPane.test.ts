@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
 import MemoryPane from '../MemoryPane.vue'
+import { answerConfirms } from './notifyConfirm'
 
 const WORKSPACE = '/Users/x/proj'
 
@@ -301,7 +302,7 @@ describe('MemoryPane', () => {
   })
 
   it('cancelling closes the editor without saving', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = answerConfirms(true)
     const { backend, send } = mockBackend()
     wrapper = await mountPane(backend)
     await openRow(wrapper, 'AGENTS.md')
@@ -309,25 +310,25 @@ describe('MemoryPane', () => {
 
     await clickEditorButton(wrapper, 'Cancel')
 
-    expect(confirm).toHaveBeenCalledWith('Discard your unsaved changes to AGENTS.md?')
+    expect(confirm.calls).toContain('Discard your unsaved changes to AGENTS.md?')
     expect(wrapper.find('.memory-editor').exists()).toBe(false)
     expect(send.mock.calls.some((call) => call[0] === 'memory.save')).toBe(false)
   })
 
   it('closes a clean editor without asking', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const confirm = answerConfirms(false)
     const { backend } = mockBackend()
     wrapper = await mountPane(backend)
     await openRow(wrapper, 'AGENTS.md')
 
     await clickEditorButton(wrapper, 'Cancel')
 
-    expect(confirm).not.toHaveBeenCalled()
+    expect(confirm.calls).toHaveLength(0)
     expect(wrapper.find('.memory-editor').exists()).toBe(false)
   })
 
   it('keeps the draft when the user declines to discard it', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const confirm = answerConfirms(false)
     const { backend, send } = mockBackend()
     wrapper = await mountPane(backend)
     await openRow(wrapper, 'AGENTS.md')
@@ -337,11 +338,11 @@ describe('MemoryPane', () => {
     await wrapper.find('.memory-editor-close').trigger('click')
     await openRow(wrapper, '.claude/CLAUDE.md')
 
-    expect(confirm).toHaveBeenCalledTimes(3)
+    expect(confirm.calls).toHaveLength(3)
     expect(send.mock.calls.filter((call) => call[0] === 'memory.get')).toHaveLength(1)
     expect((wrapper.find('.memory-editor-text').element as HTMLTextAreaElement).value).toBe('# keep me')
     // Settings asks the same question before it closes.
-    expect((wrapper.vm as unknown as { confirmDiscard(): boolean }).confirmDiscard()).toBe(false)
+    expect(await (wrapper.vm as unknown as { confirmDiscard(): Promise<boolean> }).confirmDiscard()).toBe(false)
   })
 
   it('offers the kept previous version and restores it in one click', async () => {

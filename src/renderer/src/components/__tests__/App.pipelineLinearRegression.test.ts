@@ -379,7 +379,11 @@ const releaseSource = block(
 )
 
 describe('a run that loses every slot', () => {
-  it('closes its running nodes as aborted', async () => {
+  it.each([
+    { now: '/ws', refreshed: ['/ws'] },
+    // Switched away while the abort was on its way: not pulled back.
+    { now: '/other', refreshed: [] },
+  ])('closes its running nodes as aborted (user in $now)', async ({ now, refreshed }) => {
     const { code } = await transformWithEsbuild(`${releaseSource}\nreturn { releaseStageSlot }`, 'AppRelease.ts', { loader: 'ts' })
     const sent: Array<{ type: string; payload: Record<string, unknown> }> = []
     const dag = usePipelineDag({
@@ -393,7 +397,8 @@ describe('a run that loses every slot', () => {
     await dag.begin('pl-1', STAGES as unknown as StageDef[])
     dag.slotStarted(0, 'fe', 'p1')
     dag.slotStarted(0, 'be', 'p2')
-    const pipeline = { state: 'running', stageIndex: 0, log: [] as string[] }
+    const pipeline = { state: 'running', stageIndex: 0, workspacePath: '/ws', log: [] as string[] }
+    const checked: string[] = []
     const stageCompletions = new Map()
     registerStage(stageCompletions, 0, 2)
     const deps: Record<string, unknown> = {
@@ -402,6 +407,14 @@ describe('a run that loses every slot', () => {
       stagesApi: { stages: { value: STAGES } },
       pipelineLog: (l: string) => pipeline.log.push(l),
       pipeline,
+      sendQuiet: async (type: string, payload: Record<string, unknown>) => {
+        sent.push({ type, payload })
+        return {}
+      },
+      normWs: (p: string) => p,
+      currentWorkspace: { value: now },
+      applyProjectPaths: () => {},
+      onWorkspaceCheck: async (ws: string) => { checked.push(ws) },
       cancelStageWatchers: vi.fn(),
       disposeStageRouter: vi.fn(),
       stopGlobalManagerRouter: vi.fn(),
@@ -418,10 +431,13 @@ describe('a run that loses every slot', () => {
     const nodes = sent.filter((s) => s.type === 'pipeline.node_states').at(-1)!.payload.nodes as Record<string, { status: string }>
     expect(nodes['n-01-0'].status).toBe('aborted')
     expect(nodes['n-01-1'].status).toBe('aborted')
+    // The stored run ends too, after its nodes: otherwise it stays "running".
+    expect(sent.at(-1)).toEqual({ type: 'pipeline.abort', payload: { workspace_path: '/ws', reason: 'failed' } })
+    expect(checked).toEqual(refreshed)
   })
 })
 
-const abortSource = block("async function onPipelineAbort(reason: PipelineAbortReason = 'user'): Promise<void> {", '\nasync function onPipelineGateApprove(')
+const abortSource = block("async function onPipelineAbort(reason: PipelineAbortReason = 'user', chatNotice = true): Promise<void> {", '\nasync function onPipelineGateApprove(')
 const resumeSource = block('async function runPipelineResume(): Promise<void> {', '\n// Orders every project.set_ui_state')
 
 describe('a run aborted while paused at a gate', () => {

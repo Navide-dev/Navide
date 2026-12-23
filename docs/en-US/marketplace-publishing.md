@@ -2,7 +2,7 @@
 
 This guide takes a plugin from an empty directory to a listing on the Navide
 Marketplace (`https://marketplace.navide.dev`; the developer console is
-`https://developers.navide.dev`, and the API the App and the CLI talk to stays
+`https://cloud.navide.dev`, and the API the App and the CLI talk to stays
 at `https://server.navide.dev/registry`). Every step uses one tool,
 the `navide-plugin` CLI from `@navide/plugin-sdk`.
 
@@ -30,19 +30,20 @@ manifest rules the Registry enforces, see
 
 The packages are distributed only as GitHub Release files, not through npm or
 PyPI. Install them from the newest `plugin-packages-*` release,
-[`plugin-packages-1.0.3`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.3)
+[`plugin-packages-1.0.4`](https://github.com/Navide-dev/Navide/releases/tag/plugin-packages-1.0.4)
 (its notes list each file's SHA-256), the same files Navide's own plugins
 build against:
 
 ```bash
-R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.3
-npm install --save-dev $R/navide-plugin-contracts-1.0.3.tgz $R/navide-plugin-sdk-1.0.3.tgz
+R=https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4
+npm install --save-dev $R/navide-plugin-contracts-1.0.4.tgz $R/navide-plugin-sdk-1.0.4.tgz
 npx navide-plugin
 ```
 
 Before a project exists, run the CLI straight from the release:
-`npx --yes --package $R/navide-plugin-contracts-1.0.3.tgz --package $R/navide-plugin-sdk-1.0.3.tgz navide-plugin init …`
-(see [Build for Navide](build-for-navide.md#1-five-minutes-to-a-running-plugin)).
+`npx --yes --package $R/navide-plugin-contracts-1.0.4.tgz --package $R/navide-plugin-sdk-1.0.4.tgz navide-plugin init …`
+(see [Build for Navide](build-for-navide.md#1-five-minutes-to-a-running-plugin),
+which also lists the tarballs' SHA-256 sums to check before the first install).
 The packages keep one shared 1.x version with a
 [twelve-month compatibility commitment](plugin-development-v2.md#compatibility-commitment-1x);
 a new version is a new `plugin-packages-<version>` release. To try an
@@ -355,7 +356,7 @@ deadline and warns in the last seven days.
 
 ### Sign in and claim a namespace
 
-1. Open <https://developers.navide.dev/publish> and sign in with your
+1. Open <https://cloud.navide.dev/publish> and sign in with your
    Navide account, and make sure your developer qualification is approved
    (above).
 2. Open **Claim a namespace** (`/publisher/claim`), check a name and claim it.
@@ -432,7 +433,7 @@ there and pass it as `NAVIDE_PLUGIN_TOKEN` instead of logging in.
 Commands that talk to a Registry use `--registry`, then
 `$NAVIDE_REGISTRY_URL`, then `https://server.navide.dev/registry`. For that
 Official Registry, `login` opens its sign-in page on
-`https://developers.navide.dev`; any other Registry serves its own. `login` and
+`https://cloud.navide.dev`; any other Registry serves its own. `login` and
 `publish` send your token, so they refuse a plain `http://` Registry unless it
 is on loopback (`127.0.0.1`, `localhost`, `[::1]`); `--insecure-http`
 overrides that for a local development host and prints a warning.

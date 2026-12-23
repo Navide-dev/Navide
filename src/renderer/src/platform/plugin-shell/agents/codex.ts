@@ -52,6 +52,21 @@ export const SPEC = {
   awaitingInput: {
     pattern: /Would you like to (run|make|grant) |No, and tell Codex what to do differently/,
   },
+  // Which rows last, for the folder-trust dialog at launch (App.vue reads it
+  // as a prompt when it names a folder other than the pane's workspace) and
+  // the update menu. Fails closed: the approval dialog (known by the row all
+  // three of them end with, "No, and tell Codex what to do differently") is
+  // left to its wording; on any other menu only the rows known to grant
+  // nothing beyond this launch are 'once' (opening the folder restricted,
+  // quitting, a plain No; updating now, skipping once), and every other row,
+  // such as "Trust and continue", "Skip until next version" (it records
+  // dismissed_version) or one a later release renames, is 'permanent'.
+  // "Update now" is a one-time action; the chat card says it updates Codex on
+  // this computer.
+  optionScopes: (options) => {
+    if (options.some((o) => /^No, and tell Codex what to do differently\b/.test(o.trim()))) return options.map(() => null)
+    return options.map((o) => (/^(Open restricted\b|Quit\b|No\b|Update now\b|Skip$)/.test(o.trim()) ? 'once' : 'permanent'))
+  },
   // Codex 0.166's startup update menu (codex-rs/tui/src/update_prompt.rs),
   // measured on a real PTY with a stub version.json:
   //   Update available · 0.166.0 → 99.0.0 / Release notes: … /

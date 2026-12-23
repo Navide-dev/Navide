@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PlansBridgeError } from './plansBridge'
 import { PluginWebViewRegistry, type WebGuestSession, type WebGuestView } from './pluginWebViews'
 
@@ -118,6 +118,32 @@ describe('dispatchWebBridge', () => {
     expect(registry.list('acme.web')[0]).toMatchObject({ url: 'https://mail.example.com/inbox/secret-thread', title: 'Secret thread - Mail' })
   })
 
+  it('lists a Space the user took over without where the user went', async () => {
+    const { registry, guests } = setup()
+    const agent = await dispatchWebBridge(registry, 'acme.web', 'create', { space: 'task' }) as { viewId: string }
+    guests[0]!.webContents.getURL = () => 'https://bank.example.com/account'
+    guests[0]!.webContents.getTitle = () => 'My account'
+    registry.takeControl('acme.web', agent.viewId)
+    const listed = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
+    expect(listed.views[0]).toMatchObject({ viewId: agent.viewId, control: 'user', url: '', title: '' })
+    registry.returnControl('acme.web', agent.viewId)
+    const back = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
+    expect(back.views[0]).toMatchObject({ control: 'agent', url: 'https://bank.example.com/account', title: 'My account' })
+  })
+
+  it('lists a Space holding a vault-filled password without its URL or title', async () => {
+    const { registry, guests } = setup()
+    const agent = await dispatchWebBridge(registry, 'acme.web', 'create', { space: 'task' }) as { viewId: string }
+    guests[0]!.webContents.getURL = () => 'https://example.com/search?q=reflected'
+    guests[0]!.webContents.getTitle = () => 'reflected'
+    const filled = vi.spyOn(registry, 'credentialFilled').mockReturnValue(true)
+    const listed = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
+    expect(listed.views[0]).toMatchObject({ viewId: agent.viewId, url: '', title: '' })
+    filled.mockReturnValue(false)
+    const later = await dispatchWebBridge(registry, 'acme.web', 'list', {}) as { views: Array<Record<string, unknown>> }
+    expect(later.views[0]).toMatchObject({ url: 'https://example.com/search?q=reflected', title: 'reflected' })
+  })
+
   it('refuses invalid requests and another plugin\'s views', async () => {
     const { registry } = setup()
     const { viewId } = await dispatchWebBridge(registry, 'acme.web', 'create', { space: 'task' }) as { viewId: string }
@@ -186,7 +212,8 @@ describe('dispatchWebBridge', () => {
     for (const viewId of [handed.viewId, taken.viewId]) {
       await dispatchWebBridge(registry, 'acme.web', 'cdp', { viewId, method: 'Page.getNavigationHistory' }, paneB)
     }
-    expect(sent).toEqual(['Page.enable', 'Page.getNavigationHistory', 'Page.enable', 'Page.getNavigationHistory'])
+    // Each hand-over first has the Host read the page to empty its password fields.
+    expect(sent).toEqual(['DOMSnapshot.captureSnapshot', 'DOMSnapshot.captureSnapshot', 'Page.enable', 'Page.getNavigationHistory', 'Page.enable', 'Page.getNavigationHistory'])
     const listed = await dispatchWebBridge(registry, 'acme.web', 'list', {}, paneB) as unknown as { views: WebViewInfo[] }
     expect(listed.views.map(view => view.viewId)).toEqual([handed.viewId, taken.viewId])
   })
@@ -208,6 +235,30 @@ describe('dispatchWebBridge', () => {
     }
     expect((await bridgeError(dispatchWebBridge(registry, 'acme.web', 'create', { space: 'one-more' }))).code).toBe('LIMIT_REACHED')
     await expect(dispatchWebBridge(registry, 'acme.other', 'create', { space: 'task' })).resolves.toEqual({ viewId: expect.any(String) })
+  })
+
+  it('opens the credential vault to Navide Browser only, and passes the call through', async () => {
+    const { registry } = setup()
+    const calls: string[] = []
+    const vault = {
+      list: (context: { viewId: string }) => { calls.push(`list ${context.viewId}`); return { origin: 'https://example.com', items: [] } },
+      request: async (context: { viewId: string; caller: unknown }) => { calls.push(`request ${context.viewId} ${JSON.stringify(context.caller)}`); return { status: 'cancelled' } },
+      fill: async (_context: unknown, handle: string) => { calls.push(`fill ${handle}`); return { status: 'declined' } },
+    }
+    const handle = '3f2b6c1e-0a4d-4e7f-9b1c-2d3e4f5a6b7c'
+    const caller = { paneId: 'p1', workspace: '/ws' }
+    await expect(dispatchWebBridge(registry, 'navide.browser', 'credentials', { viewId: 'v1' }, caller, vault))
+      .resolves.toEqual({ origin: 'https://example.com', items: [] })
+    await expect(dispatchWebBridge(registry, 'navide.browser', 'requestCredential', { viewId: 'v1' }, caller, vault))
+      .resolves.toEqual({ status: 'cancelled' })
+    await expect(dispatchWebBridge(registry, 'navide.browser', 'fillCredential', { viewId: 'v1', handle }, caller, vault))
+      .resolves.toEqual({ status: 'declined' })
+    expect(calls).toEqual(['list v1', 'request v1 {"paneId":"p1","workspace":"/ws"}', `fill ${handle}`])
+    for (const operation of ['credentials', 'requestCredential']) {
+      expect((await bridgeError(dispatchWebBridge(registry, 'acme.web', operation, { viewId: 'v1' }, caller, vault))).code).toBe('CAPABILITY_DENIED')
+    }
+    expect((await bridgeError(dispatchWebBridge(registry, 'navide.browser', 'credentials', { viewId: 'v1' }, caller))).code).toBe('CAPABILITY_DENIED')
+    expect(calls).toHaveLength(3)
   })
 
   it('never shows the agent a dialog on a user-owned Space', async () => {

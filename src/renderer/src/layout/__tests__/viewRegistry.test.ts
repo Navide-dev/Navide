@@ -50,7 +50,7 @@ describe('view registry', () => {
 
   it('seeds the shipped slots from the declaration order', () => {
     expect(defaultViewsFor('left')).toEqual(['agents', 'commanders', 'pipeline', 'explorer', 'git', 'plans'])
-    expect(defaultViewsFor('right')).toEqual(['history', 'time', 'tokens', 'tasker', 'messages', 'preview'])
+    expect(defaultViewsFor('right')).toEqual(['history', 'time', 'tokens', 'flow', 'tasker', 'messages', 'preview'])
     expect(defaultViewsFor('up')).toEqual([])
     expect(defaultViewsFor('down')).toEqual([])
   })

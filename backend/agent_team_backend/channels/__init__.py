@@ -32,9 +32,56 @@ WAKE_PANE_POLL_S = 0.5
 # to a record that exists.
 WAKE_SUCCESSOR_WAIT_S = 5.0
 WAKE_SUCCESSOR_POLL_S = 0.1
+# A wake from a chat with no Navide window open asks the app (main, on the Host socket) to
+# open one onto the workspace, and waits this long for it to connect.
+WINDOW_OPEN_REQUEST = "app.window_open.request"
+WINDOW_OPEN_WAIT_S = 30.0
+WINDOW_OPEN_POLL_S = 0.5
+# With the resume setting "ask every time", the restore scope the chat picked goes to the
+# windows (main renderer, App.vue) as the answer to the question opening the workspace asks.
+RESTORE_ANSWER_EVENT = "channels.restore_scope.answer"
+RESTORE_SCOPES = ("single", "page", "tab", "all", "fresh")
 
 _manager: ChannelManager | None = None
 _start_task: asyncio.Task[None] | None = None
+# workspace path -> the window ask in flight for it: concurrent wakes share one ask.
+_window_asks: dict[str, asyncio.Task[bool]] = {}
+
+
+async def open_window(workspace_path: str) -> bool:
+    """Ask the app to open a Navide window onto ``workspace_path`` and wait for a window to
+    connect. False when no app is connected to ask, or no window came in time. One ask per
+    workspace at a time: a second wake while one waits awaits that same answer."""
+    from .. import app
+
+    if app.live_main_window_ids():
+        return True
+    task = _window_asks.get(workspace_path)
+    if task is None:
+        task = asyncio.ensure_future(_ask_for_window(workspace_path))
+        _window_asks[workspace_path] = task
+        task.add_done_callback(lambda _: _window_asks.pop(workspace_path, None))
+    return await asyncio.shield(task)
+
+
+async def _ask_for_window(workspace_path: str) -> bool:
+    from .. import app
+    from ..ipc import make_event
+
+    try:
+        sent = await app.unicast_host(make_event(WINDOW_OPEN_REQUEST, {"workspace_path": workspace_path}))
+    except Exception as exc:  # noqa: BLE001 — answered as no window
+        log.warning("channels: asking the app for a window failed: %s", exc)
+        return False
+    if not sent:
+        return False
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + WINDOW_OPEN_WAIT_S
+    while loop.time() < deadline:
+        await asyncio.sleep(WINDOW_OPEN_POLL_S)
+        if app.live_main_window_ids():
+            return True
+    return False
 
 
 def get_manager() -> ChannelManager | None:
@@ -46,7 +93,8 @@ def default_seams() -> Seams:
     from ..ipc import make_event
     from ..mcp_server import server as mcp
 
-    async def deliver(pane_id: str, text: str, from_display: str, msg_key: str = "") -> dict[str, Any]:
+    async def deliver(pane_id: str, text: str, from_display: str, msg_key: str = "",
+                      user_chat: dict[str, Any] | None = None) -> dict[str, Any]:
         res = agent_messaging.resolve_pane_id("", pane_id)
         if res.pane is None:
             return {"ok": False, "error": res.error or "pane is gone"}
@@ -60,13 +108,22 @@ def default_seams() -> Seams:
             opened = await mcp._open_placeholder(target)
             if opened.get("ok"):
                 target = opened["pane"]
+        # The user's own words (manager.counts_as_user): a receipt for the pane
+        # they land in, shown in the envelope for the agent to pass back.
+        receipt = ""
+        if user_chat:
+            from .. import user_commands
+
+            chat_ref = {k: v for k, v in user_chat.items() if k != "text"}
+            receipt = user_commands.issue(target.pane_id, str(user_chat.get("channel") or "telegram"),
+                                          str(user_chat.get("text") or text), chat_ref)
         # _dispatch_delivery marks the pane for Guard, linked to the msg_key it mints.
         try:
             msg_key = await mcp._dispatch_delivery(
                 target, text, caller=mcp._Caller(kind="host"), me="",
                 cross_workspace=res.cross_workspace, from_display=from_display, origin="channel",
                 taint_detail=f"chat message from {from_display}", taint_source="remote",
-                msg_key=msg_key,
+                msg_key=msg_key, receipt=receipt,
             )
         except mcp.TerminalExternalRefused as refused:
             return {"ok": False, "error": str(refused)}
@@ -132,7 +189,8 @@ def default_seams() -> Seams:
         if pane is None:
             return {"exists": False, "busy": False, "display_status": ""}
         return {"exists": True, "busy": bool(pane.busy),
-                "display_status": getattr(pane, "display_status", "") or ""}
+                "display_status": getattr(pane, "display_status", "") or "",
+                "agent_key": pane.agent_key or ""}
 
     async def awaiting_info(pane_id: str) -> dict[str, Any]:
         pane = agent_messaging.current(pane_id)
@@ -140,25 +198,36 @@ def default_seams() -> Seams:
             return {}
         reply = await mcp._ui_request(
             pane.workspace_path, "invoke", caller=mcp._pane_caller(pane.pane_id),
-            action="ui.pane.getStatus", args={"paneId": pane.pane_id},
+            action="ui.pane.getStatus", args={"paneId": pane.pane_id, "withCommand": True},
         )
         result = reply.get("result") or {}
         kind = str(result.get("awaitingKind") or "")
+        # Claude Code's account dialog is a menu of rows (its copy row answers it).
+        if kind == "account-mismatch":
+            kind = "question"
         if kind not in ("permission", "question"):
             kind = "permission" if result.get("status") == "awaiting" else ""
         options = result.get("awaitingOptions")
         return {
             "kind": kind,
             "prompt": str(result.get("awaitingPrompt") or ""),
+            # The prompt from its box's start, for showing (the phone); answers check "prompt".
+            "display": str(result.get("awaitingPromptDisplay") or result.get("awaitingPrompt") or ""),
+            # The whole permission box from its start, and whether that start was off screen.
+            "command": str(result.get("awaitingCommand") or ""),
+            "command_cut": bool(result.get("awaitingCommandCut")),
             "options": [str(o) for o in options] if isinstance(options, list) else [],
+            # How long each option lasts, where the CLI's spec says (relay.option_scopes).
+            "option_scopes": result.get("awaitingOptionScopes"),
             # A window that does not report the vendor keeps the old behaviour.
             "answerable": not pane.agent_key or pane.agent_key in relay.ANSWERABLE_AGENTS,
             "agent": pane.agent_key or "",
         }
 
     async def limit_info(pane_id: str) -> dict[str, Any]:
-        # The renderer's own reading (usageLimitUntil) and screen tail, as cli_get_status
-        # reports them; nothing here asks a vendor for quota.
+        # The renderer's own reading (usageLimitUntil), whether Claude's limit menu ends the
+        # visible screen now and whether the pane is parked on it (its quota flag up), with
+        # that screen; nothing here asks a vendor for quota.
         pane = agent_messaging.current(pane_id)
         if pane is None:
             return {}
@@ -167,7 +236,15 @@ def default_seams() -> Seams:
             action="ui.pane.getStatus", args={"paneId": pane.pane_id},
         )
         result = reply.get("result") or {}
-        return {"until": result.get("usageLimitUntil"), "buffer": str(result.get("buffer") or "")}
+        return {"until": result.get("usageLimitUntil"), "menu": result.get("limitMenu") is True,
+                "menu_on_screen": result.get("limitMenuOnScreen") is True,
+                "screen": str(result.get("limitScreen") or "")}
+
+    async def limit_hold(agent_key: str) -> bool:
+        # Whether an automatic quota switch is under way or can still move the CLI's panes.
+        from .. import app
+
+        return await app.quota_failover.holds_limit_notice(agent_key)
 
     async def cli_health(pane_id: str) -> dict[str, Any]:
         # The renderer's loginExpired reading, as cli_get_status reports it; read-only.
@@ -189,7 +266,12 @@ def default_seams() -> Seams:
         refused = mcp._login_pane_input_refusal(pane.pane_id, pane.name)
         if refused is not None:
             return refused
-        args: dict[str, Any] = {"paneId": pane.pane_id, "answer": answer_payload}
+        # "permanent": the user's own answer in a private chat presses a "don't ask
+        # again" row; the window refuses one otherwise.
+        answer = {k: v for k, v in answer_payload.items() if k != "permanent"}
+        args: dict[str, Any] = {"paneId": pane.pane_id, "answer": answer}
+        if answer_payload.get("permanent"):
+            args["allowPermanent"] = True
         if expected is not None:
             # The window presses only while this same prompt is on screen, as for cli_answer_prompt.
             args["expected"] = expected
@@ -201,8 +283,9 @@ def default_seams() -> Seams:
             return {"ok": False, "error": str(reply.get("error") or "the window did not answer")}
         result = reply.get("result") or {}
         if not result.get("ok", True) or not result.get("sent"):
+            # ui.pane.sendKeys answers error_code; errorCode is read as well.
             return {"ok": False, "error": str(result.get("error") or "not sent"),
-                    "error_code": str(result.get("errorCode") or "")}
+                    "error_code": str(result.get("error_code") or result.get("errorCode") or "")}
         return {"ok": True}
 
     def resolve_pane(pane_id: str) -> str:
@@ -213,9 +296,25 @@ def default_seams() -> Seams:
         pane = agent_messaging.current(pane_id)
         return pane is not None and pane.realized and not pane.offline
 
+    def pane_placeholder(pane_id: str) -> bool:
+        pane = agent_messaging.current(pane_id)
+        return pane is not None and not pane.realized
+
     def pane_workspace(pane_id: str) -> str:
         pane = agent_messaging.current(pane_id)
         return pane.workspace_path if pane is not None else ""
+
+    def pane_cwd(pane_id: str) -> str:
+        from .. import app as app_module
+
+        terminals = app_module._TERMINALS  # never started here: no terminals means no cwd
+        if terminals is None:
+            return ""
+        for session_id in terminals.live_session_ids_for_pane(pane_id):
+            session = terminals.get(session_id)
+            if session is not None and session.cwd:
+                return session.cwd
+        return ""
 
     def pane_directory() -> list[dict[str, Any]]:
         return [
@@ -298,31 +397,11 @@ def default_seams() -> Seams:
                 "agent": pane.agent_key or ""}
 
     def pane_model(pane_id: str) -> dict[str, Any]:
-        from .. import app
-        from ..cli_vendors import registry
+        from ..mcp_server import pane_model_tool
 
-        pane = agent_messaging.current(pane_id)
-        if pane is None:
-            return {}
-        spec = registry.VENDORS.get(pane.agent_key or "")
-        project = app.project_store.peek(pane.workspace_path)
-        records = list(project.panes) if project else []
-        me = next((r for r in records if r.pane_id == pane.pane_id), None)
-        known: list[str] = []
-        for r in reversed(records):  # newest records last: most recent first
-            model = (r.model or "").strip()
-            if r.agent == pane.agent_key and model and model not in known:
-                known.append(model)
-        return {
-            "agent_key": pane.agent_key or "",
-            "model": (me.model if me else "") or "",
-            "effort": (me.effort if me else "") or "",
-            "supports_model": bool(spec and spec.supports_model),
-            "efforts": list(spec.known_efforts) if spec and spec.supports_effort else [],
-            "known": known,
-        }
+        return pane_model_tool.pane_model_info(pane_id)
 
-    async def set_model(pane_id: str, model: str, effort: str, who: str) -> dict[str, Any]:
+    async def set_model(pane_id: str, model: str, effort: str, who: str, *, restart: bool = True) -> dict[str, Any]:
         from ..mcp_server import pane_model_tool
 
         pane = agent_messaging.current(pane_id)
@@ -332,9 +411,10 @@ def default_seams() -> Seams:
             return {"ok": False, "error": "a terminal pane has no model", "error_code": "not-agent-pane"}
         # No caller: a chat sender is not a pane, so the window sees a host request.
         result = await pane_model_tool.switch_pane_model(
-            pane, model, effort, caller=None, who=who, source="channel",
+            pane, model, effort, caller=None, who=who, source="channel", restart=restart,
         )
-        if not result.get("ok"):
+        # needs-restart is a question for the chat, not a refusal: nothing was switched yet.
+        if not result.get("ok") and result.get("error_code") != "needs-restart":
             # A chat's refused attempt is on the record too (a switch is audited on its own).
             await run_in_db_thread(
                 pane_model_tool._audit, pane, who, model, effort, "",
@@ -342,20 +422,58 @@ def default_seams() -> Seams:
             )
         return result
 
-    async def account_menu(pane_id: str) -> dict[str, Any]:
-        # The rows the window's usage badge shows for the pane's CLI (ui.accounts.channelMenu);
-        # read from the window's own state, nothing asks a vendor or reads a credential.
+    async def list_models(pane_id: str) -> dict[str, Any]:
         pane = agent_messaging.current(pane_id)
         if pane is None:
-            return {"status": "pane-gone"}
+            return {"ok": False, "error_code": "pane-gone"}
         reply = await mcp._ui_request(
-            pane.workspace_path, "invoke", caller=mcp._pane_caller(pane.pane_id),
-            action="ui.accounts.channelMenu", args={"agentKey": pane.agent_key or ""},
+            pane.workspace_path, "invoke", caller=None, route_pane_id=pane.pane_id,
+            action="ui.pane.listModels", args={"paneId": pane.pane_id},
         )
+        payload = reply.get("result") if reply.get("ok") else None
+        return payload if isinstance(payload, dict) else {"ok": False, "error_code": "no-window"}
+
+    async def account_menu(pane_id: str, *, workspace_path: str = "", agent_key: str = "") -> dict[str, Any]:
+        # The rows the window's usage badge shows for the pane's CLI (ui.accounts.channelMenu);
+        # read from the window's own state, nothing asks a vendor or reads a credential.
+        # With the pane named, the window also says how that pane runs (its "only this
+        # pane" toggle, plan tg_6e9f17). An offline pane ("", with its workspace and CLI):
+        # that CLI's rows, asked as Navide itself.
+        pane = agent_messaging.current(pane_id) if pane_id else None
+        if pane is None and not (workspace_path and agent_key):
+            return {"status": "pane-gone"}
+        from .. import quota_failover
+
+        agent = pane.agent_key or "" if pane is not None else agent_key
+        if not quota_failover.capability(agent)["supported"]:
+            # A CLI that declares no account switching says so, not "only one account".
+            return {"status": "unsupported", "agentKey": agent}
+        if pane is None:
+            reply = await mcp._ui_request(workspace_path, "invoke", caller=mcp._Caller(kind="host"),
+                                          action="ui.accounts.channelMenu", args={"agentKey": agent})
+        else:
+            reply = await mcp._ui_request(
+                pane.workspace_path, "invoke", caller=mcp._pane_caller(pane.pane_id),
+                action="ui.accounts.channelMenu", args={"agentKey": agent, "paneId": pane.pane_id},
+            )
         if not reply.get("ok"):
             return {"status": "no-window"}
         result = reply.get("result")
         return result if isinstance(result, dict) else {"status": "no-window"}
+
+    def cli_labels() -> dict[str, str]:
+        from ..commander_swap import _vendor_labels
+
+        return {k: v for k, v in _vendor_labels().items() if k != mcp._TERMINAL_AGENT}
+
+    async def switch_cli(pane_id: str, agent_key: str, who: str) -> dict[str, Any]:
+        from .. import pane_cli_switch
+
+        pane = agent_messaging.current(pane_id)
+        if pane is None:
+            return {"ok": False, "error": "pane is gone", "error_code": "pane-gone"}
+        # No caller: a chat sender is not a pane, so the window sees a host request.
+        return await pane_cli_switch.switch_pane_cli(pane, agent_key, caller=None, who=who, source="channel")
 
     async def failover_candidates(agent_key: str) -> list[dict[str, Any]]:
         # The ranking an automatic failover uses; reads cached snapshots and the vault only.
@@ -367,30 +485,56 @@ def default_seams() -> Seams:
         return await engine.candidates(agent_key)
 
     async def switch_account(pane_id: str, profile_id: str, from_id: str, who: str,
-                             on_settled: Any = None) -> dict[str, Any]:
+                             on_settled: Any = None, *, scope: str = "all",
+                             live_is_current: str = "", agent_key: str = "",
+                             workspace_path: str = "") -> dict[str, Any]:
         # The shared no-confirm switch (mcp_server request_account_switch): the same as a
-        # click in the window, busy panes queued until idle, written to account_switch_log.
+        # click in the window with its restart confirmed, written to account_switch_log.
         # Also put on the pane's Guard audit trail, as a chat's model switch is.
-        pane = agent_messaging.current(pane_id)
+        # `scope` "pane" moves only the chat's pane onto the account (the badge's "only this
+        # pane"); "follow" puts that pane back on the live login. Both audited with the scope.
+        # An offline pane ("", with its CLI and workspace): every pane's account of that CLI.
+        pane = agent_messaging.current(pane_id) if pane_id else None
+        if pane is None and scope == "all" and agent_key and workspace_path:
+            pane = SimpleNamespace(pane_id="", agent_key=agent_key, workspace_path=workspace_path)
         if pane is None:
             return {"status": "pane-gone"}
+        if scope in ("pane", "follow") and pane.agent_key != "claude":
+            # Only claude panes can be moved one at a time, whatever the menu offered.
+            return {"status": "unsupported"}
         request = getattr(mcp, "request_account_switch", None)
         if request is None:
             return {"status": "unavailable"}
 
+        async def audit(status: str) -> None:
+            if scope == "all":
+                await run_in_db_thread(_audit_account_switch, pane, who, from_id, profile_id, status)
+            else:
+                await run_in_db_thread(_audit_account_switch, pane, who, from_id, profile_id, status, scope=scope)
+
         async def done(row: dict[str, Any]) -> None:
             answer = _switch_answer(row)
-            await run_in_db_thread(_audit_account_switch, pane, who, from_id, profile_id, answer["status"])
+            await audit(answer["status"])
             if on_settled is not None:
                 await on_settled(answer)
 
+        # A claude API key runs per pane: the chat moves only the pane it drives onto it (a
+        # codex key becomes the live login, as cli_account_switch takes it).
+        from .. import api_key_accounts
+
+        key_pane = pane.agent_key == "claude" and api_key_accounts.is_api_key(
+            await asyncio.to_thread(mcp._app_store_get, profile_id))
+        one_pane = key_pane or scope in ("pane", "follow")
+        extra: dict[str, Any] = {"follow": True} if scope == "follow" else {}
+        if live_is_current:
+            extra["live_is_current"] = live_is_current
         answer = _switch_answer(await request(
             # The chat platform names the source ("telegram"); `who` is "<platform>:<sender>".
             agent_key=pane.agent_key or "", profile_id=profile_id, source=who.split(":", 1)[0] or "channel", who=who,
-            reason="", expected_from=from_id, on_done=done,
+            reason="", expected_from=from_id, on_done=done, pane_id=pane.pane_id if one_pane else "", **extra,
         ))
         if answer["status"] != "queued":
-            await run_in_db_thread(_audit_account_switch, pane, who, from_id, profile_id, answer["status"])
+            await audit(answer["status"])
         return answer
 
     def windows_open() -> bool:
@@ -398,11 +542,11 @@ def default_seams() -> Seams:
 
         return bool(app.live_main_window_ids())
 
-    async def wake(pane_id: str, workspace_path: str, session_id: str) -> dict[str, Any]:
-        return await wake_pane(pane_id, workspace_path, session_id)
+    async def wake(pane_id: str, workspace_path: str, session_id: str, **kw: Any) -> dict[str, Any]:
+        return await wake_pane(pane_id, workspace_path, session_id, **kw)
 
-    async def wake_fresh(pane_id: str, workspace_path: str, agent: str, name: str) -> dict[str, Any]:
-        return await wake_fresh_pane(pane_id, workspace_path, agent, name)
+    async def wake_fresh(pane_id: str, workspace_path: str, agent: str, name: str, **kw: Any) -> dict[str, Any]:
+        return await wake_fresh_pane(pane_id, workspace_path, agent, name, **kw)
 
     async def turn_text(pane_id: str, since_s: float) -> str:
         from .. import app
@@ -420,6 +564,11 @@ def default_seams() -> Seams:
             return _last_turn_text(reader, path, since_s) if path is not None else ""
 
         return await asyncio.to_thread(read)
+
+    def hook_turn_msgs(pane_id: str) -> str:
+        from .. import app
+
+        return app.take_hook_turn_msgs(pane_id)
 
     async def pane_card(pane_id: str) -> dict[str, Any]:
         pane = agent_messaging.current(pane_id)
@@ -440,26 +589,39 @@ def default_seams() -> Seams:
             "status": str(ui.get("status") or ""),
         }
         if not login and card["status"] == "awaiting":
-            card["prompt"] = str(ui.get("awaitingPrompt") or "")
+            card["prompt"] = str(ui.get("awaitingPromptDisplay") or ui.get("awaitingPrompt") or "")
         last = mcp._activity_summary(pane.pane_id)  # leaves a sign-in pane's text out itself
         if last is not None:
             card["last"] = last
         card.update(await asyncio.to_thread(_card_account, pane.pane_id, pane.agent_key or ""))
         return card
 
+    async def pairing_card(info: dict[str, Any]) -> None:
+        from ..mcp_server import channel_tools
+
+        await channel_tools.file_pairing_card(info)
+
+    async def pairing_decided(platform: str, code: str, approved: bool) -> None:
+        from ..mcp_server import channel_tools
+
+        await channel_tools.pairing_decided(platform, code, approved)
+
     return Seams(
         deliver=deliver, await_verdict=await_verdict, interrupt=interrupt, pane_state=pane_state,
         handed_status=handed_status,
-        awaiting_info=awaiting_info, answer=answer, limit_info=limit_info, cli_health=cli_health, resolve_pane=resolve_pane, broadcast=broadcast,
-        read_secret=read_secret, write_secret=write_secret, pane_workspace=pane_workspace,
+        awaiting_info=awaiting_info, answer=answer, limit_info=limit_info, limit_hold=limit_hold, cli_health=cli_health, resolve_pane=resolve_pane, broadcast=broadcast,
+        read_secret=read_secret, write_secret=write_secret, pane_workspace=pane_workspace, pane_cwd=pane_cwd,
         pane_directory=pane_directory, inherit_taint=inherit_taint,
         ui_settings=ui_settings, pane_agent=pane_agent, agent_skills=agent_skills, cancel=cancel, resume=resume,
         agent_mcp=agent_mcp, navide_mcp=navide_mcp, navide_mcp_tools=navide_mcp_tools,
-        wake_target=wake_target, windows_open=windows_open, pane_live=pane_live, wake=wake, wake_fresh=wake_fresh,
+        wake_target=wake_target, windows_open=windows_open, open_window=open_window, wake_paid=wake_paid,
+        pane_live=pane_live, pane_placeholder=pane_placeholder, wake=wake, wake_fresh=wake_fresh,
         turn_text=turn_text,
-        is_login_pane=login_panes.is_login_pane, pane_model=pane_model, set_model=set_model,
+        hook_turn_msgs=hook_turn_msgs,
+        is_login_pane=login_panes.is_login_pane, pane_model=pane_model, set_model=set_model, list_models=list_models,
         account_menu=account_menu, switch_account=switch_account, pane_card=pane_card,
-        failover_candidates=failover_candidates,
+        failover_candidates=failover_candidates, cli_labels=cli_labels, switch_cli=switch_cli,
+        pairing_card=pairing_card, pairing_decided=pairing_decided,
     )
 
 
@@ -514,13 +676,15 @@ def _switch_answer(answer: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _audit_account_switch(pane: Any, who: str, from_id: str, to_id: str, status: str) -> None:
+def _audit_account_switch(pane: Any, who: str, from_id: str, to_id: str, status: str,
+                          scope: str = "all") -> None:
     """Record a chat's account switch in the pane's Navide Guard audit trail: who pressed,
-    from which account to which, and how it ended. Ids only, never an email."""
+    from which account to which, for every pane or only this one, and how it ended. Ids
+    only, never an email."""
     from ..guard import runtime as guard_runtime
 
-    done = status in ("switched", "switched-signed-out")
-    what = f"account {from_id} -> {to_id}"
+    done = status in ("switched", "switched-signed-out", "switched-pane")
+    what = f"account {from_id} -> {to_id}, scope {scope}"
     try:
         guard_runtime.store().audit_add({
             "ts": time.time(), "pane_id": pane.pane_id, "vendor": pane.agent_key or "",
@@ -630,12 +794,95 @@ def _registered_pane(pane_id: str, workspace_path: str, session_id: str) -> Any 
     return None
 
 
-async def wake_pane(pane_id: str, workspace_path: str, session_id: str) -> dict[str, Any]:
-    """The chat's wake (see _wake_pane), with one log line per outcome."""
-    result = await _wake_pane(pane_id, workspace_path, session_id)
+def _own_record(workspace_path: str, pane_id: str) -> Any | None:
+    """The newest record filed under ``pane_id`` itself, else None."""
+    from .. import app
+
+    project = app.project_store.peek(workspace_path)
+    return next((r for r in reversed(project.panes if project else []) if r.pane_id == pane_id), None)
+
+
+def _successor_chain_end(workspace_path: str, pane_id: str) -> Any | None:
+    """The record at the end of ``pane_id``'s succession chain (pane_succession), or None when
+    no pane took it over. A loop or a successor with no record ends the walk where it is."""
+    from .. import app
+
+    project = app.project_store.peek(workspace_path)
+    by_id = {r.pane_id: r for r in (project.panes if project else [])}
+    record = by_id.get(pane_id)
+    if record is None or not getattr(record, "succeeded_by", ""):
+        return None
+    seen = {pane_id}
+    while getattr(record, "succeeded_by", "") and record.succeeded_by not in seen \
+            and record.succeeded_by in by_id:
+        seen.add(record.succeeded_by)
+        record = by_id[record.succeeded_by]
+    return record if record.pane_id != pane_id else None
+
+
+async def _answer_restore(workspace_path: str, restore: str) -> None:
+    """Give the windows the chat's restore scope for ``workspace_path``: a question already
+    on screen takes it, else the next one the workspace asks."""
+    from .. import app
+    from ..ipc import make_event
+
+    await app.broadcast_main_windows(make_event(RESTORE_ANSWER_EVENT, {
+        "workspace_path": workspace_path, "selection": restore}))
+
+
+def wake_paid(workspace_path: str, session_id: str) -> bool:
+    """Whether waking this conversation runs it on an API key billed by use. Blocking."""
+    from .. import api_key_accounts
+
+    record = _wake_record(workspace_path, session_id)
+    if record is None:
+        return False
+    return api_key_accounts.wake_verdict(str(record.agent), getattr(record, "profile_id", "") or "") == "key"
+
+
+async def wake_pane(pane_id: str, workspace_path: str, session_id: str, *, restore: str = "",
+                    elsewhere: bool = False, key_confirmed: bool = False) -> dict[str, Any]:
+    """The chat's wake (see _wake_pane), with one log line per outcome. ``restore``: the
+    restore scope the user picked in the chat, for the resume setting "ask every time".
+    ``elsewhere``: the user confirmed waking it although it is open in another pane.
+    ``key_confirmed``: the user confirmed waking it on an API key Navide could not tie to it."""
+    successor = await asyncio.to_thread(_successor_chain_end, workspace_path, pane_id)
+    if successor is not None:
+        # Taken over: the old conversation is never reopened. The successor is woken (or
+        # just found online) on its own latest conversation instead.
+        result = await _wake_successor(successor, workspace_path)
+        log.info("channels: wake of %s in %s went to the pane that took it over, %s: %s",
+                 pane_id, workspace_path, successor.pane_id,
+                 "ok" if result.get("ok") else result.get("code") or "?")
+        return result
+    own = await asyncio.to_thread(_own_record, workspace_path, pane_id)
+    latest = (getattr(own, "session_id", "") or "").strip() if own is not None else ""
+    if latest and latest != session_id:
+        # The pane moved on to another conversation (a /login, a rotation) after its chat
+        # last learnt one: the wake resumes where the pane actually was.
+        log.info("channels: wake of %s resumes its latest conversation %s, not %s",
+                 pane_id, latest, session_id)
+        session_id = latest
+    result = await _wake_pane(pane_id, workspace_path, session_id, restore=restore, elsewhere=elsewhere,
+                              key_confirmed=key_confirmed)
     log.info("channels: wake of %s in %s: %s", pane_id, workspace_path,
              "ok" if result.get("ok") else result.get("code") or "?")
     return result
+
+
+async def _wake_successor(record: Any, workspace_path: str) -> dict[str, Any]:
+    """Bring the pane that took a closed one over to the chat: online already, or woken onto
+    its own conversation. The answer says so (``succeeded``) and names it."""
+    name = (getattr(record, "custom_name", "") or getattr(record, "auto_name", "") or "").strip()
+    entry = _held_entry(record.pane_id)
+    if entry is not None and getattr(entry, "realized", True):
+        return {"ok": True, "pane_id": entry.pane_id, "succeeded": True,
+                "pane_name": getattr(entry, "name", "") or name}
+    session_id = (getattr(record, "session_id", "") or "").strip()
+    if getattr(record, "spawn_status", "") == "removed" and not session_id:
+        return {"ok": False, "code": "no-record", "started": False}
+    result = await _wake_pane(record.pane_id, workspace_path, session_id)
+    return {**result, "succeeded": True, "pane_name": name} if result.get("ok") else result
 
 
 def _has_live_record(workspace_path: str, pane_id: str) -> bool:
@@ -743,7 +990,8 @@ async def _open_onto_session(record: Any, workspace_path: str, session_id: str) 
     return {"ok": True, "pane_id": new_pane_id}
 
 
-async def _wake_pane(pane_id: str, workspace_path: str, session_id: str) -> dict[str, Any]:
+async def _wake_pane(pane_id: str, workspace_path: str, session_id: str, *, restore: str = "",
+                     elsewhere: bool = False, key_confirmed: bool = False) -> dict[str, Any]:
     """Bring a pane that is not online back onto its own conversation (the chat's wake).
 
     Refused before anything opens, with ``started`` False: no Navide window, no record of
@@ -754,7 +1002,8 @@ async def _wake_pane(pane_id: str, workspace_path: str, session_id: str) -> dict
     opened in place onto that same session: its placeholder when the window restored one,
     otherwise a pane the window opens onto the session. It succeeds only when the pane was
     launched on exactly ``session_id``; a conversation open in another pane is never opened
-    a second time."""
+    a second time. ``key_confirmed``: the user confirmed an unclear key account on a card,
+    so it wakes as a key pane."""
     from .. import api_key_accounts, app, quota_failover
     from ..mcp_server import server as mcp
 
@@ -770,6 +1019,8 @@ async def _wake_pane(pane_id: str, workspace_path: str, session_id: str) -> dict
     if refusal:
         return {"ok": False, "code": str(refusal.get("error_code") or "no-record"), "started": False}
     key = await asyncio.to_thread(api_key_accounts.wake_verdict, agent_key, getattr(record, "profile_id", "") or "")
+    if key == "unclear" and key_confirmed:
+        key = "key"
     if key == "unclear":
         return {"ok": False, "code": "key-account-unclear", "started": False}
     if key != "key" and quota_failover.snapshot_exhausted(await mcp._cached_usage_snapshot(agent_key)):
@@ -779,18 +1030,23 @@ async def _wake_pane(pane_id: str, workspace_path: str, session_id: str) -> dict
     behavior = (settings or {}).get(RESUME_BEHAVIOR_KEY)
     if behavior == "never":
         return {"ok": False, "code": "fresh-refused", "started": False}
-    if behavior == "ask":
-        # Opening the window would put the restore question on the user's screen from a chat.
+    ask = behavior == "ask"
+    if ask and restore not in RESTORE_SCOPES:
+        # Opening the window would put the restore question on the user's screen from a chat:
+        # the chat asks it instead, and wakes again with the answer.
         return {"ok": False, "code": "ask-refused", "started": False}
-    elsewhere = await asyncio.to_thread(_session_open_elsewhere, pane_id, workspace_path, session_id)
-    if elsewhere is not None:
-        return _open_elsewhere(elsewhere, False)
+    # The user may confirm waking it although another pane has it open (``elsewhere``).
+    other = elsewhere or await asyncio.to_thread(_session_open_elsewhere, pane_id, workspace_path, session_id)
+    if other is not None and other is not True:
+        return _open_elsewhere(other, False)
     wait_s = WAKE_HELD_GRACE_S
     if not await mcp._probe_window(workspace_path, mcp._WINDOW_PROBE_TIMEOUT_S):
         opened = await mcp.workspace_open(workspace_path, _host_ctx())
         if not opened.get("ok") or not opened.get("ready"):
             return {"ok": False, "code": "window-not-ready", "started": True}
         wait_s = WAKE_PANE_WAIT_S
+    if ask:
+        await _answer_restore(workspace_path, restore)
     loop = asyncio.get_running_loop()
     # A closed pane's record has no placeholder to wait for: the window opens it afresh.
     deadline = loop.time() + (0.0 if getattr(record, "spawn_status", "") == "removed" else wait_s)
@@ -803,15 +1059,15 @@ async def _wake_pane(pane_id: str, workspace_path: str, session_id: str) -> dict
         # pipeline run holding the restore), the pane left its layout, or only the entry its
         # closed window left behind remains. Asked again first,
         # in case the conversation came back in a pane under another record meanwhile.
-        elsewhere = await asyncio.to_thread(_session_open_elsewhere, pane_id, workspace_path, session_id)
-        if elsewhere is not None:
-            return _open_elsewhere(elsewhere, True)
+        other = elsewhere or await asyncio.to_thread(_session_open_elsewhere, pane_id, workspace_path, session_id)
+        if other is not None and other is not True:
+            return _open_elsewhere(other, True)
         result = await _open_onto_session(record, workspace_path, session_id)
         return {**result, **billed} if result["ok"] else result
     # The window's own restore may have brought the conversation back in another pane.
-    elsewhere = await asyncio.to_thread(_session_open_elsewhere, entry.pane_id, workspace_path, session_id)
-    if elsewhere is not None:
-        return _open_elsewhere(elsewhere, True)
+    other = elsewhere or await asyncio.to_thread(_session_open_elsewhere, entry.pane_id, workspace_path, session_id)
+    if other is not None and other is not True:
+        return _open_elsewhere(other, True)
     # Asked even when it is already open: the window's own restore may have opened it fresh,
     # and only the window knows which session it launched.
     opened = await mcp._open_placeholder(entry, require_resume=True)
@@ -878,9 +1134,11 @@ async def stop() -> None:
         log.exception("channels: stop failed")
 
 
-async def wake_fresh_pane(pane_id: str, workspace_path: str, agent: str, name: str) -> dict[str, Any]:
+async def wake_fresh_pane(pane_id: str, workspace_path: str, agent: str, name: str, *,
+                          restore: str = "", key_confirmed: bool = False) -> dict[str, Any]:
     """The chat's "new conversation" (see _wake_fresh_pane), with one log line per outcome."""
-    result = await _wake_fresh_pane(pane_id, workspace_path, agent, name)
+    result = await _wake_fresh_pane(pane_id, workspace_path, agent, name, restore=restore,
+                                    key_confirmed=key_confirmed)
     log.info("channels: new conversation for %s in %s: %s", pane_id, workspace_path,
              "ok" if result.get("ok") else result.get("code") or "?")
     return result
@@ -897,14 +1155,16 @@ def _fresh_agent(pane_id: str, workspace_path: str, agent: str) -> str:
     return str(getattr(record, "agent", "") or "") if record is not None else ""
 
 
-async def _wake_fresh_pane(pane_id: str, workspace_path: str, agent: str, name: str) -> dict[str, Any]:
+async def _wake_fresh_pane(pane_id: str, workspace_path: str, agent: str, name: str, *,
+                           restore: str = "", key_confirmed: bool = False) -> dict[str, Any]:
     """Open a new conversation for a binding whose own cannot be resumed: a pane of the same
     CLI, in the same workspace, under the binding's name (the same spawn as cli_open_agent).
 
     What the chat names is only "new conversation": the CLI and the folder come from Navide's
     own records of the binding, never from the chat. Refused before anything opens, with
     ``started`` False: no Navide window, the workspace folder gone, no CLI known, an API key
-    that might not be the pane's own, or a CLI out of quota."""
+    that might not be the pane's own (unless ``key_confirmed`` on a card: it opens as a key
+    pane), or a CLI out of quota."""
     from .. import api_key_accounts, app, quota_failover
     from ..mcp_server import server as mcp
 
@@ -916,6 +1176,8 @@ async def _wake_fresh_pane(pane_id: str, workspace_path: str, agent: str, name: 
     if not agent_key:
         return {"ok": False, "code": "no-agent", "started": False}
     key = await asyncio.to_thread(api_key_accounts.wake_verdict, agent_key, "")
+    if key == "unclear" and key_confirmed:
+        key = "key"
     if key == "unclear":
         return {"ok": False, "code": "key-account-unclear", "started": False}
     if key != "key" and quota_failover.snapshot_exhausted(await mcp._cached_usage_snapshot(agent_key)):
@@ -924,6 +1186,10 @@ async def _wake_fresh_pane(pane_id: str, workspace_path: str, agent: str, name: 
         opened = await mcp.workspace_open(workspace_path, _host_ctx())
         if not opened.get("ok") or not opened.get("ready"):
             return {"ok": False, "code": "window-not-ready", "started": True}
+    if restore in RESTORE_SCOPES:
+        settings = await asyncio.to_thread(app.ui_settings_store.get)
+        if (settings or {}).get(RESUME_BEHAVIOR_KEY) == "ask":
+            await _answer_restore(workspace_path, restore)
     opened = await mcp.cli_open_agent(agent=agent_key, name=(name or agent_key).replace("/", "-"), task="",
                                       ctx=_host_ctx(), workspace_path=workspace_path)
     if not opened.get("ok") or not opened.get("pane_id"):

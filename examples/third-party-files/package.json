@@ -9,14 +9,14 @@
     "package": "navide-plugin package dist/package --out dist/acme-files.vsix"
   },
   "dependencies": {
-    "@navide/plugin-contracts": "^1.0.0",
-    "@navide/plugin-sdk": "^1.0.0",
-    "@navide/plugin-ui": "^1.0.0",
+    "@navide/plugin-contracts": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-contracts-1.0.4.tgz",
+    "@navide/plugin-sdk": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-sdk-1.0.4.tgz",
+    "@navide/plugin-ui": "https://github.com/Navide-dev/Navide/releases/download/plugin-packages-1.0.4/navide-plugin-ui-1.0.4.tgz",
     "vue": "3.5.34",
     "vue-i18n": "11.4.16"
   },
   "devDependencies": {
     "typescript": "^5.9.0",
-    "vite": "^5.4.11"
+    "vite": "^6.4.6"
   }
 }

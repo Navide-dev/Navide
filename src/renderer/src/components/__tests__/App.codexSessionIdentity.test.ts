@@ -97,6 +97,8 @@ function harness() {
     paneResumeSessionId: (pane: Pane) => pane.pinnedSessionId || '',
     rebuildingPanes: new Set<string>(), stagesApi: { stages: { value: [] } },
     isPaneMuted: () => false, setPaneMuted: vi.fn(), persistPaneMuted: vi.fn(),
+    isPaneFavorite: () => false, setPaneFavorite: vi.fn(), persistPaneFavorite: vi.fn(),
+    followSpawnOffFavorites: vi.fn(),
     onKill: vi.fn(async () => {}), rekeyLineage: vi.fn(),
     autoNameSourceOf: () => undefined, persistedMessagingName: () => '',
     dropPersistedMessagingName: vi.fn(), isLocalWorkspace: () => true,
@@ -114,6 +116,7 @@ function harness() {
     FOLLOW_SWITCH_AGENT: 'claude', followDirSignedIn: () => false, accountSpawnPin, restoreSpawnPin,
     restorePinGate: () => ({ loaded: () => true, load: async () => {}, disclose: vi.fn() }),
     accountFollow: { add: vi.fn(), remove: vi.fn(), has: () => false },
+    releaseSpentPinOnRestore: () => false, // no pane here is fixed to a spent account
     acp: { owns: () => false, claim: () => false }, // lib/acpHost.ts: no ACP pane here
     savedSshTarget: () => undefined, // no SSH remote on these saved panes
     // No order is written during these restores, so no swap asks for a rewrite.

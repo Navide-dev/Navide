@@ -292,6 +292,17 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('admission', () => {
     expect(deny).toHaveBeenCalledTimes(1)
   })
 
+  it('T4: no answer on the card is not saved as "not now": the next start asks again', async () => {
+    const noAnswer = vi.fn(async (): Promise<boolean | null> => null)
+    const { instance } = controller({ promptConsent: noAnswer })
+    await instance.admit(writePackage({}, 'binary-v1'))
+    const changed = writePackage({}, 'binary-v2')
+    expect((await refusal(instance.admit(changed))).message).toBe('the user did not allow the native backend')
+    expect(store.record('acme.indexer').consentDeclined).toBeUndefined()
+    await refusal(instance.admit(changed))
+    expect(noAnswer).toHaveBeenCalledTimes(2)
+  })
+
   it('asks again, instead of counting the install, once a consent was taken away; uninstall resets that', async () => {
     const { instance } = controller({ promptConsent: deny })
     const spec = writePackage()
@@ -1112,7 +1123,7 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
   // G8 (i): a consent from before 0.2.53 never disclosed web; it stays valid
   // for the backend, and the web port waits for its own answer.
   describe('web port consent of a package allowed before 0.2.53', () => {
-    async function upgraded(promptWebPort: (prompt: unknown) => Promise<boolean>) {
+    async function upgraded(promptWebPort: (prompt: unknown) => Promise<boolean | null>) {
       const dispatch = vi.fn(async () => ({ spaces: [] }))
       const promptConsent = vi.fn(async () => true)
       const { instance } = controller({ promptConsent, promptWebPort, webPort: () => ({ dispatch }) })
@@ -1138,6 +1149,18 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
       await admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root))
       expect(promptWebPort).toHaveBeenCalledTimes(1)
       expect((await instance.status(spec)).webPort).toEqual({ allowed: true })
+    })
+
+    it('T4: no answer on the card closes the port this time only and saves nothing', async () => {
+      const promptWebPort = vi.fn(async (): Promise<boolean | null> => null)
+      const { instance, spec, admission, dispatch } = await upgraded(promptWebPort)
+      await expect(admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root)))
+        .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      expect(dispatch).not.toHaveBeenCalled()
+      expect((await instance.status(spec)).webPort).toEqual({ allowed: null })
+      promptWebPort.mockResolvedValue(true)
+      await expect(admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root))).resolves.toEqual({ spaces: [] })
+      expect(promptWebPort).toHaveBeenCalledTimes(2)
     })
 
     it('refusing closes the web port only: the backend keeps running and Settings reopens it', async () => {
@@ -1262,6 +1285,18 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
     expect(promptWorkspaceWrite).toHaveBeenCalledTimes(3)
   })
 
+  it('T4: no answer on the card is a "no" this time only, asked again next time', async () => {
+    const promptWorkspaceWrite = vi.fn(async (): Promise<boolean | null> => null)
+    const { instance } = controller({ promptConsent: allow, filesystemPort: fsPort, promptWorkspaceWrite })
+    const admission = await instance.admit(writePackage({ system: ['fs'] }), root)
+    await expect(admission.bridgeDispatcher.dispatch(request('filesystem', 'write_file'), context(root)))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    expect(store.allowsWorkspaceWrite('acme.indexer', root)).toBe(false)
+    promptWorkspaceWrite.mockResolvedValue(true)
+    await expect(admission.bridgeDispatcher.dispatch(request('filesystem', 'write_file'), context(root))).resolves.toEqual({ ok: true })
+    expect(promptWorkspaceWrite).toHaveBeenCalledTimes(2)
+  })
+
   const shellRequest = (args: unknown) => ({
     id: 'bridge:1', origin: { kind: 'call' as const, requestId: 'r' }, port: 'shell' as never, operation: 'run', arguments: args as never,
   })
@@ -1376,6 +1411,82 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
     call = { pluginId: 'acme.indexer', risk: 'read', workspaceRoot: root }
     await expect(list()).resolves.toEqual({ panes: [] })
     expect(query).toHaveBeenCalledOnce()
+  })
+
+  it('serves the package its own group chats through group-chat only when it declares groupChat', async () => {
+    const run = vi.fn(async () => ({ chatId: 'c-1' }))
+    const { instance } = controller({ promptConsent: allow, groupChatPort: () => ({ run }) })
+    const create = agentsRequest('group-chat', 'create', { name: 'drill', members: ['p-1'] })
+
+    const undeclared = await instance.admit(writePackage({ system: ['agents'] }), root)
+    await expect(undeclared.bridgeDispatcher.dispatch(create, context(root))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+
+    const admission = await instance.admit(writePackage({ system: ['groupChat'] }), root)
+    // open is the window's; malformed arguments never reach the port.
+    await expect(admission.bridgeDispatcher.dispatch(agentsRequest('group-chat', 'open', { chatId: 'c-1' }), context(root)))
+      .rejects.toMatchObject({ code: 'METHOD_NOT_FOUND' })
+    await expect(admission.bridgeDispatcher.dispatch(agentsRequest('group-chat', 'create', { name: 'drill', members: [], pluginId: 'acme.other' }), context(root)))
+      .rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
+    expect(run).not.toHaveBeenCalled()
+
+    await expect(admission.bridgeDispatcher.dispatch(create, context(root))).resolves.toEqual({ chatId: 'c-1' })
+    expect(run).toHaveBeenCalledWith('create', { name: 'drill', members: ['p-1'] }, expect.objectContaining({ authorizedPlanRoot: root }))
+  })
+
+  it('opens a confirmation only for a declared package inside its own admitted agent-tool call', async () => {
+    const run = vi.fn(async () => ({ confirmation_id: 'c-1', expires_at: 1 }))
+    let call: { pluginId: string; risk: 'read' | 'write'; workspaceRoot: string } | undefined
+    const { instance } = controller({ promptConsent: allow, agentConfirmPort: () => ({ run }), agentToolCall: () => call })
+    const ask = agentsRequest('agent-confirm', 'request', { summary: 'Delete 3 branches', lines: ['old-1', 'old-2', 'old-3'] })
+    const agentContext = {
+      ...context(root),
+      runtime: {
+        ...context(root).runtime,
+        initiator: {
+          kind: 'agent', source: 'mcp', id: 'a-1',
+          caller: { kind: 'pane', paneId: 'p-1', workspace: root, verifiedTo: 'pane' },
+        } as never,
+      },
+    }
+
+    // Undeclared: refused, whoever asks.
+    const undeclared = await instance.admit(writePackage({ system: ['agents'] }), root)
+    call = { pluginId: 'acme.indexer', risk: 'write', workspaceRoot: root }
+    await expect(undeclared.bridgeDispatcher.dispatch(ask, agentContext)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+
+    const admission = await instance.admit(writePackage({ system: ['agentConfirm'] }), root)
+    // The user in the plugin's own view has nothing to confirm with themselves.
+    await expect(admission.bridgeDispatcher.dispatch(ask, context(root))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    // An agent outside an admitted call, or in another plugin's call.
+    call = undefined
+    await expect(admission.bridgeDispatcher.dispatch(ask, agentContext)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    call = { pluginId: 'acme.other', risk: 'write', workspaceRoot: root }
+    await expect(admission.bridgeDispatcher.dispatch(ask, agentContext)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    // Malformed arguments.
+    call = { pluginId: 'acme.indexer', risk: 'write', workspaceRoot: root }
+    await expect(admission.bridgeDispatcher.dispatch(agentsRequest('agent-confirm', 'request', { summary: 'a\nb' }), agentContext))
+      .rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
+    expect(run).not.toHaveBeenCalled()
+
+    await expect(admission.bridgeDispatcher.dispatch(ask, agentContext)).resolves.toEqual({ confirmation_id: 'c-1', expires_at: 1 })
+    expect(run).toHaveBeenCalledWith(
+      'request',
+      { summary: 'Delete 3 branches', lines: ['old-1', 'old-2', 'old-3'] },
+      expect.objectContaining({ authorizedPlanRoot: root }),
+      { pluginId: 'acme.indexer', name: 'Indexer', paneId: 'p-1', workspace: root },
+    )
+  })
+
+  it('lets any call of the declared package read its confirmations', async () => {
+    const run = vi.fn(async () => ({ state: 'pending', expires_at: 1, decided_at: null }))
+    const { instance } = controller({ promptConsent: allow, agentConfirmPort: () => ({ run }) })
+    const admission = await instance.admit(writePackage({ system: ['agentConfirm'] }), root)
+    await expect(admission.bridgeDispatcher.dispatch(agentsRequest('agent-confirm', 'status', { confirmation_id: 'c-1' }), context(root)))
+      .resolves.toEqual({ state: 'pending', expires_at: 1, decided_at: null })
+    expect(run).toHaveBeenCalledWith(
+      'status', { confirmation_id: 'c-1' }, expect.objectContaining({ authorizedPlanRoot: root }),
+      { pluginId: 'acme.indexer', name: 'Indexer', paneId: null, workspace: root },
+    )
   })
 
   it('reports an unavailable shell broker and keeps the filesystem closed to a shell-only package', async () => {
@@ -1728,6 +1839,18 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('agent-tool consent and first-write confi
     await expect(instance.confirmAgentToolWrite(spec, '/w2', tool)).resolves.toBe(false)
     await expect(instance.confirmAgentToolWrite(spec, '/w2', tool)).resolves.toBe(false)
     expect(promptAgentToolWrite).toHaveBeenCalledTimes(3)
+  })
+
+  it('T4: an agent tool write with no answer on the card is asked again next time', async () => {
+    const spec = writePackage({ system: ['fs'] })
+    const promptAgentToolWrite = vi.fn(async (): Promise<boolean | null> => null)
+    const { instance } = controller({ promptAgentToolWrite })
+    const tool = { name: 'indexer_search', title: 'Search' }
+    await instance.allow(spec)
+    await expect(instance.confirmAgentToolWrite(spec, '/w1', tool)).resolves.toBe(false)
+    promptAgentToolWrite.mockResolvedValue(true)
+    await expect(instance.confirmAgentToolWrite(spec, '/w1', tool)).resolves.toBe(true)
+    expect(promptAgentToolWrite).toHaveBeenCalledTimes(2)
   })
 
   it('counts agent tools as consented only when the consent covers their current set and their DB1 time is recorded', async () => {

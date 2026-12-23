@@ -129,7 +129,7 @@ def test_v6_gives_old_bindings_no_wake_target_and_keeps_one_across_a_rename(tmp_
         cur.execute("INSERT INTO channel_bindings (pane_id, platform, account, chat_id, thread_id, title,"
                     " created_at) VALUES ('p1', 'telegram', 'default', '-1', '5', 't', 9)")
     s = ChannelStore(db)
-    assert db.schema_version("channels") == 10
+    assert db.schema_version("channels") == 14
     [b] = s.bindings()
     assert (b.workspace_path, b.session_id) == ("", "")
     assert s.set_wake_target("p1", "/ws", "sess-1")
@@ -225,14 +225,15 @@ async def test_stop_on_an_offline_pane_is_not_kept(env: Env) -> None:
 
 
 @pytest.mark.parametrize(("result", "expected"), [
-    ({"ok": False, "code": "quota", "agent": "claude", "started": False}, _zh("quota", agent="claude")),
+    ({"ok": False, "code": "quota", "agent": "claude", "started": False}, _zh("quota_switch", agent="claude")),
     ({"ok": False, "code": "unknown-session-id", "started": False},
      _zh("unresumable", reason=_zh("reason_unavailable"))),
     ({"ok": False, "code": "fresh-refused", "started": True}, _zh("unresumable", reason=_zh("reason_fresh"))),
     ({"ok": False, "code": "window-not-ready", "started": True}, _zh("failed", reason=_zh("reason_window"))),
     ({"ok": False, "code": "session-open-elsewhere", "started": False}, _zh("open_elsewhere")),
     ({"ok": False, "code": "key-account-unclear", "started": False}, _zh("key_account")),
-    ({"ok": False, "code": "ask-refused", "started": False}, _zh("unresumable", reason=_zh("reason_ask"))),
+    # "Ask every time": the chat asks the window's question instead (test_wake_from_chat).
+    ({"ok": False, "code": "ask-refused", "started": False}, _zh("ask_scope")),
 ])
 async def test_a_refused_wake_says_why_and_sends_nothing(env: Env, result, expected) -> None:
     fw = _wakeable(env)
@@ -389,7 +390,24 @@ async def test_a_wake_for_a_live_pane_is_still_answered_online(env: Env) -> None
     assert env.tg.texts()[-1] == _zh("already_online") and fw.calls == []
 
 
-async def test_a_plain_message_to_a_placeholder_is_still_delivered(env: Env) -> None:
+async def test_a_plain_message_to_a_placeholder_offers_a_wake_and_keeps_it(env: Env) -> None:
+    # A restore placeholder has no CLI behind it: delivering would leave the message queued
+    # for good, so the chat is offered the wake an offline pane gets (2026-12-12 TG report).
+    fw = FakeWake(env).install()
+    _not_live(env, fw)
+    env.m._seams = dataclasses.replace(env.m._seams, pane_placeholder=lambda _pane_id: True)
+    await env.inbound("hello")
+    notice = _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+    assert env.tg.texts()[-1] == notice
+    assert env.tg.buttons[notice] == WAKE_BUTTONS
+    assert env.fake.delivered == [] and fw.calls == []
+    await _press_wake(env)
+    assert fw.calls == [("pane-1", "/ws", "sess-1")]
+    assert env.fake.delivered[-1][:2] == ("pane-1b", "hello")
+
+
+async def test_a_plain_message_to_a_pane_in_its_offline_grace_is_still_delivered(env: Env) -> None:
+    # Its window just closed and may come back: unchanged, the message waits in its queue.
     fw = FakeWake(env).install()
     _not_live(env, fw)
     await env.inbound("hello")
@@ -580,7 +598,9 @@ async def test_seam_refuses_up_front_without_opening_anything(seam) -> None:
     assert await channels_pkg.wake_pane("old-1", "/ws", "sess-1") == {
         "ok": False, "code": "no-window", "started": False}
     seam.windows = {"w1"}
-    assert (await channels_pkg.wake_pane("old-1", "/ws", "sess-other"))["code"] == "no-record"
+    # A pane with no record of its own and a conversation nobody holds (a pane's own record
+    # would give its latest conversation instead: test_pane_succession_wake).
+    assert (await channels_pkg.wake_pane("old-9", "/ws", "sess-other"))["code"] == "no-record"
     seam.refusal = {"ok": False, "error_code": "unknown-session-id"}
     assert (await channels_pkg.wake_pane("old-1", "/ws", "sess-1"))["code"] == "unknown-session-id"
     seam.refusal = None

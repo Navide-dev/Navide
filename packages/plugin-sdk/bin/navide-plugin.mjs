@@ -545,7 +545,7 @@ function generateKeys(outDir, name) {
 }
 
 const GUIDE_URL = 'https://github.com/Navide-dev/Navide/blob/main/docs/en-US/build-for-navide.md'
-const DEVELOPERS_URL = 'https://developers.navide.dev/developer'
+const DEVELOPERS_URL = 'https://cloud.navide.dev/developer'
 
 /** What to do after `init`: build, load, check, apply, read on. */
 function initNextSteps(result, directory) {
@@ -603,7 +603,7 @@ function usage() {
     '  navide-plugin dev <directory> --no-app [--build <command>] [--call <method>] [--args <json>] [--subscribe <event,...>] [--data <directory>] [--workspace <directory>] [--allow-writes] [--provider-auth]',
     '  navide-plugin dev-backend <directory> [--call <method>] [--args <json>] [--subscribe <event,...>] [--data <directory>] [--workspace <directory>] [--allow-writes] [--provider-auth]',
     '',
-    `The registry defaults to $NAVIDE_REGISTRY_URL, then https://server.navide.dev/registry (its login page is on https://developers.navide.dev).`,
+    `The registry defaults to $NAVIDE_REGISTRY_URL, then https://server.navide.dev/registry (its login page is on https://cloud.navide.dev).`,
     'publish, whoami, status and yank read the token from NAVIDE_PLUGIN_TOKEN, then `navide-plugin login`. Registries must use https unless they are on loopback.',
     'publish --via-navide hands the package to the running Navide, where you sign in and submit it; the CLI reads no token.',
     'dev hands the folder to the running Navide, which asks for your consent in its main window and reloads it when its files change; set NAVIDE_MCP_URL (Settings → MCP, external client) to see when it loads.',

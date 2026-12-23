@@ -182,14 +182,13 @@ async function wakeRow(row: Row): Promise<void> {
 
       <header class="cmon-head">
         <span class="cmon-mark" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 8.7 8.7 0 0 1-3.8-.9L3 21l1.8-5.1a8.1 8.1 0 0 1-.8-3.6A8.4 8.4 0 0 1 12.5 4 8.4 8.4 0 0 1 21 11.5z" />
             <path d="M8.5 12h.01M12.5 12h.01M16.5 12h.01" />
           </svg>
         </span>
         <div class="cmon-head-text">
           <h1 class="cmon-title">{{ t('channels.monitor.title') }}</h1>
-          <p class="cmon-tagline">{{ t('channels.monitor.tagline') }}</p>
         </div>
       </header>
 
@@ -312,7 +311,7 @@ async function wakeRow(row: Row): Promise<void> {
   background: var(--bg-base);
   color: var(--text-bright);
   border: 1px solid var(--border-muted);
-  border-radius: var(--radius-lg);
+  border-radius: 14px;
   width: min(520px, 92vw);
   max-height: 88vh;
   display: flex;
@@ -324,65 +323,65 @@ async function wakeRow(row: Row): Promise<void> {
 }
 .cmon-close {
   position: absolute;
-  top: 8px;
-  right: 10px;
+  top: 12px;
+  right: 12px;
   z-index: 30;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
   border: none;
   background: var(--bg-base);
   color: var(--text-secondary);
-  font-size: var(--font-lg);
+  font-size: 14px;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: var(--radius-control);
+  padding: 0;
+  border-radius: 7px;
   line-height: 1;
 }
 .cmon-close:hover { background: var(--bg-muted); color: var(--text-bright); }
-.cmon-close:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
+.cmon-close:focus-visible { outline: var(--focus-ring-brand); outline-offset: 2px; }
 .cmon-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 20px 56px 16px 22px;
-  background: color-mix(in srgb, var(--done-fg) 9%, var(--bg-base));
-  border-bottom: 2px solid color-mix(in srgb, var(--done-fg) 35%, transparent);
+  padding: 18px 56px 14px 20px;
+  background: var(--bg-base);
+  border-bottom: 1px solid var(--border-muted);
 }
 .cmon-mark {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px 12px 12px 4px;
-  background: var(--done-fg);
-  color: var(--bg-base);
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--brand-indigo) 10%, var(--bg-base));
+  color: var(--brand-indigo);
 }
 .cmon-head-text { min-width: 0; }
-.cmon-title { margin: 0; font-size: 17px; font-weight: 600; }
-.cmon-tagline { margin: 2px 0 0; color: var(--text-secondary); }
-.cmon-empty { margin: 0; padding: 28px; text-align: center; color: var(--text-secondary); }
-.cmon-list { list-style: none; margin: 0; padding: 12px 16px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.cmon-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.35; }
+.cmon-empty { margin: 0; padding: 36px 28px; text-align: center; color: var(--text-secondary); }
+.cmon-list { list-style: none; margin: 0; padding: 14px 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .cmon-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-right: 8px;
+  padding-right: 10px;
   border: 1px solid var(--border-muted);
-  border-left: 3px solid var(--text-secondary);
-  border-radius: var(--radius-control);
-  background: var(--bg-subtle);
+  border-radius: 10px;
+  background: var(--bg-base);
+  box-shadow: 0 1px 2px rgba(31, 35, 40, 0.04);
 }
-.cmon-row:has(.cmon-dot.ok) { border-left-color: var(--success-fg); }
-.cmon-row:has(.cmon-dot.warn) { border-left-color: var(--attention-fg); }
-.cmon-row:has(.cmon-dot.err) { border-left-color: var(--danger-fg); }
 .cmon-go {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 12px;
+  padding: 10px 12px;
   border: none;
-  border-radius: var(--radius-control);
+  border-radius: 10px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -390,63 +389,89 @@ async function wakeRow(row: Row): Promise<void> {
   cursor: pointer;
 }
 .cmon-go:hover { background: var(--bg-hover); }
-.cmon-go:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
+.cmon-go:focus-visible { outline: var(--focus-ring-brand); outline-offset: 2px; }
 .cmon-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .cmon-pane, .cmon-channel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmon-pane { font-weight: 600; }
 .cmon-channel { color: var(--text-secondary); font-size: 12px; }
 .cmon-pane-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .cmon-closed {
   flex-shrink: 0;
-  padding: 0 6px;
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-control);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--bg-muted);
   color: var(--text-secondary);
   font-size: 11px;
 }
 .cmon-dot { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--text-secondary); }
-.cmon-dot.ok { background: var(--success-fg); }
-.cmon-dot.warn { background: var(--attention-fg); }
-.cmon-dot.err { background: var(--danger-fg); }
-.cmon-status { flex-shrink: 0; font-size: 12px; color: var(--text-secondary); }
-.cmon-status.ok { color: var(--success-fg); }
-.cmon-status.warn { color: var(--attention-fg); }
-.cmon-status.err { color: var(--danger-fg); }
+.cmon-dot.ok { background: var(--success-fg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success-fg) 16%, transparent); }
+.cmon-dot.warn { background: var(--attention-fg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--attention-fg) 16%, transparent); }
+.cmon-dot.err { background: var(--danger-fg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger-fg) 16%, transparent); }
+.cmon-status {
+  flex-shrink: 0;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.cmon-status.ok { color: var(--success-fg); background: color-mix(in srgb, var(--success-fg) 10%, var(--bg-base)); }
+.cmon-status.warn { color: var(--attention-fg); background: color-mix(in srgb, var(--attention-fg) 12%, var(--bg-base)); }
+.cmon-status.err { color: var(--danger-fg); background: color-mix(in srgb, var(--danger-fg) 10%, var(--bg-base)); }
 .cmon-unlink {
   flex-shrink: 0;
-  padding: 4px 10px;
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-control);
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
   background: var(--bg-base);
   color: var(--text-secondary);
   font: inherit;
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
-.cmon-unlink:hover { background: var(--bg-muted); color: var(--danger-fg); }
-.cmon-unlink:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
-.cmon-wake { color: var(--accent-fg); }
+.cmon-unlink:hover {
+  background: color-mix(in srgb, var(--danger-fg) 5%, var(--bg-base));
+  border-color: color-mix(in srgb, var(--danger-fg) 35%, var(--bg-base));
+  color: var(--danger-fg);
+}
+.cmon-unlink:focus-visible { outline: var(--focus-ring-brand); outline-offset: 2px; }
+.cmon-wake { color: var(--brand-indigo); border-color: color-mix(in srgb, var(--brand-indigo) 35%, var(--bg-base)); }
 .cmon-confirm {
   margin: 4px 0 0;
-  padding: 8px 10px;
-  border: 1px solid var(--danger-fg);
-  border-radius: var(--radius-control);
-  background: var(--bg-base);
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger-fg) 35%, var(--bg-base));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger-fg) 4%, var(--bg-base));
 }
 .cmon-confirm-text { margin: 0 0 8px; font-size: 12px; color: var(--text-primary); white-space: normal; }
 .cmon-confirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.cmon-danger { color: var(--danger-fg); border-color: var(--danger-fg); font-weight: 600; }
-.cmon-wake:hover { color: var(--accent-fg); }
+.cmon-danger { background: var(--danger-emphasis); color: var(--text-on-emphasis); border-color: var(--danger-emphasis); font-weight: 600; }
+.cmon-danger:hover {
+  background: color-mix(in srgb, var(--danger-emphasis) 88%, black);
+  border-color: color-mix(in srgb, var(--danger-emphasis) 88%, black);
+  color: var(--text-on-emphasis);
+}
+.cmon-wake:hover {
+  background: color-mix(in srgb, var(--brand-indigo) 8%, var(--bg-base));
+  border-color: color-mix(in srgb, var(--brand-indigo) 35%, var(--bg-base));
+  color: var(--brand-indigo);
+}
 .cmon-wake:disabled { cursor: progress; opacity: 0.7; }
-.cmon-dormant { border-style: dashed; }
+.cmon-dormant { background: color-mix(in srgb, var(--brand-indigo) 10%, var(--bg-base)); color: var(--brand-indigo); }
 .cmon-wake-error { color: var(--danger-fg); font-size: 12px; white-space: normal; }
 .cmon-item { display: flex; flex-direction: column; gap: 4px; }
-.cmon-children { list-style: none; margin: 0 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.cmon-child { padding-right: 0; }
+.cmon-children { list-style: none; margin: 0 0 0 22px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cmon-child { padding-right: 0; background: var(--bg-subtle); box-shadow: none; }
 .cmon-auto {
   flex-shrink: 0;
-  padding: 1px 6px;
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-control);
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--bg-muted);
   color: var(--text-secondary);
   font-size: 11px;
 }

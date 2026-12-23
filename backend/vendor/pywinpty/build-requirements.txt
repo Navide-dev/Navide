@@ -1,0 +1,4 @@
+# The wheel's build backend, pinned by hash (pip install --require-hashes).
+maturin==1.16.0 \
+    --hash=sha256:9d43a2adf51a2794e907a8f7dbad06eb114d5edb0909c73c1fa9040f15e584e9 \
+    --hash=sha256:95f34ce53249fb7095ff4f2aff64d2562c511d6edf3e216c15dbffcd82b72b4f

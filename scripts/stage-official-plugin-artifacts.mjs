@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { verifiedRegistryArtifact } from './official-registry-artifact.mjs'
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const sdkCli = join(repositoryRoot, 'packages/plugin-sdk/bin/navide-plugin.mjs')
@@ -30,11 +30,12 @@ function runCli(args) {
 }
 
 const lock = JSON.parse(readFileSync(join(repositoryRoot, 'official-plugins.lock.json'), 'utf8'))
-const registryUrl = lock.registry
-// Verified downloads are kept here. Only an explicitly offline build reuses
-// them (NAVIDE_OFFICIAL_PLUGIN_OFFLINE=1, or --allow-missing-registry), and
-// checks them again: the Registry's trust metadata must still be valid. A
-// release always asks the Registry, so a version yanked since is never bundled.
+// Verified downloads are kept here. A build reuses a copy with the bytes the
+// lock pins whose trust metadata is still valid, without asking the Registry;
+// otherwise it downloads, and only an explicitly offline build
+// (NAVIDE_OFFICIAL_PLUGIN_OFFLINE=1, or --allow-missing-registry) falls back
+// to the cache. release.sh's --check-registry always asks the Registry, so a
+// version yanked since is never bundled.
 const cacheRoot = process.env.NAVIDE_OFFICIAL_PLUGIN_CACHE || join(homedir(), '.cache', 'navide', 'official-plugins')
 const allowMissingRegistry = process.argv.includes('--allow-missing-registry')
 const allowOfflineCache = allowMissingRegistry || process.env.NAVIDE_OFFICIAL_PLUGIN_OFFLINE === '1'
@@ -71,74 +72,18 @@ async function loadHostModules() {
   }
 }
 
-async function fetchOk(url, what) {
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`${what}: HTTP ${response.status} from ${url}`)
-  return response
-}
-
-/** The pinned version of a Registry-sourced plugin, downloaded (or read from
- *  the cache) and verified; throws when the Registry does not have it. */
-async function verifiedRegistryArtifact(host, { id, target }) {
-  const version = lock.plugins[id]?.version
-  if (!version) throw new Error(`${id} has no entry in official-plugins.lock.json`)
-  // The App looks its bundled copy up by the version it was built with.
-  if (host.OFFICIAL_PLUGIN_VERSIONS[id] !== version) {
-    throw new Error(`${id}: official-plugins.lock.json locks ${version} but src/main/plugins/officialPluginVersions.ts pins ${host.OFFICIAL_PLUGIN_VERSIONS[id]}; run node scripts/update-official-plugin-lock.mjs ${id}@<version>`)
-  }
-  const lockedDigest = lock.plugins[id].artifacts?.[target]
-  if (!lockedDigest) {
-    throw new host.OfficialArtifactMissingError(`${id} ${version} (${target}) has no sha256 in official-plugins.lock.json; run node scripts/update-official-plugin-lock.mjs`)
-  }
-  const [namespace, name] = id.split('.')
-  const base = `${registryUrl}/api/extensions/${namespace}/${name}`
-  const cacheDirectory = join(cacheRoot, id, version, target)
-  let detail
-  let bytes
-  try {
-    detail = await (await fetchOk(base, `${id} listing`)).json()
-    // Fails with the versions the Registry does have before anything downloads.
-    host.selectOfficialVersion(detail, id, version, target, registryUrl)
-    // A platform build is one of several artifacts of its version: the Registry
-    // serves it by target, as the App's installer asks (pluginInstaller.ts).
-    const download = target === 'universal'
-      ? `${base}/${version}/download`
-      : `${base}/${version}/download?target=${encodeURIComponent(target)}`
-    bytes = new Uint8Array(await (await fetchOk(download, `${id} ${version} download`)).arrayBuffer())
-  } catch (error) {
-    if (error instanceof host.OfficialArtifactMissingError) throw error
-    if (!allowOfflineCache) {
-      throw new Error(`${id} ${version}: the Registry is unreachable (${error.message}); set NAVIDE_OFFICIAL_PLUGIN_OFFLINE=1 to build from the verified copy in ${cacheDirectory}`)
-    }
-    if (!existsSync(join(cacheDirectory, 'package.vsix'))) {
-      throw new Error(`${id} ${version}: the Registry is unreachable and ${cacheDirectory} holds no verified copy (${error.message})`)
-    }
-    console.warn(`${id} ${version}: the Registry is unreachable (${error.message}); using the copy in ${cacheDirectory}`)
-    detail = JSON.parse(readFileSync(join(cacheDirectory, 'detail.json'), 'utf8'))
-    bytes = new Uint8Array(readFileSync(join(cacheDirectory, 'package.vsix')))
-  }
-  const digest = createHash('sha256').update(bytes).digest('hex')
-  if (digest !== lockedDigest) {
-    throw new Error(`${id} ${version} (${target}): package sha256 ${digest} does not match ${lockedDigest} in official-plugins.lock.json`)
-  }
-  const verified = host.verifyOfficialArtifact({
-    id, version, target, registryUrl, detail, bytes,
-    rootKeyPem: readFileSync(join(repositoryRoot, 'resources/official-registry-root.pem'), 'utf8'),
-    hostTarget: host.currentPluginHostTarget(),
-  })
-  mkdirSync(cacheDirectory, { recursive: true })
-  writeFileSync(join(cacheDirectory, 'detail.json'), `${JSON.stringify(detail)}\n`)
-  writeFileSync(join(cacheDirectory, 'package.vsix'), bytes)
-  return { version, bytes, detail, ...verified }
-}
-
 // `pnpm dev` and the artifact tests pass --allow-missing-registry: a pinned
 // version not yet on the Registry (or no network and no cached copy) leaves
 // that plugin out with a warning. The App build and release.sh never pass it.
 const host = await loadHostModules()
+const artifactContext = {
+  host, lock, cacheRoot, allowOfflineCache,
+  forceRegistry: process.argv.includes('--check-registry'),
+  rootKeyPem: readFileSync(join(repositoryRoot, 'resources/official-registry-root.pem'), 'utf8'),
+}
 const registryArtifacts = []
 for (const source of registrySources) {
-  const artifact = await verifiedRegistryArtifact(host, source).catch((error) => {
+  const artifact = await verifiedRegistryArtifact(artifactContext, source).catch((error) => {
     if (allowMissingRegistry) {
       console.warn(`stage-official-plugin-artifacts: ${error.message} — ${source.id} is left out of this build`)
       return null

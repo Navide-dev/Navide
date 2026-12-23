@@ -175,7 +175,6 @@ class WebhookListener:
         accept: Accept,
         on_audit: Callable[[list[dict[str, Any]]], None],
         loop: asyncio.AbstractEventLoop,
-        guard_enabled: Callable[[], bool],
         on_burst: Callable[[str, int], Awaitable[None]] | None = None,
     ) -> None:
         self._wanted_port = port
@@ -184,7 +183,6 @@ class WebhookListener:
         self._public_host = public_host.lower()
         self._accept = accept
         self._main_loop = loop
-        self._guard_enabled = guard_enabled
         self._on_burst = on_burst
         self._triggers: dict[str, dict[str, Any]] = {}
         self._forms: dict[str, dict[str, Any]] = {}
@@ -377,8 +375,6 @@ class WebhookListener:
         if not webhook_triggers.key_matches(trigger, self._bearer(headers.get("authorization", ""))):
             self._limit(self._failed, trigger_id)
             raise _Refused(404, "bad-key", trigger_id=trigger_id)
-        if not self._guard_enabled():
-            raise _Refused(503, "guard-off", trigger_id=trigger_id)
         # The key matched: this caller counts toward the flood check, even
         # when the per-minute limit then holds it back.
         if trigger_id in self._paused:
@@ -422,8 +418,6 @@ class WebhookListener:
         origin = urlparse(headers.get("origin", ""))
         if origin.netloc.lower() != headers.get("host", "").lower():
             raise _Refused(403, "cross-site", trigger_id=trigger_id)
-        if not self._guard_enabled():
-            raise _Refused(503, "guard-off", trigger_id=trigger_id)
         self._limit_trigger(trigger)
         length = headers.get("content-length", "")
         if length.isdigit() and int(length) > MAX_BODY:
@@ -466,8 +460,6 @@ class WebhookListener:
             self._limit(self._failed, trigger_id)
             raise _Refused(404, "bad-signature", trigger_id=trigger_id)
         self._count_burst(trigger)
-        if not self._guard_enabled():
-            raise _Refused(503, "guard-off", trigger_id=trigger_id)
         if headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
             raise _Refused(415, "unsupported-type", trigger_id=trigger_id)
         try:

@@ -4,6 +4,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import type { Ref } from 'vue'
 import TerminalPane from '../TerminalPane.vue'
 import { createTerminalDockStub } from '../../ports/__tests__/terminalDock.stub'
+import { answerConfirms } from './notifyConfirm'
 
 // Coverage for dismissing the quota badge: a click asks for confirmation and
 // emits 'usage-limit-dismiss' only when accepted (App.vue owns the flag
@@ -64,15 +65,15 @@ describe('TerminalPane – usage-limit badge dismiss', () => {
   })
 
   it('emits usage-limit-dismiss when the confirm is accepted', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = answerConfirms(true)
     wrapper = mountPane({ usageLimitHit: true, usageLimitUntil: null })
     await wrapper.find('.usage-limit-inline').trigger('click')
-    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(confirm.calls).toHaveLength(1)
     expect(wrapper.emitted('usage-limit-dismiss')).toHaveLength(1)
   })
 
   it('emits nothing when the confirm is declined', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    answerConfirms(false)
     wrapper = mountPane({ usageLimitHit: true, usageLimitUntil: null })
     await wrapper.find('.usage-limit-inline').trigger('click')
     expect(wrapper.emitted('usage-limit-dismiss')).toBeUndefined()

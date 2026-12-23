@@ -100,7 +100,12 @@ async def test_cli_usage_reports_every_vendor_exactly_as_the_service_gave_it(
 
     assert result["ok"] is True
     assert result["providers"] == _USAGE_PAYLOAD["providers"]
-    assert result["accounts"] == _USAGE_PAYLOAD["accounts"]
+    # The vendor's own fields unchanged; only the account's name is added.
+    assert {
+        key: {slot: {k: v for k, v in snap.items() if k not in ("accountName", "accountEmail")}
+              for slot, snap in snaps.items()}
+        for key, snaps in result["accounts"].items()
+    } == _USAGE_PAYLOAD["accounts"]
     assert result["enabled"] is True
     assert result["intervalSec"] == 300
     assert "agent" not in result  # no filter was asked for

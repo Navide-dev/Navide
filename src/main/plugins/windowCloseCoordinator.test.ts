@@ -205,6 +205,25 @@ describe('window close coordinator', () => {
     expect(second.destroy).not.toHaveBeenCalled()
   })
 
+  it('closes past a refusal while the close is forced (an update the user chose to force)', async () => {
+    const prepare = vi.fn(async (): Promise<WindowCloseOutcome> => ({ ok: false, reason: 'refused' }))
+    let forced = false
+    const host = makeHost({ prepareWindowClose: prepare, isCloseForced: () => forced, notifyCloseRefused: vi.fn() })
+    const coordinator = createWindowCloseCoordinator(host)
+    const window = fakeWindow(31)
+    coordinator.watch(window)
+
+    window.emitClose()
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalledOnce())
+    expect(window.destroy).not.toHaveBeenCalled()
+
+    forced = true
+    expect(window.emitClose().prevented).toBe(true)
+    await vi.waitFor(() => expect(window.destroy).toHaveBeenCalledOnce())
+    expect(prepare).toHaveBeenLastCalledWith(window, 'quit')
+    expect(host.notifyCloseRefused).toHaveBeenCalledOnce()
+  })
+
   // SIGTERM, a logout or a shutdown: participants still get to save, but no
   // answer keeps the app running and nothing is put on screen.
   describe('forced quit', () => {

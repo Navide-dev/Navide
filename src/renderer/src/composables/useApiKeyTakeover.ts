@@ -8,6 +8,9 @@ interface TakeoverEvent {
   paneIds?: string[]
   /** False when the panes moved to a subscription account's own folder. */
   paid?: boolean
+  /** The panes join the active account and keep following it: they reopen
+   *  without an account of their own (12-17: panes a switch left behind). */
+  follow?: boolean
 }
 
 /** Reopen one pane on the key, unless it is not ready: a pane running, waiting
@@ -54,7 +57,7 @@ export function useApiKeyTakeover(
   },
 ): void {
   const unsubscribe = backend.on('quota_failover.api_key_takeover', (raw) => {
-    const { profileId, name, paneIds, paid } = raw as TakeoverEvent
+    const { profileId, name, paneIds, paid, follow } = raw as TakeoverEvent
     if (!profileId) return
     const all = paneIds ?? []
     const mine = all.filter(deps.ownsPane)
@@ -63,7 +66,7 @@ export function useApiKeyTakeover(
     if (all.length > 0 && mine.length === 0) return
     void (async () => {
       const results = await Promise.all(
-        mine.map((paneId) => deps.reopen(paneId, profileId).catch(() => 'failed')),
+        mine.map((paneId) => deps.reopen(paneId, follow ? '' : profileId).catch(() => 'failed')),
       )
       const tell = paid === false ? deps.announceFolderLogin : deps.announce
       tell(name ?? '', results.filter(Boolean).length)

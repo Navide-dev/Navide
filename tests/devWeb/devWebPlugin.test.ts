@@ -3,7 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createDevWebGate, devTokenFile, devWebPlugins, DEV_WEB_PREFIX, ensurePrivateDir } from '../../scripts/dev-web/devWebPlugin'
+import { spawnSync } from 'node:child_process'
+import { BACKEND_SANDBOX_PROFILE, createDevWebGate, devTokenFile, devWebPlugins, DEV_WEB_PREFIX, ensurePrivateDir } from '../../scripts/dev-web/devWebPlugin'
 
 const TOKEN = 'a'.repeat(64)
 const HOST = '127.0.0.1:5274'
@@ -223,5 +224,37 @@ describe('isolated backend env', () => {
   it('flags the backend so every home lookup uses its scratch HOME', () => {
     const src = readFileSync(new URL('../../scripts/dev-web/devWebPlugin.ts', import.meta.url), 'utf8')
     expect(src).toMatch(/HOME: home,[\s\S]*AGENT_TEAM_ISOLATED_HOME: '1',[\s\S]*spawn\(cmd, argv, \{ cwd: runDir, env: childEnv/)
+  })
+
+  // backend/tests/test_dev_web_vault.py covers the backend side.
+  it('keeps the backend\'s app secrets in files under its own run dir and passes a relay URL on', () => {
+    const src = readFileSync(new URL('../../scripts/dev-web/devWebPlugin.ts', import.meta.url), 'utf8')
+    expect(src).toMatch(
+      /const childEnv[\s\S]*NAVIDE_DEV_WEB: '1',\s*NAVIDE_DEV_WEB_DIR: runDir,\s*NAVIDE_DEV_WEB_SECRETS_DIR: join\(runDir, 'secrets'\),[\s\S]*spawn\(cmd, argv, \{ cwd: runDir, env: childEnv/
+    )
+    expect(src).toMatch(/env\.NAVIDE_DEV_WEB_SERVER_URL \? \{ NAVIDE_SERVER_URL: env\.NAVIDE_DEV_WEB_SERVER_URL \}/)
+  })
+})
+
+describe('isolated backend run dir', () => {
+  it('records the server\'s own PID next to the backend\'s, so the documented stop never hits a wrapper shell', () => {
+    const src = readFileSync(new URL('../../scripts/dev-web/devWebPlugin.ts', import.meta.url), 'utf8')
+    expect(src).toMatch(/writeFileSync\(join\(runDir, 'server\.pid'\), String\(process\.pid\)\)/)
+  })
+})
+
+describe('isolated backend sandbox', () => {
+  it('denies the real security and lets only /bin/ps out of the sandbox', () => {
+    expect(BACKEND_SANDBOX_PROFILE).toContain('(deny process-exec (literal "/usr/bin/security"))')
+    expect(BACKEND_SANDBOX_PROFILE).toContain('(allow process-exec (literal "/bin/ps") (with no-sandbox))')
+    expect(BACKEND_SANDBOX_PROFILE.match(/no-sandbox/g)).toHaveLength(1)
+  })
+
+  it.runIf(process.platform === 'darwin')('reads the process table and still cannot reach security', () => {
+    const ps = spawnSync('/usr/bin/sandbox-exec', ['-p', BACKEND_SANDBOX_PROFILE, '/bin/ps', '-p', String(process.pid), '-o', 'pid='])
+    expect(ps.status).toBe(0)
+    expect(ps.stdout.toString().trim()).toBe(String(process.pid))
+    const sec = spawnSync('/usr/bin/sandbox-exec', ['-p', BACKEND_SANDBOX_PROFILE, '/usr/bin/security', 'help'])
+    expect(sec.status).not.toBe(0)
   })
 })

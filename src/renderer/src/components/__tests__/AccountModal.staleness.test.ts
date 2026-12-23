@@ -56,6 +56,9 @@ async function mountConnected() {
     global: { plugins: [i18n] },
   })
   await flushPromises()
+  // The device list is on the computers page now.
+  await wrapper.find('[data-nav="computers"]').trigger('click')
+  await flushPromises()
   return mock
 }
 

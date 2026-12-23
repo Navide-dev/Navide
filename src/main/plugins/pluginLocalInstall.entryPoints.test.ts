@@ -38,7 +38,7 @@ describe('install-from-file entry points', () => {
       /export type FormApprovalKind = 'developer-application' \| 'plugin-publish' \| 'plugin-yank' \| 'testplace-invite'\n/,
     )
     expect(kinds).toMatch(
-      /export type ApprovalKind = 'skill' \| 'plugin-install' \| 'plugin-update' \| 'plugin-rollback' \| 'plugin-remove' \| 'plugin-enable'\n  \/\*\*[^\n]*\*\/\n  \| 'plugin-install-file'\n  \/\*\*[^\n]*\*\/\n  \| 'plugin-clear-secrets'\n  \| FormApprovalKind\n/,
+      /export type ApprovalKind = 'skill' \| 'plugin-install' \| 'plugin-update' \| 'plugin-rollback' \| 'plugin-remove' \| 'plugin-enable'\n  \/\*\*[^\n]*\*\/\n  \| 'plugin-install-file'\n  \/\*\*[^\n]*\*\/\n  \| 'plugin-clear-secrets'\n  \/\*\*[^\n]*\*\/\n  \| 'plugin-disable'\n  \| FormApprovalKind\n/,
     )
     // The MCP tools file a request or read; they never decide, finish or commit it.
     expect(read('backend/agent_team_backend/mcp_server/plugin_local_tools.py')).not.toMatch(/decide|finish_plugin|commit/i)
@@ -108,7 +108,7 @@ describe('install-from-file entry points', () => {
     expect(installedPackageSource(undefined)).toBeUndefined()
     // Both main-process dialogs read the source through it, not the bare `source` field.
     const main = read('src/main/index.ts')
-    for (const name of ['async function promptNativeBackendConsent', 'async function promptAgentToolWorkspaceWrite']) {
+    for (const name of ['function promptNativeBackendConsent(', 'async function promptAgentToolWorkspaceWrite']) {
       const body = main.slice(main.indexOf(name))
       const fn = body.slice(0, body.indexOf('\n}\n'))
       expect(fn, name).toContain('installedPackageSource(')
@@ -118,7 +118,7 @@ describe('install-from-file entry points', () => {
 
   it('puts the local source first in the native backend consent detail (MED-2)', () => {
     const main = read('src/main/index.ts')
-    const prompt = main.slice(main.indexOf('async function promptNativeBackendConsent'))
+    const prompt = main.slice(main.indexOf('function promptNativeBackendConsent('))
     const body = prompt.slice(0, prompt.indexOf('\n}\n'))
     expect(body).toContain('nativeBackendConsentDialog(')
     expect(body).not.toContain('nativeBackendConsentText(')

@@ -55,6 +55,7 @@ import re
 from ._declared import declared
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import PROJECT_SCOPE, USER_SCOPE, MemorySource
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import (
     PlatformInstall,
     AccountSwitchSpec,
@@ -410,6 +411,9 @@ def _completed_ms(data: dict) -> int:
 
 class OpencodeLogReader(LogReader):
     vendor: str = "opencode"
+    #: seen_keys that make parse_activity read the store from its first row
+    #: (a fresh set skips what is there as history): rich.history's read.
+    history_seed_keys: frozenset[str] = frozenset({_ACTIVITY_PREFIX + "0", _V2_ACTIVITY_PREFIX + "0"})
     # Kilo Code is an OpenCode fork with the same schema — KiloLogReader
     # subclasses this reader and overrides only these location attributes.
     _dir_name: str = "opencode"
@@ -1054,6 +1058,11 @@ OPENCODE_AUTH_FILE_REL = (".local", "share", "opencode", "auth.json")
 # OAuth is stored under "openai") plus the MiniMax coding-plan key the quota
 # reader already understands. Any other provider id stays untouched by a
 # switch: it is not a scope a profile can bind to.
+#: The providers an API key account can be for: the account scopes that take
+#: a plain API key (github-copilot signs in with OAuth).
+OPENCODE_API_KEY_SCOPES = (
+    "anthropic", "openai", "google", "openrouter", "opencode", "vercel", "minimax-coding-plan",
+)
 OPENCODE_ACCOUNT_SCOPES = (
     "anthropic",
     "openai",
@@ -1307,6 +1316,18 @@ SPEC = VendorSpec(
     credential_path_env_vars=("XDG_DATA_HOME",),
     slot_file="auth.json",
     identity_from_secret=provider_entry_identity,
+    # An API key account. 1.15.12 merges a provider's key from env, then
+    # auth.json, then config, later winning, and uses ``options.apiKey`` over
+    # the rest: a key in env alone loses to a login in auth.json. The config
+    # document names the variable, never the key ("{env:...}" is substituted
+    # in OPENCODE_CONFIG_CONTENT, verified), and that document is merged over
+    # every config file, the project's too.
+    api_key=ApiKeyDelivery(
+        method=API_KEY_ENV,
+        env_vars_by_scope=tuple((scope, ("NAVIDE_OPENCODE_API_KEY",)) for scope in OPENCODE_API_KEY_SCOPES),
+        config_env="OPENCODE_CONFIG_CONTENT",
+        config_env_key_path=("provider", "{scope}", "options", "apiKey"),
+    ),
     account_switch=AccountSwitchSpec(
         auth_scope="opencode",
         method="restart",

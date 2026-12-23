@@ -16,6 +16,15 @@ Session log layout (data root = ``$XDG_DATA_HOME``, default
 The three date levels are the LOCAL date the session opened, and the session
 DIRECTORY's name is the session id (every log file is named session.jsonl).
 
+Since 1.4.28 ``MUSE_SESSIONS_DIR`` moves the ``sessions`` tree (and only it)
+elsewhere. Muse 1.5.0 honours it only as an absolute path whose last folder is
+named ``sessions`` and otherwise prints "MUSE_SESSIONS_DIR is ignored" and
+keeps the default; the layout below it is unchanged (measured 2026-12-17).
+
+``muse resume <id>`` (1.5.0) reopens the SAME session directory and appends to
+its session.jsonl (``session.resumed`` record, then the new turns); it no
+longer starts a new directory.
+
 Every line is an envelope::
 
   {"schema_version":1,"id":"…","stream":{"kind":"session","id":"<session-id>"},
@@ -36,9 +45,15 @@ Field map (every entry verified against real session files):
 
   cwd            payload_type ``runtime.session.metadata``
                  -> ``payload.record.workspace_root``
-  user prompt    payload_type ``runtime.command_intake.received``
-                 -> ``payload.record.command.prompt``, only when
-                 ``payload.record.command.kind == "turn_submit"``
+  user prompt    payload_type ``runtime.user_intent.accepted`` (1.4.28+,
+                 interactive and exec alike) -> the text blocks of
+                 ``payload.model_messages[].content[]``, only when
+                 ``payload.semantic_kind.kind == "chat"`` and
+                 ``payload.surface == "main"``; before that,
+                 ``runtime.command_intake.received`` ->
+                 ``payload.record.command.prompt`` with
+                 ``payload.record.command.kind == "turn_submit"`` (1.4.28+
+                 only writes ``kind == "session_start"`` there)
   assistant text ``event.kind == "assistant_message_committed"``
                  -> ``event.text``
   turn end       ``event.kind == "terminal"`` -> ``event.terminal``
@@ -79,15 +94,16 @@ to pass the fields through as-is. (Anthropic is the counterexample that stops
 this being generalised: its cache fields ARE additive by documented
 definition, so the answer has to come from the provider behind each CLI.)
 
-STILL TO VERIFY, and the only thing that turns the inference into fact: run a
-real muse session against a NON-echo provider and confirm
-``cached_tokens <= input_tokens`` and ``reasoning_tokens <= output_tokens``.
-Every ``goal_usage_attribution`` row in every local session is ALL ZERO (they
-were recorded with ``--provider echo``), so ``_main_usage`` returns None for
-all of them and the token path has only ever run on synthetic fixtures.
+Checked against a real Meta-provider session on 1.5.0 (2026-12-17,
+muse-ember-1.1): the main row read ``input_tokens`` 41346, ``cached_tokens``
+0, ``output_tokens`` 14, ``reasoning_tokens`` 6 — reasoning inside output as
+the docs say. The cached side was 0, so ``cached_tokens <= input_tokens`` is
+consistent but not yet seen with a non-zero cache.
 
-Only rows with ``event.record.owner.requester_kind == "main"`` are counted:
-a subagent's usage is attributed into the PARENT log too, and the child's own
+Only rows with ``event.record.owner.requester_kind == "main"`` are counted
+(1.5.0 also writes a ``requester_kind == "reminder"`` row for its reminder
+child in the same log, which this keeps out): a subagent's usage is
+attributed into the PARENT log too, and the child's own
 ``subagent/<id>/session.jsonl`` repeats it, so counting the non-main rows —
 or the child files — would double-count. ``event.kind == "model_completed"``
 carries the same figures per model call (``event.usage.*`` plus
@@ -107,8 +123,10 @@ Capabilities still unset on purpose:
 * credential fields, ``login_home_env``, ``fetch_usage`` — Meta documents
   ``META_API_KEY``, ``muse auth set`` and ``muse logout``, but not where a
   stored credential lives, and no env var relocating the config home
-  (settings are read from ``~/.config/muse/settings.json``). Quota is a web
-  dashboard only; there is no CLI usage command to call.
+  (settings are read from ``~/.config/muse/settings.json``). Quota: 1.5.0
+  has ``muse usage`` (five-hour and weekly allowance with reset times, per
+  https://dev.meta.ai/docs/muse-code/subscriptions; an account without a
+  plan prints "No subscription allowance (no_allowance)"), not wired yet.
 """
 
 from __future__ import annotations
@@ -140,6 +158,7 @@ from .. import rich_images
 from ._declared import declared
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import PROJECT_SCOPE, USER_SCOPE, MemorySource
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import (
     PlatformInstall,
     AccountSwitchSpec,
@@ -196,8 +215,18 @@ def muse_data_root() -> Path:
     return base / "muse"
 
 
+#: Relocates the sessions tree (1.4.28+). Muse ignores a value that is not an
+#: absolute path ending in a folder named ``sessions``, so this does too.
+MUSE_SESSIONS_DIR_ENV = "MUSE_SESSIONS_DIR"
+
+
 def muse_sessions_root() -> Path:
     """Root holding the ``<YYYY>/<MM>/<DD>/<session-id>/`` session tree."""
+    custom = (os.environ.get(MUSE_SESSIONS_DIR_ENV) or "").strip()
+    if custom:
+        path = Path(custom)
+        if path.is_absolute() and path.name == "sessions":
+            return path
     return muse_data_root() / "sessions"
 
 
@@ -350,9 +379,26 @@ def _event_steps(event: dict, failed: set[str]) -> list[dict]:
 
 
 def _turn_prompt(rec: dict) -> str | None:
-    """The user's prompt from a ``runtime.command_intake.received`` envelope,
-    or None when this is not a submitted turn (slash commands, cancels and
-    other intake kinds are not user turns)."""
+    """The user's prompt from a ``runtime.user_intent.accepted`` envelope
+    (1.4.28+) or a ``runtime.command_intake.received`` one (older), or None
+    when this is not a submitted turn (slash commands, cancels, session start
+    and other intake kinds, and intents that are not the user's chat on the
+    main surface, are not user turns)."""
+    if rec.get("payload_type") == "runtime.user_intent.accepted":
+        payload = rec.get("payload")
+        if not isinstance(payload, dict) or payload.get("surface") != "main":
+            return None
+        semantic = payload.get("semantic_kind")
+        if not isinstance(semantic, dict) or semantic.get("kind") != "chat":
+            return None
+        texts = [
+            str(block.get("text") or "")
+            for message in payload.get("model_messages") or []
+            if isinstance(message, dict)
+            for block in message.get("content") or []
+            if isinstance(block, dict) and block.get("kind") == "text"
+        ]
+        return "\n".join(texts)
     if rec.get("payload_type") != "runtime.command_intake.received":
         return None
     record = _payload_record(rec)
@@ -757,8 +803,10 @@ class MuseLogReader(LogReader):
     #: head of the file, so the generic marker read finds it.
     binds_by_marker_file = True
     emits_session_sink = True
-    #: A resumed session opens a NEW session directory and gets no kickoff
-    #: marker; the single-unbound-candidate fallback is what captures its id.
+    #: A resumed session gets no kickoff marker. Earlier builds opened a NEW
+    #: session directory (as first recorded here), and the single-unbound-candidate fallback is what
+    #: captures that id; 1.5.0 appends to the same directory instead, so the
+    #: id is unchanged and the fallback simply finds nothing new.
     binds_new_session_single_candidate = True
 
     def workspace_match(
@@ -788,6 +836,70 @@ def _session_exists(workspace_path: str, session_id: str) -> bool:
     # the other way: an id maps to a directory NAME, and only a scan can say
     # which day it lives under, so there is no single path to return.
     return MuseLogReader().has_session(session_id)
+
+
+# ---- models ----------------------------------------------------------------
+
+#: What the model menu offers when ``muse exec --list-models`` cannot be read
+#: (not installed, signed out, offline): the Meta-hosted models the 1.5.0
+#: listing printed on 2026-12-17, newest first.
+MUSE_FALLBACK_MODELS: tuple[str, ...] = (
+    "muse-spark-1.3", "muse-spark-1.2", "muse-wonder-1.0", "muse-ember-1.1", "muse-ember-1.0",
+)
+_LIST_MODELS_ARGV = ("exec", "--list-models")
+_LIST_MODELS_TIMEOUT_S = 20.0
+#: A listing is kept this long, so opening a menu does not start muse each time.
+_LIST_MODELS_TTL_S = 600.0
+_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
+_listed_models: tuple[float, tuple[str, ...]] | None = None
+
+
+def _run_list_models() -> str | None:
+    """stdout of ``muse exec --list-models`` (1.4.24+), None when it fails."""
+    import shutil
+    import subprocess
+
+    binary = shutil.which("muse")
+    if not binary:
+        return None
+    try:
+        done = subprocess.run(
+            [binary, *_LIST_MODELS_ARGV], capture_output=True, text=True,
+            timeout=_LIST_MODELS_TIMEOUT_S, stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError) as err:
+        log.debug("muse --list-models failed: %s", err)
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def parse_model_list(text: str) -> tuple[str, ...]:
+    """Model ids from ``--list-models`` output: one per line (the 1.4.24
+    changelog); anything that is not a bare id is skipped."""
+    out: list[str] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if _MODEL_ID_RE.match(line) and line not in out:
+            out.append(line)
+    return tuple(out)
+
+
+def list_models() -> tuple[str, ...]:
+    """The models muse offers this account, read from the CLI itself and kept
+    for _LIST_MODELS_TTL_S; MUSE_FALLBACK_MODELS when the CLI cannot say.
+    Blocking (it may start muse): call it off the event loop."""
+    import time
+
+    global _listed_models
+    now = time.monotonic()
+    if _listed_models is not None and now - _listed_models[0] < _LIST_MODELS_TTL_S:
+        return _listed_models[1]
+    raw = _run_list_models()
+    models = parse_model_list(raw) if raw else ()
+    if not models:
+        return MUSE_FALLBACK_MODELS
+    _listed_models = (now, models)
+    return models
 
 
 # ---- vendor spec -----------------------------------------------------------
@@ -864,6 +976,7 @@ SPEC = VendorSpec(
     # Same dedicated XDG root as muse_data_root, with the pane's HOME shim.
     data_dirs=lambda ctx: (ctx.path(ctx.env.get("XDG_DATA_HOME", "").strip() or ctx.home / ".local" / "share") / "muse",),
     data_dir_env_vars=("XDG_DATA_HOME",),
+    list_models=list_models,
     # Verified 2026-08-15: `muse skills list --source user` reports skills
     # from ~/.claude/skills and ~/.agents/skills. Only HOME relocates those,
     # so this is the one vendor whose shim exists for skills alone.
@@ -894,6 +1007,7 @@ SPEC = VendorSpec(
     live_file_resolver=lambda home: _muse_auth_file(home),
     slot_file="auth.json",
     identity_from_secret=identity_from_secret,
+    api_key=ApiKeyDelivery(method=API_KEY_ENV, env_vars=("META_API_KEY",)),
     account_switch=AccountSwitchSpec(
         auth_scope="muse",
         method="restart",
@@ -906,9 +1020,13 @@ SPEC = VendorSpec(
         # `muse login --help`: META_API_KEY takes priority over the login.
         shadowing_env=("META_API_KEY",),
         resume="native",
-        todo="layout from Meta's launcher script only (the binary's own writer not inspected); META_API_KEY in the pane env shadows the file; no real-account round-trip recorded",
+        todo="layout from Meta's launcher script only (the binary's own writer not inspected); META_API_KEY in the pane env shadows the file; no real-account round-trip recorded; 1.5.0 sessions report credential_backend=keychain, so whether the binary still reads auth.json for the Meta login is unverified (not checked: it would mean reading the credential)",
     ),
     **declared("muse"),
+    # Launch, session logs (user_intent prompts, usage rows, terminal), resume
+    # and the plugin listing were rechecked on 1.5.0 (2026-12-17); account
+    # switching was not, see account_switch.
+    cli_verified_version="1.5.0",
     session_exists=_session_exists,
     make_log_reader=MuseLogReader,
     install_dep=Dep(

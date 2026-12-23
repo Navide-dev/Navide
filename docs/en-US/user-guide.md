@@ -121,6 +121,8 @@ A run starts from the sidebar (type the task and choose **▶ Run Pipeline**) or
 
 When a run or an edit is refused, the message says why in the UI language (for example "This pipeline is running, so it cannot be changed right now. Abort or finish the run first."), and **Details** shows the backend's own text. A step that fails shows its reason in the step's **Output** tab and at the top of **Executions**.
 
+The right panel's **Flow** tab follows the run without opening the Pipeline Manager. The headline says what needs you, or where the run is; below it, **Steps** draws the steps as one column with their links, forks and joins included. A layer of more than five steps is one block of cells, one per step, with the failed ones listed under it and their reasons. Choose a step for its error, output and attempts, and for **Retry this step** once the run has stopped. A step that needs approval can be approved or sent back there, in the window that runs the pipeline. **Time** shows how long each step took, and is what a finished run opens on. With no run going, the tab shows the last one. **Open full graph** opens the same pipeline in the Pipeline Manager.
+
 ### Steps, links and branches
 
 - **Approval gate.** Add one from the palette to pause the run between two steps; its **What to check** text tells the reviewer what to look at. While the run waits, the editor shows a banner with **Review**, and the gate offers **Approve and Continue** or **Send Back**, with an optional note for the agents. The sidebar's Next does not move past a gate.

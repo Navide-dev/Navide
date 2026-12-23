@@ -50,6 +50,7 @@ from pathlib import Path
 from ._declared import declared
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import PROJECT_SCOPE, USER_SCOPE, MemorySource
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import AccountSwitchSpec, Dep, PlatformInstall, VendorSpec
 from ..osplat import platform_id as _platform_id
 from .. import rich_images
@@ -643,6 +644,7 @@ SPEC = VendorSpec(
     login_home_secret_file=(DROID_AUTH_FILES[0],),
     login_home_env=DROID_HOME_ENV,
     identity_from_secret=identity_from_secret,
+    api_key=ApiKeyDelivery(method=API_KEY_ENV, env_vars=("FACTORY_API_KEY",)),
     account_switch=AccountSwitchSpec(
         auth_scope="droid",
         method="restart",

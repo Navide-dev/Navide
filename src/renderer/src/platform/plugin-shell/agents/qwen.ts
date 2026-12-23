@@ -20,6 +20,19 @@ export const SPEC = {
   // several plain queued messages into ONE submission, so pushing a second
   // message into a busy pane can merge two agents' messages into a single turn.
   pushChannel: { kind: 'input-file', holdsInputBox: false },
+  // The tool confirmation box (from 0.22.2's source, ToolConfirmationMessage):
+  // a numbered list whose last row is "No, suggest changes (esc)" for a
+  // command, an edit or a fetch, and "No, keep planning (esc)" for a plan.
+  // Those rows exist only while the box waits; the TUI repaints it away. The
+  // cursor row ("› 1.") is part of the anchor, so a reply quoting the
+  // options does not match. The
+  // labels follow qwen's own UI language, so only the English ones match.
+  // The Notification hook (qwen_hooks.py) reports the same wait out of band,
+  // so a screen without the box does not end it.
+  awaitingInput: {
+    pattern: /› \d\.(?: .{0,400}? \d\.)? No, (?:suggest changes|keep planning) \(esc\)/,
+    clearsOnMiss: false,
+  },
   hint: 'generalist',
   // Quota failover: qwen.py _QWEN_WINDOWS — per5Hour / perWeek / perBillMonth,
   // each only when the plan reports a total for it.

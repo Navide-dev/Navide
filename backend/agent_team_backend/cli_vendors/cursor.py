@@ -83,6 +83,7 @@ from ..log_readers.base import (
 from ._declared import declared
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import PROJECT_SCOPE, USER_SCOPE, MemorySource
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import (
     PlatformInstall,
     AccountSwitchSpec,
@@ -238,6 +239,9 @@ def cursor_project_hash(cwd: str) -> str:
 
 class CursorLogReader(LogReader):
     vendor: str = "cursor"
+    #: seen_keys that make parse_activity read the store from its first row
+    #: (a fresh set skips what is there as history): rich.history's read.
+    history_seed_keys: frozenset[str] = frozenset({_ACTIVITY_PREFIX + "0"})
 
     #: The log records no token usage, so there are no turns to cut.
     turns_method: str = "unsupported"
@@ -864,6 +868,7 @@ SPEC = VendorSpec(
     # Restart, then ``cursor-agent --resume=<uuid>``.
     slot_file="credential.json",
     identity_from_secret=identity_from_secret,
+    api_key=ApiKeyDelivery(method=API_KEY_ENV, env_vars=("CURSOR_API_KEY",)),
     account_switch=AccountSwitchSpec(
         auth_scope="cursor",
         method="restart",

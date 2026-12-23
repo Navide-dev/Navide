@@ -76,3 +76,32 @@ async def test_a_stale_menu_switches_nothing_and_is_audited(window: dict[str, An
     answer = await channels.default_seams().switch_account("pane-1", "p-work", "p-old", "telegram:alice")
     assert answer["status"] == "stale"
     assert window["audits"] == [("telegram:alice", "p-old", "p-work", "stale")]
+
+
+@pytest.mark.asyncio
+async def test_a_switch_the_window_would_ask_about_comes_back_for_the_chat_to_confirm(window: dict[str, Any]) -> None:
+    window["answers"]["ui.accounts.switch"] = {"ok": True, "result": {"status": "needs-window", "code": "LIVE_DRIFT"}}
+    seams = channels.default_seams()
+    answer = await seams.switch_account("pane-1", "p-work", "__default__", "telegram:alice")
+    assert answer["status"] == "needs-window" and answer["code"] == "LIVE_DRIFT"
+    assert "liveIsCurrent" not in window["calls"][-1]["args"]
+    # The user's yes from the chat card: the same switch, vouching for the current account.
+    window["answers"]["ui.accounts.switch"] = {"ok": True, "result": {"status": "switched", "from": "Default", "to": "Work"}}
+    answer = await seams.switch_account("pane-1", "p-work", "__default__", "telegram:alice",
+                                        live_is_current="__default__")
+    assert answer["status"] == "switched"
+    assert window["calls"][-1]["args"]["liveIsCurrent"] == "__default__"
+
+
+@pytest.mark.asyncio
+async def test_the_menu_of_a_cli_that_cannot_switch_accounts_says_unsupported(window: dict[str, Any]) -> None:
+    from agent_team_backend import quota_failover
+
+    # The same declaration the shared switch's capabilities read; gemini declares none.
+    assert quota_failover.capability("gemini")["supported"] is False
+    agent_messaging.register("pane-g", "gemini", "/ws/alpha", agent_key="gemini")
+    window["answers"]["ui.accounts.channelMenu"] = {"ok": True, "result": {
+        "status": "ok", "agentKey": "gemini", "activeId": "__default__", "rows": [{"id": "__default__"}]}}
+    menu = await channels.default_seams().account_menu("pane-g")
+    assert menu == {"status": "unsupported", "agentKey": "gemini"}
+    assert window["calls"] == []

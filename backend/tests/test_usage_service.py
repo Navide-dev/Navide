@@ -153,13 +153,6 @@ def test_antigravity_refresh_token_malformed():
     assert antigravity_vendor._antigravity_refresh_token(json.dumps(["token"])) is None
 
 
-def test_antigravity_credentials_file_and_missing(tmp_path):
-    _write(tmp_path / ".gemini" / "antigravity-cli" / "antigravity-oauth-token",
-           {"token": {"refresh_token": "1//rt", "expiry": "2026-07-28T00:00:00Z"}})
-    assert us.read_antigravity_credentials_file(tmp_path) == "1//rt"
-    assert us.read_antigravity_credentials_file(tmp_path / "nope") is None
-
-
 # ── opencode credentials ────────────────────────────────────────────────────
 
 def test_opencode_credentials_map_and_missing(tmp_path):
@@ -763,12 +756,27 @@ def test_normalize_antigravity_groups_ranked_tightest_first():
     assert plan is None
     assert [w["usedPercent"] for w in windows] == [75.0, 50.0, 0.0]
     assert windows[0]["label"] == "Gemini Models — Weekly Limit"
-    assert windows[0]["kind"] == "weekly"
+    assert windows[0]["kind"] == "weekly-model"
     assert windows[0]["resetsAt"] == "2026-07-30T06:18:23Z"
     assert windows[1]["label"] == "Claude and GPT models — Weekly Limit"
-    session = next(w for w in windows if w["kind"] == "session")
+    session = next(w for w in windows if w["kind"] == "session-model")
     assert session["usedPercent"] == 0.0
     assert session["resetsAt"] == "2026-07-28T20:23:12Z"
+
+
+def test_antigravity_one_spent_group_is_not_a_spent_account():
+    from agent_team_backend import quota_failover
+
+    windows, _ = us.normalize_antigravity({"groups": [
+        {"displayName": "Gemini Models", "buckets": [
+            {"displayName": "Weekly Limit", "window": "weekly", "remainingFraction": 0.95}]},
+        {"displayName": "Claude and GPT models", "buckets": [
+            {"displayName": "Weekly Limit", "window": "weekly", "remainingFraction": 0},
+            {"displayName": "Five Hour Limit", "window": "5h", "remainingFraction": 0}]},
+    ]})
+    assert [w["usedPercent"] for w in windows] == [100.0, 100.0, 5.0]
+    assert not quota_failover.snapshot_exhausted(
+        us._snapshot("antigravity", "ok", windows=windows))
 
 
 def test_normalize_antigravity_missing_fraction_means_untouched():
@@ -776,7 +784,7 @@ def test_normalize_antigravity_missing_fraction_means_untouched():
         "groups": [{"displayName": "G", "buckets": [
             {"bucketId": "b", "displayName": "B", "window": "weekly"}]}],
     })
-    assert windows == [{"kind": "weekly", "label": "G — B",
+    assert windows == [{"kind": "weekly-model", "label": "G — B",
                         "usedPercent": 0.0, "resetsAt": None}]
 
 
@@ -797,16 +805,7 @@ def test_normalize_antigravity_malformed():
         ("other", "b2"), ("daily", "b1")]
 
 
-def test_antigravity_plan_and_project_extraction():
-    load = {"currentTier": {"id": "free-tier", "name": "Antigravity"},
-            "cloudaicompanionProject": "proj-1"}
-    assert us.antigravity_plan(load) == "Antigravity"
-    assert us.antigravity_project(load) == "proj-1"
-    assert us.antigravity_plan({"currentTier": {"id": "free-tier"}}) == "free-tier"
-    assert us.antigravity_plan({}) is None
-    assert us.antigravity_project({"cloudaicompanionProject": {"id": "p2"}}) == "p2"
-    assert us.antigravity_project({"cloudaicompanionProject": {}}) is None
-    assert us.antigravity_project({}) is None
+
 
 
 def test_normalize_opencode_minimax_general_model():
@@ -1103,108 +1102,169 @@ def _fake_httpx(monkeypatch, responses: dict) -> list:
     return calls
 
 
-def _with_antigravity_refresh_token(monkeypatch, token="1//rt"):
-    async def fake_read(home):
-        return token
+def _fake_agy_usage(monkeypatch, output: bytes | Exception, returncode: int = 0) -> list:
+    """Stand in for `agy usage --json`; returns the recorded argv tuples. The
+    stored credential must stay unread on this path."""
+    argvs: list = []
 
-    monkeypatch.setattr(antigravity_vendor, "read_antigravity_credentials", fake_read)
+    def refuse_parse(raw):
+        raise AssertionError("antigravity usage must not read the CLI's sign-in")
+
+    async def fake_exec(*argv, **kwargs):
+        assert kwargs["stdin"] == asyncio.subprocess.DEVNULL  # never wait for input
+        argvs.append(argv)
+        return SimpleNamespace(returncode=returncode)
+
+    async def fake_communicate(proc, timeout):
+        if isinstance(output, Exception):
+            raise output
+        return output
+
+    monkeypatch.setattr(antigravity_vendor.osplat.paths, "resolve_program", lambda name: name)
+    monkeypatch.setattr(
+        antigravity_vendor.osplat.paths, "launch_argv", lambda binary, args: [binary, *args])
+    monkeypatch.setattr(antigravity_vendor.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(antigravity_vendor, "_communicate_or_kill", fake_communicate)
+    monkeypatch.setattr(antigravity_vendor, "_antigravity_refresh_token", refuse_parse)
+    return argvs
 
 
-async def test_fetch_antigravity_no_credentials(monkeypatch):
-    _with_antigravity_refresh_token(monkeypatch, token=None)
-    snap = await us.fetch_antigravity(Path("/nonexistent"))
+async def test_fetch_antigravity_ignores_oauth_client_env(monkeypatch):
+    """The optional self-refresh mode is gone: setting the old client
+    variables still sends usage through `agy usage`, with no token request."""
+    monkeypatch.setenv("NAVIDE_ANTIGRAVITY_CLIENT_ID", "cid")
+    monkeypatch.setenv("NAVIDE_ANTIGRAVITY_CLIENT_SECRET", "csec")
+    calls = _fake_httpx(monkeypatch, {})
+    argvs = _fake_agy_usage(monkeypatch, b"Error: Please sign in to view account usage.\n", returncode=1)
+    snap = await us.fetch_antigravity(Path("/x"))
+    assert argvs == [("agy", "usage", "--json")]
+    assert calls == []
+    assert snap["status"] == "no-credentials"
+    for name in ("read_antigravity_credentials", "refresh_antigravity_token",
+                 "ANTIGRAVITY_CLIENT_ID", "ANTIGRAVITY_TOKEN_URL"):
+        assert not hasattr(antigravity_vendor, name)
+
+
+async def test_fetch_antigravity_asks_the_cli_without_oauth_config(monkeypatch):
+    """Nothing to configure: the CLI reports its own quota, and this app sends
+    no request of its own."""
+    calls = _fake_httpx(monkeypatch, {})
+    # Shape printed by agy 1.5.30.
+    argvs = _fake_agy_usage(monkeypatch, b'warning on stderr\n{"level": "info"}\n' + json.dumps({
+        "status": "SUCCESS",
+        "command": {"name": "usage", "data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"id": "gemini-weekly", "name": "Weekly Limit Remaining",
+                 "window": "weekly", "remaining_fraction": 0.95,
+                 "reset_time": "2026-12-20T06:54:20Z"},
+                {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h"},
+            ]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"id": "3p-weekly", "name": "Weekly Limit Remaining",
+                 "window": "weekly", "remaining_fraction": 0.5,
+                 "reset_time": "2026-12-18T18:05:19Z"},
+                {"id": "3p-5h", "name": "Five Hour Limit Remaining",
+                 "window": "5h", "remaining_fraction": 1},
+            ]},
+        ]}},
+    }).encode())
+
+    snap = await us.fetch_antigravity(Path("/x"))
+
+    assert argvs == [("agy", "usage", "--json")]
+    assert calls == []
+    assert snap["status"] == "ok"
+    # Tightest first; the bucket without a figure is left out, not shown as full.
+    assert snap["windows"] == [
+        {"kind": "weekly-model", "label": "Claude and GPT models — Weekly Limit",
+         "usedPercent": 50.0, "resetsAt": "2026-12-18T18:05:19Z"},
+        {"kind": "weekly-model", "label": "Gemini Models — Weekly Limit",
+         "usedPercent": 5.0, "resetsAt": "2026-12-20T06:54:20Z"},
+        {"kind": "session-model", "label": "Claude and GPT models — Five Hour Limit",
+         "usedPercent": 0.0, "resetsAt": None},
+    ]
+
+
+@pytest.mark.parametrize("output", [
+    b"", b"unknown command", b"[]", b'{"command": null}',
+    b'{"command": {"data": {"groups": [1, {"buckets": [2]}, {"buckets": null}]}}}',
+])
+async def test_fetch_antigravity_cli_without_a_quota_says_what_it_needs(monkeypatch, output):
+    _fake_agy_usage(monkeypatch, output)
+    snap = await us.fetch_antigravity(Path("/x"))
+    assert snap["status"] == "unavailable"
+    assert snap["error"] == antigravity_vendor.ANTIGRAVITY_USAGE_FAILED
+
+
+async def test_fetch_antigravity_cli_signed_out_reads_as_no_credentials(monkeypatch):
+    _fake_agy_usage(
+        monkeypatch, b"Error: Please sign in to view account usage.\n", returncode=1)
+    snap = await us.fetch_antigravity(Path("/x"))
     assert snap["status"] == "no-credentials"
 
 
-async def test_fetch_antigravity_needs_operator_supplied_oauth_config(monkeypatch):
-    """Enabling this provider is a deliberate act, not something a build ships.
-
-    Minting the access token needs Antigravity's own OAuth client credentials.
-    This app neither bundles nor stores them, so with the environment unset the
-    account still reads as signed in and the quota says why it is missing —
-    without any request going out."""
-    _with_antigravity_refresh_token(monkeypatch)
-    monkeypatch.setattr(antigravity_vendor, "ANTIGRAVITY_CLIENT_ID", "")
-    monkeypatch.setattr(antigravity_vendor, "ANTIGRAVITY_CLIENT_SECRET", "")
-    calls = _fake_httpx(monkeypatch, {})
-
+async def test_fetch_antigravity_cli_timeout_and_missing_binary(monkeypatch):
+    _fake_agy_usage(monkeypatch, asyncio.TimeoutError())
     snap = await us.fetch_antigravity(Path("/x"))
-
-    assert snap["status"] == "unavailable"
-    assert snap["error"] == antigravity_vendor.ANTIGRAVITY_NEEDS_OAUTH_CONFIG
-    assert calls == []
-
-
-def _with_antigravity_oauth_config(monkeypatch):
-    monkeypatch.setattr(antigravity_vendor, "ANTIGRAVITY_CLIENT_ID", "cid")
-    monkeypatch.setattr(antigravity_vendor, "ANTIGRAVITY_CLIENT_SECRET", "csec")
-
-
-async def test_fetch_antigravity_reads_the_quota_when_configured(monkeypatch):
-    _with_antigravity_refresh_token(monkeypatch)
-    _with_antigravity_oauth_config(monkeypatch)
-    calls = _fake_httpx(monkeypatch, {
-        antigravity_vendor.ANTIGRAVITY_TOKEN_URL: _FakeResponse(200, {"access_token": "ya29.new"}),
-        antigravity_vendor.ANTIGRAVITY_LOAD_URL: _FakeResponse(200, {
-            "currentTier": {"id": "free-tier", "name": "Antigravity"},
-            "cloudaicompanionProject": "proj-1",
-        }),
-        antigravity_vendor.ANTIGRAVITY_QUOTA_URL: _FakeResponse(200, {
-            "groups": [{"displayName": "Gemini Models", "buckets": [
-                {"bucketId": "gemini-weekly", "displayName": "Weekly Limit",
-                 "window": "weekly", "resetTime": "2026-07-30T06:18:23Z",
-                 "remainingFraction": 0.22621265},
-            ]}],
-        }),
-    })
-
+    assert (snap["status"], snap["error"]) == ("unavailable", "`agy usage` timed out")
+    monkeypatch.setattr(antigravity_vendor.osplat.paths, "resolve_program", lambda name: None)
     snap = await us.fetch_antigravity(Path("/x"))
-
-    assert snap["status"] == "ok"
-    assert snap["planType"] == "Antigravity"
-    assert snap["windows"] == [{
-        "kind": "weekly", "label": "Gemini Models — Weekly Limit",
-        "usedPercent": 77.4, "resetsAt": "2026-07-30T06:18:23Z",
-    }]
-    quota_kwargs = next(kw for url, kw in calls if url == antigravity_vendor.ANTIGRAVITY_QUOTA_URL)
-    assert quota_kwargs["json"] == {"project": "proj-1"}
-    assert quota_kwargs["headers"]["Authorization"] == "Bearer ya29.new"
-    # The quota call no longer claims to be the vendor's own client.
-    assert quota_kwargs["headers"]["User-Agent"] == "Navide"
+    assert (snap["status"], snap["error"]) == ("unavailable", "agy CLI not found")
 
 
-async def test_fetch_antigravity_never_writes_the_minted_token_back(monkeypatch):
-    """The access token lives in memory for one call. Google's grant returns no
-    new refresh token, so nothing the CLI owns rotates — the failure mode that
-    killed Claude accounts cannot happen here."""
-    _with_antigravity_refresh_token(monkeypatch)
-    _with_antigravity_oauth_config(monkeypatch)
-    calls = _fake_httpx(monkeypatch, {
-        antigravity_vendor.ANTIGRAVITY_TOKEN_URL: _FakeResponse(200, {"access_token": "ya29.x"}),
-        antigravity_vendor.ANTIGRAVITY_LOAD_URL: _FakeResponse(403, {}),
-        antigravity_vendor.ANTIGRAVITY_QUOTA_URL: _FakeResponse(200, {"groups": []}),
-    })
-
-    await us.fetch_antigravity(Path("/x"))
-
-    token_kwargs = next(kw for url, kw in calls if url == antigravity_vendor.ANTIGRAVITY_TOKEN_URL)
-    assert token_kwargs["data"]["grant_type"] == "refresh_token"
-    assert token_kwargs["data"]["refresh_token"] == "1//rt"
-    # Nothing in the response is persisted; only the request carried a secret.
-    assert all(url != antigravity_vendor.ANTIGRAVITY_TOKEN_URL or "json" not in kw
-               for url, kw in calls)
+async def test_fetch_antigravity_cli_flags_every_read_that_started_agy(monkeypatch):
+    _fake_agy_usage(monkeypatch, b"Error: Please sign in to view account usage.\n", returncode=1)
+    assert (await us.fetch_antigravity(Path("/x")))["costlyRead"] is True
+    _fake_agy_usage(monkeypatch, asyncio.TimeoutError())
+    assert (await us.fetch_antigravity(Path("/x")))["costlyRead"] is True
+    monkeypatch.setattr(antigravity_vendor.osplat.paths, "resolve_program", lambda name: None)
+    assert "costlyRead" not in await us.fetch_antigravity(Path("/x"))
 
 
-async def test_fetch_antigravity_expired_grant_reads_as_expired(monkeypatch):
-    _with_antigravity_refresh_token(monkeypatch)
-    _with_antigravity_oauth_config(monkeypatch)
-    _fake_httpx(monkeypatch, {
-        antigravity_vendor.ANTIGRAVITY_TOKEN_URL: _FakeResponse(400, {"error": "invalid_grant"}),
-    })
+async def test_poll_once_waits_the_cli_read_interval_after_agy_usage(tmp_path, monkeypatch):
+    calls = {"antigravity": 0}
 
-    snap = await us.fetch_antigravity(Path("/x"))
+    async def fake_agy(home):
+        calls["antigravity"] += 1
+        snap = us._snapshot("antigravity", "ok", windows=[])
+        snap["costlyRead"] = True
+        return snap
 
-    assert snap["status"] == "expired"
+    async def fake_ok(provider):
+        return us._snapshot(provider, "no-credentials")
+
+    monkeypatch.setattr(us, "_get_profiles_store", lambda: None)
+    monkeypatch.setattr(us, "fetch_claude", lambda home: fake_ok("claude"))
+    monkeypatch.setattr(codex_vendor, "fetch_codex", lambda home: fake_ok("codex"))
+    monkeypatch.setattr(kimi_vendor, "fetch_kimi", lambda home: fake_ok("kimi"))
+    monkeypatch.setattr(grok_vendor, "fetch_grok", lambda home: fake_ok("grok"))
+    monkeypatch.setattr(antigravity_vendor, "fetch_antigravity", fake_agy)
+    monkeypatch.setattr(opencode_vendor, "fetch_opencode", lambda home: fake_ok("opencode"))
+    monkeypatch.setattr(qwen_vendor, "fetch_qwen", lambda home: fake_ok("qwen"))
+    monkeypatch.setattr(kilo_vendor, "fetch_kilo", lambda home: fake_ok("kilo"))
+    monkeypatch.setattr(pi_vendor, "fetch_pi", lambda home: fake_ok("pi"))
+    monkeypatch.setattr(copilot_vendor, "fetch_copilot", lambda home: fake_ok("copilot"))
+    monkeypatch.setattr(cursor_vendor, "fetch_cursor", lambda home: fake_ok("cursor"))
+
+    svc = us.UsageService()
+    before = time.monotonic()
+    payload = await svc.poll_once(tmp_path)
+    assert "costlyRead" not in payload["providers"]["antigravity"]
+    # Compared as the code computes it (now + interval): on Windows both clock
+    # reads can share one tick, and (t + 1800) - t is not exactly 1800 in floats.
+    assert svc._blocked_until["antigravity"] >= before + us.CLI_USAGE_READ_INTERVAL
+    await svc.poll_once(tmp_path)
+    assert calls["antigravity"] == 1
+    svc.request_refresh("antigravity")
+    await svc.poll_once(tmp_path)
+    assert calls["antigravity"] == 2
+
+
+def test_agy_usage_read_waits_30_minutes_and_claude_15():
+    """``agy usage`` is read at most every 30 minutes; claude's ``/usage``
+    panel read keeps its own 15."""
+    assert us.CLI_USAGE_READ_INTERVAL == 1800.0
+    assert us.CLAUDE_CLI_READ_INTERVAL == 900.0
 
 
 # ── opencode fetch (aggregator over auth.json entries) ──────────────────────
@@ -2366,6 +2426,37 @@ async def test_sweep_pending_login_homes_independent_of_poller(tmp_path, monkeyp
 
     assert vault.login_harvested == [("claude", pending["id"])]
     assert reasons == [("login-harvest", [pending["id"]])]
+
+
+async def test_sweep_pending_login_homes_includes_builtin_default(tmp_path, monkeypatch):
+    """A sign-in on the built-in Default (no store record) left pending is
+    harvested by the sweep like any other account's."""
+    store = _isolated_store(tmp_path)
+    vault = _RecordingVault(root=tmp_path / "slots")
+    vault.login_home_path("codex", "__default__").mkdir(parents=True)
+    vault.login_home_path("kimi", "__default__").mkdir(parents=True)
+    monkeypatch.setattr(us, "_get_profiles_store", lambda: store)
+    monkeypatch.setattr(us, "_get_credential_vault", lambda: vault)
+    reasons: list[tuple[str, list[str] | None, list[str] | None]] = []
+
+    async def record_changed(
+        reason: str, harvested_profile_ids: list[str] | None = None,
+        harvested_default_agents: list[str] | None = None,
+    ) -> None:
+        reasons.append((reason, harvested_profile_ids, harvested_default_agents))
+
+    from agent_team_backend import ws_handlers
+
+    monkeypatch.setattr(ws_handlers, "_broadcast_profiles_changed", record_changed)
+
+    await us.sweep_pending_login_homes()
+
+    assert sorted(vault.login_harvested) == [("codex", "__default__"), ("kimi", "__default__")]
+    # One id for both; the broadcast names which CLIs' Default it was.
+    assert len(reasons) == 1
+    reason, ids, default_agents = reasons[0]
+    assert (reason, ids) == ("login-harvest", ["__default__"])
+    assert sorted(default_agents or []) == ["codex", "kimi"]
 
 
 async def test_sweep_pending_login_homes_skips_running_login_pane(
@@ -4460,3 +4551,64 @@ async def test_the_reading_mark_carries_when_it_started(tmp_path, monkeypatch):
     svc.enabled = False
     svc.begin_switch_epoch("claude", "acct-b")
     assert "refreshPendingSince" not in svc.account_snapshots["claude"]["acct-b"]
+
+
+async def test_other_vendors_accounts_survive_a_restart_without_secrets(tmp_path, monkeypatch):
+    """A parked codex account kept its figures only in memory, so a restart
+    lost when it resets. They are saved like Claude's now — figures and reset
+    times only, never a token."""
+    cache = tmp_path / "usage-cache.json"
+    active = {"codex": "work"}
+
+    async def fake_codex(home):
+        snap = us._snapshot(
+            "codex", "ok",
+            windows=[us._window("weekly", "Weekly", 100, "2099-01-02T00:00:00Z")],
+            plan_type="plus",
+        )
+        snap["windows"][0]["accessToken"] = "must-not-persist"
+        return snap
+
+    async def fake_none(provider):
+        return us._snapshot(provider, "no-credentials")
+
+    monkeypatch.setattr(us, "_get_profiles_store", lambda: None)
+    monkeypatch.setattr(us, "_active_profile_id", lambda agent: active.get(agent))
+    monkeypatch.setattr(us, "fetch_claude", lambda home: fake_none("claude"))
+    monkeypatch.setattr(codex_vendor, "fetch_codex", fake_codex)
+    for vendor, name in (
+        (kimi_vendor, "kimi"), (grok_vendor, "grok"), (opencode_vendor, "opencode"),
+        (qwen_vendor, "qwen"), (kilo_vendor, "kilo"), (pi_vendor, "pi"),
+        (copilot_vendor, "copilot"), (cursor_vendor, "cursor"),
+    ):
+        monkeypatch.setattr(vendor, f"fetch_{name}", lambda home, n=name: fake_none(n))
+    monkeypatch.setattr(antigravity_vendor, "fetch_antigravity", lambda home: fake_none("antigravity"))
+
+    first = us.UsageService(cache_path=cache)
+    await first.poll_once(tmp_path)
+
+    raw = cache.read_text(encoding="utf-8")
+    assert "must-not-persist" not in raw
+    assert "accessToken" not in raw
+    saved = json.loads(raw)["accounts"]
+    assert set(saved) == {"codex"}  # failed reads are not saved
+    assert saved["codex"]["work"]["windows"][0]["resetsAt"] == "2099-01-02T00:00:00Z"
+
+    reloaded = us.UsageService(cache_path=cache).payload()["accounts"]["codex"]["work"]
+    assert reloaded["provider"] == "codex"
+    assert reloaded["planType"] == "plus"
+    assert reloaded["windows"][0]["usedPercent"] == 100
+    assert reloaded["windows"][0]["resetsAt"] == "2099-01-02T00:00:00Z"
+    assert reloaded["stale"] is True
+
+
+def test_a_cached_account_filed_under_another_vendor_is_ignored(tmp_path):
+    cache = tmp_path / "usage-cache.json"
+    snap = {"provider": "claude", "status": "ok", "planType": None, "fetchedAt": "2026-12-16T00:00:00Z",
+            "error": None, "windows": [{"kind": "weekly", "label": "Weekly", "usedPercent": 5,
+                                        "resetsAt": "2099-01-01T00:00:00Z"}]}
+    cache.write_text(json.dumps({"schemaVersion": 1, "accounts": {"codex": {"x": snap}, "claude": {"y": snap}}}),
+                     encoding="utf-8")
+    accounts = us.UsageService(cache_path=cache).payload()["accounts"]
+    assert "codex" not in accounts
+    assert accounts["claude"]["y"]["windows"][0]["usedPercent"] == 5

@@ -3,7 +3,7 @@ import type {
   PluginShellMode,
   PluginSystemNamespace,
 } from './pluginManifestV2'
-import type { AgentsEventAddress } from '../../../packages/plugin-contracts/src/agents'
+import type { HostEventAddress } from '../../../packages/plugin-contracts/src/index'
 
 export type PluginPermissionGrant =
   | { permission: 'system'; namespace: PluginSystemNamespace }
@@ -16,7 +16,7 @@ export type PluginCapabilityPolicy =
       system: readonly PluginSystemNamespace[]
       shell?: PluginShellMode
       /** `permissions.agents.events`: the Host events this package receives. */
-      agentEvents?: readonly AgentsEventAddress[]
+      agentEvents?: readonly HostEventAddress[]
       /** `permissions.plugins`: the plugins whose contributes.api this one calls. */
       plugins?: readonly string[]
       /** C2: executables a `shell: "allowlist"` package declares beyond the

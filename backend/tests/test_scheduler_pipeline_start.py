@@ -219,6 +219,7 @@ async def test_ws_upsert_answers_the_refusal_code(env, monkeypatch) -> None:  # 
 
     service = _service(env, PipelineBridge())
     monkeypatch.setattr(sched_mod, "get_service", lambda: service)
+    monkeypatch.setattr(app_module, "is_main_window", lambda s: True)
     sent: list = []
     session = SimpleNamespace(send_json=lambda m: _append(sent, m))
 

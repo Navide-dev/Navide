@@ -3,6 +3,7 @@ and which files a pane's reply may send."""
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import time
 from pathlib import Path
@@ -119,6 +120,45 @@ async def test_a_failed_download_is_reported_and_the_text_still_goes(media_env: 
     m.fail = ChannelSendError("HTTP 500")
     await _send(media_env, "caption", [PHOTO])
     assert media_env.fake.delivered[-1][1] == "caption" and _said(media_env, "HTTP 500")
+
+
+class SlowMedia(Media):
+    """A download that takes a while, noting the chat's typing count at its start and end."""
+
+    def __init__(self, adapter, seconds: float = 0.3) -> None:
+        super().__init__(adapter)
+        self.adapter, self.seconds = adapter, seconds
+        self.typing_during: list[tuple[int, int]] = []
+
+    async def download(self, att: InboundAttachment, dest: Path, max_bytes: int) -> int:
+        start = self.adapter.typing
+        await asyncio.sleep(self.seconds)
+        self.typing_during.append((start, self.adapter.typing))
+        return await super().download(att, dest, max_bytes)
+
+
+async def test_the_chat_sees_typing_while_a_slow_file_downloads(media_env: Env) -> None:
+    # 12-17: an 18 MB PDF took 151 s to download and the chat saw nothing the whole time.
+    m = SlowMedia(media_env.tg)
+    await _send(media_env, "", [PHOTO])
+    (start, end), = m.typing_during
+    assert end - start >= 2  # sent at the start and kept up every TYPING_EVERY_S
+
+
+async def test_typing_stops_once_the_download_is_over(media_env: Env) -> None:
+    m = SlowMedia(media_env.tg, seconds=0.15)
+    m.fail = ChannelSendError("HTTP 500")  # nothing is delivered, so no run keeps typing up
+    await _send(media_env, "", [PHOTO])
+    after = media_env.tg.typing
+    await asyncio.sleep(0.2)
+    assert after >= 1 and media_env.tg.typing == after
+
+
+async def test_a_platform_without_typing_gets_no_typing_while_downloading(media_env: Env) -> None:
+    media_env.tg.capabilities = dataclasses.replace(media_env.tg.capabilities, typing=False)
+    m = SlowMedia(media_env.tg, seconds=0.15)
+    await _send(media_env, "", [PHOTO])
+    assert m.typing_during == [(0, 0)]
 
 
 async def test_a_platform_without_media_says_so(media_env: Env) -> None:
@@ -393,3 +433,15 @@ async def test_a_file_in_a_hidden_folder_goes_and_is_logged(media_env: Env, ws: 
     assert m.files[0][1:] == (b"%PDF-1.7", "NT---20261008.pdf")
     assert not _said(media_env, "⚠️")
     assert any("hidden path" in r.getMessage() and "NT---20261008.pdf" in r.getMessage() for r in caplog.records)
+
+
+async def test_an_imessage_reply_with_a_file_says_imessage_cant_send_files(media_env: Env, ws: Path) -> None:
+    from agent_team_backend.channels.manager import _Pending
+    from .test_manager import FakeAdapter
+
+    im = FakeAdapter("imessage", "")
+    media_env.m._adapters[("imessage", "default")] = im
+    loc = Location("imessage", "default", "iMessage;-;+1555", "", "me")
+    await media_env.m._send_attachments(_Pending(loc), [f"{ws}/out/chart.png"])
+    await _until(lambda: im.texts())
+    assert im.texts() == ["iMessage 無法傳送檔案"]

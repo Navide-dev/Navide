@@ -66,9 +66,10 @@ class Panes:
         self.opened: list[dict[str, Any]] = []
         self.actions: list[tuple[str, str]] = []
 
-    async def open(self, agent_key: str, name: str, task: str, workspace: str, account_id: str) -> dict[str, Any]:
+    async def open(self, agent_key: str, name: str, task: str, workspace: str, account_id: str,
+                   model: str = "") -> dict[str, Any]:
         self.opened.append({"agent_key": agent_key, "name": name, "task": task, "workspace": workspace,
-                            "account_id": account_id})
+                            "account_id": account_id, "model": model})
         if not self.open_ok:
             return {"ok": False, "error": "vendor-mismatch"}
         self.world.add(pane("p2", name, agent_key=agent_key))
@@ -110,7 +111,7 @@ async def test_swap_moves_the_commander_onto_a_new_body(tmp_path, bindings):
     assert svc.body(c.id).pane_id == "p2"
     # Identity, duty and memory went in with the kickoff; no model was pinned.
     sent = panes.opened[0]
-    assert sent["agent_key"] == "codex" and sent["workspace"] == "/ws"
+    assert sent["agent_key"] == "codex" and sent["workspace"] == "/ws" and sent["model"] == ""
     assert "Run the 0.2.51 release" in sent["task"] and "run typecheck before push" in sent["task"]
     assert "minimax-vision" in sent["task"]
     # What still aimed at the old body now follows the commander.
@@ -203,6 +204,31 @@ async def test_a_failed_attach_is_undone_too(tmp_path, bindings, monkeypatch):
     assert panes.actions == [("ui.pane.close", "p2")]
 
 
+async def test_an_account_swap_within_the_cli_opens_on_the_commanders_model(tmp_path, bindings):
+    world, svc, c = commander_on_p1(tmp_path)
+    panes = Panes(world)
+
+    await run_swap(svc, panes, c.id, agent_key="claude", account_id="a1b2c3d4")
+
+    assert panes.opened[0]["model"] == "opus"
+    assert svc.store.get(c.id).model == "opus"
+
+
+async def test_the_kickoff_carries_the_task_routing_table(tmp_path, bindings, monkeypatch):
+    world, svc, c = commander_on_p1(tmp_path)
+    panes = Panes(world)
+    seen: list[str] = []
+
+    def fake_text(workspace: str) -> str:
+        seen.append(workspace)
+        return "Task routing:\n- Images: mcode"
+
+    monkeypatch.setattr(commander_swap.cli_routing, "guidance_text", fake_text)
+    await run_swap(svc, panes, c.id, agent_key="codex")
+    assert seen == ["/ws"]
+    assert panes.opened[0]["task"].endswith("Task routing:\n- Images: mcode")
+
+
 async def test_refusals(tmp_path, bindings):
     world, svc, c = commander_on_p1(tmp_path)
     panes = Panes(world)
@@ -235,8 +261,10 @@ async def test_long_memory_goes_to_a_private_handoff_file(tmp_path, bindings):
 def test_preview_lists_what_carries_and_what_stays(tmp_path, bindings):
     world, svc, c = commander_on_p1(tmp_path)
     svc.note_open("p1", "child", "build it")
+    # missing pinned: the default reads this machine's PATH, which reorders the list.
     answer = commander_swap.preview(svc, c.id, vendors=lambda: {"aider": "Aider", **LABELS},
-                                    accounts=lambda: [{"id": "a1", "agent_key": "claude", "name": "Work"}])
+                                    accounts=lambda: [{"id": "a1", "agent_key": "claude", "name": "Work"}],
+                                    missing=set)
     assert answer["carry"] == {"name": "Navide指揮", "duty": True, "memory_lines": 1, "skills": ["minimax-vision"],
                                "mcp": [], "bindings": 0, "dispatches": 1}
     assert answer["left_behind"] == [{"kind": "session", "agent_key": "claude", "pane_id": "p1",

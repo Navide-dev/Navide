@@ -13,7 +13,9 @@ import {
   idleReclaimThresholdMs,
   namedReclaimBlockedBy,
   reclaimBlockedBy,
+  reclaimDraftHeld,
 } from '../../lib/idleReclaim'
+import { claudeComposerText } from '../../lib/claudeComposer'
 import { retroBeforeReclaim } from '../../composables/useEvolve'
 import { linearPipelineDag, RUN_SLOT_STUB } from './pipelineDagTestStub'
 
@@ -202,6 +204,7 @@ async function load(opts: Options = {}) {
     'paneResumeSessionId',
     'paneRebuilding',
     'isPaneMuted',
+    'isPaneFavorite',
     'persistedMessagingName',
     'registerPaneMessaging',
     'syncViews',
@@ -228,6 +231,13 @@ async function load(opts: Options = {}) {
     'createReclaimSkipLog',
     // reclaimCandidate's turn clocks: no turn in flight for these panes.
     'paneQuietTurnInFlight',
+    // paneDraftHeldForReclaim: the real decision over a blank screen, so only
+    // the hasDraft stub decides which panes hold unsent text.
+    'paneScreenAgentKey',
+    'paneVisibleScreen',
+    'paneNavideTypedLast',
+    'claudeComposerText',
+    'reclaimDraftHeld',
     code,
   )
   const api = factory(
@@ -253,6 +263,7 @@ async function load(opts: Options = {}) {
     idleReclaimThresholdMs,
     RECLAIM_NOW_THRESHOLD_MS,
     (pane: TestPane) => pane.pinnedSessionId ?? '',
+    () => false,
     () => false,
     () => false,
     () => undefined,
@@ -288,6 +299,11 @@ async function load(opts: Options = {}) {
           const work = [{ pid: 4242, command: 'node perf.js' }]
           return { ok: true, payload: { probe_ok: true, work, alive: work, work_count: 1, alive_count: 1 } }
         }
+        // A readable tree with nothing below the CLI: an unreadable one keeps
+        // the pane (liveWorkHold).
+        if (type === 'pane.reclaim_probe') {
+          return { ok: true, payload: { probe_ok: true, work: [], alive: [], work_count: 0, alive_count: 0 } }
+        }
         return undefined
       }),
     },
@@ -299,6 +315,11 @@ async function load(opts: Options = {}) {
     (entry: { code: string; paneId?: string; message: string }) => diagnostics.push(entry),
     createReclaimSkipLog,
     () => false,
+    (pane: TestPane | undefined) => pane?.agentKey,
+    () => '',
+    () => false,
+    claudeComposerText,
+    reclaimDraftHeld,
   )
   const paneById = (id: string): TestPane | undefined => panes.value.find((p) => p.id === id)
   const histFor = (id: string): HistEntry | undefined =>

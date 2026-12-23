@@ -11,10 +11,10 @@
  * are looked up at `official-artifacts/<id>/<this version>/<target>`, never by
  * scanning. */
 export const OFFICIAL_PLUGIN_VERSIONS: Readonly<Record<string, string>> = Object.freeze({
-  'navide.browser': '1.1.8',
+  'navide.browser': '1.2.0',
   'navide.git': '1.0.11',
   'navide.mini-ide': '1.0.11',
-  'navide.plans': '1.2.0',
+  'navide.plans': '1.4.0',
 })
 
 /** First-party plugins developed in their own repositories: the installer

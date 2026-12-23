@@ -11,6 +11,7 @@ from agent_team_backend.credential_watcher import _watch_targets
 from agent_team_backend.db import Database
 from agent_team_backend.cli_vendors.kilo import read_kilo_credentials
 from agent_team_backend.cli_vendors.opencode import read_opencode_credentials
+from tests.test_credential_vault import FakeSecurity
 
 
 @pytest.fixture(params=[("kilo", "kilo"), ("opencode", "anthropic")])
@@ -22,7 +23,9 @@ def store_case(request, tmp_path, monkeypatch):
     db = Database(tmp_path / "state.db")
     active = []
     stores = CredentialStores(db, lambda _: active)
-    vault = CredentialVault(root=tmp_path / "slots", real_home=home, stores=stores)
+    vault = CredentialVault(
+        root=tmp_path / "slots", real_home=home, stores=stores, security_runner=FakeSecurity(),
+    )
     path = tmp_path / "selected" / vendor / "auth.json"
     path.parent.mkdir(parents=True)
     entry = {"type": "api", "key": "FAKE-A"}

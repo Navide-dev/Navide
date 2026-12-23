@@ -125,7 +125,12 @@ page-load id (the `window_id` it sends with `ui.invoke.ready`), which a reload
 replaces on purpose, so a stale id answers `unknown-window` instead of reaching
 the new page. `window_list` asks each main window to describe itself
 (`ui.window.describe`, addressed to that window alone; a window that does not
-answer in time is listed as `answered: false`). `window_focus` asks one window
+answer in time is listed as `answered: false`). Each answered window also
+carries `window_name`, the name the user gave it by double-clicking the
+titlebar (`""` when unnamed). Names live in `ui_settings` under
+`agentTeam.windowNames`, keyed by what survives a reload and a restart — the
+workspace a main window shows, or a detached window's group id — never by
+`window_id`. `window_focus` asks one window
 to switch to a project it already holds (through `ui.workspace.switch`) and to
 bring itself to the front; Electron main focuses the window that sent the IPC
 and takes no window argument. Each window action is recorded with the calling

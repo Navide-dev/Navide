@@ -34,9 +34,11 @@ import { PROMPT_ROW, PROMPT_RULE } from './paneAnswerKeys'
 /** Rows a box may span before the read stops trusting it is one. */
 const MAX_BOX_ROWS = 60
 
-/** Tracked keystrokes shorter than this are a menu answer (`1`, `y`), not a
- *  line someone is writing — the draft tracker's own SINGLE_KEY_ANSWER_MAX. */
-const MIN_DRAFT_CHARS = 3
+/** Tracked keystrokes narrower than this many columns are a menu answer
+ *  (`1`, `y`), not a line someone is writing — the draft tracker's own
+ *  SINGLE_KEY_ANSWER_MAX. Columns, not characters: a two-character CJK reply
+ *  ("好的") is four columns wide and is a real line. */
+const MIN_DRAFT_COLS = 3
 
 /** Chars of the tracked draft looked for in the box (the tracker keeps the
  *  last 100; the box wraps and re-indents them). */
@@ -67,8 +69,14 @@ export function claudeComposerText(screen: string): string | null {
 export function boxHoldsUserDraft(box: string | null, draft: string): boolean {
   if (!box) return false
   const typed = normalizeForMatch(draft)
-  if (typed.length < MIN_DRAFT_CHARS) return false
+  if (!isDraftLength(typed)) return false
   return normalizeForMatch(box).includes(typed.slice(-DRAFT_MATCH_LEN))
+}
+
+/** Whether tracked text is long enough to be a line someone is writing
+ *  rather than a single-key menu answer (MIN_DRAFT_COLS). */
+export function isDraftLength(draft: string): boolean {
+  return rowWidth(normalizeForMatch(draft)) >= MIN_DRAFT_COLS
 }
 
 /** Whose text the box holds, which decides what may be done with it.

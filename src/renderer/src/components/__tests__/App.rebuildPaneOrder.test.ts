@@ -6,6 +6,7 @@ import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import { computed, ref } from 'vue'
 import { loginPaneRestartable } from '../../lib/loginPaneLifecycle'
+import { createRevivalHolds, spawnOrHandBack } from '../../lib/paneRevival'
 import { createOrderSwapTracker } from '../../lib/paneReorderScope'
 
 // A rebuild swaps a pane's runtime id: spawnPane puts the replacement in the
@@ -56,9 +57,12 @@ function harness() {
     buildResumeCommand: (_agent: string, sid: string) => `claude --resume ${sid}`,
     stagesApi: { stages: ref([]) },
     isPaneMuted: () => false,
+    isPaneFavorite: () => false,
     accountFollow: { has: () => false, remove: vi.fn(), add: vi.fn() },
     messagingHoldKey: () => null,
     messaging: { handOverQueue: vi.fn(), unregisterPane: vi.fn() },
+    revivalHolds: createRevivalHolds(),
+    spawnOrHandBack,
     onKill: vi.fn(async () => {}),
     spawnPane: vi.fn(async (opts: { replacePaneId: string }) => {
       const idx = panes.value.findIndex((p) => p.id === opts.replacePaneId)
@@ -69,6 +73,8 @@ function harness() {
     followDirSignedIn: () => true,
     rekeyLineage: vi.fn(),
     setPaneMuted: vi.fn(),
+    setPaneFavorite: vi.fn(),
+    persistPaneFavorite: vi.fn(),
     persistPaneMuted: vi.fn(),
     sendSessionMarkerBootstrap: vi.fn(),
     recordSshPane: vi.fn(),

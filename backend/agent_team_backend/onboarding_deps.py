@@ -1791,9 +1791,12 @@ def _http_json(url: str) -> Any:
     """GET a public JSON document (no credentials), or None."""
     import urllib.request
 
+    from . import server_link
+
     request = urllib.request.Request(url, headers={"User-Agent": "Navide", "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=10) as resp:  # noqa: S310 - fixed https hosts
+        # The trust store a packaged build can find (server_link._tls_context).
+        with urllib.request.urlopen(request, timeout=10, context=server_link._tls_context()) as resp:  # noqa: S310 - fixed https hosts
             return json.loads(resp.read().decode("utf-8"))
     except Exception:  # noqa: BLE001 - offline, rate limit, bad JSON: all mean "cannot say"
         return None

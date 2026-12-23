@@ -94,10 +94,26 @@ function armToast(id: number, ms: number): void {
   _toastArmed.set(id, { at: Date.now(), ms })
 }
 
+/** What an error toast says it is, for its report: the i18n key its text came from.
+ *  Only a toast that names one may reach the user's chat in its own words. */
+export interface ToastReport {
+  key: string
+}
+
+let _errorToastListener: ((message: string, title?: string, report?: ToastReport) => void) | null = null
+
+/** Where every error toast is also reported: the host window points it at its
+ *  error ledger, which tells the user's chat. */
+export function setErrorToastListener(
+  fn: ((message: string, title?: string, report?: ToastReport) => void) | null
+): void {
+  _errorToastListener = fn
+}
+
 // ── Toast ─────────────────────────────────────────────────────────────────
 function toast(
   message: string,
-  opts: { type?: ToastType; duration?: number; variant?: ToastVariant; title?: string; icon?: string; action?: ToastAction; secondaryAction?: ToastAction; key?: string } = {}
+  opts: { type?: ToastType; duration?: number; variant?: ToastVariant; title?: string; icon?: string; action?: ToastAction; secondaryAction?: ToastAction; key?: string; report?: ToastReport } = {}
 ): void {
   const existing = opts.key ? toasts.value.findIndex((t) => t.key === opts.key) : -1
   const id = existing >= 0 ? toasts.value[existing].id : ++seq
@@ -126,6 +142,13 @@ function toast(
   }
   if (existing >= 0) toasts.value.splice(existing, 1, entry)
   else toasts.value.push(entry)
+  if (entry.type === 'error' && _errorToastListener) {
+    try {
+      _errorToastListener(message, opts.title, opts.report)
+    } catch {
+      // Reporting a toast must never stop it from showing.
+    }
+  }
   const duration = opts.duration ?? 4000
   clearToastTimer(id)
   if (duration <= 0) _toastPaused.delete(id)

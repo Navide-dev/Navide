@@ -140,6 +140,56 @@ async def test_the_renderer_records_through_diagnostics_record(ledger) -> None:
     assert entry["pane_id"] == "p1" and entry["workspace"] == "/ws/a"
 
 
+async def test_an_error_toast_and_a_reload_loop_reach_the_chat(ledger, monkeypatch) -> None:
+    from agent_team_backend import app
+    import agent_team_backend.channels as channels_pkg
+
+    told: list[tuple] = []
+
+    class Manager:
+        async def notify_app_error(self, code: str, message: str, *, report_key: str = "", locale: str = "",
+                                   pane_id: str = "") -> bool:
+            told.append((code, message, report_key, locale) + ((pane_id,) if pane_id else ()))
+            return True
+
+    monkeypatch.setattr(channels_pkg, "get_manager", lambda: Manager())
+    session = _WsSession()
+    for i, (level, code) in enumerate((("error", "toast.error"), ("error", "renderer.reload_limit"),
+                                       ("warn", "toast.error"), ("error", "window.error"))):
+        await app.handle_message(session, {"id": str(i), "type": "diagnostics.record", "payload": {
+            "level": level, "code": code, "message": f"m{i}"}})
+    assert told == [("toast.error", "m0", "", ""), ("renderer.reload_limit", "m1", "", "")]
+    # A toast's i18n key and language go along, so only a known one is told in its own words.
+    await app.handle_message(session, {"id": "k", "type": "diagnostics.record", "payload": {
+        "level": "error", "code": "toast.error", "message": "Failed to delete beta",
+        "reportKey": "pane.plans.delete-item-failed", "locale": "en-US"}})
+    assert told[-1] == ("toast.error", "Failed to delete beta", "pane.plans.delete-item-failed", "en-US")
+    # A pane's toast names its pane, so only chats related to that pane hear of it.
+    await app.handle_message(session, {"id": "p", "type": "diagnostics.record", "payload": {
+        "level": "error", "code": "toast.error", "message": "Navide tools disconnected",
+        "reportKey": "pane.terminal.mcp-disconnected-title", "locale": "en-US", "paneId": "pane-7"}})
+    assert told[-1] == ("toast.error", "Navide tools disconnected", "pane.terminal.mcp-disconnected-title", "en-US",
+                        "pane-7")
+
+
+async def test_a_window_entry_names_its_window(ledger) -> None:
+    """0-2-54_155c0b n17 ②: each window records its own reclaim.sweep-off, and
+    without the window three windows read as one entry written three times."""
+    from agent_team_backend import app
+
+    session = _WsSession()
+    session.window_id = "w-7f3a"
+    await app.handle_message(session, {"id": "9", "type": "diagnostics.record", "payload": {
+        "level": "warn", "code": "reclaim.sweep-off", "message": "idle-sweep: not running — idleReclaim is off",
+    }})
+    assert ledger.read()[-1]["window"] == "w-7f3a"
+
+
+def test_an_entry_without_a_window_has_no_window_field(ledger) -> None:
+    ledger.record("renderer", "warn", "c", "m")
+    assert "window" not in ledger.read()[-1]
+
+
 @pytest.mark.parametrize("payload", [
     None, [], {"level": "info", "code": "c", "message": "m"}, {"level": "error", "code": "", "message": "m"},
     {"level": "error", "code": "c", "message": 5},

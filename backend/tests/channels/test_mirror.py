@@ -63,7 +63,7 @@ def test_store_v4_gives_old_bindings_the_pre_mirror_replies_level(tmp_path) -> N
     with db.transaction() as cur:
         cur.execute("INSERT INTO channel_bindings VALUES ('p1','telegram','default','-1','5','t',9)")
     s = ChannelStore(db)
-    assert db.schema_version("channels") == 10
+    assert db.schema_version("channels") == 14
     assert s.bindings()[0].public() == {
         "pane_id": "p1", "platform": "telegram", "account": "default", "chat_id": "-1", "thread_id": "5",
         "title": "t", "verbosity": "replies", "parent_pane_id": "", "auto": False,
@@ -200,7 +200,7 @@ async def test_full_verbosity_mirrors_local_prompt_text_and_labels_the_result(en
     await _until(lambda: "🖥 你：順便也改註冊頁的同一個判斷" in env.tg.texts())
     await _until(lambda: _status_seen(env))
     env.turn_complete("pane-1", "註冊頁已同步修正。")
-    await _until(lambda: "✅ 完成 · 🖥 本機\n註冊頁已同步修正。" in env.tg.texts())
+    await _until(lambda: "✅ 完成 · 🤖 pane-1\n註冊頁已同步修正。" in env.tg.texts())
     assert any(t.startswith("✅ 完成") for _, t in env.tg.edits)  # the status message closed in place
 
 
@@ -228,7 +228,7 @@ async def test_minimal_verbosity_sends_only_the_result(env: Env) -> None:
     await asyncio.sleep(0.15)
     assert env.tg.texts() == [] and env.tg.typing == 0 and env.tg.edits == []
     env.turn_complete("pane-1", "done")
-    await _until(lambda: "✅ 完成 · 🖥 本機\ndone" in env.tg.texts())
+    await _until(lambda: "✅ 完成 · 🤖 pane-1\ndone" in env.tg.texts())
 
 
 async def test_replies_level_sends_only_answers_to_what_the_chat_started(env: Env) -> None:
@@ -272,7 +272,7 @@ async def test_local_prompt_text_is_redacted(env: Env) -> None:
 
 async def test_a_turn_nobody_announced_is_still_mirrored_as_local(env: Env) -> None:
     env.turn_complete("pane-1", "result from a turn we never saw start")
-    await _until(lambda: "✅ 完成 · 🖥 本機\nresult from a turn we never saw start" in env.tg.texts())
+    await _until(lambda: "✅ 完成 · 🤖 pane-1\nresult from a turn we never saw start" in env.tg.texts())
 
 
 async def test_unbound_pane_activity_goes_nowhere(env: Env) -> None:
@@ -295,7 +295,8 @@ async def test_delegation_text_is_mirrored_in_full_mode_with_source_on_the_resul
     env.m.mirror.on_message_rows([_row("u1", "planner", "main", "跑登入測試，失敗就回報")])
     await _until(lambda: "🤖 planner → main：跑登入測試，失敗就回報" in env.tg.texts())
     env.turn_complete("pane-1", "測試通過")
-    await _until(lambda: "✅ 完成 · 🤖 planner\n測試通過" in env.tg.texts())
+    # The header names the pane that wrote the reply, not the one that asked for it.
+    await _until(lambda: "✅ 完成 · 🤖 main\n測試通過" in env.tg.texts())
 
 
 async def test_delegation_is_deduplicated_and_skips_chat_and_failed_rows(env: Env) -> None:
@@ -309,6 +310,63 @@ async def test_delegation_is_deduplicated_and_skips_chat_and_failed_rows(env: En
     ])
     await asyncio.sleep(0.15)
     assert [t for t in env.tg.texts() if t.startswith("🤖")] == ["🤖 planner → main：same words"]
+
+
+async def test_chat_message_after_a_delegation_is_answered_under_the_chat_sender(env: Env) -> None:
+    # A delegation opened the run; the chat's message that followed is what the reply answers.
+    _use_directory(env, [_pane("pane-1", "main"), _pane("pane-9", "planner")])
+    env.m.mirror.on_message_rows([_row("u1", "planner", "main", "review done")])
+    await _until(lambda: "🤖 planner → main：review done" in env.tg.texts())
+    await env.inbound("which one is next?")
+    env.turn_complete("pane-1", "question 58")
+    await _until(lambda: _said(env, "question 58"))
+    reply = next(t for t in env.tg.texts() if "question 58" in t)
+    assert "💬 alice" in reply and "🤖 planner" not in reply
+
+
+async def test_turn_answering_the_chat_mid_turn_is_not_labelled_with_an_old_delegation(env: Env) -> None:
+    # The chat's message went in while a turn was running (sent in mid-turn); that turn
+    # answers it with an MSG block. An earlier delegation's label must not head it.
+    _use_directory(env, [_pane("pane-1", "main"), _pane("pane-9", "planner")])
+    env.m.mirror.on_message_rows([_row("u1", "planner", "main", "review done")])
+    await _until(lambda: "🤖 planner → main：review done" in env.tg.texts())
+    await env.inbound("is it b?")
+    env.m.on_pane_activity("pane-1", {
+        "event_type": "turn_complete", "ts_monotonic": 0.0,
+        "text": "---MSG-START--- to: telegram:alice\nconfirm: b?\n---MSG-END---"})
+    await _until(lambda: _said(env, "confirm: b?"))
+    reply = next(t for t in env.tg.texts() if "confirm: b?" in t)
+    assert "🤖 planner" not in reply and "💬 alice" in reply
+
+
+async def test_a_reply_is_headed_by_its_writer_not_by_the_pane_that_last_sent_to_it(env: Env) -> None:
+    # A pane sent to "main" while main's own earlier turn was running; that turn then
+    # answered the chat. Its header names main, not the pane whose message sits queued.
+    _use_directory(env, [_pane("pane-1", "main"), _pane("pane-9", "reviewer")])
+    env.m.mirror.on_message_rows([_row("u1", "reviewer", "main", "report")])
+    await _until(lambda: "🤖 reviewer → main：report" in env.tg.texts())
+    env.m.on_pane_activity("pane-1", {
+        "event_type": "turn_complete", "ts_monotonic": 0.0,
+        "text": "---MSG-START--- to: telegram:alice\nstatus update\n---MSG-END---"})
+    await _until(lambda: _said(env, "status update"))
+    reply = next(t for t in env.tg.texts() if "status update" in t)
+    assert "🤖 main" in reply and "reviewer" not in reply
+
+
+async def test_a_sender_noted_during_a_run_does_not_head_a_later_turn(env: Env) -> None:
+    # A second pane sent to main while a delegated run was going: once that run ended, a
+    # later turn nobody asked for is still headed by main, never by that second pane.
+    _use_directory(env, [_pane("pane-1", "main"), _pane("pane-9", "planner"), _pane("pane-8", "other")])
+    env.m.mirror.on_message_rows([_row("u1", "planner", "main", "first")])
+    await _until(lambda: "🤖 planner → main：first" in env.tg.texts())
+    env.m.mirror.on_message_rows([_row("u2", "other", "main", "second")])
+    await _until(lambda: "🤖 other → main：second" in env.tg.texts())
+    env.turn_complete("pane-1", "done first")
+    await _until(lambda: _said(env, "done first"))
+    env.turn_complete("pane-1", "later words")
+    await _until(lambda: _said(env, "later words"))
+    reply = next(t for t in env.tg.texts() if "later words" in t)
+    assert "🤖 main" in reply and "other" not in reply
 
 
 async def test_standard_verbosity_hides_delegation_text(env: Env) -> None:
@@ -405,12 +463,13 @@ async def test_without_threads_child_results_ride_the_parent_chat_with_a_prefix(
     assert [b for b in env.store.bindings() if b.auto] == []
     long_text = "T" * 900
     env.turn_complete("pane-2", long_text)
-    await _until(lambda: any(t.startswith(f"{mirror_mod.child_tag('tester')} ✅ 完成 · 🖥 本機\n") for t in env.tg.texts()))
+    await _until(lambda: any(t.startswith(f"{mirror_mod.child_tag('tester')} ✅ 完成 · 🤖 tester\n") for t in env.tg.texts()))
     # Full verbosity: the whole text, chunked by the platform limit rather than summarised.
     assert sum(t.count("T") for t in env.tg.texts()) == 900
     _set_verbosity(env, "standard")
     env.turn_complete("pane-2", long_text)
-    await _until(lambda: _said(env, "完整內容請在 Navide 查看"))
+    # Below full, a child's result is still posted whole, never cut to an excerpt.
+    await _until(lambda: sum(t.count("T") for t in env.tg.texts()) == 1800)
     _set_verbosity(env, "minimal")
     before = len(env.tg.sent)
     env.turn_complete("pane-2", "hidden")
@@ -535,6 +594,24 @@ async def test_a_rebuilt_child_is_followed_not_released(env: Env) -> None:
     env.fake.aliases["pane-2"] = "pane-2n"  # rebuilt around a live PTY: new id, old one is an alias
     await env.m.mirror._release("pane-2")
     assert {b.pane_id for b in env.store.bindings()} == {"pane-1", "pane-2n"}
+
+
+async def test_a_rebuilt_child_is_not_announced_again(env: Env) -> None:
+    # No threads: the child rides the parent chat, so no binding follows it across the rebuild.
+    env.tg.capabilities = NO_THREADS
+    panes = _use_directory(env, [_pane("pane-1", "main"), _pane("pane-2", "tester", "pane-1")])
+    await env.m.mirror.sync_lineage()
+    await _until(lambda: "🤖 main 開了子分格「tester」" in env.tg.texts())
+    # An account switch rebuilds the child: new id, the old one is an alias of it.
+    panes[1] = _pane("pane-2n", "tester", "pane-1")
+    env.fake.aliases["pane-2"] = "pane-2n"
+    await env.m.mirror.sync_lineage()
+    await asyncio.sleep(0.1)
+    assert env.tg.texts().count("🤖 main 開了子分格「tester」") == 1
+    # A child that is really new is still announced.
+    panes.append(_pane("pane-3", "reviewer", "pane-1"))
+    await env.m.mirror.sync_lineage()
+    await _until(lambda: "🤖 main 開了子分格「reviewer」" in env.tg.texts())
 
 
 async def test_unbinding_the_parent_releases_its_auto_topics(env: Env) -> None:
@@ -731,9 +808,38 @@ async def test_long_local_prompts_are_mirrored_whole_up_to_the_cap(env: Env) -> 
     long_prompt = "詳細" * 1000  # 2000 chars: past the 500-char naming cap
     env.m.mirror.on_local_prompt("pane-1", long_prompt)
     await _until(lambda: sum(t.count("詳細") for t in env.tg.texts()) == 1000)
-    assert not _said(env, "完整內容請在 Navide 查看")
-    env.m.mirror.on_local_prompt("pane-1", "x" * mirror_mod.LOCAL_PROMPT_MAX)
-    await _until(lambda: _said(env, "完整內容請在 Navide 查看"))
+    assert not _said(env, "完整內容在附件") and not _said(env, "已截斷")
+    # Without files on the platform a prompt past the cap is cut, and says so.
+    env.m.mirror.on_local_prompt("pane-1", "y" * (mirror_mod.LOCAL_PROMPT_MAX + 1))
+    await _until(lambda: _said(env, "已截斷"))
+    assert sum(t.count("y") for t in env.tg.texts()) == mirror_mod.LOCAL_PROMPT_MAX
+    assert not any("Navide" in t for t in env.tg.texts())
+
+
+async def test_a_prompt_past_the_cap_goes_whole_as_a_text_file(env: Env, monkeypatch) -> None:
+    files: list[tuple[str, bytes]] = []
+
+    async def send_file(loc, fh, filename, caption=None):
+        files.append((filename, fh.read()))
+        return ["f1"]
+
+    env.tg.send_file = send_file  # type: ignore[attr-defined]
+    secret = "sk-" + "a" * 40
+    monkeypatch.setattr(redact, "redact_text", lambda text: text.replace(secret, "[redacted]"))
+    prompt = "z" * 20000 + secret + "end"
+    env.m.mirror.on_local_prompt("pane-1", prompt)
+    await _until(lambda: files)
+    assert _said(env, "完整內容在附件") and not any("Navide" in t for t in env.tg.texts())
+    assert sum(t.count("z") for t in env.tg.texts()) == mirror_mod.PROMPT_HEAD_CHARS
+    name, data = files[0]
+    assert name == "prompt.txt"
+    assert data.decode() == "z" * 20000 + "[redacted]end"
+    # Past the file cap the text is cut and says so.
+    monkeypatch.setattr(mirror_mod, "PROMPT_FILE_MAX_BYTES", 30000)
+    env.m.mirror.on_local_prompt("pane-1", "w" * 40000)
+    await _until(lambda: len(files) == 2)
+    data = files[1][1].decode()
+    assert len(data.encode()) <= 30000 and data.endswith("已截斷）") and data.startswith("w" * 1000)
 
 
 # --- C1: telling children apart in a chat without topics -------------------------------
@@ -773,3 +879,29 @@ async def test_outbox_passes_a_reply_target_only_when_given() -> None:
     await box.submit("plain", "o")
     await box.submit("quoted", "o", reply_to="42")
     assert calls == [("plain", {}), ("quoted", {"reply_to": "42"})]
+
+
+async def test_a_huge_prompt_is_cut_before_it_is_redacted_off_the_event_loop(env: Env, monkeypatch) -> None:
+    import threading
+
+    files: list[bytes] = []
+
+    async def send_file(loc, fh, filename, caption=None):
+        files.append(fh.read())
+        return ["f1"]
+
+    env.tg.send_file = send_file  # type: ignore[attr-defined]
+    calls: list[tuple[int, bool]] = []
+    real = redact.redact_text
+
+    def spy(text: str) -> str:
+        calls.append((len(text), threading.current_thread() is threading.main_thread()))
+        return real(text)
+
+    monkeypatch.setattr(redact, "redact_text", spy)
+    monkeypatch.setattr(mirror_mod, "PROMPT_FILE_MAX_BYTES", 30000)
+    env.m.mirror.on_local_prompt("pane-1", "q" * 500_000)
+    await _until(lambda: files)
+    big = [c for c in calls if c[0] > mirror_mod.PROMPT_HEAD_CHARS * 2]
+    assert big and all(n <= 60000 and not on_loop for n, on_loop in big)
+    assert files[0].decode().endswith("已截斷）")

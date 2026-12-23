@@ -467,6 +467,35 @@ async def test_only_the_newest_cards_are_kept(env) -> None:
     assert closed == ["p0", "p1"]
 
 
+async def test_a_card_whose_pane_is_already_gone_is_cleared_not_retried(env) -> None:
+    """The window refuses to close an id it has no pane under (unknown-pane-id):
+    that pane is already closed, so the record lets go of it rather than asking
+    again at every prune."""
+    answer_close = env.host.pane_action
+
+    async def pane_action(workspace: str, action: str, pane_id: str) -> dict[str, Any]:
+        answer = await answer_close(workspace, action, pane_id)
+        if action == "ui.pane.close":
+            return {"ok": False, "error": "no such pane", "error_code": "unknown-pane-id"}
+        return answer
+
+    env.host.pane_action = pane_action
+    await enable(env, env.a, max_runs_per_day=10)
+    for i in range(ev.CARDS_KEPT + 2):
+        env.clock["now"] = NOW_MS + i * 1000
+        env.host.open_answer = {"ok": True, "pane_id": f"p{i}", "name": f"evolve-{i}", "kickoff": "sent"}
+        await env.service.start_run(env.a, "manual")
+        run = (await env.service.get(env.a))["running"]
+        await report(env, f"p{i}", {"run_id": run["id"], "status": "ok", "summary": "s"})
+        await drain(env)
+    runs = (await env.service.get(env.a))["runs"]
+    assert {r["pane_id"] for r in runs[ev.CARDS_KEPT:]} == {""}
+
+    await env.service._prune_cards(env.a)  # noqa: SLF001
+    closed = [pane for action, pane in env.host.actions if action == "ui.pane.close"]
+    assert closed == ["p0", "p1"]
+
+
 # ── the watchdog ───────────────────────────────────────────────────────────
 
 

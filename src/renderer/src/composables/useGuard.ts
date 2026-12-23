@@ -107,6 +107,10 @@ export interface GuardDecision {
   tainted: boolean
 }
 
+/** Panes that word their own notice for a call Guard refused or asks about
+ *  (ACP panes, useAcpSession): their guard.decision raises no second toast. */
+export const guardNoticesFromPane = new Set<string>()
+
 export interface GuardDecisionEvent {
   pane_id: string
   action: GuardEventAction
@@ -141,7 +145,12 @@ function createGuardStore(backend: Backend) {
   /** False until guard.status has answered once: a backend without Guard
    *  leaves every Guard surface hidden instead of showing defaults. */
   const available = ref(false)
+  /** Guard's master switch. */
   const enabled = ref(true)
+  /** The dangerous-command check under the master. */
+  const commandsEnabled = ref(true)
+  /** A one-time notice the upgrade left ("" when there is none). */
+  const upgradeNotice = ref('')
   const counts = ref<GuardCounts>({ critical: 0, high: 0, asks: 0, denies_24h: 0 })
   const hookSupport = ref<Record<string, GuardHookSupport>>({})
   const rules = ref<GuardRule[]>([])
@@ -167,12 +176,26 @@ function createGuardStore(backend: Backend) {
   }
 
   async function refreshStatus(): Promise<GuardResult> {
-    const res = await call<{ enabled: boolean; counts?: GuardCounts; hook_support?: Record<string, GuardHookSupport> }>(
-      'guard.status'
-    )
+    const res = await call<{
+      enabled: boolean
+      commands_enabled?: boolean
+      upgrade_notice?: string
+      counts?: GuardCounts
+      hook_support?: Record<string, GuardHookSupport>
+    }>('guard.status')
     if (res.ok && res.data) {
       available.value = true
       enabled.value = res.data.enabled !== false
+      commandsEnabled.value = res.data.commands_enabled !== false
+      upgradeNotice.value = res.data.upgrade_notice ?? ''
+      if (upgradeNotice.value === 'kept-network') {
+        // Said once: the upgrade kept the plugins' network limits on.
+        upgradeNotice.value = ''
+        useNotify().toast(i18n.global.t('guard.upgrade.keptNetwork'), { type: 'info', duration: 15000, variant: 'security' })
+        void call('guard.upgrade_notice.seen')
+      }
+      // The plugin Host follows the master for the plugins' network limits.
+      void window.agentTeam?.plugins?.setGuardMaster?.(enabled.value)?.catch(() => undefined)
       if (res.data.counts) counts.value = { ...counts.value, ...res.data.counts }
       hookSupport.value = res.data.hook_support ?? {}
     }
@@ -267,12 +290,17 @@ function createGuardStore(backend: Backend) {
   backend.on('guard.decision', (raw) => {
     const ev = raw as GuardDecisionEvent | null
     if (!ev || ev.action === 'allow') return
-    notifyDecision(ev)
+    if (ev.action === 'error' || !guardNoticesFromPane.has(ev.pane_id)) notifyDecision(ev)
     void refreshAudit()
     void refreshStatus()
   })
   backend.on('guard.taint_changed', () => {
     void refreshTaint()
+  })
+  // An agent's settings_set (or its undo) may switch Guard or the command check.
+  backend.on('settings.agent_changed', (raw) => {
+    const key = String((raw as { key?: unknown } | null)?.key ?? '')
+    if (key.startsWith('guard.')) void refreshStatus()
   })
   watch(
     () => backend.status.value,
@@ -296,6 +324,7 @@ function createGuardStore(backend: Backend) {
   return {
     available,
     enabled,
+    commandsEnabled,
     counts,
     hookSupport,
     rules,
@@ -310,6 +339,7 @@ function createGuardStore(backend: Backend) {
     /** 'none' only when the backend says so; unknown vendors stay unknown. */
     hookSupportFor: (vendor: string): GuardHookSupport | null => hookSupport.value[vendor] ?? null,
     setEnabled: (on: boolean) => mutate('guard.set_enabled', { enabled: on }, refreshStatus),
+    setCommandsEnabled: (on: boolean) => mutate('guard.set_commands_enabled', { enabled: on }, refreshStatus),
     addRule,
     removeRule,
     setRuleLevel,

@@ -649,7 +649,7 @@ onBeforeUnmount(() => offResult?.())
             {{ t('settings.sync.approval-expand') }}
           </button>
           <button
-            v-if="a.displayable !== false && !a.collapsed"
+            v-if="a.displayable === false || !a.collapsed"
             type="button"
             class="nv-btn nv-btn--sm sync-approve"
             :disabled="busy === a.scope + '/' + a.itemId"

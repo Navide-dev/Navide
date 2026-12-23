@@ -174,7 +174,7 @@ def test_only_claude_declares_a_shutdown_spec() -> None:
 
 
 @pytest.mark.asyncio
-async def test_vendor_without_spec_keeps_the_existing_kill_path(
+async def test_vendor_without_spec_gets_sigterm_first_even_when_forced(
     tmp_path: Path, recorded_signals: list[tuple[int, bool]]
 ) -> None:
     marker = tmp_path / "termed"
@@ -186,16 +186,16 @@ async def test_vendor_without_spec_keeps_the_existing_kill_path(
 
     await svc.kill(session.id, force=True)
 
-    # Unchanged behavior: the session is closed and gone the moment kill()
-    # returns, and the very first signal is the caller's SIGKILL.
+    # The session is closed and gone the moment kill() returns. Since 0.2.55
+    # force no longer skips the SIGTERM: the CLI gets the escalation grace to
+    # finish the turn a rebuilt pane resumes, and SIGKILL follows only if it
+    # outlives that grace.
     assert session.closed is True
     assert session.id not in svc._sessions
     assert recorded_signals, "no signal was sent"
-    assert recorded_signals[0][1] is True
-    assert all(force is True for _, force in recorded_signals)
+    assert recorded_signals[0][1] is False
     await _wait_for(lambda: session.proc.poll() is not None)
     assert session.proc.poll() is not None
-    assert not marker.exists(), "a vendor without a spec must not get a SIGTERM"
 
 
 @_needs_a_survivable_signal

@@ -1,15 +1,16 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, type IpcMainInvokeEvent, type WebContentsView } from 'electron'
 import { devUserDataPath } from './devUserData'
 import { createGuestAttachHooks, type MutableWebPreferences } from './plugins/pluginGuestAttach'
 import { guardLastWindowClose } from './last-window-close'
 import { join, dirname, basename, isAbsolute, relative, sep } from 'node:path'
 import { writeFile, readFile, mkdir } from 'node:fs/promises'
-import { chmodSync, readFileSync, statSync, existsSync, realpathSync } from 'node:fs'
+import { readFileSync, statSync, existsSync, realpathSync } from 'node:fs'
 import { release as osRelease, tmpdir, totalmem } from 'node:os'
 import { spawn } from 'node:child_process'
 import {
   startBackend,
   setBackendDisabledBuiltinsProvider,
+  setBackendNetworkStrictProvider,
   getResolvedUserPath,
   getFreshResolvedUserPath,
   warmRegistryPath,
@@ -66,6 +67,19 @@ import { currentPluginHostTarget, UNIVERSAL_PLUGIN_TARGET } from './plugins/plug
 import { PluginStorageStore } from './plugins/pluginStorage'
 import { TerminalStorageOwnerService } from './terminalStorageOwner'
 import { FilePickerHostService } from './filePicker'
+import { CredentialPromptOverlay } from './webCredentials/credentialPromptOverlay'
+import {
+  credentialAddPresenceStrings,
+  credentialEditPresenceStrings,
+  credentialPresenceStrings,
+  credentialPromptStrings,
+  credentialRemovePresenceStrings,
+  credentialRiskPresenceStrings,
+  type CredentialPresenceStrings,
+} from './webCredentials/credentialPromptStrings'
+import { registerWebCredentialSettingsIpc } from './webCredentials/webCredentialSettingsIpc'
+import { WebCredentialService } from './webCredentials/webCredentialService'
+import { systemSecretItemStore, WEB_CREDENTIALS_FILE, WebCredentialStore } from './webCredentials/webCredentialStore'
 import { PluginCapabilityGrantStore } from './plugins/pluginCapabilityGrantStore'
 import {
   ExecutionPolicySourceStore,
@@ -76,15 +90,14 @@ import { WorkbenchSourceStore } from './plugins/workbenchSourceStore'
 import { FAIL_CLOSED_EXECUTION_POLICY, type ExecutionPolicySnapshot } from './plugins/executionPolicy'
 import { PluginFactoryOptOutStore } from './plugins/pluginFactoryOptOutStore'
 import { BuiltinRemovedEarlierStore, migrateBuiltinRemovalsToDisabled, PluginDisabledStore } from './plugins/pluginDisabledStore'
+import { PluginNetworkStrictStore } from './plugins/pluginNetworkStrictStore'
 import { createBuiltinSwitchReconciler } from './plugins/builtinSwitchReconciler'
 import { BUILTIN_PLUGIN_NAMES, builtinPluginDisabledMessage } from './plugins/frontendPluginManager'
 import { builtinPluginDisabledDialog } from './builtinPluginStrings'
-import { webAgentWritePrompt } from './browserAgentStrings'
 import {
   keybindingProposalPromptText,
   shareChatPromptText,
-  shareNeedsWarnedConfirmation,
-  sharePublishPromptText,
+  sharePublishCardLines,
   type PromptText,
 } from './pluginReviewPrompts'
 import { writeKeybindingsFileAtomic } from './keybindingsFile'
@@ -92,9 +105,10 @@ import { loadPluginDir, type PluginActivationCatalogEntry } from './plugins/inst
 import { verifyInstalledBackendSpawnTrust } from './plugins/pluginBackendSpawnTrust'
 import { localTakedownDecision } from './plugins/pluginLocalTrust'
 import { agentApprovalSourceNote, installedPackageSource, nativeBackendConsentDialog } from './plugins/pluginLocalInstall'
-import { pluginUserConsentText } from './plugins/pluginUserConsent'
+import { pluginUserConsentCard } from './plugins/pluginUserConsent'
 import { digestBlockDialogText, type DigestBlockChoice, type DigestBlockPrompt } from './plugins/pluginDigestBlock'
 import { aiCliDispatchDialogText } from './plugins/aiCliDispatch'
+import { AiCliOpenedPanes, aiCliPanesKeptNotice } from './plugins/aiCliOpenAgents'
 import { revealUnsafeLineText } from '../shared/pluginAgentTools'
 import {
   BackendPluginError,
@@ -124,8 +138,10 @@ import { GitStorageLifecycleSelector } from './plugins/gitStorageLifecycle'
 import { PlansStorageLifecycleSelector } from './plugins/plansStorageLifecycle'
 import { resolvePlansRootPath } from './plugins/plansRoot'
 import {
+  PLANS_PINNED_KEY,
   projectLegacyPlansPreferences,
   runPlansLegacyRecovery,
+  setPlansPinned,
 } from './plugins/plansStorageMigration'
 import { createPlansStorageMigrationGate, type PlansStorageAvailability } from './plugins/plansStorageMigrationGate'
 import { repairPlansStorageRecord, type PlansStorageRepairResult } from './plugins/plansStorageRepair'
@@ -140,7 +156,11 @@ import { registerStorageIpc } from './storage-ipc'
 import { interfaceScalePolicy, lockPageZoom } from './web-contents-zoom'
 import { createUiZoomStore, initialUiScaleFrom, type UiZoomStore } from './ui-zoom-store'
 import { installContextMenu, registerTerminalContextMenu } from './context-menu'
-import { inAppUpdateSupported, initUpdater } from './updater'
+import { checkForUpdate, downloadUpdate, getUpdaterSettings, getUpdaterState, holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, installUpdate, onUpdaterStateChanged, releaseQuitInstallForSwitch, retryUpdate, setUpdaterSettings, updateStagedForQuit } from './updater'
+import { APP_UPDATE_INSTALL_ABANDONED, APP_UPDATE_STATE, appUpdateStatePayload } from './app-update-host'
+import type { UpdateActionResult } from '../shared/updater'
+import { clearUpdateRestart, markUpdateRestart, readPreviousRun, takeUpdateRestart, updatedWithoutNote } from './update-restart'
+import { registerVersionSwitchIpc } from './version-switch/ipc'
 import { withDeadline } from './deadline'
 import { MAX_RESTORE_ATTEMPTS, onScreenBounds, WindowRegistry, type AuxWindowEntry, type AuxWindowKind, type WindowBounds, type WindowEntry } from './window-registry'
 import { registeredGitLeftWorkspace, trustedGitLeftWindow } from './gitLeftIpc'
@@ -206,6 +226,8 @@ import { isRendererCrashWatched, watchRendererCrashes } from './renderer-crash-r
 import { watchConsoleMessages, watchProcessGone } from './renderer-diagnostics'
 import { PDF_PARTITION } from './channel-pdf'
 import { recordMainFault, setMainLedgerDataDir } from './error-ledger'
+import { backendExitEvent, childProcessGoneEvent, CRASH_EVENT_TYPE, createCrashEventReporter, MAIN_UNCAUGHT_EVENT, rendererGoneEvent } from './crash-events'
+import { createTrustRefreshSchedule, readTrustRefreshEnabled, writeTrustRefreshEnabled } from './marketplace-trust-refresh'
 import { createPlansBackendStoppedRelay } from './plansBackendStoppedRelay'
 import { createPluginCrashLoopRelay } from './pluginCrashLoopRelay'
 import { setPluginLimitSettingsReader } from './plugins/pluginLimitSettings'
@@ -247,7 +269,7 @@ import { PluginAgentToolsHost, isBackendAgentToolPackage, type AgentToolPackage 
 import { canonicalExistingDirectory } from './plugins/workspacePathPolicy'
 import { pluginDeveloperModeEnabled } from './plugins/pluginDeveloperMode'
 import { isFirstPartyAgentToolPlugin, isFirstPartyBackendPlugin, isNavideFirstPartyPackage } from './plugins/pluginFirstPartyBackends'
-import { isPluginWebGuest } from './plugins/pluginWebViews'
+import { isPluginWebGuest, PANE_PANEL_HOST, type WebGuestView, type WebHostSurface } from './plugins/pluginWebViews'
 import { guardPlanFrameNavigation } from './planFrameNavigation'
 import {
   declaredAgentInstructions,
@@ -710,37 +732,19 @@ frontendPluginManager.setGitAccountHandlers({
 })
 
 // G5/G6: a third-party plugin's Git account add, bind and first use, and its
-// issue hand-off to an agent pane, ask the user first. The dialog names the
-// account by label, host and user name; the token never reaches it.
-frontendPluginManager.setPluginConsentPrompter(async (request, hostWindow) => {
-  const { title, message, detail, buttons, fullText } = pluginUserConsentText(request, currentUiLocale())
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true,
-  }
-  for (;;) {
-    const result = hostWindow && !hostWindow.isDestroyed()
-      ? await dialog.showMessageBox(hostWindow, options)
-      : await dialog.showMessageBox(options)
-    // "View full text" opens every character the agent would receive as a
-    // read-only file, then asks again; nothing is sent until Allow.
-    if (result.response === 2 && fullText !== undefined) {
-      await openReadOnlyConsentText(fullText)
-      continue
-    }
-    return result.response === 1
-  }
+// issue hand-off to an agent pane, ask the user first. The card names the
+// account by label, host and user name; the token never reaches it. T4: asked
+// on the confirmation card (desktop and chat), the issue text in full.
+frontendPluginManager.setPluginConsentPrompter(async (request) => {
+  const card = pluginUserConsentCard(request, currentUiLocale())
+  const answer = await frontendPluginManager.askConsentCard({
+    kind: card.kind,
+    plugin: { id: request.pluginId, name: request.pluginName },
+    ...('workspacePath' in request ? { workspace: request.workspacePath } : {}),
+    items: [{ id: request.kind, label: card.label, lines: card.lines }],
+  })
+  return answer === true
 })
-
-async function openReadOnlyConsentText(text: string): Promise<void> {
-  try {
-    const artifact = await writeTempTextArtifact(tmpdir(), 'navide-plugin-request.txt', text)
-    chmodSync(artifact.path, 0o444)
-    const error = await shell.openPath(artifact.path)
-    if (error) warnMain(`[plugins] opening the request text failed: ${error}`)
-  } catch (error) {
-    warnMain(`[plugins] opening the request text failed: ${String(error)}`)
-  }
-}
 
 // Native close/reload/quit preparation for windows that host a receiver. The
 // coordinator only commits once every participant accepted, so a refusal keeps
@@ -775,6 +779,8 @@ const windowCloseCoordinator = createWindowCloseCoordinator({
   logForcedQuitIgnored: (_window, cause) => {
     warnMain(`[main] forced quit: a plugin window did not prepare (${cause}); quitting anyway`)
   },
+  // The chat's "Give up and retry" on a blocked update: no plugin can keep a window open.
+  isCloseForced: () => quitForced,
   prepareWindowClose: (window, reason) => frontendPluginManager.prepareWindowClose(window, reason),
   commitWindowClose: (id) => frontendPluginManager.commitWindowClose(id),
   cancelWindowClose: (id) => frontendPluginManager.cancelWindowClose(id),
@@ -854,7 +860,7 @@ async function createWindow(
     }
   })
   mainWindows.add(win)
-  watchRendererCrashes(win, { kind: params.detached_group ? 'detached-group' : 'main', log: warnMain, fault: recordRendererGone })
+  watchRendererCrashes(win, { kind: params.detached_group ? 'detached-group' : 'main', log: warnMain, fault: recordRendererGone, gaveUp: reportRendererGaveUp })
   // In-window plugin contributions attach as <webview> guests. Main overrides
   // their webPreferences here, so the tag the renderer wrote cannot widen what
   // a guest gets, and binds each guest to the identity reserved for it.
@@ -1031,7 +1037,7 @@ const requestTokenMonitor = createTokenMonitorWindowOpener({
   onWindowCreated: (win) => {
     navideAuxWindows.add(win)
     win.once('closed', () => navideAuxWindows.delete(win))
-    watchRendererCrashes(win, { kind: 'token-monitor', log: warnMain, fault: recordRendererGone })
+    watchRendererCrashes(win, { kind: 'token-monitor', log: warnMain, fault: recordRendererGone, gaveUp: reportRendererGaveUp })
     trackAuxWindow(win, { kind: 'token-monitor' })
   },
 })
@@ -1389,6 +1395,13 @@ async function preflightCandidateBackend(
 }
 
 const pluginCapabilityGrants = new PluginCapabilityGrantStore(pluginsRoot())
+// aiCli.openAgents: which panes each package opened, beside its grant. A
+// removed package's panes stay open, and the user is told on the desktop.
+frontendPluginManager.setAiCliOpenedPanes(new AiCliOpenedPanes(pluginsRoot()), ({ pluginName, count }) => {
+  if (!Notification.isSupported()) return
+  const { title, body } = aiCliPanesKeptNotice(pluginName, count, currentUiLocale())
+  new Notification({ title, body }).show()
+})
 const executionPolicySourceStore = new ExecutionPolicySourceStore(app.getPath('userData'))
 const pluginFactoryOptOuts = new PluginFactoryOptOutStore(pluginsRoot())
 // Installed before the first load: a package the user disabled is still
@@ -1398,6 +1411,8 @@ frontendPluginManager.setDisabledPluginResolver((pluginId) => pluginDisabledSwit
 // Every backend start learns the disabled built-ins from its spawn env, so it
 // refuses Plans work even before this Host session registers.
 setBackendDisabledBuiltinsProvider(() => frontendPluginManager.listDisabledBuiltinPlugins())
+// Guard's upgrade reads which plugins keep their network limit (backend.ts).
+setBackendNetworkStrictProvider(() => new PluginNetworkStrictStore(pluginsRoot()).list())
 // Built-ins can no longer be removed, only disabled. A Git or Mini-IDE removal
 // an earlier version recorded becomes Disabled here, before anything loads: the
 // bundled package comes back, off, with Enable one click away. That removal
@@ -1521,6 +1536,8 @@ const thirdPartyBackends = new ThirdPartyBackendController({
   agentsPort: () => frontendPluginManager.createThirdPartyAgentsPort(),
   secretsPort: () => frontendPluginManager.createThirdPartySecretsPort(),
   agentNotifyPort: () => frontendPluginManager.createThirdPartyAgentNotifyPort(),
+  agentConfirmPort: () => frontendPluginManager.createThirdPartyAgentConfirmPort(),
+  groupChatPort: () => frontendPluginManager.createThirdPartyGroupChatPort(),
   webPort: () => frontendPluginManager.createPackageWebPort(),
   networkPort: () => frontendPluginManager.createThirdPartyNetworkPort(),
   stopBackends: (pluginId) => frontendPluginManager.stopThirdPartyBackends(pluginId),
@@ -1590,27 +1607,20 @@ function nativeBackendDialogParent(): BrowserWindow | null {
   return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
 }
 
-async function promptNativeBackendConsent(prompt: NativeBackendConsentPrompt): Promise<boolean> {
+function promptNativeBackendConsent(prompt: NativeBackendConsentPrompt): Promise<boolean | null> {
   // Plan B D-g: in the user's language, with the methods it serves. Card K3:
   // an unreviewed package's source leads the text (nativeBackendConsentDialog).
-  const { title, message, detail, buttons } = nativeBackendConsentDialog(
+  // T4: asked on the confirmation card, the dialog's disclosure line by line.
+  const { detail } = nativeBackendConsentDialog(
     prompt,
     currentUiLocale(),
     installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === prompt.pluginId)),
   )
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title,
-    message,
-    detail,
-    buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.backend_run',
+    plugin: { id: prompt.pluginId, name: prompt.name },
+    items: [{ id: prompt.pluginId, label: `${prompt.name} ${prompt.packageVersion}`, lines: detail.split('\n') }],
+  })
 }
 
 // Decision d5: a local install whose `.vsix` Navide blocked since, told once.
@@ -1633,93 +1643,56 @@ async function promptDigestBlock(prompt: DigestBlockPrompt): Promise<DigestBlock
 
 // G8 (ii): a package allowed before 0.2.53 that declares `web` is asked
 // about the web port alone; "Don't allow" leaves its backend running.
-async function promptNativeBackendWebPort(prompt: NativeBackendWebPortPrompt): Promise<boolean> {
-  const { title, message, detail, buttons } = nativeBackendWebPortText(prompt, currentUiLocale())
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title,
-    message,
-    detail,
-    buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+// T4: asked on the confirmation card, the dialog's detail line by line.
+function promptNativeBackendWebPort(prompt: NativeBackendWebPortPrompt): Promise<boolean | null> {
+  const { detail } = nativeBackendWebPortText(prompt, currentUiLocale())
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.web_port',
+    plugin: { id: prompt.pluginId, name: prompt.name },
+    items: [{ id: prompt.pluginId, label: `${prompt.name} ${prompt.packageVersion}`, lines: detail.split('\n') }],
+  })
 }
 
-async function promptNativeBackendWorkspaceWrite(prompt: NativeBackendWritePrompt): Promise<boolean> {
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title: 'Allow file changes',
-    message: `Allow ${prompt.name} to change files in this workspace?`,
-    detail: `${prompt.workspacePath}\n\nYou can revoke this in Settings → Navide Plugins.`,
-    buttons: ['Don\'t allow', 'Allow'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+// T4: asked on the confirmation card (desktop and chat), not a native dialog.
+function promptNativeBackendWorkspaceWrite(prompt: NativeBackendWritePrompt): Promise<boolean | null> {
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.workspace_write',
+    plugin: { id: prompt.pluginId, name: prompt.name },
+    workspace: prompt.workspacePath,
+    items: [{ id: 'workspace', label: prompt.workspacePath }],
+  })
 }
 
 // DB3: an agent asked for a write-risk tool. Its own question, naming the
 // agent and the tool, separate from the view's "allow file changes".
-async function promptAgentToolWorkspaceWrite(prompt: AgentToolWritePrompt): Promise<boolean> {
+async function promptAgentToolWorkspaceWrite(prompt: AgentToolWritePrompt): Promise<boolean | null> {
   // Navide Browser's write tools drive web pages; asking about files would mislead.
   if (prompt.pluginId === 'navide.browser') return promptWebAgentToolWrite(prompt)
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title: 'Agent wants to change files',
-    message: [
-      // Card K3: the source first, then package text with nothing hidden in it.
-      agentApprovalSourceNote(
-        installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === prompt.pluginId)),
-      ),
-      `An agent asked to use "${revealUnsafeLineText(prompt.tool.title)}" (${revealUnsafeLineText(prompt.tool.name)}) of ${revealUnsafeLineText(prompt.name)} ${revealUnsafeLineText(prompt.packageVersion)}, which changes files. Allow agents to do this in this workspace?`,
-    ].filter(Boolean).join('\n'),
-    detail: [
-      // Card K3: an unreviewed package's tool says where it came from.
-      agentApprovalSourceNote(
-        installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === prompt.pluginId)),
-      ),
-      prompt.workspacePath,
-      'The agent, not you, started this. You are asked again after an update or a new permission.',
-    ].filter(Boolean).join('\n\n'),
-    buttons: ['Don\'t allow', 'Allow'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+  // T4: the card names the tool, its version and the workspace; card K3's
+  // source line comes first for an unreviewed package.
+  const source = agentApprovalSourceNote(
+    installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === prompt.pluginId)),
+  )
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.agent_write',
+    plugin: { id: prompt.pluginId, name: `${prompt.name} ${prompt.packageVersion}` },
+    workspace: prompt.workspacePath,
+    items: [{
+      id: prompt.tool.name,
+      label: `${prompt.tool.title} (${prompt.tool.name})`,
+      lines: [source, prompt.workspacePath].filter(Boolean),
+    }],
+  })
 }
 
-async function promptWebAgentToolWrite(prompt: AgentToolWritePrompt): Promise<boolean> {
-  const tool = `"${revealUnsafeLineText(prompt.tool.title)}" (${revealUnsafeLineText(prompt.tool.name)})`
-  const text = webAgentWritePrompt(
-    currentUiLocale(),
-    tool,
-    revealUnsafeLineText(prompt.name),
-    revealUnsafeLineText(prompt.packageVersion),
-  )
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title: text.title,
-    message: text.message,
-    detail: [prompt.workspacePath, text.origin].join('\n\n'),
-    buttons: text.buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+// T4: asked on the confirmation card, naming the tool and the workspace.
+function promptWebAgentToolWrite(prompt: AgentToolWritePrompt): Promise<boolean | null> {
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.browser_write',
+    plugin: { id: prompt.pluginId, name: `${prompt.name} ${prompt.packageVersion}` },
+    workspace: prompt.workspacePath,
+    items: [{ id: prompt.tool.name, label: `${prompt.tool.title} (${prompt.tool.name})`, lines: [prompt.workspacePath] }],
+  })
 }
 
 // Installed package backends from the previous session: first-party ones
@@ -2101,6 +2074,80 @@ const refreshWindowsHello = (): void => {
   void windowsHello.refresh().then((changed) => { if (changed) publishAppLockStatus(appLock.status()) })
 }
 app.on('browser-window-created', (_event, win) => appLockOverlay.watch(win))
+// The credential vault: sign-ins the user saved for agents, kept in the
+// system store (Keychain, Credential Manager, Secret Service). Agents get
+// handles; the dialog, the store and the fill stay in this process.
+const credentialPromptOverlay = new CredentialPromptOverlay({
+  preloadPath: join(__dirname, '../preload/credential-prompt-preload.js'),
+  entry: process.env['ELECTRON_RENDERER_URL']
+    ? { url: process.env['ELECTRON_RENDERER_URL'] }
+    : { filePath: join(__dirname, '../renderer/index.html') },
+})
+const webCredentialStore = new WebCredentialStore({
+  filePath: join(app.getPath('userData'), WEB_CREDENTIALS_FILE),
+  secrets: systemSecretItemStore(isLinux()),
+  // Never a store that would keep the secret as plain text.
+  available: () => app.isReady() && !linuxKeyringDowngraded
+    && (!isLinux() || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+})
+function credentialWindow(workspace: string | null | undefined): BrowserWindow | null {
+  const own = workspace ? findMainWindowForWorkspace(workspace) : null
+  return own ?? BrowserWindow.getFocusedWindow() ?? [...mainWindows].find((win) => !win.isDestroyed()) ?? null
+}
+// Only Navide Browser reaches the vault (webBridge.ts WEB_CREDENTIAL_PLUGIN).
+const pluginDisplayName = (pluginId: string): string => (pluginId === 'navide.browser' ? 'Navide Browser' : pluginId)
+/** The person at this computer confirms a use or a removal of a saved sign-in:
+ *  Touch ID, Windows Hello, or a system dialog — never a chat. */
+async function verifyCredentialPresence(strings: CredentialPresenceStrings): Promise<boolean> {
+  try {
+    if (isMac() && systemPreferences.canPromptTouchID()) {
+      await systemPreferences.promptTouchID(strings.reason)
+      return true
+    }
+    const win = credentialWindow(null)
+    if (windowsHello.supported() && windowsHello.isAvailable() && win) {
+      await windowsHello.verify(hwndArg(win.getNativeWindowHandle()), strings.confirmMessage)
+      return true
+    }
+  } catch {
+    return false
+  }
+  // No Touch ID or Windows Hello here (Linux, Windows 10, a Mac without
+  // a sensor): the user confirms on this computer, never from a chat.
+  const win = credentialWindow(null)
+  const options = {
+    type: 'question' as const,
+    message: strings.confirmMessage,
+    buttons: [strings.cancel, strings.allow],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  }
+  const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+  return response === 1
+}
+const webCredentialService = new WebCredentialService({
+  store: webCredentialStore,
+  views: frontendPluginManager.pluginWebViews(),
+  prompt: (context, origin, canSave) => {
+    const win = credentialWindow(context.caller?.workspace)
+    if (!win) return { done: Promise.resolve(null), close: () => undefined }
+    return credentialPromptOverlay.open({
+      window: win,
+      origin,
+      canSave,
+      dark: currentUiTheme() !== 'light',
+      strings: credentialPromptStrings(currentUiLocale()),
+    })
+  },
+  ask: (request, signal) => frontendPluginManager.askConsentCard(
+    { ...request, plugin: { id: request.plugin.id, name: pluginDisplayName(request.plugin.id) } },
+    signal,
+  ),
+  provePresence: (origin) => verifyCredentialPresence(credentialPresenceStrings(currentUiLocale(), origin)),
+  log: logMain,
+})
+frontendPluginManager.setWebCredentials(webCredentialService)
 const filePickerHostService = new FilePickerHostService({
   preloadPath: join(__dirname, '../preload/file-picker-preload.js'),
   entry: process.env['ELECTRON_RENDERER_URL']
@@ -2438,6 +2485,7 @@ const pluginTrustRefresh = registerPluginIpc(
     resolveContributionIcon: contributionIcon,
     onActivationChange: applyPluginActivationChange,
     onPluginAgentAction: (notice) => pluginAgentActionRelay.notify(notice),
+    setPlanPinned: (workspacePath, relPath, pinned) => setPlanPinnedForAgent(workspacePath, relPath, pinned),
     // Plan P5: the anomaly rules run every 30 s; R4 reads the watchdog's
     // notices, and the main windows hear each automatic pause.
     autoPauseIntervalMs: 30_000,
@@ -2836,6 +2884,7 @@ frontendPluginManager.setDeveloperQueryHandler(createDeveloperQueryHandler(
   developerIpc.publishFromPath,
   // O3: only a Registry on this computer publishes without the user's Submit.
   () => resolveConfiguredMarketplace().registryUrl,
+  developerIpc.publishForAgent,
 ))
 /** The Host side of a built-in's Disabled switch: drain and close it, or bring
  *  it back. Used by the Extensions switch and by a store change the switch did
@@ -2980,7 +3029,8 @@ async function revalidateLocalInstalls(): Promise<void> {
 // exception is a bundled first-party plugin's newer official version that
 // discloses exactly what the bundled copy does, staged for the next launch.
 const refreshInstalledPluginTrustAndUpdates = (): void => {
-  void refreshTrustThenUpdates({
+  // One pass reads each extension's Registry detail once.
+  void pluginTrustRefresh.shareExtensionDetails(() => refreshTrustThenUpdates({
     refreshTrust: async () => {
       await refreshInstalledPluginTrust()
       await revalidateLocalInstalls()
@@ -3008,12 +3058,30 @@ const refreshInstalledPluginTrustAndUpdates = (): void => {
       })
     },
     warn: (message) => console.warn(message),
-  })
+  }))
 }
+// Settings → Privacy & network can turn this background refresh off. Install
+// and update keep their own live trust check either way (pluginIpc.ts).
+const trustRefreshPath = (): string => join(app.getPath('userData'), 'marketplace-settings.json')
+const trustRefreshSchedule = createTrustRefreshSchedule({
+  refresh: refreshInstalledPluginTrustAndUpdates,
+  enabled: true,
+})
 app.whenReady().then(() => {
-  refreshInstalledPluginTrustAndUpdates()
-  const timer = setInterval(refreshInstalledPluginTrustAndUpdates, 15 * 60 * 1000)
-  timer.unref()
+  trustRefreshSchedule.setEnabled(readTrustRefreshEnabled(trustRefreshPath()))
+  trustRefreshSchedule.start()
+})
+ipcMain.handle('marketplace:get-trust-refresh', () => readTrustRefreshEnabled(trustRefreshPath()))
+const setTrustRefresh = (value: boolean): boolean => {
+  const enabled = writeTrustRefreshEnabled(trustRefreshPath(), value)
+  trustRefreshSchedule.setEnabled(enabled)
+  return enabled
+}
+ipcMain.handle('marketplace:set-trust-refresh', (_e, value: unknown) => setTrustRefresh(value === true))
+// The settings registry's marketplace.trustRefresh, over the Host socket.
+frontendPluginManager.setTrustRefreshHost({
+  get: () => readTrustRefreshEnabled(trustRefreshPath()),
+  set: setTrustRefresh,
 })
 const approvedBackendPluginCatalog = () =>
   writeBackendPluginActivationCatalog(
@@ -3181,9 +3249,10 @@ ipcMain.handle('backend:proveWindow', (event, nonce: unknown) =>
 // the existing Retry UI take over, so an unrecoverable backend is still
 // visible rather than respawning forever.
 function watchBackendCrash(b: BackendHandle): void {
-  watchBackendExit(b.proc, () => backend === b, (message) => {
+  watchBackendExit(b.proc, () => backend === b, (message, code, signal) => {
     errorMain(`[main] ${message}`)
     recordMainFault('backend.crash', message, backendDataDir(process.env))
+    crashEvents.report(backendExitEvent(code, signal))
     backend = null
     const attempt = backendAutoRestart.onCrash()
     if (attempt === null) {
@@ -3198,9 +3267,24 @@ function watchBackendCrash(b: BackendHandle): void {
   })
 }
 
+// Crash report events (only kind, reason, exit code and a fixed code); held
+// in memory while no backend can take them, sent once one registers again.
+const crashEvents = createCrashEventReporter((event) =>
+  frontendPluginManager.trySendHostEvent(CRASH_EVENT_TYPE, { ...event }),
+)
+frontendPluginManager.setHostSessionRegisteredHandler(() => crashEvents.flush())
+app.on('child-process-gone', (_event, details) => crashEvents.report(childProcessGoneEvent(details)))
+
 /** A renderer that died, for the on-disk error ledger the backend owns. */
-function recordRendererGone(line: string): void {
+function recordRendererGone(line: string, details: { reason: string; exitCode: number }): void {
   recordMainFault('renderer.gone', line, backendDataDir(process.env))
+  crashEvents.report(rendererGoneEvent(details))
+}
+
+/** A renderer crash loop main stopped reloading: an error diagnostic for the
+ *  backend, which tells the user's chat. Best effort, like the updater events. */
+function reportRendererGaveUp(line: string): void {
+  frontendPluginManager.sendAppUpdateEvent('diagnostics.record', { level: 'error', code: 'renderer.reload_limit', message: line })
 }
 
 setMainLedgerDataDir(backendDataDir(process.env))
@@ -3212,6 +3296,7 @@ process.on('uncaughtExceptionMonitor', (err, origin) => {
   const text = err instanceof Error ? (err.stack ?? err.message) : String(err)
   logMain(`[main] uncaught exception (${origin}): ${text}`)
   recordMainFault('main.uncaught', `${origin}: ${text}`, backendDataDir(process.env))
+  crashEvents.report(MAIN_UNCAUGHT_EVENT)
 })
 
 // Serialize lifecycle ops so a double-click can't spawn two backends or race a
@@ -3464,6 +3549,68 @@ ipcMain.handle('app:total-memory', () => totalmem())
 ipcMain.handle('plugins:web-reclaim-idle', (_event, idleMinutes: unknown) => {
   if (typeof idleMinutes !== 'number' || !Number.isFinite(idleMinutes) || idleMinutes < 1) return 0
   return pluginWebViewRegistry().reclaimIdle(idleMinutes * 60_000)
+})
+
+// The rich view's live thumbnail of a pane's latest browser step (password
+// fields masked). Asked only while that step is on screen.
+ipcMain.handle('plugins:web-pane-shot', (_event, paneId: unknown) => {
+  if (typeof paneId !== 'string' || !paneId) return { dataUrl: '' }
+  return pluginWebViewRegistry().paneShot(paneId).catch(() => ({ dataUrl: '' }))
+})
+// The browser panel's header: the pane's latest view, and its take over / give back.
+ipcMain.handle('plugins:web-pane-view', (_event, paneId: unknown) => {
+  if (typeof paneId !== 'string' || !paneId) return null
+  return pluginWebViewRegistry().paneView(paneId)
+})
+// The browser panel's real page, placed in the panel while the person drives
+// it (the registry refuses it otherwise). The rect is in the page's CSS pixels.
+const panePanelSurfaces = new Map<number, WebHostSurface>()
+function panePanelSurface(win: BrowserWindow): WebHostSurface {
+  const known = panePanelSurfaces.get(win.id)
+  if (known) return known
+  const key = `${PANE_PANEL_HOST}${win.id}`
+  const surface: WebHostSurface = {
+    key,
+    addChildView: (view: WebGuestView) => win.contentView.addChildView(view as unknown as WebContentsView),
+    removeChildView: (view: WebGuestView) => {
+      if (!win.isDestroyed()) win.contentView.removeChildView(view as unknown as WebContentsView)
+    },
+    bounds: () => {
+      if (win.isDestroyed()) return null
+      const [width, height] = win.getContentSize()
+      return { x: 0, y: 0, width, height }
+    },
+    visible: () => !win.isDestroyed() && win.isVisible(),
+  }
+  panePanelSurfaces.set(win.id, surface)
+  win.once('closed', () => {
+    panePanelSurfaces.delete(win.id)
+    pluginWebViewRegistry().hostClosed(key)
+  })
+  return surface
+}
+ipcMain.handle('plugins:web-pane-embed', (event, paneId: unknown, rect: unknown) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || typeof paneId !== 'string' || !paneId) return false
+  let place: { x: number; y: number; width: number; height: number } | null = null
+  if (rect !== null) {
+    const r = rect as Record<string, unknown> | undefined
+    const nums = ['x', 'y', 'width', 'height'].map((k) => r?.[k])
+    if (!nums.every((n) => typeof n === 'number' && Number.isFinite(n))) return false
+    const zoom = event.sender.getZoomFactor()
+    const [x, y, width, height] = (nums as number[]).map((n) => n * zoom)
+    place = { x, y, width, height }
+  }
+  return pluginWebViewRegistry().paneEmbed(paneId, place, panePanelSurface(win))
+})
+ipcMain.handle('plugins:web-pane-control', (_event, paneId: unknown, take: unknown) => {
+  if (typeof paneId !== 'string' || !paneId || typeof take !== 'boolean') return false
+  try {
+    pluginWebViewRegistry().paneControl(paneId, take)
+    return true
+  } catch {
+    return false
+  }
 })
 
 /**
@@ -3759,6 +3906,34 @@ async function projectPlansLegacyPreferences(
   return result.completed
     ? { ok: true }
     : { ok: false, error: 'Plans preferences could not be migrated.' }
+}
+
+/**
+ * plan_set_pinned (after the backend's change gate): pin or unpin one plan in
+ * the workspace partition the Plans view reads, then tell that workspace's
+ * open Plans views so the star follows at once. Null while Plans v2 storage
+ * is not ready.
+ */
+async function setPlanPinnedForAgent(
+  workspacePath: string,
+  relPath: string,
+  pinned: boolean,
+): Promise<{ before: string[]; after: string[] } | null> {
+  const descriptor = frontendPluginManager.getDescriptor('navide.plans')
+  const packageVersion = descriptor?.packageVersion
+  // The same partition as projectPlansLegacyPreferences: the registered
+  // workspace as-is, which is what the v2 view's runtimeBinding hashes.
+  const workspaceId = frontendPluginManager.workspaceIdForPath(workspacePath)
+  if (descriptor?.capabilityPolicy?.kind !== 'manifest-v2' || !packageVersion || !workspaceId) return null
+  if ((await migratePlansStorageState()).status !== 'ready') return null
+  const { before, after, written } = await setPlansPinned(pluginStorageStore, {
+    packageVersion,
+    workspaceId,
+    relPath,
+    pinned,
+  })
+  frontendPluginManager.notifyWorkspaceStorageChanged('navide.plans', packageVersion, workspaceId, PLANS_PINNED_KEY, written)
+  return { before, after }
 }
 
 async function prepareCatalogContribution(contributionKey: string): Promise<boolean> {
@@ -4131,72 +4306,79 @@ frontendPluginManager.setOpenPlansWindowHandler((workspacePath, relPath) =>
 
 // A third-party package's share and keybinding writes, asked of the user each
 // time (API 1.5.0). Package text is shown with nothing hidden in it, after
-// where the package came from (card K3).
+// where the package came from (card K3). T4: asked on the confirmation card
+// (desktop and chat), not a native dialog.
 async function askThirdPartyReview(
   pluginId: string,
-  text: PromptText,
-): Promise<{ confirmed: boolean; checked: boolean; open: boolean }> {
+  pluginName: string,
+  kind: string,
+  label: string,
+  lines: string[],
+  document?: { workspacePath: string; relPath: string },
+): Promise<boolean> {
   const source = agentApprovalSourceNote(
     installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === pluginId)),
   )
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title: text.title,
-    message: text.message,
-    detail: [source, text.detail].filter(Boolean).join('\n\n'),
-    buttons: text.openLabel ? [...text.buttons, text.openLabel] : text.buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    ...(text.checkboxLabel ? { checkboxLabel: text.checkboxLabel, checkboxChecked: false } : {}),
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return {
-    confirmed: result.response === 1,
-    checked: result.checkboxChecked === true,
-    open: text.openLabel !== undefined && result.response === 2,
-  }
+  const answer = await frontendPluginManager.askConsentCard({
+    kind,
+    plugin: { id: pluginId, name: pluginName },
+    items: [{ id: kind, label, lines: source ? [source, ...lines] : lines, ...(document ? { document } : {}) }],
+  })
+  return answer === true
+}
+
+function promptLines(text: PromptText): string[] {
+  return [text.message, ...text.detail.split('\n')]
 }
 
 frontendPluginManager.setThirdPartyReviewHost({
   confirmSharePublish: async (prompt) => {
-    const text = sharePublishPromptText(currentUiLocale(), {
+    const shown = {
       ...prompt,
       pluginName: revealUnsafeLineText(prompt.pluginName),
       packageVersion: revealUnsafeLineText(prompt.packageVersion),
       fileName: revealUnsafeLineText(prompt.fileName),
       title: revealUnsafeLineText(prompt.title),
-    })
-    let answer = await askThirdPartyReview(prompt.pluginId, text)
-    // Open document first: the Plans window shows it, then the same question
-    // comes back. The scan and the checksum are the ones already taken, so a
-    // change made meanwhile is still refused at publish.
-    while (answer.open) {
-      await openPlanWindow(prompt.document.workspacePath, prompt.document.relPath)
-      answer = await askThirdPartyReview(prompt.pluginId, text)
     }
-    if (!answer.confirmed) return 'cancel'
-    return shareNeedsWarnedConfirmation(prompt.findings) && !answer.checked ? 'unconfirmed' : 'publish'
+    // The card carries what is published (the masked text the preview's
+    // checksum is of, so a change made meanwhile is refused at publish) and
+    // each flagged line, so Allow is the "I checked the flagged lines" the
+    // dialog's checkbox asked for. The desktop card can open the document
+    // first, as the dialog's "Open document first" did.
+    const lines = sharePublishCardLines(currentUiLocale(), shown, prompt.content ?? null)
+    const allowed = await askThirdPartyReview(
+      prompt.pluginId, prompt.pluginName, 'plugin.share_publish', `${shown.title} (${shown.fileName})`, lines,
+      prompt.document,
+    )
+    return allowed ? 'publish' : 'cancel'
   },
-  confirmShareChat: async (prompt) => (await askThirdPartyReview(prompt.pluginId, shareChatPromptText(currentUiLocale(), {
-    pluginName: revealUnsafeLineText(prompt.pluginName),
-    title: revealUnsafeLineText(prompt.title),
-    chat: prompt.chat
-      ? { name: revealUnsafeLineText(prompt.chat.name), platform: revealUnsafeLineText(prompt.chat.platform) }
-      : null,
-  }))).confirmed,
+  confirmShareChat: async (prompt) => {
+    const text = shareChatPromptText(currentUiLocale(), {
+      pluginName: revealUnsafeLineText(prompt.pluginName),
+      title: revealUnsafeLineText(prompt.title),
+      chat: prompt.chat
+        ? { name: revealUnsafeLineText(prompt.chat.name), platform: revealUnsafeLineText(prompt.chat.platform) }
+        : null,
+    })
+    return askThirdPartyReview(prompt.pluginId, prompt.pluginName, 'plugin.share_chat', prompt.title, promptLines(text))
+  },
   readKeybindings: () => readKeybindingsFile(),
   writeKeybindings: (content) => writeKeybindingsFile(content),
-  confirmKeybindings: async (prompt) => (await askThirdPartyReview(prompt.pluginId, keybindingProposalPromptText(currentUiLocale(), {
-    pluginName: revealUnsafeLineText(prompt.pluginName),
-    packageVersion: revealUnsafeLineText(prompt.packageVersion),
-    additions: prompt.additions.map((addition) => ({
-      key: addition.key,
-      command: revealUnsafeLineText(addition.command),
-      title: revealUnsafeLineText(addition.title),
-    })),
-  }))).confirmed,
+  confirmKeybindings: async (prompt) => {
+    const text = keybindingProposalPromptText(currentUiLocale(), {
+      pluginName: revealUnsafeLineText(prompt.pluginName),
+      packageVersion: revealUnsafeLineText(prompt.packageVersion),
+      additions: prompt.additions.map((addition) => ({
+        key: addition.key,
+        command: revealUnsafeLineText(addition.command),
+        title: revealUnsafeLineText(addition.title),
+      })),
+    })
+    return askThirdPartyReview(
+      prompt.pluginId, prompt.pluginName, 'plugin.keybindings', `${prompt.pluginName} ${prompt.packageVersion}`,
+      promptLines(text),
+    )
+  },
 })
 
 // Manifest v2 plans are executed by the Host-owned adapters. In particular,
@@ -5531,7 +5713,7 @@ async function openLegacyPlanWindow(workspacePath: string, relPath?: string): Pr
   planWindows.set(workspacePath, win)
   navideAuxWindows.add(win)
   win.once('closed', () => navideAuxWindows.delete(win))
-  watchRendererCrashes(win, { kind: 'plans', log: warnMain, fault: recordRendererGone })
+  watchRendererCrashes(win, { kind: 'plans', log: warnMain, fault: recordRendererGone, gaveUp: reportRendererGaveUp })
   // Restored as a plain Plans window: which of the two implementations serves
   // it next launch is decided then, by the router, exactly as it is here.
   trackAuxWindow(win, { kind: 'plans', workspace_path: workspacePath })
@@ -5675,23 +5857,29 @@ const pendingAiCliDispatches = new Map<string, { senderId: number; settle: (outc
 // Shared with the package's share and keybinding questions: declining one
 // cools all of them down for that package.
 const aiCliDispatchDialogGate = frontendPluginManager.pluginDialogGate
-frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, pane, parent, canDispatch }) => {
+frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, pane, canDispatch }) => {
   const profile = (AI_CLI_PROFILES as Record<string, { label?: string }>)[agentKey]
-  const { title, message, detail, buttons } = aiCliDispatchDialogText(
+  const { message, detail } = aiCliDispatchDialogText(
     { pluginName: pluginId, agentLabel: profile?.label ?? agentKey, text: prompt, ...(pane ? { paneName: pane.name } : {}) },
     currentUiLocale(),
   )
-  const options: Electron.MessageBoxOptions = { type: 'question', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true }
-  // One dialog per package at a time; a request while one is open, or just
-  // after the user cancelled one, is declined without a dialog.
+  // One question per package at a time; a request while one is open, or just
+  // after the user cancelled one, is declined without asking.
   if (!aiCliDispatchDialogGate.begin(pluginId)) return null
-  let response = 0
+  // T4: asked on the confirmation card (desktop and chat), the text in full.
+  let allowed = false
   try {
-    response = (parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)).response
+    allowed = (await frontendPluginManager.askConsentCard({
+      kind: 'plugin.send_to_pane',
+      plugin: { id: pluginId, name: pluginId },
+      workspace: workspacePath,
+      ...(pane ? { paneId: pane.paneId } : {}),
+      items: [{ id: pane?.paneId ?? agentKey, label: pane?.name ?? profile?.label ?? agentKey, lines: [message, ...detail.split('\n')] }],
+    })) === true
   } finally {
-    aiCliDispatchDialogGate.end(pluginId, response !== 1)
+    aiCliDispatchDialogGate.end(pluginId, !allowed)
   }
-  if (response !== 1) return null
+  if (!allowed) return null
   // The package may have been disabled or its grant changed while the dialog was open.
   if (!canDispatch()) return { ok: false, reason: 'unavailable' }
   const win = findMainWindowForWorkspace(workspacePath)
@@ -6152,11 +6340,19 @@ ipcMain.handle('shell:revealPath', async (event, target: string) => {
 const TRUST_CONFIRM_ACTIONS = new Set([
   'p2p.policy.set',
   'p2p.trust.device.unpair',
+  // Removes another computer from the account (with the account password).
+  'p2p.account.device.remove',
   'p2p.trust.device.defer',
   'p2p.trust.block',
   'p2p.trust.unblock',
   'p2p.pair.start',
   'p2p.pair.confirm',
+  // Showing a phone pairing code (no device yet), then trusting, declining or
+  // removing a phone; bound to the request or phone id.
+  'p2p.mobile.offer',
+  'p2p.mobile.trust',
+  'p2p.mobile.reject',
+  'p2p.mobile.remove',
   // Writes an allow rule for a remote sender: a policy edit by another name.
   'p2p.access_requests.approve',
   // Destroys every pairing on this machine, so it is exactly the kind of act
@@ -6209,7 +6405,7 @@ ipcMain.handle('legal:open', async (_event, route: unknown) => {
   }
 })
 
-// "Manage on teams.navide.dev": the same handoff as navide://org/login. The
+// The organisation site's Manage button: the same handoff as navide://org/login. The
 // renderer names nothing; the address and the secrets stay in main.
 ipcMain.handle('org:open-site', async (event) => {
   if (!isAppWindowSender(event)) return UNTRUSTED_SENDER
@@ -6661,7 +6857,7 @@ app.on('open-file', (event, p) => {
 // created for it once startup has opened (or skipped) its own.
 let startupWindowsSettled = false
 // Signing in to the organisation site from the app (navide://org/login and
-// "Manage on teams.navide.dev"). The address can be overridden while the site is
+// its Manage button in Settings). The address can be overridden while the site is
 // not live yet; see orgHandoff.ts.
 const orgHandoff = createOrgHandoff({
   assertion: (challenge) => frontendPluginManager.requestCloudOrgAssertion(challenge),
@@ -6817,6 +7013,28 @@ app.whenReady().then(async () => {
     openExternal: (url) => shell.openExternal(url),
     isTrusted: (event) => isAppWindowSender(event),
     isMac,
+  })
+  // Settings → Saved sign-ins (see webCredentialSettingsIpc.ts).
+  registerWebCredentialSettingsIpc(ipcMain, {
+    store: webCredentialStore,
+    isAppWindow: (event) => isAppWindowSender(event),
+    provePresence: (origin) => verifyCredentialPresence(credentialRemovePresenceStrings(currentUiLocale(), origin)),
+    proveRiskLowering: (origin) => verifyCredentialPresence(credentialRiskPresenceStrings(currentUiLocale(), origin)),
+    proveAdd: () => verifyCredentialPresence(credentialAddPresenceStrings(currentUiLocale())),
+    proveEdit: (origin) => verifyCredentialPresence(credentialEditPresenceStrings(currentUiLocale(), origin)),
+    prompt: (event, request) => {
+      const win = BrowserWindow.fromWebContents(event.sender) ?? credentialWindow(null)
+      if (!win) return { done: Promise.resolve(null), close: () => undefined }
+      return credentialPromptOverlay.open({
+        window: win,
+        origin: request.mode === 'edit' ? request.origin : '',
+        canSave: true,
+        dark: currentUiTheme() !== 'light',
+        strings: credentialPromptStrings(currentUiLocale()),
+        ...request,
+      })
+    },
+    log: logMain,
   })
   // Settings → App Lock, plus the lock screens themselves (see app-lock-ipc.ts).
   registerAppLockIpc(ipcMain, {
@@ -7004,21 +7222,64 @@ app.whenReady().then(async () => {
     // window, so by then each window's 'closed' has already remove()d its
     // entry and the snapshot would be frozen empty. This is the only hook the
     // update path offers that still runs while the windows are open.
-    onInstallStarting: () => { quitConfirmed = true; dockQuitInProgress = true; markCleanExitAndSettleRestores() },
+    onInstallStarting: () => { quitConfirmed = true; dockQuitInProgress = true; markCleanExitAndSettleRestores(); markUpdateRestart(app.getPath('userData')) },
     // The install did not take the app down (bad precondition, error, or
     // timeout) — restore the confirmation gate the waiver above disabled.
     // ...and the snapshot freeze above goes back with it: the app is still
     // running, so this run is not a clean exit after all.
     // quitAndInstall's before-quit marked the windows prepared; the app is
     // still running, so un-mark that too or windows stop ending their panels.
-    onInstallAbandoned: () => { warnMain('[main] update install abandoned; the app keeps running'); quitConfirmed = false; dockQuitInProgress = false; quittingWindowsPrepared = false; windowRegistry.clearCleanExit() },
+    onInstallAbandoned: () => {
+      warnMain('[main] update install abandoned; the app keeps running'); quitConfirmed = false; dockQuitInProgress = false; quittingWindowsPrepared = false; quitForced = false; windowRegistry.clearCleanExit()
+      clearUpdateRestart(app.getPath('userData'))
+      // Tell the owner's chat which windows kept the app open, if it asked for the install.
+      const windows = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).map((w) => w.getTitle())
+      frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_INSTALL_ABANDONED, { windows })
+    },
+  })
+  // Restart to update from the owner's chat: the backend hears every state change.
+  frontendPluginManager.setAppUpdateHost({
+    getState: getUpdaterState,
+    install: installUpdate,
+    check: checkForUpdate,
+    download: downloadUpdate,
+    getSettings: getUpdaterSettings,
+    setSettings: setUpdaterSettings,
+    retry: retryUpdate,
+    forceInstall: forceInstallUpdate,
+  })
+  onUpdaterStateChanged((state) => frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(state)))
+  // Lock now from a paired phone: lock only, never unlock.
+  frontendPluginManager.setAppLockHost({ lock: () => appLock.lock(), isLocked: () => appLock.isLocked(), status: () => appLock.status() })
+  // A paired phone's read-only rows: browser control by agents, plugin permission counts.
+  frontendPluginManager.setSettingsStateHost({
+    firstPartyAgentTools: () => nativeBackendStore.agentToolSwitches().firstParty !== false,
+    nativeBackendsEnabled: () => nativeBackendStore.isEnabled(),
+    browserInstalled: () => frontendPluginManager.getDescriptor(BROWSER_PLUGIN_ID) !== undefined,
+    browserDisabled: () => frontendPluginManager.isBuiltinPluginDisabled(BROWSER_PLUGIN_ID),
+    installedPackages: () => frontendPluginManager.listInstalledPackages(),
+    grant: (pluginId, packageVersion) => pluginCapabilityGrants.get(pluginId, packageVersion),
+  })
+  // Install another version / reattach data: both quit so a post-quit script
+  // can replace the app or move data, and the user already agreed to that.
+  registerVersionSwitchIpc({
+    updateStagedForQuit,
+    holdQuitInstall: holdQuitInstallForSwitch,
+    releaseQuitInstall: releaseQuitInstallForSwitch,
+    quitForSwitch: () => { quitConfirmed = true; dockQuitInProgress = true; markCleanExitAndSettleRestores(); markUpdateRestart(app.getPath('userData')); app.quit() },
   })
   // Detect an unclean previous exit and stash its windows for the restore
   // banner. Always reset the file (start tracking this run) — but only OFFER
   // restore in packaged builds: dev restarts (electron-vite) always look like
   // crashes. AGENT_TEAM_FORCE_RESTORE=1 enables the offer in dev for testing.
+  // This launch follows an update restart: every window and pane comes back.
+  // An update from a version that wrote no note (0.2.55 and older) is read off
+  // the previous run's version and clean quit, before either is overwritten.
+  const updateRestart = takeUpdateRestart(app.getPath('userData'))
+    || updatedWithoutNote(readPreviousRun(backendDataDir(process.env), join(app.getPath('userData'), 'open-windows.json')), app.getVersion())
+  ipcMain.handle('app:update-restart', () => updateRestart)
   {
-    const pending = windowRegistry.readPendingAndReset()
+    const pending = windowRegistry.readPendingAndReset({ forceCleanRestore: updateRestart })
     const restoreEnabled = app.isPackaged || process.env['AGENT_TEAM_FORCE_RESTORE'] === '1'
     pendingRestore = restoreEnabled ? pending : null
     if (pendingRestore) infoMain(`[main] unclean exit detected; ${pendingRestore.length} workspace(s) restorable`)
@@ -7375,6 +7636,16 @@ async function askQuitConfirm(win: BrowserWindow | undefined): Promise<boolean> 
     }
   }
   return true
+}
+
+// Install the downloaded update even though a plugin kept a window from closing
+// last time (the chat's "Give up and retry", which says unsaved plugin work is
+// lost). Plugins get the same bounded chance to save as a forced quit.
+function forceInstallUpdate(): UpdateActionResult {
+  quitForced = true
+  const result = installUpdate()
+  if (!result.ok) quitForced = false
+  return result
 }
 
 // SIGTERM (a logout or shutdown, `kill`, a supervisor stopping the app) is a

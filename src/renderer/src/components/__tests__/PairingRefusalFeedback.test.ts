@@ -157,6 +157,8 @@ describe('the account window', () => {
       error: { code: 'PAIRING_BUSY', message: 'a pairing with that device is already in progress' },
     })
 
+    // The pair button is on the computers page.
+    await wrapper!.find('[data-nav="computers"]').trigger('click')
     const pair = wrapper!
       .findAll('button.dev-review')
       .find((b) => b.text() === t('settings.p2p.pair.start'))
@@ -176,6 +178,8 @@ describe('the account window', () => {
       error: { code: 'TRUST_UNAVAILABLE', message: 'the device trust store could not be opened' },
     })
 
+    // The pair button is on the computers page.
+    await wrapper!.find('[data-nav="computers"]').trigger('click')
     const pair = wrapper!
       .findAll('button.dev-review')
       .find((b) => b.text() === t('settings.p2p.pair.start'))

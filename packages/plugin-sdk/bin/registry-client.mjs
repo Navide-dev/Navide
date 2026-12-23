@@ -14,7 +14,7 @@ import { readRegularFileNoFollow } from './package-files.mjs'
 // The Official Registry's API stays on the Navide server host; its sign-in
 // and developer pages live on the developer console.
 export const OFFICIAL_REGISTRY = 'https://server.navide.dev/registry'
-export const DEVELOPER_CONSOLE = 'https://developers.navide.dev'
+export const DEVELOPER_CONSOLE = 'https://cloud.navide.dev'
 export const TOKEN_ENV = 'NAVIDE_PLUGIN_TOKEN'
 export const REGISTRY_ENV = 'NAVIDE_REGISTRY_URL'
 const CONFIG_DIR_ENV = 'NAVIDE_PLUGIN_CONFIG_DIR'

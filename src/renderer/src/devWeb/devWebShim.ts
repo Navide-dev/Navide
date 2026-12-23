@@ -10,6 +10,7 @@
 // exists and this does nothing.
 
 import { MARKETPLACE_FIXTURES } from './marketplaceFixtures'
+import { createVersionsFixture, versionsScenarioOf, type VersionsScenario } from './versionsFixtures'
 
 type PlatformId = 'darwin' | 'win32' | 'linux'
 
@@ -18,6 +19,20 @@ export interface DevWebBridgeDeps {
   /** Called with the dotted name of each unsupported call. */
   notify(name: string): void
   platform: PlatformId
+  /** Sample data for Install another version (?navide_dev_web_versions=…); none leaves it unsupported. */
+  versionsScenario?: VersionsScenario | null
+  /** Sample installed Navide plugins (?navide_dev_web_plugins=…); none leaves the list empty. */
+  installedPlugins?: readonly unknown[] | null
+}
+
+// An installed Navide plugin moderating a group chat, so the chat names it as the App would.
+const INSTALLED_PLUGIN_SCENARIOS: Record<string, readonly unknown[]> = {
+  'group-chat': [{ id: 'acme.rehearsal', displayName: '對手排練', requires: [], sensitive: [], packageVersion: '1.0.0' }],
+}
+
+export function installedPluginsOf(search: string): readonly unknown[] | null {
+  const name = new URLSearchParams(search).get('navide_dev_web_plugins') ?? ''
+  return Object.prototype.hasOwnProperty.call(INSTALLED_PLUGIN_SCENARIOS, name) ? INSTALLED_PLUGIN_SCENARIOS[name] : null
 }
 
 const PREFIX = '/__navide_dev_web/'
@@ -78,8 +93,9 @@ const EMPTY_RESULTS: Record<string, unknown> = {
   'gitAccounts.list': { ok: true, accounts: [] },
   'appLock.status': { locked: false },
   'updater.getState': { status: 'unsupported', currentVersion: 'dev-web' },
+  'trustRefresh.get': true,
   'updater.getSettings': {
-    autoCheck: false,
+    autoCheck: true,
     autoDownload: false,
     autoInstallOnQuit: false,
     channel: 'stable',
@@ -108,6 +124,7 @@ export function createDevWebBridge(deps: DevWebBridgeDeps): unknown {
       return typeof answer?.proof === 'string' ? answer.proof : null
     },
   }
+  if (deps.versionsScenario) implemented.versions = createVersionsFixture(deps.versionsScenario)
 
   // A callable proxy per dotted path, so both `agentTeam.fn()` and
   // `agentTeam.ns.fn()` land here without listing the bridge's ~150 members.
@@ -126,6 +143,7 @@ export function createDevWebBridge(deps: DevWebBridgeDeps): unknown {
         // The Navide Marketplace page browses sample data (no notice).
         const fixture = MARKETPLACE_FIXTURES[path]
         if (fixture) return Promise.resolve(structuredClone(fixture(...args)))
+        if (path === 'plugins.listInstalled' && deps.installedPlugins) return Promise.resolve(structuredClone(deps.installedPlugins))
         deps.notify(path)
         return Promise.resolve(structuredClone(EMPTY_RESULTS[path]))
       },
@@ -170,6 +188,8 @@ function install(): void {
 
   const bridge = createDevWebBridge({
     platform: detectPlatform(),
+    versionsScenario: versionsScenarioOf(location.search),
+    installedPlugins: installedPluginsOf(location.search),
     fetchJson: async (url, init) => {
       const res = await fetch(url, { credentials: 'same-origin', ...init })
       if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)

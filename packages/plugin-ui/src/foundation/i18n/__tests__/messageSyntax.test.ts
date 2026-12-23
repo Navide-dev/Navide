@@ -18,12 +18,27 @@ const LOCALES = localesIn(localeDirs[0])
 
 // Keys that are meant to be plurals (called with a count).
 const PLURAL_KEYS = [
+  'progressIsland.job.rebuildDone',
+  'progressIsland.job.rebuildFailed',
+  'pane.rich.steps.summary.total',
+  'pane.rich.steps.summary.read',
+  'pane.rich.steps.summary.changed',
+  'pane.rich.steps.summary.commands',
+  'pane.rich.your-prompt.show-all-lines',
   'plans.share.days',
   'settings.credentials.banner-high',
   'settings.cliAgents.chip.accounts',
   'settings.localAccounts.plugins.count',
   'settings.localAccounts.webhooks.count',
+  'account.overview.computers-count',
+  'account.overview.panes-count',
+  'account.overview.phones-count',
+  'account.overview.needs-count',
+  'account.widgets.count',
+  'account.widgets.off-note-count',
   'settings.skills.delivery-auto',
+  'settings.accounts.cli.login-ends',
+  'usage.login-ends',
   'time.ago-minutes',
   'time.ago-hours',
   'time.ago-days',
@@ -59,6 +74,7 @@ const PLURAL_KEYS = [
   'pane.terminal.session-resumed',
   'pane.terminal.session-resume-failed',
   'pane.terminal.idle-reclaimed',
+  'pane.terminal.output-lost-more',
   'pane.terminal.rebuild-busy-skipped-batch',
   'pane.terminal.rebuild-running-confirm-body-batch',
   'pane.terminal.rebuild-batch-confirm-body',
@@ -109,6 +125,7 @@ const PLURAL_KEYS = [
   'usage.follow-hint',
   'usage.pinned-hint',
   'channels.bot.remove-ask',
+  'channels.bot.remove-ask-groups',
   'channels.bindings.children',
   'channels.bindings.selected',
   'channels.bindings.batch-ask',
@@ -125,6 +142,7 @@ const PLURAL_KEYS = [
   'pluginDisclosure.scan.code.eval.backend',
   'pluginDisclosure.registry.secretFindings',
   'resource.auto-reclaimed',
+  'resource.reclaim-confirm',
   'install-terminal.show-output'
 ]
 

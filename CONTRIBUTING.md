@@ -81,6 +81,27 @@ The `bun run dev` command starts Electron, Vite dev server, and the Python FastA
 
 > `bun run dev` 會同時啟動 Electron、Vite dev server 和 Python FastAPI backend。
 
+### CLI accounts in a development backend
+
+A backend that is not the packaged app (`bun run dev`, dev web mode, or any
+backend with `AGENT_TEAM_DATA_DIR` set) shares the real `~/.navide/cli-profiles`
+folder and the CLIs' real config homes with the installed app, so it keeps its
+hands off them:
+
+- It cannot read sign-in copies the installed app keeps in the OS secret store
+  (macOS Keychain, Linux Secret Service), so those accounts show as signed out.
+- It refuses to switch an account when the switch would rewrite a real live
+  login (`~/.codex/auth.json`, `~/.kimi-code/credentials`, `~/.claude`, or
+  another CLI's file under your home folder): the switch returns an error and
+  writes nothing. Switch accounts in the installed app.
+- It never moves codex or kimi to one config folder per account, and ignores
+  that move if the installed app made it.
+
+Known limitation (installed app): once codex or kimi accounts each have their
+own config folder, a pane put on an account other than the active one runs on
+that account, but the usage figures shown are the active account's; such a
+pane has no usage reading of its own.
+
 ### Git hooks
 
 Point Git at the tracked hooks once per clone:

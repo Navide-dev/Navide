@@ -15,7 +15,8 @@
  *  `plugins_disable`. */
 export type PluginStopVia = 'settings' | 'status-bar' | 'telegram' | 'mcp' | 'auto'
 
-/** `auto` (plan P5): Navide paused the plugin on one of its anomaly rules. */
+/** `auto` (plan P5): an earlier version paused the plugin on one of its anomaly
+ *  rules. Anomalies now only notify, so no new record uses it. */
 export const PLUGIN_STOP_VIAS: readonly PluginStopVia[] = ['settings', 'status-bar', 'telegram', 'mcp', 'auto']
 
 /** Plan P5's anomaly rules (section 4.2): R1 frequency, R2 an undeclared or
@@ -25,7 +26,7 @@ export type PluginAutoPauseRule = 'R1' | 'R2' | 'R3' | 'R4' | 'R5'
 export const PLUGIN_AUTO_PAUSE_RULES: readonly PluginAutoPauseRule[] = ['R1', 'R2', 'R3', 'R4', 'R5']
 
 /** The fixed thresholds of 0.2.40 (the user's decision of 11-08): disclosed
- *  in Settings; one switch turns automatic pauses off. */
+ *  in Settings; one switch turns the anomaly notices off. */
 export const PLUGIN_AUTO_PAUSE_THRESHOLDS = Object.freeze({
   toolCallsPerMinute: 60,
   capabilityCallsPerMinute: 600,

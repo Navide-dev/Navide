@@ -403,9 +403,17 @@ class Attribution:
             reg = self._panes.pop(pane_id, None)
             if not reg:
                 return
-            for sid in reg.claimed_session_ids:
-                if self._session_owner.get(sid) == pane_id:
-                    del self._session_owner[sid]
+            released = [sid for sid in reg.claimed_session_ids
+                        if self._session_owner.get(sid) == pane_id]
+            for sid in released:
+                del self._session_owner[sid]
+            # A released session is announced again to the pane that claims it
+            # next — a rebuild resuming it under a new pane id. Left in place,
+            # that pane's bind returned None and it was never tracked.
+            prefixes = tuple(f"{reg.vendor}:{sid}:" for sid in released)
+            if prefixes:
+                self._announced_session_keys = {
+                    k for k in self._announced_session_keys if not k.startswith(prefixes)}
             if reg.session_marker:
                 self._unbound_markers.pop(reg.session_marker, None)
         if self.on_unregister is not None:
@@ -832,6 +840,31 @@ class Attribution:
                 workspace_path=reg.workspace_path, stage_id=reg.stage_id,
                 session_file=session_file,
             )
+
+    def claim_session_for_pane(
+        self, *, vendor: str, pane_id: str, session_id: str, session_file: str = "",
+    ) -> SessionBinding | None:
+        """Claim ``session_id`` for ``pane_id`` on the pane's own word: a hook that
+        fired inside the pane and carried its spawn token. Claude Code can change
+        the session id under a live pane (/login, /clear), and a pane that already
+        claimed a session is never a first-claim candidate again, so nothing else
+        would ever bind the new id. Never takes a session another pane owns;
+        returns None when nothing new was claimed."""
+        if not session_id:
+            return None
+        with self._lock:
+            reg = self._panes.get(pane_id)
+            if reg is None or reg.vendor != vendor or session_id in self._session_owner:
+                return None
+            self._session_owner[session_id] = pane_id
+            reg.claimed_session_ids.add(session_id)
+            binding = SessionBinding(
+                pane_id=pane_id, resume_id=session_id,
+                workspace_path=reg.workspace_path, stage_id=reg.stage_id,
+                session_file=session_file,
+            )
+        log.info("bound %s session=%s → pane=%s via its spawn token", vendor, session_id, pane_id)
+        return binding
 
     def bound_session_ids(self) -> frozenset[str]:
         """Every session id a pane has claimed (the session archive leaves these alone)."""

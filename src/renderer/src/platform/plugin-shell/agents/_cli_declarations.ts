@@ -759,7 +759,12 @@ export default [
         "max",
         "ultra"
       ],
-      "env_defaults": [],
+      "env_defaults": [
+        [
+          "MUSE_SHELL_DROP_META_API_KEY",
+          "1"
+        ]
+      ],
       "env_strip": []
     },
     "resume": {

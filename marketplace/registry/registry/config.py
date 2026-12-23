@@ -29,6 +29,9 @@ ENV_AUTH_URL = "REGISTRY_AUTH_URL"
 ENV_AUTH_SECRET = "REGISTRY_AUTH_SECRET"
 ENV_AUTH_RETURN_URL = "REGISTRY_AUTH_RETURN_URL"
 ENV_AUTH_UPSTREAM = "REGISTRY_AUTH_UPSTREAM"
+ENV_ACCOUNT_UPSTREAM = "REGISTRY_ACCOUNT_UPSTREAM"
+ENV_ACCOUNT_API_ORIGIN = "REGISTRY_ACCOUNT_API_ORIGIN"
+DEFAULT_ACCOUNT_API_ORIGIN = "https://server.navide.dev"
 ENV_SESSION_SECRET = "REGISTRY_SESSION_SECRET"
 ENV_ADMIN_MEMBER_IDS = "REGISTRY_ADMIN_MEMBER_IDS"
 ENV_COOKIE_SECURE = "REGISTRY_COOKIE_SECURE"
@@ -42,6 +45,8 @@ ENV_REVIEW_NOTIFY_TO = "REGISTRY_REVIEW_NOTIFY_TO"
 ENV_REVIEW_NOTIFY_FROM = "REGISTRY_REVIEW_NOTIFY_FROM"
 ENV_SES_REGION = "REGISTRY_SES_REGION"
 ENV_DECISION_NOTIFY = "REGISTRY_DECISION_NOTIFY"
+ENV_MIRROR_BASE_URL = "REGISTRY_MIRROR_BASE_URL"
+ENV_MIRROR_MANIFEST = "REGISTRY_MIRROR_MANIFEST"
 CLOUD_ASSERTION_KID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 DEFAULT_LEGACY_REDIRECT_TO = "https://navide.dev/"
 _ORIGIN_PATTERN = re.compile(r"^https?://[a-z0-9.-]+(?::[0-9]{1,5})?$")
@@ -102,7 +107,7 @@ class Settings:
     root_path: str = ""
     """Public path prefix when served behind a reverse proxy (e.g. "/registry")."""
     auth_url: str | None = None
-    """navide-auth base URL, e.g. https://developers.navide.dev/navide-auth; None
+    """navide-auth base URL, e.g. https://cloud.navide.dev/navide-auth; None
     disables Navide Cloud sign-in (and with it self-service publishing)."""
     auth_secret: str | None = None
     """This registry's own navide-auth client secret (never Discourse's)."""
@@ -115,6 +120,16 @@ class Settings:
     http://172.17.0.1:18790. Set, the storefront and the developer console
     serve navide-auth's registry sign-in page on their own host
     (auth_proxy.py) instead of sending the browser to auth_url's host."""
+    account_upstream: str | None = None
+    """navide-server's own address as this container reaches it, e.g.
+    http://172.17.0.1:8080. Set, the registry serves the password-reset and
+    page (/account/reset) and relays its forms to navide-server's
+    /api/account/* (account_web.py)."""
+    account_api_origin: str = DEFAULT_ACCOUNT_API_ORIGIN
+    """navide-server's public origin, which the account-deletion page
+    (/account/delete) calls straight from the browser, so navide-server's
+    per-address limits see each visitor (account_delete_web.py). A staging
+    registry points it at the staging server."""
     admin_member_ids: tuple[str, ...] = ()
     """Navide Cloud member ids allowed into the review queue and blocklist UI."""
     cookie_secure: bool = True
@@ -123,7 +138,7 @@ class Settings:
     """Public storefront origin, e.g. https://marketplace.navide.dev. Set
     together with developer_origin to turn on host routing (host_routing.py)."""
     developer_origin: str | None = None
-    """Developer console origin, e.g. https://developers.navide.dev."""
+    """Developer console origin, e.g. https://cloud.navide.dev."""
     legacy_hosts: tuple[str, ...] = ()
     """Hosts that keep serving the API under root_path only, e.g.
     server.navide.dev; their console pages redirect to developer_origin and
@@ -146,6 +161,13 @@ class Settings:
     """Also email the developer each review outcome (approved or returned,
     with the reason) from review_notify_from. Needs the three settings
     above; off by default, so a deploy does not start emailing developers."""
+    mirror_base_url: str | None = None
+    """Public https base the package blobs are mirrored under, e.g.
+    https://dl.example.com/extensions. Set with mirror_manifest, a public
+    download of an artifact that file lists answers 302 to
+    `<base>/<package_key>`; otherwise every download streams from storage."""
+    mirror_manifest: Path | None = None
+    """File of `<package_key> <sha256>` lines verified on the mirror (mirror.py)."""
 
     @property
     def review_notify_enabled(self) -> bool:
@@ -201,8 +223,14 @@ class Settings:
             )
         self._validate_host_routing()
         self._validate_auth_upstream()
+        self._validate_account_upstream()
+        if not _ORIGIN_PATTERN.match(self.account_api_origin):
+            raise ValueError(
+                "account_api_origin must be an http(s) origin with no path, e.g. https://server.navide.dev"
+            )
         self._validate_cloud_assertion_keys()
         self._validate_review_notify()
+        self._validate_mirror_base_url()
         if self.trust_profile != TRUST_PROFILE_OFFICIAL:
             return
         if self.verifier_kind != VERIFIER_ED25519:
@@ -217,6 +245,19 @@ class Settings:
             raise ValueError("official registry cannot allow open admin endpoints")
         if not self.cookie_secure:
             raise ValueError("official registry requires Secure cookies")
+
+    def _validate_mirror_base_url(self) -> None:
+        if self.mirror_base_url is None:
+            return
+        parsed = urllib.parse.urlsplit(self.mirror_base_url)
+        if (
+            parsed.scheme != "https"
+            or not parsed.netloc
+            or parsed.query
+            or parsed.fragment
+            or self.mirror_base_url.endswith("/")
+        ):
+            raise ValueError("mirror_base_url must be an https URL with no trailing '/'")
 
     def _validate_review_notify(self) -> None:
         values = (self.review_notify_to, self.review_notify_from, self.ses_region)
@@ -250,6 +291,12 @@ class Settings:
             )
         if urllib.parse.urlsplit(self.auth_url).path != AUTH_PROXY_PREFIX:
             raise ValueError(f"auth_upstream needs auth_url to end in {AUTH_PROXY_PREFIX}")
+
+    def _validate_account_upstream(self) -> None:
+        if self.account_upstream is not None and not _ORIGIN_PATTERN.match(self.account_upstream):
+            raise ValueError(
+                "account_upstream must be an http(s) origin with no path, e.g. http://172.17.0.1:8080"
+            )
 
     def _validate_host_routing(self) -> None:
         if (self.store_origin is None) != (self.developer_origin is None):
@@ -547,6 +594,9 @@ def load_settings() -> Settings:
         auth_return_url=(os.environ.get(ENV_AUTH_RETURN_URL) or "").strip() or None,
         session_secret=os.environ.get(ENV_SESSION_SECRET) or None,
         auth_upstream=(os.environ.get(ENV_AUTH_UPSTREAM) or "").strip().rstrip("/") or None,
+        account_upstream=(os.environ.get(ENV_ACCOUNT_UPSTREAM) or "").strip().rstrip("/") or None,
+        account_api_origin=(os.environ.get(ENV_ACCOUNT_API_ORIGIN) or "").strip().rstrip("/")
+        or DEFAULT_ACCOUNT_API_ORIGIN,
         admin_member_ids=tuple(
             item.strip()
             for item in os.environ.get(ENV_ADMIN_MEMBER_IDS, "").split(",")
@@ -568,5 +618,7 @@ def load_settings() -> Settings:
         review_notify_from=(os.environ.get(ENV_REVIEW_NOTIFY_FROM) or "").strip() or None,
         ses_region=(os.environ.get(ENV_SES_REGION) or "").strip() or None,
         decision_notify=_env_bool(ENV_DECISION_NOTIFY, False),
+        mirror_base_url=(os.environ.get(ENV_MIRROR_BASE_URL) or "").strip().rstrip("/") or None,
+        mirror_manifest=Path(raw) if (raw := (os.environ.get(ENV_MIRROR_MANIFEST) or "").strip()) else None,
         **trust_config,
     )

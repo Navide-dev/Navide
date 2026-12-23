@@ -742,7 +742,10 @@ export interface StagedInstall {
  *  prepare so the refusal comes before consent and reaches an agent's request
  *  too. An unreadable lifecycle record is left to staging, which refuses it
  *  with its own reason. */
-export function localVersionAlreadyInstalled(prepared: PreparedInstall, pluginsRoot: string): boolean {
+export function localVersionAlreadyInstalled(
+  prepared: Pick<PreparedInstall, 'id' | 'version' | 'localTarget'>,
+  pluginsRoot: string,
+): boolean {
   const target = prepared.localTarget
   if (!target || !existsSync(immutablePluginPackageDir(pluginsRoot, prepared.id, prepared.version, target))) return false
   try {

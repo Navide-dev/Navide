@@ -29,11 +29,14 @@ import {
   accountLabel as resolveAccountLabel,
 } from '../lib/accountLabel'
 import { useQuotaFailover, type FailoverMode } from '../composables/useQuotaFailover'
+import { isApiKeyProfile, keyRunsPerPane } from './accounts/apiKeyAccount'
 import { useQueuedAccountSwitches } from '../composables/useQueuedAccountSwitches'
 import { useNotify } from '@navide/plugin-ui/foundation'
 import { executeCommand } from '@navide/plugin-ui/shared'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { vTruncate } from '@navide/plugin-ui/foundation'
+import { accountResetLine, windowResetLine } from '../lib/usageResetText'
+import { loginDaysLeft } from '../lib/identityNotices'
 
 // Compact remaining-quota badge for a CLI pane header. Renders nothing when
 // the agent has no usage provider or nothing was fetched yet; shows ⚠ when
@@ -153,6 +156,8 @@ const chipProfileId = computed(
     (props.cliProfiles.defaultProfileId(props.agentKey) ?? DEFAULT_PROFILE_ID)
 )
 const chipSlot = computed(() => (chipProfileId.value === DEFAULT_PROFILE_ID ? null : chipProfileId.value))
+// This account's sign-in ends soon (identity notice): a dot on the badge and a line in the popover.
+const loginEndsDays = computed(() => loginDaysLeft(props.agentKey, chipProfileId.value))
 const chipAlias = computed(() => props.cliProfiles.aliasFor?.(props.agentKey, chipSlot.value) ?? '')
 const chipEmail = computed(
   () => props.cliProfiles.identityFor(props.agentKey, chipSlot.value)?.email ?? ''
@@ -368,11 +373,15 @@ const showFailover = computed(() => {
 })
 /** Profile id of the next account ('' = the built-in Default), or null. */
 const failoverNextId = ref<string | null>(null)
+/** Profile ids of rows holding the account already in use ('' = Default). */
+const failoverSameIds = ref<ReadonlySet<string>>(new Set())
 const failoverBusy = ref(false)
+const rowIdOf = (slotId: string): string => (slotId === DEFAULT_SLOT_ID ? '' : slotId)
 async function loadFailoverNext(): Promise<void> {
   const list = await quotaFailover.previewCandidates(props.agentKey)
   const next = list?.find((c) => c.excluded === null)
-  failoverNextId.value = next ? (next.slotId === DEFAULT_SLOT_ID ? '' : next.slotId) : null
+  failoverNextId.value = next ? rowIdOf(next.slotId) : null
+  failoverSameIds.value = new Set((list ?? []).filter((c) => c.excluded === 'same-account').map((c) => rowIdOf(c.slotId)))
 }
 const failoverModeTitle = computed(() => {
   if (failoverMode.value === 'notify') return t('usage.auto-switch-notify-only')
@@ -381,6 +390,9 @@ const failoverModeTitle = computed(() => {
 })
 function isFailoverNext(profileId: string): boolean {
   return showFailover.value && failoverMode.value !== 'off' && failoverNextId.value === profileId && activeProfileId.value !== profileId
+}
+function isFailoverSame(profileId: string): boolean {
+  return showFailover.value && failoverMode.value !== 'off' && failoverSameIds.value.has(profileId) && activeProfileId.value !== profileId
 }
 // A switch parked behind busy panes: the CLI-wide one, or this pane's own.
 const queuedSwitches = useQueuedAccountSwitches()
@@ -560,7 +572,31 @@ async function chooseDefault(id: string): Promise<void> {
   }
 }
 
+// A per-pane API key account has no login to swap in, so its row never goes
+// through a switch: the row chooses it for new panes, and its side button
+// reopens this pane on it.
+function isPaneKey(id: string): boolean {
+  return !!id && keyRunsPerPane(props.cliProfiles.apiKeyAgents?.value, props.agentKey) && isApiKeyProfile(props.cliProfiles.findProfile(id))
+}
+function keyIsNewPaneDefault(id: string): boolean {
+  return isPaneKey(id) && props.cliProfiles.paneDefaults?.value?.[props.agentKey] === id
+}
+function canReopenOnKey(id: string): boolean {
+  return isPaneKey(id) && !!dirActions && !!props.paneId && props.paneProfileId !== id
+}
+async function useKeyForNewPanes(id: string): Promise<void> {
+  if (switching.value !== null || keyIsNewPaneDefault(id)) return
+  switching.value = id
+  try {
+    const chosen = await props.cliProfiles.setPaneDefault(props.agentKey, id)
+    if (!chosen.ok && chosen.message) void notifyAlert(chosen.message, { title: t('cli-account.switch-title') })
+  } finally {
+    switching.value = null
+  }
+}
+
 function onRowClick(id: string): void {
+  if (isPaneKey(id)) return void useKeyForNewPanes(id)
   if (paneOnlyMode.value) return moveThisPane(id)
   void (followMode.value ? chooseDefault(id) : selectProfile(id))
 }
@@ -712,6 +748,21 @@ function rowReset(w: UsageWindow): string {
   return `${countdown} · ${formatResetAbsolute(w.resetsAt)}`
 }
 
+const tr = (key: string, params?: Record<string, unknown>): string => t(key, params ?? {})
+const te = (key: string): boolean => i18n.global.te(key)
+const uiLocale = (): string => String(i18n.global.locale.value)
+
+// The row's reset in words: date, weekday, time and city. The countdown the
+// row used to print stays on hover.
+function rowResetLine(w: UsageWindow): string {
+  return windowResetLine(w, tr, te, uiLocale())
+}
+
+// When each account in the switch list resets, or comes back once used up.
+function acctReset(profileId: string | null): ReturnType<typeof accountResetLine> {
+  return accountResetLine(accountUsageFor(props.agentKey, profileId), acctSignedOut(profileId), tr, te, uiLocale())
+}
+
 function refreshStatusLabel(status: string | undefined): string {
   if (!status) return ''
   return TRANSLATED_REFRESH_STATUSES.has(status) ? t(`usage.refresh-status-${status}`) : status
@@ -832,6 +883,13 @@ function acctTitle(profileId: string | null): string {
          the PREVIOUS account, and ⚠ wins over a wait the user cannot act on
          (see badgeText / badgeSmall). -->
     <template v-else>{{ badgeText }}<small v-if="badgeSmall">{{ badgeSmall }}</small></template>
+    <span
+      v-if="loginEndsDays !== null"
+      class="usage-badge-expiry"
+      data-testid="usage-login-expiry"
+      role="img"
+      :aria-label="$t('usage.login-ends', { days: loginEndsDays }, loginEndsDays)"
+    ></span>
   </span>
   <Teleport to="body">
     <div
@@ -859,6 +917,12 @@ function acctTitle(profileId: string | null): string {
             {{ $t(`usage.failover-mode-${mode}`) }}
           </option>
         </select>
+      </div>
+      <!-- The whole account the badge may have cut short or reduced to its
+           initial, next to the figures below. -->
+      <div v-if="showName" class="usage-pop-account">{{ chipTooltip }}</div>
+      <div v-if="loginEndsDays !== null" class="usage-pop-missing" data-testid="pop-login-expiry">
+        {{ $t('usage.login-ends', { days: loginEndsDays }, loginEndsDays) }}
       </div>
       <div v-if="paneFollow !== undefined" class="usage-pane-follow">
         <div class="usage-pane-follow-top">
@@ -906,6 +970,9 @@ function acctTitle(profileId: string | null): string {
             {{ $t(`usage.window-${sessionNote}`) }}
           </span>
         </div>
+        <div v-if="sessionNote === 'unlimited'" class="usage-row-reset">
+          {{ $t('usage.window-unlimited-note') }}
+        </div>
       </div>
       <div v-for="w in snap.windows" :key="w.kind + w.label" class="usage-row">
         <div class="usage-row-top">
@@ -920,8 +987,12 @@ function acctTitle(profileId: string | null): string {
         <div v-if="!w.expired" class="usage-bar">
           <div class="usage-bar-fill" :class="rowTier(w)" :style="{ width: rowBarWidth(w) }" />
         </div>
-        <div v-if="!w.expired && rowReset(w)" class="usage-row-reset">
-          {{ $t('usage.resets-in', { time: rowReset(w) }) }}
+        <div
+          v-if="!w.expired && rowResetLine(w)"
+          class="usage-row-reset"
+          :title="rowReset(w) ? $t('usage.resets-in', { time: rowReset(w) }) : ''"
+        >
+          {{ rowResetLine(w) }}
         </div>
       </div>
       <div class="usage-pop-switch">
@@ -981,13 +1052,16 @@ function acctTitle(profileId: string | null): string {
               <span class="usage-acct-text">
                 <span class="usage-acct-name" v-truncate>{{ rowLabel(null, $t('usage.switch-default')) }}</span>
                 <span v-if="rowEmail(null)" class="usage-acct-email" v-truncate>{{ rowEmail(null) }}</span>
+                <span v-if="!needText('') && acctSignedOut(null)" class="usage-acct-out">{{
+                  $t('settings.accounts.cli.not-signed-in')
+                }}</span>
               </span>
               <span v-if="queuedHere && activeProfileId === ''" class="usage-acct-tag queued" data-testid="pop-tag-queued">{{ $t('usage.auto-switch-tag-queued', { to: queuedHere.to }) }}</span>
               <span v-else-if="isFailoverNext('')" class="usage-acct-tag" data-testid="pop-tag-next">{{ $t('usage.auto-switch-tag-next') }}</span>
+              <span v-else-if="isFailoverSame('')" class="usage-acct-tag" data-testid="pop-tag-same">{{ $t('usage.auto-switch-tag-same') }}</span>
               <span v-if="needText('')" class="usage-acct-need">{{ needText('') }}</span>
-              <span v-else-if="acctSignedOut(null)" class="usage-acct-out">{{
-                $t('settings.accounts.cli.not-signed-in')
-              }}</span>
+              <!-- Signed out: the state sits under the name (in .usage-acct-text), not beside it. -->
+              <template v-else-if="acctSignedOut(null)" />
               <span
                 v-else-if="acctPct(null)"
                 class="usage-acct-pct"
@@ -1013,6 +1087,8 @@ function acctTitle(profileId: string | null): string {
             >
               ✎
             </button>
+            <!-- Its own line under the row, so buttons beside the account never cut it short. -->
+            <span v-if="acctReset(null)" class="usage-acct-reset" :class="acctReset(null)?.tone" data-testid="acct-reset" v-truncate>{{ acctReset(null)?.text }}</span>
           </div>
           <div v-for="p in switchProfiles" :key="p.id" class="usage-acct-row">
             <input
@@ -1043,13 +1119,16 @@ function acctTitle(profileId: string | null): string {
               <span class="usage-acct-text">
                 <span class="usage-acct-name" v-truncate>{{ rowLabel(p.id) }}</span>
                 <span v-if="rowEmail(p.id)" class="usage-acct-email" v-truncate>{{ rowEmail(p.id) }}</span>
+                <span v-if="!needText(p.id) && acctSignedOut(p.id)" class="usage-acct-out">{{
+                  $t('settings.accounts.cli.not-signed-in')
+                }}</span>
               </span>
               <span v-if="queuedHere && activeProfileId === p.id" class="usage-acct-tag queued" data-testid="pop-tag-queued">{{ $t('usage.auto-switch-tag-queued', { to: queuedHere.to }) }}</span>
               <span v-else-if="isFailoverNext(p.id)" class="usage-acct-tag" data-testid="pop-tag-next">{{ $t('usage.auto-switch-tag-next') }}</span>
+              <span v-else-if="isFailoverSame(p.id)" class="usage-acct-tag" data-testid="pop-tag-same">{{ $t('usage.auto-switch-tag-same') }}</span>
               <span v-if="needText(p.id)" class="usage-acct-need">{{ needText(p.id) }}</span>
-              <span v-else-if="acctSignedOut(p.id)" class="usage-acct-out">{{
-                $t('settings.accounts.cli.not-signed-in')
-              }}</span>
+              <!-- Signed out: the state sits under the name (in .usage-acct-text), not beside it. -->
+              <template v-else-if="acctSignedOut(p.id)" />
               <span
                 v-else-if="acctPct(p.id)"
                 class="usage-acct-pct"
@@ -1064,10 +1143,19 @@ function acctTitle(profileId: string | null): string {
                 >{{ $t('usage.reading-short') }}</span
               >
               <span v-if="switching === p.id" class="usage-acct-spin" aria-hidden="true" />
-              <span v-else-if="activeProfileId === p.id" class="usage-acct-tick">✓</span>
+              <span v-else-if="activeProfileId === p.id || keyIsNewPaneDefault(p.id)" class="usage-acct-tick">✓</span>
             </button>
             <button
-              v-if="!followMode && !liveMode && renamingId !== p.id && canContinueWith(p.id)"
+              v-if="renamingId !== p.id && canReopenOnKey(p.id)"
+              class="usage-acct-continue"
+              data-testid="pop-key-reopen"
+              :title="$t('usage.key-reopen-tooltip', { account: rowLabel(p.id) })"
+              @click.stop="continueWith(p.id)"
+            >
+              {{ $t('usage.key-reopen') }}
+            </button>
+            <button
+              v-else-if="!followMode && !liveMode && renamingId !== p.id && !isPaneKey(p.id) && canContinueWith(p.id)"
               class="usage-acct-continue"
               :title="$t('usage.continue-with-tooltip', { account: rowLabel(p.id) })"
               @click.stop="continueWith(p.id)"
@@ -1075,8 +1163,9 @@ function acctTitle(profileId: string | null): string {
               {{ $t('usage.continue-with') }}
             </button>
             <button
-              v-else-if="!followMode && !liveMode && renamingId !== p.id && needsDirSignIn(p.id)"
+              v-else-if="!followMode && !liveMode && renamingId !== p.id && !isPaneKey(p.id) && needsDirSignIn(p.id)"
               class="usage-acct-signin"
+              :class="{ 'own-line': acctSignedOut(p.id) }"
               :title="$t('usage.dir-sign-in-tooltip')"
               @click.stop="signInDir(p.id)"
             >
@@ -1091,6 +1180,7 @@ function acctTitle(profileId: string | null): string {
             >
               ✎
             </button>
+            <span v-if="acctReset(p.id)" class="usage-acct-reset" :class="acctReset(p.id)?.tone" data-testid="acct-reset" v-truncate>{{ acctReset(p.id)?.text }}</span>
           </div>
         </div>
         <button class="usage-acct-manage" @click="openAccountSettings">
@@ -1224,6 +1314,19 @@ function acctTitle(profileId: string | null): string {
     display: inline;
   }
 }
+/* Narrower still (three panes in a small window): the figure alone, so it
+   always fits beside the name. The account and the trailing note are in the
+   tooltip and popover; a cached figure keeps its dashed border. */
+@container cli-pane-header (max-width: 300px) {
+  .usage-badge small {
+    display: none;
+  }
+}
+@container cli-pane-header (max-width: 200px) {
+  .usage-badge-name {
+    display: none;
+  }
+}
 .usage-pop {
   position: fixed;
   z-index: 300;
@@ -1242,6 +1345,12 @@ function acctTitle(profileId: string | null): string {
   gap: 8px;
   margin-bottom: 6px;
 }
+.usage-pop-account {
+  margin: -2px 0 6px;
+  font-size: var(--font-2xs);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
 .usage-pop-provider {
   font-weight: 700;
   text-transform: capitalize;
@@ -1251,6 +1360,17 @@ function acctTitle(profileId: string | null): string {
   font-size: var(--font-3xs);
   text-transform: capitalize;
   color: var(--text-secondary);
+}
+.usage-badge-expiry {
+  flex: none;
+  align-self: center;
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 4px 0 3px;
+  border-radius: 50%;
+  background: var(--attention-fg);
+  vertical-align: middle;
 }
 .usage-pop-expired {
   color: var(--danger-fg);
@@ -1428,6 +1548,7 @@ function acctTitle(profileId: string | null): string {
    switcher first and a rename surface second. */
 .usage-acct-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   border-radius: 6px;
 }
@@ -1471,6 +1592,14 @@ function acctTitle(profileId: string | null): string {
 }
 .usage-acct-signin {
   color: var(--attention-fg);
+}
+/* A signed-out row: the button takes its own line under the name, so it never squeezes the name. */
+.usage-acct-signin.own-line {
+  /* After the rename pencil, which stays on the name's line, and before the reset line. */
+  order: 1;
+  flex-basis: 100%;
+  margin: -4px 0 2px 28px;
+  text-align: left;
 }
 .usage-acct-continue:hover,
 .usage-acct-signin:hover {
@@ -1576,6 +1705,25 @@ function acctTitle(profileId: string | null): string {
 .usage-acct-email {
   font-size: var(--font-3xs);
   color: var(--text-secondary);
+}
+/* A full line wide under the row, indented to the account name. */
+.usage-acct-reset {
+  order: 2;
+  flex-basis: 100%;
+  min-width: 0;
+  margin-top: -4px;
+  padding: 0 6px 4px 34px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-3xs);
+  color: var(--text-secondary);
+}
+.usage-acct-reset.crit {
+  color: var(--danger-fg);
+}
+.usage-acct-reset.ok {
+  color: var(--success-fg);
 }
 .usage-acct-tick {
   flex-shrink: 0;

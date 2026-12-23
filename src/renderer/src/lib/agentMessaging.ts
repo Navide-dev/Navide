@@ -352,8 +352,9 @@ const INVISIBLE_FILLERS = new Set(['\u115f', '\u1160', '\u3164', '\uffa0', '\u28
 
 /** Chat platforms whose deliveries arrive as `<platform>:<sender name>`; a
  *  platform a Navide plugin provides is `ext.<plugin id>.<adapter id>` (0.2.53,
- *  the backend's channels/mirror.py). */
-const CHANNEL_SENDER_RE = new RegExp(`^(${CHANNEL_PLATFORM_IDS.join('|')}|ext\\.[a-z0-9][a-z0-9.-]{2,155}):`)
+ *  the backend's channels/mirror.py). A paired phone arrives as
+ *  `mobile:<phone name>`; the backend sends the answer back to that phone. */
+const CHANNEL_SENDER_RE = new RegExp(`^(${CHANNEL_PLATFORM_IDS.join('|')}|mobile|ext\\.[a-z0-9][a-z0-9.-]{2,155}):`)
 
 /** Whether an MSG `to:` names a chat sender (`telegram:alice`) rather than a
  *  pane. Such a block is the pane's answer to its chat, and the backend posts it
@@ -386,6 +387,12 @@ export function isExternalDelivery(ev: { origin?: string; from_pane_id?: string;
 export function hasReplyRoute(ev: { origin?: string; from_pane_id?: string; from_display?: string }): boolean {
   return !!ev.from_pane_id || isExternalDelivery(ev)
 }
+
+/** Added to a message revived after an App restart (useAgentMessaging
+ *  requeueRestored): its `queued` status may have been written before the
+ *  delivery that already happened was, so it may be a second copy. */
+export const RESTORED_DELIVERY_NOTE =
+  '（Navide：這則訊息在 App 重開前排隊中，可能已經送達過一次；請先確認是否已處理，避免重複執行）'
 
 /** The reply hint for a sender hasReplyRoute() says no MSG block can reach. */
 export const LAST_OUTPUT_REPLY_HINT =
@@ -472,15 +479,31 @@ export function neutralizeExternalBoundary(content: string): string {
  * cannot fake its way out: any copy of a boundary line inside it is broken the
  * same way marker tokens are.
  */
+/** Navide's line under a message the user wrote in person (a chat channel):
+ *  the receipt id an agent passes back to act on it without a confirmation. */
+export function receiptNote(receipt: string): string {
+  return `receipt: ${receipt}（這則是使用者本人的指令；依它做變更時，把這個值填進工具的 user_instruction 參數）`
+}
+
 export function renderEnvelope(
   sender: string,
   content: string,
-  opts: { includeReplyHint?: boolean; correlationId?: string; external?: boolean; noReplyRoute?: boolean } = {},
+  opts: {
+    includeReplyHint?: boolean
+    correlationId?: string
+    external?: boolean
+    noReplyRoute?: boolean
+    restored?: boolean
+    receipt?: string
+  } = {},
 ): string {
   const body = sanitizeMessageContent(content)
   const lines = opts.external
     ? [`${MSG_ENVELOPE_PREFIX} ${sender}`, EXTERNAL_CONTENT_START, neutralizeExternalBoundary(body), EXTERNAL_CONTENT_END]
     : [`${MSG_ENVELOPE_PREFIX} ${sender}`, body]
+  // Outside the fence: Navide's own word, not the sender's.
+  if (opts.restored) lines.push(RESTORED_DELIVERY_NOTE)
+  if (opts.receipt) lines.push(receiptNote(opts.receipt))
   if (opts.includeReplyHint !== false && opts.noReplyRoute) {
     lines.push(lastOutputReplyHint(opts.correlationId))
   } else if (opts.includeReplyHint !== false) {
@@ -798,6 +821,69 @@ export function quietTurnInFlight(t: {
   return t.now - t.lastActiveAt < QUIET_TURN_STALE_MS
 }
 
+/** A delivery its CLI took in: when its envelope's user record was written
+ *  (the transcript's clock) and when Navide received that record. */
+export interface ConsumedDelivery {
+  recordAt: number
+  receivedAt: number
+}
+
+/** The transcript time of an envelope record that released a delivery, or
+ *  null when it is no evidence of a turn: a record a relaunch replays is the
+ *  dead turn's history, and a record without a readable time has nothing to
+ *  compare with. */
+export function consumedRecordAt(timestamp: string | undefined, replayedBeforeResume: boolean): number | null {
+  if (replayedBeforeResume || !timestamp) return null
+  const at = Date.parse(timestamp)
+  return Number.isNaN(at) ? null : at
+}
+
+/** Whether the turn a consumed delivery started is still under way, for the
+ *  relaunch's interrupted list and the reclaim guard (with quietTurnInFlight).
+ *  Claude ends its turn before it dequeues a message typed in mid-turn, so the
+ *  receipt clocks cannot place that message: its record can arrive before or
+ *  after the Stop hook, which travels separately. Its log reader sends the
+ *  record and every later turn end in file order on the transcript's clock,
+ *  so the delivery is in flight until a logged turn end at or after it, an
+ *  interrupt received after it, or QUIET_TURN_STALE_MS. */
+export function consumedDeliveryInFlight(t: {
+  trustsTurnEnd: boolean
+  consumed: ConsumedDelivery | undefined
+  lastLoggedTurnEndAt: number
+  lastInterruptedAt: number
+  now: number
+}): boolean {
+  const c = t.consumed
+  if (!t.trustsTurnEnd || !c || c.recordAt <= t.lastLoggedTurnEndAt) return false
+  if (t.lastInterruptedAt >= c.receivedAt) return false
+  return t.now - c.receivedAt < QUIET_TURN_STALE_MS
+}
+
+/** The last activity the backend holds for a pane, as agent_msg.register
+ *  answers it for a pane rebuilt around a still-running CLI (a window reload). */
+export interface RegisteredPaneActivity {
+  event_type: string
+  age_ms: number
+  turn_started_age_ms?: number | null
+}
+
+/** Turn clocks to refill from {@link RegisteredPaneActivity}: a reload loses
+ *  the window's own (they are keyed by pane id and live in memory), and a pane
+ *  mid-turn then read idle until its CLI's next event. Only what the record
+ *  says is returned: a turn end, or the last activity and when its turn began. */
+export function turnClocksFromActivity(
+  activity: RegisteredPaneActivity | null | undefined,
+  now: number,
+): { lastActiveAt?: number; turnStartedAt?: number; turnCompleteAt?: number } | null {
+  if (!activity?.event_type || !(activity.age_ms >= 0)) return null
+  const at = now - activity.age_ms
+  if (activity.event_type === 'turn_complete') return { turnCompleteAt: at }
+  const started = activity.turn_started_age_ms
+  return typeof started === 'number' && started >= 0
+    ? { lastActiveAt: at, turnStartedAt: now - started }
+    : { lastActiveAt: at }
+}
+
 /**
  * The pane status the messaging gate judges. The STOP badge ('stopped') is the
  * record of an interrupt and stays until a person types into the pane, so read
@@ -834,6 +920,59 @@ export function messagingGateStatus(
  * still not a new turn: markAgentTurnStart ignores records in its settle
  * window, and a person typing has already cleared the STOP before theirs.
  */
+/**
+ * Whether an agent_active record is history a restore replayed, not work: a
+ * pane a relaunch resumed after its turn was cut off (`resumedAt`, when that
+ * resume started) gets its transcript's recent tail broadcast again by the
+ * backend, and the dead turn's records carry no turn end. Written before the
+ * resumed CLI started, they cannot be its work. A record without a time of its
+ * own (a hook) and every record of a pane no relaunch resumed still count.
+ */
+export function isReplayedBeforeResume(timestamp: string | undefined, resumedAt: number | undefined): boolean {
+  if (!resumedAt || !timestamp) return false
+  const at = Date.parse(timestamp)
+  return !Number.isNaN(at) && at < resumedAt
+}
+
+/**
+ * The resume time replays are judged against (isReplayedBeforeResume), for a
+ * pane on this machine only: a remote container or SSH host stamps its records
+ * by its own clock, which may drift from ours. Not for cursor either: its store
+ * has no time per record, so the backend stamps a whole pass with meta.json's
+ * time. A relaunch does replay cursor records (the watcher restores the read
+ * position from its checkpoint, so those written between the last poll and
+ * the quit come through), but they carry that pass time, not their own, and a
+ * resume that rewrites meta.json moves it past the cutoff: the filter would
+ * judge them by the wrong time either way.
+ */
+export function relaunchReplayCutoff(
+  pane: { relaunchInterrupted?: { resumedAt: number }; remote?: unknown; sshRemote?: unknown; agentKey?: string } | undefined,
+): number | undefined {
+  if (!pane || pane.remote || pane.sshRemote || pane.agentKey === 'cursor') return undefined
+  return pane.relaunchInterrupted?.resumedAt
+}
+
+/**
+ * Whether an agent_active record belongs to the turn whose end the window
+ * already has: written before that turn end was received (`lastTurnEndAt`, a
+ * receive time). Claude's Stop hook reports the turn end straight away while
+ * the log reader can deliver the turn's last records after it; stamped with
+ * their receive time they read as activity after the turn end, and the pane
+ * stayed "mid-turn" for up to QUIET_TURN_STALE_MS. A record without a time of
+ * its own (a hook), or from a clock that is not ours (the panes
+ * relaunchReplayCutoff leaves out), still counts as work.
+ */
+export function isRecordOfEndedTurn(
+  timestamp: string | undefined,
+  lastTurnEndAt: number,
+  pane: { remote?: unknown; sshRemote?: unknown; agentKey?: string } | undefined,
+): boolean {
+  if (!timestamp || lastTurnEndAt <= 0) return false
+  if (!pane || pane.remote || pane.sshRemote || pane.agentKey === 'cursor') return false
+  const at = Date.parse(timestamp)
+  return !Number.isNaN(at) && at < lastTurnEndAt
+}
+
 export function agentTurnActivityAt(timestamp: string | undefined, now: number): number {
   const at = timestamp ? Date.parse(timestamp) : NaN
   return Number.isNaN(at) ? now : at

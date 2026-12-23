@@ -86,11 +86,15 @@ export interface MarketplaceQuerySources {
   detail(namespace: string, name: string): Promise<Record<string, unknown>>
   installed(): Array<{
     id: string
+    /** The manifest's own name (package-chosen text). */
+    name?: string
     packageVersion?: string
     disabled?: boolean
     hasBackend?: boolean
     source?: string
     signatureRevoked?: boolean
+    /** A local file version installed but waiting for a restart. */
+    stagedLocalVersion?: string
   }>
   /** W1: absent, the local package kinds answer HOST_UNAVAILABLE. */
   localValidate?(path: string): Promise<LocalPackageQueryReport>
@@ -150,7 +154,7 @@ function summaryClause(value: unknown): DisclosureSummaryClause | null {
   if (!isRecord(value)) return null
   const params = value.params
   switch (value.key) {
-    case 'nativeBackend': case 'aiCli': case 'ui': case 'web': case 'agents': case 'agentMessages': case 'secrets': case 'agentNotify': case 'gitAccounts': case 'share': case 'networkViaShell': case 'noPermissions':
+    case 'nativeBackend': case 'aiCli': case 'ui': case 'web': case 'agents': case 'agentMessages': case 'secrets': case 'agentNotify': case 'gitAccounts': case 'share': case 'agentConfirm': case 'groupChat': case 'networkViaShell': case 'noPermissions':
       return isEmptyParams(params) ? { key: value.key, params: {} } : null
     case 'network': {
       const hosts = isRecord(params) ? hostList(params.hosts) : null
@@ -213,7 +217,7 @@ function permissionsBlock(value: unknown): DisclosurePermissions | null {
   if (!isRecord(value)) return null
   const system = strings(value.system)
   if (!system || !system.every((name) => name === 'aiCli' || name === 'fs' || name === 'ui' || name === 'web' ||
-    name === 'agents' || name === 'agentMessages' || name === 'secrets' || name === 'agentNotify' || name === 'gitAccounts' || name === 'share')) return null
+    name === 'agents' || name === 'agentMessages' || name === 'secrets' || name === 'agentNotify' || name === 'gitAccounts' || name === 'share' || name === 'agentConfirm' || name === 'groupChat')) return null
   const shell = value.shell === null ? null : shellParams(value.shell)
   if (shell === undefined) return null
   let scopes: DisclosurePermissions['scopes'] = null
@@ -593,6 +597,8 @@ export async function answerMarketplaceQuery(
       agentTools: [],
       ...(summary.source ? { source: summary.source } : {}),
       ...(summary.signatureRevoked ? { signatureRevoked: true } : {}),
+      ...(summary.name ? { name: summary.name } : {}),
+      ...(typeof summary.stagedLocalVersion === 'string' ? { stagedLocalVersion: summary.stagedLocalVersion } : {}),
     }))
     return { ok: true, result: { kind: 'installed', items } }
   }

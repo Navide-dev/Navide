@@ -26,7 +26,8 @@ import {
 } from '../composables/useUsage'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { relativeTime } from '../lib/relativeTime'
-import { FOLLOW_SWITCH_AGENT } from '../lib/accountFollowSwitch'
+import { DEFAULT_SLOT_ID, FOLLOW_SWITCH_AGENT } from '../lib/accountFollowSwitch'
+import { loginDaysLeft } from '../lib/identityNotices'
 import SettingsNotice from './settings/SettingsNotice.vue'
 import AddAccountPanel from './accounts/AddAccountPanel.vue'
 import ApiKeyDetail from './accounts/ApiKeyDetail.vue'
@@ -67,7 +68,12 @@ const selection = ref<AccountSelection | null>(null)
 const listQuery = ref('')
 const addAgent = ref('')
 
-const listAgents = computed(() => CLI_AGENT_SPECS.filter((s) => supported(s.agentKey)))
+const listAgents = computed(() => CLI_AGENT_SPECS.filter((s) => supported(s.agentKey) || keyOnly(s.agentKey)))
+
+/** A CLI with no sign-in accounts: it lists its API key accounts only. */
+function keyOnly(agentKey: string): boolean {
+  return props.api.apiKeyOnlyAgents?.value?.includes(agentKey) === true
+}
 
 function agentLabel(agentKey: string): string {
   return CLI_AGENT_SPECS.find((s) => s.agentKey === agentKey)?.label ?? agentKey
@@ -153,14 +159,23 @@ function startAdd(): void {
   selection.value = { type: 'add' }
 }
 
+// The key just saved: its detail asks once whether new panes should use it.
+const offerKeyId = ref('')
+
 function apiKeySaved(profile: ApiKeyProfile): void {
   selection.value = { type: 'account', agentKey: profile.agentKey, profileId: profile.id }
+  offerKeyId.value = profile.id
 }
 
-// A claude API key account has no login to swap in: it is chosen for new panes
-// and set_default refuses it. Any other CLI switches as usual.
+// An API key account of a CLI that can give one pane its own key is chosen
+// for new panes (set_pane_default), never swapped in for everyone. Any other
+// CLI switches as usual.
+function apiKeyPerPane(agentKey: string): boolean {
+  return agentKey === 'claude' || props.api.apiKeyAgents.value[agentKey]?.perPane === true
+}
+
 function apiKeyInUse(profile: ApiKeyProfile): boolean {
-  return profile.agentKey === 'claude'
+  return apiKeyPerPane(profile.agentKey)
     ? props.api.paneDefaults.value[profile.agentKey] === profile.id
     : props.api.defaultProfileId(profile.agentKey) === profile.id
 }
@@ -179,7 +194,7 @@ async function setApiKeyPaneDefault(profile: ApiKeyProfile, profileId: string | 
 }
 
 async function switchToApiKey(profile: ApiKeyProfile): Promise<void> {
-  if (profile.agentKey === 'claude') await setApiKeyPaneDefault(profile, profile.id)
+  if (apiKeyPerPane(profile.agentKey)) await setApiKeyPaneDefault(profile, profile.id)
   else await requestSetDefault(profile.agentKey, profile.id)
 }
 
@@ -209,7 +224,13 @@ function cardAlias(agentKey: string, profile: CliProfile | null): string {
 }
 
 function cardTitle(agentKey: string, profile: CliProfile | null): string {
-  return cardAlias(agentKey, profile) || rowName(agentKey, profile)
+  return cardAlias(agentKey, profile) || signedOutName(agentKey, profile) || rowName(agentKey, profile)
+}
+
+// A signed-out account keeps the name it was saved under as its headline, so
+// the row still says which account it is; "Not signed in" goes on the line below.
+function signedOutName(agentKey: string, profile: CliProfile | null): string {
+  return profile && cardSaysSignedOut(agentKey, profile) ? profile.name : ''
 }
 
 function cardSubtitle(agentKey: string, profile: CliProfile | null): string {
@@ -250,7 +271,7 @@ function slotKey(agentKey: string, profile: CliProfile | null): string {
 /** The agent's cards in the user's order; null = the built-in Default. */
 function orderedCards(agentKey: string): (CliProfile | null)[] {
   return props.api.orderedSlotIds(agentKey).flatMap((id) => {
-    if (id === null) return [null]
+    if (id === null) return keyOnly(agentKey) ? [] : [null]
     const profile = props.api.findProfile(id)
     return profile ? [profile] : []
   })
@@ -458,14 +479,37 @@ async function signIn(agentKey: string, profileId: string | null): Promise<void>
     emit('login', agentKey, profileId)
     return
   }
-  // Active profile or built-in Default: live login (harvested into the slot
-  // by the usage poller). Signing in on a non-active Default row still
-  // switches to it first, as before.
+  // Non-active built-in Default the backend can isolate: signs in in its own
+  // slot like any other account; the active account and every pane stay put,
+  // and switching to it stays the user's choice.
+  if (activeId !== profileId && props.api.defaultSignInIsolated(agentKey)) {
+    emit('login', agentKey, DEFAULT_SLOT_ID)
+    return
+  }
+  // Active profile: live login (harvested into the slot by the usage poller).
+  // Any other non-active Default (a global or per-provider vendor, or claude
+  // while the Default owns the real ~/.claude) still switches first.
   if (activeId !== profileId) {
     if (!(await confirmEmptyDefaultSignIn(agentKey))) return
     if (!(await requestSetDefault(agentKey, profileId))) return
   }
   emit('login', agentKey)
+}
+
+// ── A sign-in nearing its end (identity notice): days left and a re-sign-in ──
+function cardLoginDays(agentKey: string, p: { id: string } | null | undefined): number | null {
+  return loginDaysLeft(agentKey, p?.id ?? '__default__')
+}
+
+/** The sign-in the notice's "Sign in again" opens: a managed account's own
+ *  sign-in pane; the built-in Default signs in as its card always has. */
+function signInBeforeEnd(agentKey: string, profileId: string | null): void {
+  if (profileId === null) {
+    void signIn(agentKey, null)
+    return
+  }
+  if (!requireWorkspace()) return
+  emit('login', agentKey, profileId)
 }
 
 // ── Sign in inside the account's own folder (Claude) ────────────────────────
@@ -906,6 +950,13 @@ onMounted(() => refreshUsage())
     />
 
     <SettingsNotice v-if="error" class="cli-banner danger" tone="danger" role="alert" :message="error" />
+    <SettingsNotice
+      v-if="api.signInsInPlainFile?.value"
+      class="cli-banner"
+      tone="warning"
+      data-testid="cli-plain-file-notice"
+      :message="$t('settings.accounts.cli.plain-file-notice')"
+    />
 
     <div class="acct-md">
       <nav class="acct-list" :aria-label="$t('settings.accounts.api-keys.list.aria')">
@@ -933,8 +984,8 @@ onMounted(() => refreshUsage())
                 }"
                 :aria-current="isSelectedAccount(spec.agentKey, p?.id ?? null) ? 'true' : undefined"
                 :data-account="slotKey(spec.agentKey, p)"
-                :draggable="api.profilesForAgent(spec.agentKey).length > 0 ? 'true' : undefined"
-                :title="api.profilesForAgent(spec.agentKey).length > 0 ? $t('settings.accounts.cli.order-handle') : undefined"
+                :draggable="api.profilesForAgent(spec.agentKey).length > 0 && !keyOnly(spec.agentKey) ? 'true' : undefined"
+                :title="api.profilesForAgent(spec.agentKey).length > 0 && !keyOnly(spec.agentKey) ? $t('settings.accounts.cli.order-handle') : undefined"
                 @click="selection = { type: 'account', agentKey: spec.agentKey, profileId: p?.id ?? null }"
                 @dragstart="onOrderDragStart($event, spec.agentKey, p)"
                 @dragend="onOrderDragEnd"
@@ -975,6 +1026,11 @@ onMounted(() => refreshUsage())
           :agents="listAgents.map((s) => ({ agentKey: s.agentKey, label: s.label }))"
           :scopes="scopeChoices(addAgent)"
           :scope="newAccountScope[addAgent] ?? ''"
+          :key-readable="api.apiKeyAgents?.value?.[addAgent]?.readableByOtherPrograms === true"
+          :keys-only="keyOnly(addAgent)"
+          :key-scopes="api.apiKeyAgents?.value?.[addAgent]?.scopes ?? []"
+          :key-ignored-now="api.apiKeyAgents?.value?.[addAgent]?.keyIgnoredNow === true"
+          :key-ignored-scopes="api.apiKeyAgents?.value?.[addAgent]?.keyIgnoredScopes ?? []"
           @update:scope="newAccountScope[addAgent] = $event"
           @subscribe="addAccount"
           @saved="apiKeySaved"
@@ -986,7 +1042,10 @@ onMounted(() => refreshUsage())
           :row="selectedApiKey"
           :agent-label="agentLabel(selectedApiKey.agentKey)"
           :in-use="apiKeyInUse(selectedApiKey)"
+          :per-pane="apiKeyPerPane(selectedApiKey.agentKey)"
           :switching="switching !== null"
+          :offer-use="offerKeyId === selectedApiKey.id"
+          @dismiss-offer="offerKeyId = ''"
           @switch="switchToApiKey(selectedApiKey!)"
           @stop-using="setApiKeyPaneDefault(selectedApiKey!, null)"
           @deleted="selection = null"
@@ -1116,6 +1175,9 @@ onMounted(() => refreshUsage())
           <span v-if="cardSubtitle(spec.agentKey, p)" class="cli-card-meta">{{
             cardSubtitle(spec.agentKey, p)
           }}</span>
+          <span v-else-if="signedOutName(spec.agentKey, p)" class="cli-card-meta">{{
+            $t('settings.accounts.cli.not-signed-in')
+          }}</span>
           <span v-if="!p" class="cli-card-meta">{{
             rowIdentity(spec.agentKey, null)?.signedIn
               ? $t('settings.accounts.cli.default-hint')
@@ -1139,6 +1201,23 @@ onMounted(() => refreshUsage())
                   email: d.email,
                 })
               }}</span>
+            </div>
+          </template>
+
+          <!-- This sign-in ends soon and cannot be renewed: say when, and sign in again. -->
+          <template
+            v-for="days in [cardLoginDays(spec.agentKey, p)]"
+            :key="'expiry'"
+          >
+            <div v-if="days !== null" class="cli-card-expiry" data-testid="account-login-expiry">
+              <span class="cli-card-expiry-text">{{ $t('settings.accounts.cli.login-ends', { days }, days) }}</span>
+              <button
+                class="cli-btn ghost sm"
+                :disabled="switching !== null"
+                @click="signInBeforeEnd(spec.agentKey, p?.id ?? null)"
+              >
+                {{ $t('identity.notice.sign-in-again') }}
+              </button>
             </div>
           </template>
 
@@ -1286,7 +1365,8 @@ onMounted(() => refreshUsage())
                 }}
               </button>
               <!-- An empty Default has nothing to switch to: switching would
-                   only clear the live login. Its Sign In asks first. -->
+                   only clear the live login. Its Sign In signs in in its own slot
+                   where the backend can isolate it, else asks first. -->
               <button
                 v-if="
                   api.defaultProfileId(spec.agentKey) !== (p?.id ?? null) &&
@@ -1349,10 +1429,10 @@ onMounted(() => refreshUsage())
     </div>
 
     <!-- Agents that cannot isolate multiple accounts (e.g. antigravity). -->
-    <section v-if="CLI_AGENT_SPECS.some((s) => !supported(s.agentKey))" class="cli-agent cli-unsupported-group">
+    <section v-if="CLI_AGENT_SPECS.some((s) => !supported(s.agentKey) && !keyOnly(s.agentKey))" class="cli-agent cli-unsupported-group">
       <p class="cli-unsupported">{{ $t('settings.accounts.cli.unsupported') }}</p>
       <ul class="cli-unsupported-list">
-        <li v-for="spec in CLI_AGENT_SPECS.filter((s) => !supported(s.agentKey))" :key="spec.agentKey" :data-agent="spec.agentKey">{{ spec.label }}</li>
+        <li v-for="spec in CLI_AGENT_SPECS.filter((s) => !supported(s.agentKey) && !keyOnly(s.agentKey))" :key="spec.agentKey" :data-agent="spec.agentKey">{{ spec.label }}</li>
       </ul>
     </section>
   </div>
@@ -1558,6 +1638,15 @@ onMounted(() => refreshUsage())
   align-items: baseline;
   flex-wrap: wrap;
   gap: 3px 6px;
+  font-size: var(--font-xs);
+  line-height: 1.4;
+  color: var(--attention-fg);
+}
+.cli-card-expiry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   font-size: var(--font-xs);
   line-height: 1.4;
   color: var(--attention-fg);

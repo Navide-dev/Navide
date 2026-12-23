@@ -28,6 +28,9 @@ import { describe, expect, it } from 'vitest'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const RENDERER = resolve(here, '../..')
+// plugin-ui renders into the host document too (`v-truncate`, the shared
+// dialogs), so its layers can cover the buttons as well as the renderer's.
+const PLUGIN_UI = resolve(here, '../../../../../packages/plugin-ui/src')
 const TOKENS_CSS = resolve(
   here,
   '../../../../../packages/plugin-ui/src/foundation/styles/tokens/semantic.css',
@@ -229,11 +232,12 @@ describe('window controls outrank every overlay', () => {
     // whether the element is positioned.
     const ceiling = tokens().get('--z-window-controls')!
     const big: string[] = []
-    for (const full of walk(RENDERER)) {
+    for (const full of [...walk(RENDERER), ...walk(PLUGIN_UI)]) {
       const source = readFileSync(full, 'utf8')
+      const label = full.startsWith(PLUGIN_UI) ? `plugin-ui/${full.slice(PLUGIN_UI.length + 1).split(sep).join('/')}` : relative(full)
       for (const m of source.matchAll(/z-?[iI]ndex['"]?\s*:\s*['"]?(\d{4,})/g)) {
         if (Number(m[1]) >= ceiling) {
-          big.push(`${relative(full)}:${lineOf(source, m.index!)} → ${m[1]}`)
+          big.push(`${label}:${lineOf(source, m.index!)} → ${m[1]}`)
         }
       }
     }

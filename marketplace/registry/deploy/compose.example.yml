@@ -1,6 +1,6 @@
 # Example Compose deployment of the Official Registry behind a reverse proxy
 # that routes https://server.navide.dev/registry/*, marketplace.navide.dev and
-# developers.navide.dev to this container, paths unchanged.
+# cloud.navide.dev to this container, paths unchanged.
 # Copy next to the host's secrets and adjust paths; nothing here is a secret.
 #
 #   docker compose -f compose.example.yml up -d --build
@@ -20,7 +20,7 @@ services:
       # Host routing (README "Host routing"): the website on its own hosts,
       # the API kept on the legacy host under REGISTRY_ROOT_PATH.
       REGISTRY_STORE_ORIGIN: https://marketplace.navide.dev
-      REGISTRY_DEVELOPER_ORIGIN: https://developers.navide.dev
+      REGISTRY_DEVELOPER_ORIGIN: https://cloud.navide.dev
       REGISTRY_LEGACY_HOSTS: server.navide.dev
       # Proxies whose X-Forwarded-Proto/-For uvicorn trusts (default "*": the
       # port is reachable only through the load balancer). Narrow to the
@@ -29,7 +29,7 @@ services:
       REGISTRY_ADMIN_TOKEN_FILE: /run/secrets/navide-registry-admin-token
       # Navide Cloud sign-in (Phase 2). Leave these four unset to keep
       # self-service publishing off.
-      REGISTRY_AUTH_URL: https://developers.navide.dev/navide-auth
+      REGISTRY_AUTH_URL: https://cloud.navide.dev/navide-auth
       REGISTRY_AUTH_RETURN_URL: https://server.navide.dev/registry/auth/callback
       REGISTRY_AUTH_SECRET_FILE: /run/secrets/navide-registry-auth-secret
       REGISTRY_SESSION_SECRET_FILE: /run/secrets/navide-registry-session-secret
@@ -37,10 +37,22 @@ services:
       # (auth_proxy.py): navide-auth's address as this container reaches it.
       # Needs the extra_hosts entry below. Unset = sign in on REGISTRY_AUTH_URL.
       # REGISTRY_AUTH_UPSTREAM: http://host.docker.internal:18790
+      # Serve /account/reset on the console and relay its forms to
+      # navide-server's /api/account/* (account_web.py): navide-server's
+      # address as this container reaches it. Needs the extra_hosts entry below.
+      # Unset = that page is not served.
+      # REGISTRY_ACCOUNT_UPSTREAM: http://host.docker.internal:8080
+      # The navide-server origin /account/delete calls from the browser
+      # (account_delete_web.py). Unset = https://server.navide.dev.
+      # REGISTRY_ACCOUNT_API_ORIGIN: https://server-staging.navide.dev
       # Comma-separated Navide member ids allowed into /admin/review.
       REGISTRY_ADMIN_MEMBER_IDS: ""
-    # Only with REGISTRY_AUTH_UPSTREAM: lets the container reach navide-auth's
-    # host port.
+      # Public mirror of the package blobs (README "Policy config"): set both
+      # to redirect listed downloads; unset either to stream every download.
+      # REGISTRY_MIRROR_BASE_URL: https://dl.example.com/extensions
+      # REGISTRY_MIRROR_MANIFEST: /data/mirror-verified.txt
+    # Only with REGISTRY_AUTH_UPSTREAM or REGISTRY_ACCOUNT_UPSTREAM: lets the container reach navide-auth's
+    # or navide-server's host port.
     # extra_hosts:
     #   - "host.docker.internal:host-gateway"
     secrets:

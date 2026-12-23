@@ -20,10 +20,12 @@ import SettingsCard from './SettingsCard.vue'
 import SettingRow from './SettingRow.vue'
 import ToggleSwitch from './ToggleSwitch.vue'
 import TerminalProtectionSection from './TerminalProtectionSection.vue'
+import GuardProtections from './GuardProtections.vue'
 import { leadSentence } from '../../lib/leadSentence'
 
 /**
- * Settings → Security: Navide Guard. The on/off switch, what Guard does per
+ * Settings → Security: Navide Guard. The master switch and the protections
+ * under it (GuardProtections), what Guard does per
  * request source × danger level (read-only), which CLIs it can actually block,
  * the level of each built-in rule and the protected branches, the user's own
  * allow/deny patterns, recent decisions, panes marked as influenced by external
@@ -57,9 +59,10 @@ async function run(op: () => Promise<{ ok: boolean; error?: string }>): Promise<
 
 // ── Policy matrix: mirrors the backend policy table (GUARD-CONTRACT.md). ─────
 const LEVELS: GuardLevel[] = ['critical', 'high', 'normal']
-type PolicyRow = 'local' | 'relay' | 'remote' | 'tainted'
+type PolicyRow = 'local' | 'relay_dm' | 'relay' | 'remote' | 'tainted'
 const POLICY: Record<PolicyRow, Record<GuardLevel, GuardAction | 'allow-audit'>> = {
   local: { critical: 'ask', high: 'allow-audit', normal: 'allow' },
+  relay_dm: { critical: 'allow-audit', high: 'allow-audit', normal: 'allow' },
   relay: { critical: 'deny', high: 'deny', normal: 'allow' },
   remote: { critical: 'ask', high: 'allow-audit', normal: 'allow' },
   tainted: { critical: 'ask', high: 'ask', normal: 'allow' },
@@ -132,6 +135,12 @@ function sourceText(source: string): string {
   return text === key ? source : text
 }
 
+// An approval's source: "relay" there is a group chat (a private chat is relay_dm);
+// a taint's "relay" is any chat message, so the taint list keeps sourceText.
+function approvalSourceText(source: string): string {
+  return sourceText(source === 'relay' ? 'relay_group' : source)
+}
+
 function formatTime(ts: number | null | undefined): string {
   if (!ts) return ''
   return new Date(ts < 1e12 ? ts * 1000 : ts).toLocaleString()
@@ -166,26 +175,37 @@ async function runTest(): Promise<void> {
     <p v-if="!store.available.value" class="gd-hint" data-testid="guard-unavailable">{{ t('guard.unavailable') }}</p>
 
     <SettingsCard>
-      <SettingRow :title="t('guard.enabled.title')" :description="t('guard.enabled.desc')" fold-description>
+      <SettingRow
+        :title="t('guard.master.title')"
+        :description="t(store.enabled.value ? 'guard.master.descOn' : 'guard.master.descOff')"
+        fold-description
+      >
         <template #control>
           <ToggleSwitch
             data-testid="guard-enabled-toggle"
             :model-value="store.enabled.value"
             :disabled="busy || !store.available.value"
-            :aria-label="t('guard.enabled.title')"
+            :aria-label="t('guard.master.title')"
             @update:model-value="(v: boolean) => run(() => store.setEnabled(v))"
           />
         </template>
       </SettingRow>
-      <div v-if="store.available.value" class="gd-counts" data-testid="guard-counts">
-        <!-- A counter takes its colour only once something was counted: zero is neutral. -->
-        <span class="gd-pill" :class="{ bad: store.counts.value.critical > 0 }">{{ t('guard.counts.critical', { n: store.counts.value.critical }) }}</span>
-        <span class="gd-pill" :class="{ warn: store.counts.value.high > 0 }">{{ t('guard.counts.high', { n: store.counts.value.high }) }}</span>
-        <span class="gd-pill" :class="{ warn: store.counts.value.asks > 0 }">{{ t('guard.counts.asks', { n: store.counts.value.asks }) }}</span>
-        <span class="gd-pill" :class="{ bad: store.counts.value.denies_24h > 0 }">{{ t('guard.counts.denies', { n: store.counts.value.denies_24h }) }}</span>
-      </div>
     </SettingsCard>
     <p v-if="actionError || store.error.value" class="gd-error" role="alert">{{ actionError || store.error.value }}</p>
+
+    <!-- With the master off, everything it covers greys out and keeps its own settings. -->
+    <div class="gd-under-master" :class="{ 'gd-off': !store.enabled.value }" :inert="!store.enabled.value || undefined" data-testid="guard-under-master">
+    <GuardProtections :backend="backend" :busy="busy" @run="run">
+      <template #counts>
+        <div v-if="store.available.value" class="gd-counts" data-testid="guard-counts">
+          <!-- A counter takes its colour only once something was counted: zero is neutral. -->
+          <span class="gd-pill" :class="{ bad: store.counts.value.critical > 0 }">{{ t('guard.counts.critical', { n: store.counts.value.critical }) }}</span>
+          <span class="gd-pill" :class="{ warn: store.counts.value.high > 0 }">{{ t('guard.counts.high', { n: store.counts.value.high }) }}</span>
+          <span class="gd-pill" :class="{ warn: store.counts.value.asks > 0 }">{{ t('guard.counts.asks', { n: store.counts.value.asks }) }}</span>
+          <span class="gd-pill" :class="{ bad: store.counts.value.denies_24h > 0 }">{{ t('guard.counts.denies', { n: store.counts.value.denies_24h }) }}</span>
+        </div>
+      </template>
+    </GuardProtections>
 
     <SettingsSection :label="t('guard.policy.title')">
       <p class="gd-hint">{{ t('guard.policy.hint') }}</p>
@@ -306,6 +326,8 @@ async function runTest(): Promise<void> {
       </SettingsCard>
     </SettingsSection>
 
+    </div>
+
     <TerminalProtectionSection :backend="backend" />
 
     <SettingsSection :label="t('guard.test.title')">
@@ -313,7 +335,7 @@ async function runTest(): Promise<void> {
         <form class="gd-form" @submit.prevent="runTest">
           <input v-model="testCommand" class="gd-input grow mono" name="command" autocomplete="off" spellcheck="false" :placeholder="t('guard.test.placeholder')" />
           <select v-model="testSource" class="gd-input" name="source" :aria-label="t('guard.policy.source')">
-            <option v-for="s in (['local', 'relay', 'remote', 'agent'] as const)" :key="s" :value="s">{{ sourceText(s) }}</option>
+            <option v-for="s in (['local', 'relay', 'remote', 'agent'] as const)" :key="s" :value="s">{{ approvalSourceText(s) }}</option>
           </select>
           <label class="gd-check"><input v-model="testTainted" type="checkbox" /> {{ t('guard.test.tainted') }}</label>
           <button type="submit" class="gd-btn primary sm" :disabled="busy || !store.available.value || !testCommand.trim()" data-testid="guard-test-run">{{ t('guard.test.run') }}</button>
@@ -359,7 +381,7 @@ async function runTest(): Promise<void> {
           <span class="gd-pill" :class="actionTone(entry.action)">{{ t(`guard.action.${entry.action}`) }}</span>
           <div class="gd-item-text">
             <code class="gd-code">{{ entry.excerpt }}</code>
-            <span class="gd-item-meta">{{ t(`guard.level.${entry.level}`) }} · {{ sourceText(entry.source) }} · {{ paneLabel(entry.pane_id) }}<template v-if="entry.vendor"> ({{ entry.vendor }})</template> · {{ formatTime(entry.ts) }}<template v-if="entry.tainted"> · {{ t('guard.pane.badge') }}</template></span>
+            <span class="gd-item-meta">{{ t(`guard.level.${entry.level}`) }} · {{ approvalSourceText(entry.source) }} · {{ paneLabel(entry.pane_id) }}<template v-if="entry.vendor"> ({{ entry.vendor }})</template> · {{ formatTime(entry.ts) }}<template v-if="entry.tainted"> · {{ t('guard.pane.badge') }}</template></span>
           </div>
         </div>
       </SettingsCard>
@@ -373,6 +395,8 @@ async function runTest(): Promise<void> {
 .gd-error { margin: 8px 0 0; font-size: var(--font-2xs); color: var(--danger-fg); overflow-wrap: anywhere; }
 .gd-inset { margin: 0; padding: 0 var(--space-row-x) 8px; }
 .gd-counts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px var(--space-row-x); }
+/* Master off: what it covers stays visible with its settings, greyed and inert. */
+.gd-off { opacity: 0.45; }
 
 /* Status pill: same shape as the Channels page's. */
 .gd-pill {

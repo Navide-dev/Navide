@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
+import io
 import logging
 import re
 import time
@@ -26,7 +28,6 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
-from .. import prompt_skills
 from ..db_executor import run_in_db_thread
 from . import redact
 from .base import Location
@@ -42,8 +43,12 @@ log = logging.getLogger(__name__)
 # A turn typed at the computer; shown as chat_text "src_local" in the Navide language.
 SRC_LOCAL = "🖥 本機"
 ENVELOPE_PREFIX = "[Navide MSG]"
-LOCAL_PROMPT_MAX = 16000  # log_readers.base.FULL_PROMPT_MAX_CHARS: longer prompts arrive cut here
-CHILD_SUMMARY_CHARS = 300
+#: A local prompt longer than this goes to the chat as its head plus the whole text as a
+#: .txt file (where the platform takes files); elsewhere it is cut here.
+LOCAL_PROMPT_MAX = 16000
+PROMPT_HEAD_CHARS = 1500
+#: The .txt carries at most this much (log_readers.base.MIRROR_PROMPT_MAX_CHARS feeds it).
+PROMPT_FILE_MAX_BYTES = 1_000_000
 OWNER_MAP_MAX = 500
 ECHO_TTL_S = 300.0
 ECHO_MARKER_CHARS = 40
@@ -70,8 +75,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ 已送出中斷（{name}）",
         "child_closed": "🔌 ↳ {child} 已關閉，話題已釋放",
         "routed": "✔ 已轉給 {child}",
-        "summary_tail": "\n完整內容請在 Navide 查看",
-        "prompt_cut": "…\n（完整內容請在 Navide 查看）",
+        "prompt_cut": "…\n（完整內容在附件）",
+        "prompt_truncated": "…\n（已截斷）",
         "local_notice": "🖥 本機下了新指令",
         "you": "🖥 你：{text}",
         "images": "🖼 圖片 ×{n}",
@@ -93,8 +98,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Interrupt sent ({name})",
         "child_closed": "🔌 ↳ {child} closed; its topic is released",
         "routed": "✔ Forwarded to {child}",
-        "summary_tail": "\nSee the full text in Navide",
-        "prompt_cut": "…\n(See the full text in Navide)",
+        "prompt_cut": "…\n(Full text attached)",
+        "prompt_truncated": "…\n(Cut short)",
         "local_notice": "🖥 A new prompt was typed at the computer",
         "you": "🖥 You: {text}",
         "images": "🖼 Images ×{n}",
@@ -116,8 +121,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ 中断を送りました（{name}）",
         "child_closed": "🔌 ↳ {child} が閉じられ、トピックを解放しました",
         "routed": "✔ {child} に転送しました",
-        "summary_tail": "\n全文は Navide で確認してください",
-        "prompt_cut": "…\n（全文は Navide で確認してください）",
+        "prompt_cut": "…\n（全文は添付ファイルにあります）",
+        "prompt_truncated": "…\n（途中で省略しました）",
         "local_notice": "🖥 コンピューターで新しい指示が入力されました",
         "you": "🖥 あなた：{text}",
         "images": "🖼 画像 ×{n}",
@@ -139,8 +144,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ 已发送中断（{name}）",
         "child_closed": "🔌 ↳ {child} 已关闭，话题已释放",
         "routed": "✔ 已转给 {child}",
-        "summary_tail": "\n完整内容请在 Navide 查看",
-        "prompt_cut": "…\n（完整内容请在 Navide 查看）",
+        "prompt_cut": "…\n（完整内容在附件）",
+        "prompt_truncated": "…\n（已截断）",
         "local_notice": "🖥 本机下了新指令",
         "you": "🖥 你：{text}",
         "images": "🖼 图片 ×{n}",
@@ -162,8 +167,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ 중단을 보냈어요 ({name})",
         "child_closed": "🔌 ↳ {child} 닫힘, 토픽을 해제했어요",
         "routed": "✔ {child}에 전달했어요",
-        "summary_tail": "\n전체 내용은 Navide에서 확인하세요",
-        "prompt_cut": "…\n(전체 내용은 Navide에서 확인하세요)",
+        "prompt_cut": "…\n(전체 내용은 첨부 파일에 있습니다)",
+        "prompt_truncated": "…\n(일부만 표시됨)",
         "local_notice": "🖥 컴퓨터에서 새 지시를 입력했어요",
         "you": "🖥 나: {text}",
         "images": "🖼 이미지 ×{n}",
@@ -185,8 +190,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Interrupción enviada ({name})",
         "child_closed": "🔌 ↳ {child} se cerró; su tema quedó libre",
         "routed": "✔ Reenviado a {child}",
-        "summary_tail": "\nConsulta el texto completo en Navide",
-        "prompt_cut": "…\n(Consulta el texto completo en Navide)",
+        "prompt_cut": "…\n(Texto completo adjunto)",
+        "prompt_truncated": "…\n(Texto recortado)",
         "local_notice": "🖥 Se escribió una nueva instrucción en el ordenador",
         "you": "🖥 Tú: {text}",
         "images": "🖼 Imágenes ×{n}",
@@ -208,8 +213,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Interruption envoyée ({name})",
         "child_closed": "🔌 ↳ {child} est fermé\u00a0; son sujet est libéré",
         "routed": "✔ Transmis à {child}",
-        "summary_tail": "\nConsultez le texte complet dans Navide",
-        "prompt_cut": "…\n(Consultez le texte complet dans Navide)",
+        "prompt_cut": "…\n(Texte complet en pièce jointe)",
+        "prompt_truncated": "…\n(Texte tronqué)",
         "local_notice": "🖥 Une nouvelle instruction a été saisie sur l’ordinateur",
         "you": "🖥 Vous\u00a0: {text}",
         "images": "🖼 Images ×{n}",
@@ -231,8 +236,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Unterbrechung gesendet ({name})",
         "child_closed": "🔌 ↳ {child} wurde geschlossen; sein Thema ist freigegeben",
         "routed": "✔ An {child} weitergeleitet",
-        "summary_tail": "\nDen vollständigen Text findest du in Navide",
-        "prompt_cut": "…\n(Den vollständigen Text findest du in Navide)",
+        "prompt_cut": "…\n(Vollständiger Text im Anhang)",
+        "prompt_truncated": "…\n(Gekürzt)",
         "local_notice": "🖥 Am Computer wurde eine neue Anweisung eingegeben",
         "you": "🖥 Du: {text}",
         "images": "🖼 Bilder ×{n}",
@@ -254,8 +259,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Interrupção enviada ({name})",
         "child_closed": "🔌 ↳ {child} foi fechado; o tópico foi liberado",
         "routed": "✔ Encaminhado para {child}",
-        "summary_tail": "\nVeja o texto completo no Navide",
-        "prompt_cut": "…\n(Veja o texto completo no Navide)",
+        "prompt_cut": "…\n(Texto completo em anexo)",
+        "prompt_truncated": "…\n(Texto cortado)",
         "local_notice": "🖥 Uma nova instrução foi digitada no computador",
         "you": "🖥 Você: {text}",
         "images": "🖼 Imagens ×{n}",
@@ -277,8 +282,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Прерывание отправлено ({name})",
         "child_closed": "🔌 ↳ {child} закрыт; тема освобождена",
         "routed": "✔ Передано в {child}",
-        "summary_tail": "\nПолный текст — в Navide",
-        "prompt_cut": "…\n(Полный текст — в Navide)",
+        "prompt_cut": "…\n(Полный текст — во вложении)",
+        "prompt_truncated": "…\n(Текст обрезан)",
         "local_notice": "🖥 На компьютере введена новая команда",
         "you": "🖥 Вы: {text}",
         "images": "🖼 Изображения ×{n}",
@@ -300,8 +305,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Đã gửi lệnh ngắt ({name})",
         "child_closed": "🔌 ↳ {child} đã đóng; chủ đề đã được giải phóng",
         "routed": "✔ Đã chuyển cho {child}",
-        "summary_tail": "\nXem toàn bộ nội dung trong Navide",
-        "prompt_cut": "…\n(Xem toàn bộ nội dung trong Navide)",
+        "prompt_cut": "…\n(Toàn bộ nội dung trong tệp đính kèm)",
+        "prompt_truncated": "…\n(Đã cắt bớt)",
         "local_notice": "🖥 Có lệnh mới được nhập trên máy tính",
         "you": "🖥 Bạn: {text}",
         "images": "🖼 Hình ảnh ×{n}",
@@ -377,14 +382,6 @@ def result_text(source: str, text: str, child: str = "", lang: str = DEFAULT_LAN
     shown = chat_text(lang, "src_local") if source == SRC_LOCAL else source
     head = f"{child_tag(child) + ' ' if child else ''}{chat_text(lang, 'done', source=shown)}"
     return f"{head}\n{text}" if text else head
-
-
-def summarize(text: str, lang: str = DEFAULT_LANGUAGE) -> str:
-    text = text.strip()
-    tail = chat_text(lang, "summary_tail")
-    if len(text) <= CHILD_SUMMARY_CHARS:
-        return text + tail if text else text
-    return text[:CHILD_SUMMARY_CHARS].rstrip() + "…" + tail
 
 
 def status_word(display_status: str, lang: str = DEFAULT_LANGUAGE) -> str:
@@ -551,6 +548,8 @@ class _Item:
     # Set when a caller awaits the send (it needs the message ids, or the error):
     # such an item is sent on its own, never merged with its neighbours.
     future: "asyncio.Future[list[str]] | None" = None
+    # Sent as it is, no markup (where the adapter can).
+    plain: bool = False
 
 
 class Outbox:
@@ -573,8 +572,11 @@ class Outbox:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         on_sent: Callable[[list[str], str], None] | None = None,
+        on_failed: Callable[[str, list[tuple[str, str]] | None, str], None] | None = None,
     ) -> None:
         self._send = send
+        # A message nobody waits on that failed: kept to be sent again (channels.outbound).
+        self._on_failed = on_failed
         self._rate = max(per_min, 1.0) / 60.0
         self._burst = max(burst, 1)
         self._limit = limit
@@ -593,11 +595,11 @@ class Outbox:
         self._kick()
 
     async def submit(self, text: str, owner: str = "", buttons: list[tuple[str, str]] | None = None,
-                     reply_to: str = "") -> list[str]:
+                     reply_to: str = "", plain: bool = False) -> list[str]:
         """Queue behind everything already waiting for this chat and wait for the send:
         the message ids on success, the adapter's exception on failure."""
         future: asyncio.Future[list[str]] = asyncio.get_running_loop().create_future()
-        self._items.append(_Item(text, owner, buttons, reply_to, future))
+        self._items.append(_Item(text, owner, buttons, reply_to, future, plain))
         self._kick()
         return await future
 
@@ -628,7 +630,9 @@ class Outbox:
                 text += "\n\n" + self._items.popleft().text
                 self.merged += 1
             try:
-                if first.reply_to:
+                if first.plain:
+                    ids = await self._send(text, first.buttons, plain=True)
+                elif first.reply_to:
                     ids = await self._send(text, first.buttons, reply_to=first.reply_to)
                 else:
                     ids = await self._send(text, first.buttons)
@@ -642,6 +646,8 @@ class Outbox:
                         first.future.set_exception(exc)
                 else:
                     log.warning("channels: mirrored message not sent: %s", exc)
+                    if self._on_failed is not None:
+                        self._on_failed(text, first.buttons, first.owner)
                 continue
             if first.future is not None and not first.future.done():
                 first.future.set_result(ids)
@@ -743,10 +749,13 @@ class Mirror:
         if box is None:
             key = loc.key()
 
-            async def send(text: str, buttons: list[tuple[str, str]] | None, reply_to: str = "") -> list[str]:
+            async def send(text: str, buttons: list[tuple[str, str]] | None, reply_to: str = "",
+                           plain: bool = False) -> list[str]:
                 live = self.m._adapters.get((loc.platform, loc.account))
                 if live is None:
                     raise RuntimeError(f"{loc.platform} is not connected")
+                if plain and "plain" in inspect.signature(live.send_text).parameters:
+                    return await live.send_text(loc, text, buttons=buttons or None, plain=True)
                 if reply_to and getattr(live.capabilities, "reply_to", False):
                     return await live.send_text(loc, text, buttons=buttons or None, reply_to=reply_to)
                 return await live.send_text(loc, text, buttons=buttons or None)
@@ -756,6 +765,7 @@ class Mirror:
                 send, per_min=float(getattr(adapter, "rate_per_min", DEFAULT_RATE_PER_MIN)),
                 limit=adapter.capabilities.text_limit,
                 on_sent=lambda ids, owner, key=key: self.owners.remember(key, ids, owner) if owner else None,
+                on_failed=lambda text, buttons, owner, loc=loc: self.m.outbound.keep(loc, text, owner, buttons),
             )
             self._outboxes[key] = box
         return box
@@ -769,14 +779,30 @@ class Mirror:
         box.post("", owner, chunks=chunk_for(loc.platform, redact.redact_text(text)))
 
     async def send(self, loc: Location, text: str, *, owner: str = "",
-                   buttons: list[tuple[str, str]] | None = None, reply_to: str = "") -> list[str]:
+                   buttons: list[tuple[str, str]] | None = None, reply_to: str = "",
+                   plain: bool = False, keep: float = 0.0) -> list[str]:
         """Like ``post`` but awaited, for callers that need the message ids or the error.
         Goes through the same per-location queue, so it stays in order with mirrored messages.
-        ``reply_to`` quotes that message where the platform can; elsewhere it is ignored."""
+        ``reply_to`` quotes that message where the platform can; elsewhere it is ignored.
+        ``keep``: for a notice nobody retries itself, how many seconds it is worth sending
+        again if it fails (channels.outbound; 0: not kept). The error still reaches the caller."""
+        out = redact.redact_text(self.m._for_chat(loc, text))
         box = self._outbox(loc)
+        if keep > 0 and not buttons:
+            # Piece by piece, so a failure part way keeps only what is not in the chat yet.
+            from .outbound import send_pieces
+
+            if box is None:
+                left, exc = out, RuntimeError(f"{loc.platform} is not connected")
+            else:
+                ids, left, exc = await send_pieces(box, loc.platform, out, owner, reply_to=reply_to, plain=plain)
+            if exc is None:
+                return ids
+            self.m.outbound.keep(loc, left, owner, keep_for=keep)
+            raise exc
         if box is None:
             raise RuntimeError(f"{loc.platform} is not connected")
-        return await box.submit(redact.redact_text(self.m._for_chat(loc, text)), owner, buttons, reply_to)
+        return await box.submit(out, owner, buttons, reply_to, plain)
 
     def label(self, route: Route, text: str) -> str:
         return f"{child_tag(route.child)} {text}" if route.child else text
@@ -791,14 +817,47 @@ class Mirror:
         if route is None or not shows(route.binding.verbosity, "minimal"):
             return
         verbosity = route.binding.verbosity
-        self.m._begin_run(pane_id, route, SRC_LOCAL)
+        self.m._begin_run(pane_id, route)
         lang = self.m.chat_lang  # sync path: the language last read, not a settings read on the loop
         if shows(verbosity, "full"):
-            more = chat_text(lang, "prompt_cut") if len(snippet) >= LOCAL_PROMPT_MAX else ""
-            said = chat_text(lang, "you", text=_image_label(snippet, lang) + more)
-            self.post(route.binding.location(), self.label(route, said), pane_id)
+            loc = route.binding.location()
+            if len(snippet) > LOCAL_PROMPT_MAX and self._takes_files(loc):
+                said = chat_text(lang, "you", text=_image_label(snippet[:PROMPT_HEAD_CHARS], lang)
+                                 + chat_text(lang, "prompt_cut"))
+                self.m._spawn(self._post_with_text_file(loc, self.label(route, said), snippet, pane_id, lang))
+                return
+            more = chat_text(lang, "prompt_truncated") if len(snippet) > LOCAL_PROMPT_MAX else ""
+            said = chat_text(lang, "you", text=_image_label(snippet[:LOCAL_PROMPT_MAX], lang) + more)
+            self.post(loc, self.label(route, said), pane_id)
         elif shows(verbosity, "standard"):
             self.post(route.binding.location(), self.label(route, chat_text(lang, "local_notice")), pane_id)
+
+    def _takes_files(self, loc: Location) -> bool:
+        adapter = self.m._adapters.get((loc.platform, loc.account))
+        return callable(getattr(adapter, "send_file", None))
+
+    async def _post_with_text_file(self, loc: Location, said: str, full: str, owner: str, lang: str,
+                                   filename: str = "prompt.txt") -> None:
+        """``said`` (the text's head) in the chat, then the whole text as a .txt,
+        redacted like every message and cut at PROMPT_FILE_MAX_BYTES (saying so)."""
+        try:
+            await self.send(loc, said, owner=owner)
+        except Exception as exc:  # noqa: BLE001 — the chat path logs its own failures
+            log.warning("channels: a long text's head was not sent: %s", exc)
+            return
+        adapter = self.m._adapters.get((loc.platform, loc.account))
+        limit = min(PROMPT_FILE_MAX_BYTES, int(getattr(adapter, "upload_max_bytes", 0) or PROMPT_FILE_MAX_BYTES))
+        # Only what can go out is redacted (twice the cap: a character is at least a byte, so a
+        # secret cut at that edge lies past the cap), and off the event loop.
+        cut = full[: 2 * limit]
+        data = (await asyncio.to_thread(lambda: redact.redact_text(self.m._for_chat(loc, cut)))).encode("utf-8")
+        if len(data) > limit or len(cut) < len(full):
+            note = ("\n\n" + chat_text(lang, "prompt_truncated").lstrip("…\n")).encode("utf-8")
+            data = data[:limit - len(note)].decode("utf-8", "ignore").encode("utf-8") + note
+        try:
+            await adapter.send_file(loc, io.BytesIO(data), filename)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("channels: a long text's %s was not sent: %s", filename, exc)
 
     def on_message_rows(self, rows: list[dict[str, Any]]) -> None:
         """Message-log rows a window appended: pane-to-pane messages (sync, cheap)."""
@@ -837,7 +896,6 @@ class Mirror:
     def _mirror_delegation(self, sender: str, recipient: str, content: str, src: dict[str, Any] | None,
                            dst: dict[str, Any], directory: dict[str, dict[str, Any]]) -> None:
         dst_id = str(dst["pane_id"])
-        self.m._note_source(dst_id, source_pane(sender))
         sent: set[str] = set()
         for pane in ([dst_id] + ([str(src["pane_id"])] if src else [])):
             route = self.route(pane, directory)
@@ -848,7 +906,7 @@ class Mirror:
                 continue
             sent.add(loc.key())
             if pane == dst_id:
-                self.m._begin_run(dst_id, route, source_pane(sender))
+                self.m._begin_run(dst_id, route)
             if shows(route.binding.verbosity, "full"):
                 self.post(loc, f"🤖 {sender} → {recipient}：{content}", pane)
 
@@ -932,7 +990,7 @@ class Mirror:
                 continue
             for _, child in self.descendants(b.pane_id, directory):
                 cid = str(child["pane_id"])
-                if cid in self._seen_children:
+                if cid in self._seen_children or self._follow_rebuilt_child(cid):
                     continue
                 parent_id = str(child.get("spawned_by") or b.pane_id)
                 try:
@@ -948,6 +1006,20 @@ class Mirror:
             if b.auto:
                 self._watch_release(b, directory)
 
+    def _follow_rebuilt_child(self, cid: str) -> bool:
+        """A child already announced under an id its rebuild retired (the old id is now an
+        alias of ``cid``): it is the same child, so it moves to the new id unannounced."""
+        former = next((s for s in self._seen_children
+                       if s != cid and self.m._seams.resolve_pane(s) == cid), None)
+        if former is None:
+            return False
+        self._seen_children.discard(former)
+        self._seen_children.add(cid)
+        if former in self._topic_failed:
+            self._topic_failed.discard(former)
+            self._topic_failed.add(cid)
+        return True
+
     async def _adopt_child(self, root: Binding, parent: dict[str, Any], child: dict[str, Any]) -> None:
         cid, cname = str(child["pane_id"]), str(child["name"])
         # Binds without ChannelManager.bind, so it keeps that refusal itself.
@@ -956,7 +1028,7 @@ class Mirror:
         adapter = self.m._adapters.get((root.platform, root.account))
         if adapter is None:
             return
-        lang = prompt_skills.language(await self.m._ui_settings())
+        lang = await self.m._lang()
         opened = chat_text(lang, "child_opened", parent=parent["name"], child=cname)
         chat = f"{root.platform}:{root.account}:{root.chat_id}"
         now = self.m._clock()
@@ -1013,7 +1085,7 @@ class Mirror:
         if binding is None or not binding.auto or self.m._seams.resolve_pane(pane_id):
             return
         self._seen_children.discard(pane_id)
-        lang = prompt_skills.language(await self.m._ui_settings())
+        lang = await self.m._lang()
         await self.m.unbind(pane_id, reason="closed", pane_name=binding.title.removeprefix("↳ "))
         parent = next((x for x in self.m.store.bindings() if x.pane_id == binding.parent_pane_id), None)
         if parent is not None and shows(parent.verbosity, "standard"):
@@ -1042,7 +1114,7 @@ class Mirror:
         if cmd == "status":
             root = directory.get(pane_id) or {"name": binding.title or pane_id, "display_status": ""}
             nested = self.descendants(pane_id, directory)
-            tree = format_tree(root, nested, prompt_skills.language(await self.m._ui_settings()))
+            tree = format_tree(root, nested, await self.m._lang())
             cards = await self.m.status_cards([{"pane_id": pane_id, **root}, *(p for _, p in nested)],
                                               Location(msg.platform, msg.account, msg.chat_id, msg.thread_id))
             await self.m._reply(msg, "\n".join([tree, *await self.m.status_details(pane_id), *([cards] if cards else [])]),
@@ -1051,9 +1123,9 @@ class Mirror:
         if cmd == "stop":
             target = match_name(arg, kids + ([directory[pane_id]] if pane_id in directory else []))
             if target is None:
-                await self.m._reply(msg, chat_text(prompt_skills.language(await self.m._ui_settings()), "no_child", name=arg))
+                await self.m._reply(msg, chat_text(await self.m._lang(), "no_child", name=arg))
                 return True
-            lang = prompt_skills.language(await self.m._ui_settings())
+            lang = await self.m._lang()
             await self.m._interrupt(msg, str(target["pane_id"]), chat_text(lang, "stopped", name=target["name"]))
             return True
         if not kids or msg.callback_data:
@@ -1077,7 +1149,7 @@ class Mirror:
         if await self.m._held_by_prompt(forwarded, str(child["pane_id"]), binding):
             return  # not routed yet: kept until the child's prompt clears, and the chat told
         await self.m._deliver(forwarded, binding, str(child["pane_id"]))
-        await self.m._reply(msg, chat_text(prompt_skills.language(await self.m._ui_settings()), "routed", child=child["name"]))
+        await self.m._reply(msg, chat_text(await self.m._lang(), "routed", child=child["name"]))
 
     def rename_pane(self, old: str, new: str) -> None:
         self.owners.rename(old, new)

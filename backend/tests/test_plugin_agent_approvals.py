@@ -71,7 +71,7 @@ def test_every_plugin_kind_is_accepted(kind: str) -> None:
 
 
 def test_unknown_kind_or_bad_target_is_refused() -> None:
-    for kind in ("skill", "plugin-disable", ""):
+    for kind in ("skill", "plugin-reinstall", ""):
         with pytest.raises(skills_approvals.SkillApprovalError) as refused:
             _file(kind)
         assert refused.value.code == "BAD_REQUEST"

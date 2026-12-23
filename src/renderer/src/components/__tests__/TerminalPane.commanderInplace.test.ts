@@ -82,12 +82,11 @@ describe('TerminalPane – commander in-pane (second batch)', () => {
     expect(text).toContain(i18n.global.t('commander.identity.dispatched', { count: 2 }))
   })
 
-  it('puts the body chip right after the title', async () => {
+  it('puts the body chip first in the hint row', async () => {
     await bindStore()
     wrapper = mountPane('body-1')
-    const order = [...wrapper.find('.header-main').element.children].map((el) => el.className)
-    const title = order.findIndex((c) => c.includes('title'))
-    expect(order[title + 1]).toContain('commander-body-chip')
+    const order = [...wrapper.get('[data-testid="pane-header-hints"]').element.children].map((el) => el.className)
+    expect(order[0]).toContain('commander-body-chip')
   })
 
   it('opens the settings drawer from the chip or the identity row, without focusing the pane', async () => {

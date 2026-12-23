@@ -13,7 +13,7 @@ from typing import BinaryIO, Iterator
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -31,6 +31,7 @@ from .blocklist import db_blocklists, digest_blocked
 from .db import create_db_engine
 from .error_docs import CAPABILITY_DENIED, DocumentedHTTPException, register_error_docs
 from .migrations import MIGRATIONS, applied_migrations
+from .mirror import MirrorManifest
 from .signing import public_key_fingerprint
 from .self_service import verified_domain
 from .static_scan.report import SCANNER_ID, SCANNER_VERSION
@@ -123,6 +124,8 @@ class RegistryState:
     """Failed `/api/cli/cloud-exchange` verifications per client address."""
     grandfather_swept_at: float | None = None
     """Monotonic time of the last grandfather sweep (sweep_grandfather)."""
+    mirror: MirrorManifest | None = None
+    """Blobs verified on the public mirror; None unless both mirror settings are set."""
 
 
 GRANDFATHER_SWEEP_SECONDS = 600
@@ -208,6 +211,11 @@ def create_app(
         ),
         txt_resolver=txt_resolver or doh_txt_resolver,
         review_notifier=review_notify.from_settings(settings, review_send),
+        mirror=(
+            MirrorManifest(settings.mirror_manifest)
+            if settings.mirror_base_url and settings.mirror_manifest
+            else None
+        ),
     )
 
     # root_path lets the registry sit under a reverse-proxy path prefix. Routing
@@ -260,6 +268,12 @@ def create_app(
     from .testplace_web import create_testplace_admin_router
 
     app.include_router(create_testplace_admin_router())
+    from .account_web import create_account_router
+
+    app.include_router(create_account_router())
+    from .account_delete_web import create_account_delete_router
+
+    app.include_router(create_account_delete_router())
     app.add_middleware(_HtmlSecurityHeadersMiddleware, csp=html_content_security_policy(settings))
     # Outermost: the duration covers every middleware.
     app.add_middleware(AccessLogMiddleware)
@@ -782,6 +796,16 @@ def _register_routes(app: FastAPI) -> None:
             description = manifest.description
             categories = manifest.categories
 
+        # An admin-created publisher skips review, not the secret scan: only
+        # that report is stored (no similarity review), and a finding holds
+        # the upload as pending until an admin acknowledges it.
+        admin_report = None
+        if not publisher.review_required and not testplace_publish:
+            admin_report = {
+                "secret_scan": review.secret_scan_report(package, manifest.model_dump(exclude_none=True))
+            }
+        held_for_review = admin_report is not None and bool(review.secret_findings(admin_report))
+
         extension = repo.get_or_create_extension(
             publisher=publisher,
             namespace=namespace,
@@ -790,7 +814,7 @@ def _register_routes(app: FastAPI) -> None:
             description=description,
             categories=categories,
             # A testplace build never changes the public listing.
-            update_existing=not publisher.review_required and not testplace_publish,
+            update_existing=not publisher.review_required and not testplace_publish and not held_for_review,
         )
 
         conflict = _publish_conflict(
@@ -869,7 +893,7 @@ def _register_routes(app: FastAPI) -> None:
                 raise HTTPException(status_code=400, detail=f"manifest cannot be disclosed: {exc}") from exc
             trust_tier = compute_trust_tier(signed=True)
             review_status = review.APPROVED
-        elif publisher.review_required:
+        elif publisher.review_required or held_for_review:
             # Review before publish (D3): a self-claimed namespace's upload
             # waits unsigned and invisible until an admin approves it, which
             # is when the registry signs it (review.approve).
@@ -877,7 +901,7 @@ def _register_routes(app: FastAPI) -> None:
             disclosure = disclosure_envelope = disclosure_signature = None
             trust_tier = compute_trust_tier(signed=False)
             review_status = review.PENDING
-            review_report = review.submission_report(
+            review_report = admin_report or review.submission_report(
                 repo.session,
                 namespace=namespace,
                 name=name,
@@ -912,7 +936,7 @@ def _register_routes(app: FastAPI) -> None:
             # integrity is established by the registry signature created above.
             trust_tier = compute_trust_tier(signed=True)
             review_status = review.APPROVED
-            review_report = {}
+            review_report = admin_report
 
         key = _package_key(namespace, name, manifest.version, target)
         state.storage.put_stream(key, package)
@@ -1105,10 +1129,11 @@ def _register_routes(app: FastAPI) -> None:
         version: str,
         target: str | None = None,
         repo: RegistryRepository = Depends(_repo),
-    ) -> StreamingResponse:
+    ) -> Response:
         """Stream one artifact. `target` names it exactly (no fallback to
         `universal`: the client picks the row and asks for its target); it may
-        be omitted only when the version has a single artifact."""
+        be omitted only when the version has a single artifact. A non-yanked
+        artifact the mirror manifest lists with this digest redirects there."""
         state: RegistryState = request.app.state.registry
         extension = repo.get_extension(namespace, name)
         if extension is None:
@@ -1141,6 +1166,16 @@ def _register_routes(app: FastAPI) -> None:
             raise HTTPException(
                 status_code=403,
                 detail={"code": "DIGEST_BLOCKED", "message": "this package's sha256 is on the registry blocklist"},
+            )
+        mirrored = state.mirror.digest_for(row.package_key) if state.mirror and not row.yanked else None
+        if mirrored is not None and mirrored != row.package_digest:
+            _log.warning("mirror manifest digest differs for %s; streaming instead", row.package_key)
+        elif mirrored is not None:
+            repo.increment_download(extension, row)
+            return RedirectResponse(
+                f"{state.settings.mirror_base_url}/{urllib.parse.quote(row.package_key, safe='/')}",
+                status_code=302,
+                headers={"Cache-Control": "no-store", "X-Package-Digest": row.package_digest},
             )
         try:
             stream = state.storage.open_stream(row.package_key)

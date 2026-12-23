@@ -1,0 +1,39 @@
+{
+  "version": "3.1.0+navide.1",
+  "python": "3.12",
+  "rust_toolchain": "1.99.0",
+  "pywinpty": {
+    "repository": "https://github.com/andfoy/pywinpty",
+    "tag": "v3.1.0",
+    "commit": "1186861642921fb15f403abe8d2d00958e6c3ad2"
+  },
+  "winpty_rs": {
+    "version": "1.0.6",
+    "url": "https://static.crates.io/crates/winpty-rs/winpty-rs-1.0.6.crate",
+    "sha256": "2fee3f8c627d3419a6dcdb39441a9c5274c24785009a84b72d84bd1ce3e9b958"
+  },
+  "conpty_nuget": {
+    "package": "Microsoft.Windows.Console.ConPTY",
+    "version": "1.25.260930003",
+    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.console.conpty/1.25.260930003/microsoft.windows.console.conpty.1.25.260930003.nupkg",
+    "sha256": "02b07b349af66d801159bdf9e440d4a1ce78bb951f37fc8609731665afdae7ee"
+  },
+  "patches": [
+    "0001-close-pseudoconsole-pipe-handles.patch",
+    "0002-stop-replacing-std-handles.patch",
+    "0003-close-write-overlapped-event.patch",
+    "0004-close-process-handle-after-threads.patch"
+  ],
+  "official_binaries": {
+    "x64": {
+      "wheel_sha256": "df249a2d942cbeef71f736119e96d246ea968fe9723dd25e8e439ba81814f85e",
+      "winpty/conpty.dll": "feeef341d891643c62d30b6b07800bc70f0bc148f44cb8c3bee84aa557ae805a",
+      "winpty/OpenConsole.exe": "3d66b23d0a71bb8eed2b77edc8b9df9bf54ce6c8fb74c863a30e760997f80586"
+    },
+    "arm64": {
+      "wheel_sha256": "31c9928935046abe20475392493b5074b3d966ea85c63cc83e939fb54cd9edfe",
+      "winpty/conpty.dll": "151a02355227710c20c9f8f1eaf68ac4668aa09cdc921adc7ec661804d8eb1bf",
+      "winpty/OpenConsole.exe": "4313825a3ba634d113cc6ed3bc8ce735e3c19d360cecd985794787479469f91f"
+    }
+  }
+}

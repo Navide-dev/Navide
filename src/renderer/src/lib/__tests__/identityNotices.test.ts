@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DeveloperPublicState } from '../../../../shared/marketplaceDeveloper'
 import {
   cliNoticeAccount,
+  expiringLogins,
+  expiryNoticeAccount,
   installIdentityNotices,
+  loginDaysLeft,
   marketplaceStatus,
   watchMarketplaceExpiry,
 } from '../identityNotices'
@@ -59,6 +62,7 @@ function fakeNotify() {
 
 afterEach(() => {
   vi.useRealTimers()
+  expiringLogins.clear()
 })
 
 describe('marketplaceStatus', () => {
@@ -171,5 +175,38 @@ describe('cliNoticeAccount', () => {
     expect(cliNoticeAccount('cli:claude:__default__:expiry')).toBeNull()
     expect(cliNoticeAccount('bot:telegram:default')).toBeNull()
     expect(cliNoticeAccount('cli:claude')).toBeNull()
+  })
+})
+
+describe('sign-ins nearing their end', () => {
+  const t = (key: string) => key
+
+  it('keeps each open login-end notice by account until it clears', () => {
+    const backend = fakeBackend()
+    installIdentityNotices(backend, fakeNotify(), t, vi.fn())
+    const notice = backend.handlers.get('identity.notice')!
+    notice({ key: 'cli:claude:p-1:expiry', kind: 'cli', status: 'expiring', label: 'Work', days: 7, endsAt: NOW + 4.2 * DAY })
+    notice({ key: 'cli:claude:__default__:expiry', kind: 'cli', status: 'expiring', label: 'Default', days: 2 })
+    notice({ key: 'cli:claude:p-2', kind: 'cli', status: 'needs-login', label: 'Home' })
+
+    expect(loginDaysLeft('claude', 'p-1', NOW)).toBe(5)
+    expect(loginDaysLeft('claude', '__default__', NOW)).toBe(2)
+    expect(loginDaysLeft('claude', 'p-2', NOW)).toBeNull()
+
+    backend.handlers.get('identity.notice_cleared')!({ key: 'cli:claude:p-1:expiry' })
+    expect(loginDaysLeft('claude', 'p-1', NOW)).toBeNull()
+    expect(loginDaysLeft('claude', '__default__', NOW)).toBe(2)
+  })
+
+  it('counts at least one day left until the notice clears', () => {
+    expiringLogins.set('claude:p-1', { days: 2, endsAt: NOW - DAY })
+    expect(loginDaysLeft('claude', 'p-1', NOW)).toBe(1)
+  })
+
+  it('names the account of a login-end notice only', () => {
+    expect(expiryNoticeAccount('cli:claude:p-1:expiry')).toBe('claude:p-1')
+    expect(expiryNoticeAccount('cli:claude:__default__:expiry')).toBe('claude:__default__')
+    expect(expiryNoticeAccount('cli:claude:p-1')).toBeNull()
+    expect(expiryNoticeAccount('marketplace:registry')).toBeNull()
   })
 })

@@ -12,7 +12,7 @@ const trigger = (over: Partial<WebhookTrigger> = {}): WebhookTrigger => ({
 
 const status = (over: Partial<WebhookStatus> = {}): WebhookStatus => ({
   settings: { enabled: true, port: 4000, public_host: '' }, listening: true, port: 4000, error: '',
-  guard_enabled: true, key_protection: 'keychain', unattended_supported: true, triggers: [trigger()], runs: [], ...over,
+  key_protection: 'keychain', unattended_supported: true, triggers: [trigger()], runs: [], ...over,
 })
 
 type Reply = { ok: boolean; payload?: unknown; error?: { code: string; message: string; details?: unknown } }
@@ -37,27 +37,15 @@ async function mountPane(state: WebhookStatus, replies: Record<string, Reply> = 
 const q = (id: string) => `[data-testid="${id}"]`
 
 describe('WebhooksPane disclosures', () => {
-  it('turning unattended on sends nothing until the disclosure is ticked', async () => {
-    const { wrapper, sent } = await mountPane(status())
-    await wrapper.find('.wh-more-body [role="switch"]').trigger('click')
-    await flushPromises()
-    const text = wrapper.find(q('webhooks-disclose')).text()
-    for (const line of ['webhooks.unattended.skips', 'webhooks.unattended.external', 'webhooks.unattended.scripts', 'webhooks.unattended.hook']) {
-      expect(text).toContain(line)
-    }
-    expect(sent.some((m) => m.type === 'webhook.trigger.set_unattended')).toBe(false)
-    expect(wrapper.find(q('webhooks-disclose-confirm')).attributes('disabled')).toBeDefined()
-    await wrapper.find(q('webhooks-disclose-tick')).setValue(true)
-    await wrapper.find(q('webhooks-disclose-confirm')).trigger('click')
-    await flushPromises()
-    expect(sent.find((m) => m.type === 'webhook.trigger.set_unattended')?.payload).toEqual({ id: 't1', unattended: true })
-  })
-
-  it('turning it off needs no tick', async () => {
+  it('shows a trigger\'s "Run unattended" read-only, with a link to the Guard page', async () => {
     const { wrapper, sent } = await mountPane(status({ triggers: [trigger({ unattended: true })] }))
-    await wrapper.find('.wh-more-body [role="switch"]').trigger('click')
-    await flushPromises()
-    expect(sent.find((m) => m.type === 'webhook.trigger.set_unattended')?.payload).toEqual({ id: 't1', unattended: false })
+    const line = wrapper.find(q('webhooks-unattended-status'))
+    expect(line.text()).toContain('webhooks.unattended.title')
+    expect(line.text()).toContain('guard.place.on')
+    expect(wrapper.find('.wh-more-body [role="switch"]').exists()).toBe(false)
+    await wrapper.find(q('webhooks-unattended-link')).trigger('click')
+    expect(wrapper.emitted('openGuard')).toHaveLength(1)
+    expect(sent.some((m) => m.type === 'webhook.trigger.set_unattended')).toBe(false)
   })
 
   it('on Linux a GitHub trigger shows the weak key disclosure, then sends the acknowledgement', async () => {
@@ -145,10 +133,11 @@ describe('WebhooksPane keys', () => {
     expect(wrapper.find(q('webhooks-state')).text()).toContain('webhooks.state.waiting')
   })
 
-  it('Guard off leaves both switches disabled and says so', async () => {
-    const { wrapper } = await mountPane(status({ guard_enabled: false }))
-    expect(wrapper.find('.settings-notice').text()).toContain('webhooks.guardOff')
-    expect(wrapper.find('.wh-head [role="switch"]').attributes('disabled')).toBeDefined()
+  it('Guard off leaves both switches usable, with no warning', async () => {
+    // A backend from before this change still says Guard is off; nothing reads it.
+    const { wrapper } = await mountPane({ ...status(), ...({ guard_enabled: false } as object) } as WebhookStatus)
+    expect(wrapper.find('.settings-notice').exists()).toBe(false)
+    for (const toggle of wrapper.findAll('[role="switch"]')) expect(toggle.attributes('disabled')).toBeUndefined()
   })
 })
 

@@ -110,7 +110,7 @@ def test_a_file_that_changed_after_review_is_not_landed(tmp_path, monkeypatch, b
     assert not (b.store.root / "big").exists()
 
 
-def test_a_review_download_that_fails_is_not_approvable(tmp_path, monkeypatch, blobs, account_key):
+def test_a_review_download_that_fails_is_flagged_and_still_approvable(tmp_path, monkeypatch, blobs, account_key):
     async def broken(*_a, **_k):
         raise skill_blobs.BlobError("the object store lost it")
 
@@ -121,8 +121,10 @@ def test_a_review_download_that_fails_is_not_approvable(tmp_path, monkeypatch, b
     _use(b, monkeypatch)
     (row,) = _held("big")
     assert row["displayable"] is False and "lost it" in row["summary"]["unavailable"]
-    with pytest.raises(Exception, match="cannot be shown"):
+    # Approvable now; with its files gone it cannot be written, so it waits.
+    with pytest.raises(Exception, match="could not be written"):
         sync_approvals.decide(b.adapter, "big", True, row["digest"])
+    assert _held("big")[0]["status"] == sync_approvals.PENDING
 
 
 def test_a_skill_too_large_to_review_is_not_downloaded_or_approvable(tmp_path, monkeypatch, blobs, account_key):

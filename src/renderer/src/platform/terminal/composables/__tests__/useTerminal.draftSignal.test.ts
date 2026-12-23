@@ -60,6 +60,10 @@ vi.mock('@xterm/xterm', () => {
       captured.dataHandler = cb
       return { dispose(): void {} }
     }
+    // As xterm's own: user input fires onData synchronously.
+    input(data: string): void {
+      captured.dataHandler?.(data)
+    }
     write(): void {}
     writeln(): void {}
     resize(): void {}
@@ -124,6 +128,20 @@ describe('useTerminal — draft and keystroke signals', () => {
     const { scope, terminal } = await spawnedTerminal()
     type('review this')
     captured.dataHandler!('\r')
+    expect(terminal.hasDraft.value).toBe(false)
+    scope.stop()
+  })
+
+  // An Enter Navide pressed into the pane (injectText) submits whatever the
+  // line held, the user's leftover included. Without this the tracker kept
+  // that text forever and, where no input box can be read, the reclaim's
+  // draft guard held the pane on a draft that was already sent.
+  it('forgets the tracked line once an injected Enter submitted it', async () => {
+    const { scope, terminal } = await spawnedTerminal()
+    type('leftover draft')
+    expect(terminal.draftText()).toBe('leftover draft')
+    terminal.noteLineSubmitted()
+    expect(terminal.draftText()).toBe('')
     expect(terminal.hasDraft.value).toBe(false)
     scope.stop()
   })
@@ -579,5 +597,84 @@ describe('useTerminal — last submitted prompt', () => {
     captured.dataHandler!('\r')
     scope.stop()
     expect(terminal.lastSubmittedPrompt()).toBe('')
+  })
+})
+
+// The Formatted view's prompt card answers a CLI menu with keys (a digit, an
+// arrow, Enter). They are not a line the person is writing: they must not
+// show as a draft, or the view's input box picks them up and the messaging
+// gate holds delivery on them.
+describe('useTerminal — prompt answer keys', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    captured.dataHandler = undefined
+    localStorage.clear()
+  })
+
+  async function spawnedTerminal() {
+    const mock = createMockBackend()
+    mock.setResponse('terminal.create', { terminal_session_id: 'sess-1', pid: 42 })
+    const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend))
+    result.mount(document.createElement('div'))
+    await result.spawn({ command: 'bash', cwd: '/tmp', agentKey: 'claude' })
+    return { mock, scope, terminal: result }
+  }
+
+  const inputs = (mock: ReturnType<typeof createMockBackend>) =>
+    mock.sent.filter((s) => s.type === 'terminal.input').map((s) => s.payload)
+
+  it('leaves no draft after a digit answer', async () => {
+    const { scope, terminal } = await spawnedTerminal()
+    terminal.answerKeys('1')
+    expect(terminal.draftText()).toBe('')
+    expect(terminal.hasDraft.value).toBe(false)
+    scope.stop()
+  })
+
+  it('leaves no draft after ticking two boxes of a multi-select', async () => {
+    const { scope, terminal } = await spawnedTerminal()
+    terminal.answerKeys('1')
+    terminal.answerKeys('3')
+    expect(terminal.draftText()).toBe('')
+    expect(terminal.hasDraft.value).toBe(false)
+    scope.stop()
+  })
+
+  it('leaves no draft after text typed into a menu\'s free-text row', async () => {
+    const { scope, terminal } = await spawnedTerminal()
+    terminal.answerKeys('\x1b[B')
+    terminal.answerKeys('also run the docs')
+    expect(terminal.draftText()).toBe('')
+    expect(terminal.hasDraft.value).toBe(false)
+    scope.stop()
+  })
+
+  it('keeps the line the person was writing as it was', async () => {
+    const { scope, terminal } = await spawnedTerminal()
+    for (const ch of 'half a line') captured.dataHandler!(ch)
+    terminal.answerKeys('2')
+    expect(terminal.draftText()).toBe('half a line')
+    scope.stop()
+  })
+
+  it('sends the same keys, as human input, as typing them does', async () => {
+    const { mock, scope, terminal } = await spawnedTerminal()
+    terminal.answerKeys('1')
+    terminal.answerKeys('\r')
+    expect(inputs(mock)).toEqual([
+      { terminal_session_id: 'sess-1', data: '1', human: true },
+      { terminal_session_id: 'sess-1', data: '\r', human: true },
+    ])
+    expect(terminal.lastUserKeyAt.value).toBeGreaterThan(0)
+    scope.stop()
+  })
+
+  it('still tracks keys typed through the same path afterwards', async () => {
+    const { scope, terminal } = await spawnedTerminal()
+    terminal.answerKeys('1')
+    terminal.typeKeys('n')
+    terminal.typeKeys('o')
+    expect(terminal.draftText()).toBe('no')
+    scope.stop()
   })
 })

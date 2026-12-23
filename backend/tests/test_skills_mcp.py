@@ -12,11 +12,17 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from agent_team_backend import agent_messaging, native_skills, skills_approvals, skills_events
+from agent_team_backend import (
+    agent_messaging,
+    native_skills,
+    skills_approvals,
+    skills_events,
+)
 from agent_team_backend import app as backend_app
 from agent_team_backend.mcp_server import auth, wiring
 from agent_team_backend.skills import skills_tools
 from agent_team_backend.skills_store import SkillsStore
+from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt, where  # noqa: F401 — gate_hooks is a fixture
 
 
 def _ctx(pane_id: str = "pa", *, token: str | None = None, client: str = "") -> Any:
@@ -367,3 +373,79 @@ async def test_preview_install_retains_owner_and_same_installer(library, tmp_pat
     assert again["materialized_in_current_session"] is None
     assert again["loaded_in_current_session"] is None
     assert library[2] == [("installed", "installed")]
+
+
+# ── the user's own instruction (change gate, gate_bridge) ───────────────────
+
+STATUS_KEYS = {"ok", "approval_id", "status", "name", "expires_at", "result", "error"}
+
+
+async def _preview(tmp_path: Path) -> dict[str, Any]:
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "SKILL.md").write_text("---\nname: installed\ndescription: New skill\n---\nReview me.\n")
+    preview = await skills_tools.skills_prepare_install(str(source), _ctx())
+    assert preview["ok"] is True
+    return preview
+
+
+async def test_install_on_the_users_instruction_installs_at_once(library, gate_hooks, tmp_path) -> None:
+    from agent_team_backend import change_gate
+
+    store, _, notifications = library
+    preview = await _preview(tmp_path)
+    out = await skills_tools.skills_install(preview["preview_id"], preview["digest"], ["codex"], _ctx(),
+                                            user_instruction=receipt("pa", "local"))
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert [(r["id"], r["ok"]) for r in out["results"]] == [("installed", True)]
+    assert (store.root / "installed" / "SKILL.md").is_file()
+    assert skills_approvals.registry.pending() == []
+    assert notifications == [("installed", "installed")]
+    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+
+
+async def test_a_telegram_install_the_gate_asks_about_is_confirmed_by_its_chat_button(
+    library, gate_hooks, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    store, _, _ = library
+    preview = await _preview(tmp_path)
+    rid = receipt("pa")
+    move_pane("pa", "reviewer", tmp_path / "elsewhere", agent_key="codex")
+    out = await skills_tools.skills_install(preview["preview_id"], preview["digest"], ["codex"], _ctx(),
+                                            user_instruction=rid)
+    assert out["ok"] is True and out["status"] == "pending_approval" and out["approval_id"], out
+    assert "results" not in out
+    assert not (store.root / "installed").exists()
+    await change_gate.cards_sent()  # the card goes out in the background
+    [(ref, card)] = gate_hooks["chat"]
+    assert ref["chat_id"] == "42" and card["kind"] == "skill.install" and card["items"][0]["id"] == "installed"
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    assert pressed["ok"] is True and pressed["status"] == "completed", pressed
+    status = await skills_tools.skills_install_status(out["approval_id"], _ctx())
+    assert status["status"] == "installed" and set(status) == STATUS_KEYS
+    assert (store.root / "installed" / "SKILL.md").is_file()
+
+
+async def test_widening_delivery_on_the_users_instruction_applies_at_once(library, gate_hooks) -> None:
+    store, _, notifications = library
+    store.set_targets("verify", [])
+    revision = store.get_delivery_revision(name="verify")
+    out = await skills_tools.skills_set_delivery("shared:verify", ["claude"], revision, _ctx(),
+                                                 user_instruction=receipt("pa", "local"))
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert [(r["id"], r["ok"]) for r in out["results"]] == [("verify", True)]
+    assert store.get_skill("verify")["skill"]["targets"] == ["claude"]
+    assert skills_approvals.registry.pending() == []
+    assert notifications == [("verify", "delivery_changed")]
+
+
+async def test_the_status_of_a_request_filed_with_an_instruction_keeps_its_keys(library, gate_hooks, tmp_path) -> None:
+    preview = await _preview(tmp_path)
+    rid = receipt("pa")
+    move_pane("pa", "reviewer", tmp_path / "elsewhere", agent_key="codex")
+    out = await skills_tools.skills_install(preview["preview_id"], preview["digest"], ["codex"], _ctx(),
+                                            user_instruction=rid)
+    status = await skills_tools.skills_install_status(out["approval_id"], _ctx())
+    assert set(status) == STATUS_KEYS and status["status"] == "pending"

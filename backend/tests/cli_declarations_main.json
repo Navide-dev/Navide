@@ -267,7 +267,9 @@
     "max",
     "ultra"
    ],
-   "spawn_env_defaults": [],
+   "spawn_env_defaults": [
+    ["MUSE_SHELL_DROP_META_API_KEY", "1"]
+   ],
    "home_env_vars": [],
    "interrupt_key": null,
    "supports_session_resume": true,

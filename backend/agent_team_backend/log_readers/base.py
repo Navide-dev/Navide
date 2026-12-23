@@ -9,6 +9,7 @@ import os
 import re
 import time
 from abc import ABC, abstractmethod
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from datetime import datetime, timezone
@@ -61,12 +62,15 @@ USER_PROMPT_MAX_CHARS = 500
 
 #: Cap for the longer copy of the same prompt kept for chat-channel mirroring.
 FULL_PROMPT_MAX_CHARS = 16000
+#: Cap for ``PromptText.full``, the copy only the chat mirror reads: it sends a long
+#: prompt whole as a .txt (channels.mirror.PROMPT_FILE_MAX_BYTES).
+MIRROR_PROMPT_MAX_CHARS = 1_000_000
 
 
 class PromptText(str):
     """A user prompt capped at ``USER_PROMPT_MAX_CHARS`` (what pane naming and every
     other consumer sees) that also carries ``.full``: the same normalized text up to
-    ``FULL_PROMPT_MAX_CHARS``. Only the chat mirror reads ``.full``; anything that
+    ``MIRROR_PROMPT_MAX_CHARS``. Only the chat mirror reads ``.full``; anything that
     slices or copies the string gets a plain ``str`` and is unaffected."""
 
     full: str = ""
@@ -81,7 +85,7 @@ def user_prompt_text(raw: str) -> str:
     if not text or text.startswith("<"):
         return ""
     out = PromptText(text[:USER_PROMPT_MAX_CHARS])
-    out.full = text[:FULL_PROMPT_MAX_CHARS]
+    out.full = text[:MIRROR_PROMPT_MAX_CHARS]
     return out
 
 
@@ -109,6 +113,11 @@ class ActivityEvent:
                                # as user-prompt events when auto-naming panes.
     text: str = ""             # assistant message text for this turn, when the
                                # vendor log carries it; "" when unavailable
+    #: turn_complete only: the earlier assistant messages of the same turn that
+    #: hold MSG blocks (raw, blank-line separated). ``text`` is the turn's final
+    #: message alone, so an MSG block written before the turn's last words is
+    #: carried here or not at all. "" when none, or the vendor does not say.
+    turn_msgs: str = ""
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
     #: What this record shows the user, for the Formatted view: the steps of
     #: a turn between its prompt and its final reply (see the *_entry helpers
@@ -117,9 +126,15 @@ class ActivityEvent:
 
 
 #: Caps for an entry's text: a step's own words, a tool's input, its output.
+#: A longer output is read whole on request (FULL_OUTPUT).
 ENTRY_TEXT_MAX_CHARS = 20_000
 ENTRY_INPUT_MAX_CHARS = 2_000
-ENTRY_OUTPUT_MAX_CHARS = 8_000
+ENTRY_OUTPUT_MAX_CHARS = 32_000
+
+#: Set (on the thread that parses) while one step's output is read whole for
+#: the Formatted view's "show full output" (rich.history full with tool_id):
+#: tool_result_entry then keeps the output uncut.
+FULL_OUTPUT: ContextVar[bool] = ContextVar("full_output", default=False)
 
 
 def _capped(text: str, cap: int) -> tuple[str, bool]:
@@ -138,8 +153,48 @@ def text_entry(text: str) -> dict[str, Any]:
     return {"kind": "text", "text": body, **({"truncated": True} if cut else {})}
 
 
+def thinking_entry(text: str, *, redacted: bool = False) -> dict[str, Any]:
+    """What the agent was thinking mid-turn, exactly as its log keeps it (a
+    summary, for most models). ``redacted``: the log keeps this part only
+    encrypted, so there is no text to show."""
+    if redacted:
+        return {"kind": "thinking", "text": "", "redacted": True}
+    body, cut = _capped(text, ENTRY_TEXT_MAX_CHARS)
+    return {"kind": "thinking", "text": body, **({"truncated": True} if cut else {})}
+
+
+#: A quoted image file path in a call's input ("/tmp/shot.png", '~/a.jpg'),
+#: its quotes escaped or not (the input is read as JSON text).
+_SHOT_PATH = re.compile(r"""["']((?:~|/)[^"'\n\\]{1,1000}?\.(?:png|jpe?g|webp))\\?["']""", re.IGNORECASE)
+#: The same on Windows, where the path starts with a drive ("C:\shot.png",
+#: "C:/shot.png") and its backslashes come doubled when the input is JSON text.
+_WIN_SHOT_PATH = re.compile(
+    r"""["']([A-Za-z]:[\\/][^"'\n]{1,1000}?\.(?:png|jpe?g|webp))\\?["']""", re.IGNORECASE,
+)
+
+
+def screenshot_file(shown: str) -> str:
+    """The screenshot a call wrote (a browser tool's file, an ego-browser
+    script's `screenshot({ path })`) when its input names one and the file is
+    on this machine; else ""."""
+    if "screenshot" not in shown.lower():
+        return ""
+    for match in _SHOT_PATH.finditer(shown):
+        path = os.path.expanduser(match.group(1))
+        if os.path.isfile(path):
+            return path
+    # Asked everywhere rather than on Windows alone: elsewhere a drive path
+    # names no file, so it falls through.
+    for match in _WIN_SHOT_PATH.finditer(shown):
+        path = match.group(1).replace("\\\\", "\\")
+        if os.path.isfile(path):
+            return path
+    return ""
+
+
 def tool_call_entry(call_id: str, name: str, tool_input: Any) -> dict[str, Any]:
-    """A tool the agent called; its input as the log records it, capped."""
+    """A tool the agent called; its input as the log records it, capped.
+    `image`: the screenshot file it wrote, when there is one."""
     if isinstance(tool_input, str):
         shown = tool_input
     else:
@@ -148,15 +203,26 @@ def tool_call_entry(call_id: str, name: str, tool_input: Any) -> dict[str, Any]:
         except (TypeError, ValueError):
             shown = str(tool_input)
     body, cut = _capped(shown, ENTRY_INPUT_MAX_CHARS)
+    shot = screenshot_file(shown)
+    if shot:
+        from ..rich_images import remember
+
+        remember(shot)
     return {"kind": "tool_call", "id": str(call_id or ""), "name": str(name or ""),
-            "input": body, **({"truncated": True} if cut else {})}
+            "input": body, **({"truncated": True} if cut else {}), **({"image": shot} if shot else {})}
 
 
-def tool_result_entry(call_id: str, output: str, *, is_error: bool = False) -> dict[str, Any]:
-    """What a tool call returned, capped; `id` pairs it with its call."""
-    body, cut = _capped(output, ENTRY_OUTPUT_MAX_CHARS)
+def tool_result_entry(call_id: str, output: str, *, is_error: bool = False, image: str = "") -> dict[str, Any]:
+    """What a tool call returned, capped; `id` pairs it with its call.
+    `image`: the local file of an image it returned (a screenshot)."""
+    body, cut = (output, False) if FULL_OUTPUT.get() else _capped(output, ENTRY_OUTPUT_MAX_CHARS)
+    if image:
+        from ..rich_images import remember
+
+        remember(image)
     return {"kind": "tool_result", "id": str(call_id or ""), "output": body,
-            **({"is_error": True} if is_error else {}), **({"truncated": True} if cut else {})}
+            **({"is_error": True} if is_error else {}), **({"truncated": True} if cut else {}),
+            **({"image": image} if image else {})}
 
 
 def image_entry(label: str, path: str = "") -> dict[str, Any]:

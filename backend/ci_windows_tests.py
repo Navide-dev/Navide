@@ -366,6 +366,23 @@ def _spawn_detached(mode: str, log_path: str, *extra: str) -> subprocess.Popen:
 
 
 
+def _pytest_env() -> dict[str, str] | None:
+    """Put the tests' temp dir on the runner's work disk.
+
+    TEMP is on C:, the runner's OS disk; RUNNER_TEMP is on D:, where the
+    checkout is. Every test's SQLite commit flushes its file, and on C: those
+    flushes queued long enough (12-21, run 50742154614: disk queue 4 on C:,
+    0 on D:) that a fresh backend was still committing its schema steps when
+    the 45 s startup window ran out.
+    """
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    if not runner_temp:
+        return None
+    temp = os.path.join(runner_temp, "pytest-temp")
+    os.makedirs(temp, exist_ok=True)
+    return {**os.environ, "TEMP": temp, "TMP": temp}
+
+
 def _pytest_args() -> list[str]:
     """Forward suite selection and reports through both detached processes."""
     args = []
@@ -400,7 +417,7 @@ def main() -> int:
     ]
     with open(LOG, "wb") as log:
         # close_fds restricts the child's handle list to exactly these three.
-        child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, close_fds=True)
+        child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, close_fds=True, env=_pytest_env())
     print(f"--- pytest pid {child.pid}, cap {CAP_SECONDS}s, {' '.join(_pytest_args()) or 'no shard'}", flush=True)
 
     started = time.monotonic()

@@ -1,0 +1,1954 @@
+{
+ "_ASKS": {
+  "guard_allow.rules.add": [
+   "añadir una regla de permiso de Guard",
+   [
+    "añadir {n} regla de permiso de Guard",
+    "añadir {n} reglas de permiso de Guard"
+   ]
+  ],
+  "guard_allow.rules.remove": [
+   "quitar una regla de bloqueo de Guard",
+   [
+    "quitar {n} regla de bloqueo de Guard",
+    "quitar {n} reglas de bloqueo de Guard"
+   ]
+  ],
+  "guard_allow.terminal.set_category": [
+   "desactivar una comprobación de comandos de terminal",
+   [
+    "desactivar {n} comprobación de comandos de terminal",
+    "desactivar {n} comprobaciones de comandos de terminal"
+   ]
+  ],
+  "guard_allow.add_pattern": [
+   "añadir un patrón de permiso de terminal",
+   [
+    "añadir {n} patrón de permiso de terminal",
+    "añadir {n} patrones de permiso de terminal"
+   ]
+  ],
+  "guard_allow.remove_pattern": [
+   "quitar un patrón de bloqueo de terminal",
+   [
+    "quitar {n} patrón de bloqueo de terminal",
+    "quitar {n} patrones de bloqueo de terminal"
+   ]
+  ],
+  "guard_allow.add_exemption": [
+   "añadir una exención de terminal",
+   [
+    "añadir {n} exención de terminal",
+    "añadir {n} exenciones de terminal"
+   ]
+  ],
+  "guard_allow.builtin.set_level": [
+   "bajar el nivel de una regla integrada de Guard",
+   [
+    "bajar el nivel de {n} regla integrada de Guard",
+    "bajar el nivel de {n} reglas integradas de Guard"
+   ]
+  ],
+  "guard_allow.branches.remove": [
+   "quitar una rama protegida",
+   [
+    "quitar {n} rama protegida",
+    "quitar {n} ramas protegidas"
+   ]
+  ],
+  "share.extend": [
+   "ampliar el plazo de un enlace compartido",
+   [
+    "ampliar el plazo de {n} enlace compartido",
+    "ampliar el plazo de {n} enlaces compartidos"
+   ]
+  ],
+  "share.purge": [
+   "revocar un enlace compartido",
+   [
+    "revocar {n} enlace compartido",
+    "revocar {n} enlaces compartidos"
+   ]
+  ],
+  "account.rename": [
+   "cambiar el nombre de una cuenta",
+   [
+    "cambiar el nombre de {n} cuenta",
+    "cambiar el nombre de {n} cuentas"
+   ]
+  ],
+  "pane.wake_elsewhere": [
+   "despertar este panel",
+   [
+    "despertar este panel",
+    "despertar este panel"
+   ]
+  ],
+  "pane.wake_key_unclear": [
+   "despertar este panel",
+   [
+    "despertar este panel",
+    "despertar este panel"
+   ]
+  ],
+  "pane.new_conversation": [
+   "continuar en una conversación nueva con la cuenta de abajo",
+   [
+    "continuar en una conversación nueva con la cuenta de abajo",
+    "continuar en una conversación nueva con la cuenta de abajo"
+   ]
+  ],
+  "account.switch": [
+   "cambiar a la cuenta de abajo",
+   [
+    "cambiar a la cuenta de abajo",
+    "cambiar a la cuenta de abajo"
+   ]
+  ],
+  "account.reorder": [
+   "reordenar las cuentas{of}",
+   [
+    "reordenar las cuentas{of}",
+    "reordenar las cuentas{of}"
+   ]
+  ],
+  "workspace.rename": [
+   "cambiar el nombre del área de trabajo",
+   [
+    "cambiar el nombre de {n} área de trabajo",
+    "cambiar el nombre de {n} áreas de trabajo"
+   ]
+  ],
+  "pane.reorder": [
+   "mover un panel",
+   [
+    "mover {n} panel",
+    "mover {n} paneles"
+   ]
+  ],
+  "plugin.setting": [
+   "cambiar un ajuste de complemento",
+   [
+    "cambiar {n} ajuste de complemento",
+    "cambiar {n} ajustes de complementos"
+   ]
+  ],
+  "plan.pin": [
+   "fijar un plan",
+   [
+    "fijar {n} plan",
+    "fijar {n} planes"
+   ],
+   "Fijar:"
+  ],
+  "plan.unpin": [
+   "dejar de fijar un plan",
+   [
+    "dejar de fijar {n} plan",
+    "dejar de fijar {n} planes"
+   ],
+   "Dejar de fijar:"
+  ],
+  "plan.archive": [
+   "archivar un plan",
+   [
+    "archivar {n} plan",
+    "archivar {n} planes"
+   ],
+   "Archivar:"
+  ],
+  "plan.unarchive": [
+   "desarchivar un plan",
+   [
+    "desarchivar {n} plan",
+    "desarchivar {n} planes"
+   ],
+   "Desarchivar:"
+  ],
+  "plan.delete": [
+   "mover un plan a la Papelera",
+   [
+    "mover {n} plan a la Papelera",
+    "mover {n} planes a la Papelera"
+   ]
+  ],
+  "plan.rename": [
+   "cambiar el nombre de un plan",
+   [
+    "cambiar el nombre de {n} plan",
+    "cambiar el nombre de {n} planes"
+   ]
+  ],
+  "plan.approve": [
+   "aprobar un plan",
+   [
+    "aprobar {n} plan",
+    "aprobar {n} planes"
+   ]
+  ],
+  "plan_note.edit": [
+   "editar una nota de revisión",
+   [
+    "editar {n} nota de revisión",
+    "editar {n} notas de revisión"
+   ]
+  ],
+  "plan_note.delete": [
+   "eliminar una nota de revisión",
+   [
+    "eliminar {n} nota de revisión",
+    "eliminar {n} notas de revisión"
+   ]
+  ],
+  "plan_todo.edit": [
+   "editar una tarea",
+   [
+    "editar {n} tarea",
+    "editar {n} tareas"
+   ]
+  ],
+  "plan_todo.delete": [
+   "eliminar una tarea",
+   [
+    "eliminar {n} tarea",
+    "eliminar {n} tareas"
+   ]
+  ],
+  "scheduler.remove": [
+   "eliminar una tarea programada",
+   [
+    "eliminar {n} tarea programada",
+    "eliminar {n} tareas programadas"
+   ]
+  ],
+  "scheduler.update": [
+   "cambiar una tarea programada",
+   [
+    "cambiar {n} tarea programada",
+    "cambiar {n} tareas programadas"
+   ]
+  ],
+  "scheduler.enable": [
+   "activar una tarea programada",
+   [
+    "activar {n} tarea programada",
+    "activar {n} tareas programadas"
+   ]
+  ],
+  "scheduler.disable": [
+   "desactivar una tarea programada",
+   [
+    "desactivar {n} tarea programada",
+    "desactivar {n} tareas programadas"
+   ]
+  ],
+  "scheduler.run_now": [
+   "ejecutar ahora una tarea programada",
+   [
+    "ejecutar ahora {n} tarea programada",
+    "ejecutar ahora {n} tareas programadas"
+   ]
+  ],
+  "channel_bot.remove": [
+   "eliminar un bot",
+   [
+    "eliminar {n} bot",
+    "eliminar {n} bots"
+   ]
+  ],
+  "channel.bind": [
+   "vincular un chat",
+   [
+    "vincular {n} chat",
+    "vincular {n} chats"
+   ]
+  ],
+  "channel.bind_group": [
+   "vincular un chat de grupo",
+   [
+    "vincular {n} chat de grupo",
+    "vincular {n} chats de grupo"
+   ]
+  ],
+  "channel.bind_new_chat": [
+   "vincular un chat",
+   [
+    "vincular {n} chat",
+    "vincular {n} chats"
+   ]
+  ],
+  "skill.install": [
+   "instalar una skill",
+   [
+    "instalar {n} skill",
+    "instalar {n} skills"
+   ]
+  ],
+  "skill.delivery": [
+   "poner una skill a disposición de más CLI",
+   [
+    "poner {n} skill a disposición de más CLI",
+    "poner {n} skills a disposición de más CLI"
+   ]
+  ],
+  "plugin.install": [
+   "instalar un complemento",
+   [
+    "instalar {n} complemento",
+    "instalar {n} complementos"
+   ]
+  ],
+  "plugin.update": [
+   "actualizar un complemento",
+   [
+    "actualizar {n} complemento",
+    "actualizar {n} complementos"
+   ]
+  ],
+  "plugin.rollback": [
+   "volver a la versión anterior de un complemento",
+   [
+    "volver a la versión anterior de {n} complemento",
+    "volver a la versión anterior de {n} complementos"
+   ]
+  ],
+  "plugin.remove": [
+   "quitar un complemento y conservar sus datos",
+   [
+    "quitar {n} complemento y conservar sus datos",
+    "quitar {n} complementos y conservar sus datos"
+   ]
+  ],
+  "plugin.purge": [
+   "quitar un complemento y eliminar sus datos",
+   [
+    "quitar {n} complemento y eliminar sus datos",
+    "quitar {n} complementos y eliminar sus datos"
+   ]
+  ],
+  "plugin.enable": [
+   "activar un complemento",
+   [
+    "activar {n} complemento",
+    "activar {n} complementos"
+   ]
+  ],
+  "plugin.disable": [
+   "desactivar un complemento",
+   [
+    "desactivar {n} complemento",
+    "desactivar {n} complementos"
+   ]
+  ],
+  "plugin.install_file": [
+   "instalar un complemento desde un archivo local",
+   [
+    "instalar {n} complemento desde un archivo local",
+    "instalar {n} complementos desde un archivo local"
+   ]
+  ],
+  "setting.set": [
+   "cambiar un ajuste",
+   [
+    "cambiar {n} ajuste",
+    "cambiar {n} ajustes"
+   ]
+  ],
+  "plugin.git_account_add": [
+   "añadir una cuenta de Git",
+   [
+    "añadir {n} cuenta de Git",
+    "añadir {n} cuentas de Git"
+   ]
+  ],
+  "plugin.git_account_bind": [
+   "vincular una cuenta de Git a un área de trabajo",
+   [
+    "vincular {n} cuenta de Git a un área de trabajo",
+    "vincular {n} cuentas de Git a un área de trabajo"
+   ]
+  ],
+  "plugin.git_account_use": [
+   "usar una cuenta de Git",
+   [
+    "usar {n} cuenta de Git",
+    "usar {n} cuentas de Git"
+   ]
+  ],
+  "plugin.issue_dispatch": [
+   "pasar un issue a un panel de agente",
+   [
+    "pasar {n} issue a un panel de agente",
+    "pasar {n} issues a un panel de agente"
+   ]
+  ],
+  "plugin.issue_spawn": [
+   "abrir un panel de agente para un issue",
+   [
+    "abrir un panel de agente para {n} issue",
+    "abrir un panel de agente para {n} issues"
+   ]
+  ],
+  "plugin.send_to_pane": [
+   "enviar texto a un panel",
+   [
+    "enviar texto a {n} panel",
+    "enviar texto a {n} paneles"
+   ]
+  ],
+  "plugin.open_panes": [
+   "abrir un panel",
+   [
+    "abrir {n} panel",
+    "abrir {n} paneles"
+   ]
+  ],
+  "plugin.group_members": [
+   "añadir un panel a un chat de grupo",
+   [
+    "añadir {n} panel a un chat de grupo",
+    "añadir {n} paneles a un chat de grupo"
+   ]
+  ],
+  "plugin.action_confirm": [
+   "ejecutar un lote de acciones",
+   [
+    "ejecutar {n} lote de acciones",
+    "ejecutar {n} lotes de acciones"
+   ]
+  ],
+  "plugin.share_publish": [
+   "publicar un documento en Navide Cloud",
+   [
+    "publicar {n} documento en Navide Cloud",
+    "publicar {n} documentos en Navide Cloud"
+   ]
+  ],
+  "plugin.share_chat": [
+   "publicar un enlace en un chat",
+   [
+    "publicar {n} enlace en un chat",
+    "publicar {n} enlaces en un chat"
+   ]
+  ],
+  "plugin.keybindings": [
+   "añadir atajos nuevos",
+   [
+    "añadir {n} atajo",
+    "añadir {n} atajos"
+   ]
+  ],
+  "plugin.browser_write": [
+   "permitir que los agentes usen una herramienta que maneja páginas web",
+   [
+    "permitir que los agentes usen {n} herramienta que maneja páginas web",
+    "permitir que los agentes usen {n} herramientas que manejan páginas web"
+   ]
+  ],
+  "plugin.web_credential_use": [
+   "iniciar sesión en un sitio con los datos de acceso guardados",
+   [
+    "iniciar sesión en {n} sitio con los datos de acceso guardados",
+    "iniciar sesión en {n} sitios con los datos de acceso guardados"
+   ]
+  ],
+  "plugin.web_credential_use_high": [
+   "iniciar sesión en un sitio con los datos de acceso guardados",
+   [
+    "iniciar sesión en {n} sitio con los datos de acceso guardados",
+    "iniciar sesión en {n} sitios con los datos de acceso guardados"
+   ]
+  ],
+  "plugin.web_credential_enter": [
+   "pedirte que introduzcas en el ordenador los datos de acceso de un sitio",
+   [
+    "pedirte que introduzcas en el ordenador los datos de acceso de {n} sitio",
+    "pedirte que introduzcas en el ordenador los datos de acceso de {n} sitios"
+   ]
+  ],
+  "plugin.web_port": [
+   "manejar páginas web con sesión iniciada",
+   [
+    "manejar {n} página web",
+    "manejar {n} páginas web"
+   ]
+  ],
+  "plugin.backend_run": [
+   "ejecutar su backend",
+   [
+    "ejecutar {n} backend",
+    "ejecutar {n} backends"
+   ]
+  ],
+  "device.approve_access": [
+   "controlar un panel",
+   [
+    "controlar {n} panel",
+    "controlar {n} paneles"
+   ]
+  ],
+  "device.confirm_pairing": [
+   "emparejarse con un dispositivo",
+   [
+    "emparejarse con {n} dispositivo",
+    "emparejarse con {n} dispositivos"
+   ]
+  ],
+  "device.block": [
+   "bloquear un dispositivo",
+   [
+    "bloquear {n} dispositivo",
+    "bloquear {n} dispositivos"
+   ]
+  ],
+  "device.unblock": [
+   "desbloquear un dispositivo",
+   [
+    "desbloquear {n} dispositivo",
+    "desbloquear {n} dispositivos"
+   ]
+  ],
+  "device.unpair": [
+   "desemparejar un dispositivo",
+   [
+    "desemparejar {n} dispositivo",
+    "desemparejar {n} dispositivos"
+   ]
+  ],
+  "device.defer": [
+   "dejar pendiente un dispositivo",
+   [
+    "dejar pendiente {n} dispositivo",
+    "dejar pendientes {n} dispositivos"
+   ]
+  ],
+  "device.rebuild_trust": [
+   "rehacer el registro de confianza",
+   [
+    "rehacer {n} registro de confianza",
+    "rehacer {n} registros de confianza"
+   ]
+  ],
+  "account.sign_in": [
+   "iniciar sesión en una cuenta",
+   [
+    "iniciar sesión en {n} cuenta",
+    "iniciar sesión en {n} cuentas"
+   ]
+  ],
+  "plugin.workspace_write": [
+   "cambiar archivos en un área de trabajo",
+   [
+    "cambiar archivos en {n} área de trabajo",
+    "cambiar archivos en {n} áreas de trabajo"
+   ]
+  ],
+  "plugin.agent_write": [
+   "permitir que los agentes usen una herramienta que cambia archivos",
+   [
+    "permitir que los agentes usen {n} herramienta que cambia archivos",
+    "permitir que los agentes usen {n} herramientas que cambian archivos"
+   ]
+  ],
+  "pairing.approve": [
+   "dar órdenes a través del bot",
+   [
+    "dar órdenes a través del bot",
+    "dar órdenes a través del bot"
+   ]
+  ],
+  "pairing.remove": [
+   "quitar a un miembro de la lista de permitidos",
+   [
+    "quitar a {n} miembro de la lista de permitidos",
+    "quitar a {n} miembros de la lista de permitidos"
+   ]
+  ],
+  "developer.sign_in": [
+   "empezar a iniciar sesión en el Navide Marketplace",
+   [
+    "empezar a iniciar sesión en el Navide Marketplace",
+    "empezar a iniciar sesión en el Navide Marketplace"
+   ]
+  ],
+  "developer.apply": [
+   "enviar una solicitud de desarrollador del Navide Marketplace",
+   [
+    "enviar una solicitud de desarrollador del Navide Marketplace",
+    "enviar una solicitud de desarrollador del Navide Marketplace"
+   ]
+  ],
+  "developer_key.register": [
+   "crear y registrar una clave para publicar complementos",
+   [
+    "crear y registrar una clave para publicar complementos",
+    "crear y registrar una clave para publicar complementos"
+   ]
+  ],
+  "developer_member.add": [
+   "añadir un miembro editor",
+   [
+    "añadir {n} miembro editor",
+    "añadir {n} miembros editores"
+   ]
+  ],
+  "developer_member.remove": [
+   "quitar un miembro editor",
+   [
+    "quitar {n} miembro editor",
+    "quitar {n} miembros editores"
+   ]
+  ],
+  "plugin_version.publish": [
+   "publicar una versión de complemento",
+   [
+    "publicar {n} versión de complemento",
+    "publicar {n} versiones de complementos"
+   ]
+  ],
+  "plugin_version.publish_changed": [
+   "publicar una versión de complemento",
+   [
+    "publicar {n} versión de complemento",
+    "publicar {n} versiones de complementos"
+   ]
+  ],
+  "plugin_version.yank": [
+   "retirar una versión de complemento",
+   [
+    "retirar {n} versión de complemento",
+    "retirar {n} versiones de complementos"
+   ]
+  ],
+  "account.add": [
+   "añadir una cuenta de CLI",
+   [
+    "añadir {n} cuenta de CLI",
+    "añadir {n} cuentas de CLI"
+   ]
+  ],
+  "account.delete": [
+   "eliminar una cuenta de CLI",
+   [
+    "eliminar {n} cuenta de CLI",
+    "eliminar {n} cuentas de CLI"
+   ]
+  ],
+  "mcp_server.add": [
+   "añadir un servidor MCP",
+   [
+    "añadir {n} servidor MCP",
+    "añadir {n} servidores MCP"
+   ]
+  ],
+  "mcp_server.update": [
+   "cambiar un servidor MCP",
+   [
+    "cambiar {n} servidor MCP",
+    "cambiar {n} servidores MCP"
+   ]
+  ],
+  "mcp_server.command": [
+   "configurar el comando que un servidor MCP ejecuta en este ordenador",
+   [
+    "configurar el comando que {n} servidor MCP ejecuta en este ordenador",
+    "configurar el comando que {n} servidores MCP ejecutan en este ordenador"
+   ]
+  ],
+  "mcp_server.enable": [
+   "activar un servidor MCP",
+   [
+    "activar {n} servidor MCP",
+    "activar {n} servidores MCP"
+   ]
+  ],
+  "mcp_server.disable": [
+   "desactivar un servidor MCP",
+   [
+    "desactivar {n} servidor MCP",
+    "desactivar {n} servidores MCP"
+   ]
+  ],
+  "memory.update": [
+   "editar un archivo de instrucciones",
+   [
+    "editar {n} archivo de instrucciones",
+    "editar {n} archivos de instrucciones"
+   ]
+  ],
+  "memory.restore": [
+   "restaurar la versión anterior de un archivo de instrucciones",
+   [
+    "restaurar la versión anterior de {n} archivo de instrucciones",
+    "restaurar la versión anterior de {n} archivos de instrucciones"
+   ]
+  ],
+  "skill.create": [
+   "añadir una skill a la biblioteca de skills",
+   [
+    "añadir {n} skill a la biblioteca de skills",
+    "añadir {n} skills a la biblioteca de skills"
+   ]
+  ],
+  "skill.update": [
+   "editar una skill",
+   [
+    "editar {n} skill",
+    "editar {n} skills"
+   ]
+  ],
+  "skill.delete": [
+   "mover una skill a la Papelera",
+   [
+    "mover {n} skill a la Papelera",
+    "mover {n} skills a la Papelera"
+   ]
+  ],
+  "skill.migrate": [
+   "mover una skill a la biblioteca compartida",
+   [
+    "mover {n} skill a la biblioteca compartida",
+    "mover {n} skills a la biblioteca compartida"
+   ]
+  ],
+  "skill.restore": [
+   "sacar una skill de la biblioteca compartida",
+   [
+    "sacar {n} skill de la biblioteca compartida",
+    "sacar {n} skills de la biblioteca compartida"
+   ]
+  ],
+  "group_chat.create": [
+   "crear un chat de grupo",
+   [
+    "crear {n} chat de grupo",
+    "crear {n} chats de grupo"
+   ]
+  ],
+  "commander.create": [
+   "crear un comandante",
+   [
+    "crear {n} comandante",
+    "crear {n} comandantes"
+   ]
+  ],
+  "ship_log.detection_confirm": [
+   "añadir un comando de despliegue detectado al Registro de publicaciones",
+   [
+    "añadir {n} comando de despliegue detectado al Registro de publicaciones",
+    "añadir {n} comandos de despliegue detectados al Registro de publicaciones"
+   ]
+  ],
+  "ship_log.detection_dismiss": [
+   "ignorar un comando de despliegue detectado",
+   [
+    "ignorar {n} comando de despliegue detectado",
+    "ignorar {n} comandos de despliegue detectados"
+   ]
+  ],
+  "group_chat.update": [
+   "cambiar un chat de grupo",
+   [
+    "cambiar {n} chat de grupo",
+    "cambiar {n} chats de grupo"
+   ]
+  ],
+  "group_chat.members": [
+   "cambiar los miembros de un chat de grupo",
+   [
+    "cambiar los miembros de {n} chat de grupo",
+    "cambiar los miembros de {n} chats de grupo"
+   ]
+  ],
+  "group_chat.delete": [
+   "eliminar un chat de grupo",
+   [
+    "eliminar {n} chat de grupo",
+    "eliminar {n} chats de grupo"
+   ]
+  ],
+  "execution.enable": [
+   "activar una tarea del sistema",
+   [
+    "activar {n} tarea del sistema",
+    "activar {n} tareas del sistema"
+   ]
+  ],
+  "execution.disable": [
+   "desactivar una tarea del sistema",
+   [
+    "desactivar {n} tarea del sistema",
+    "desactivar {n} tareas del sistema"
+   ]
+  ],
+  "execution.remove": [
+   "eliminar una tarea del sistema",
+   [
+    "eliminar {n} tarea del sistema",
+    "eliminar {n} tareas del sistema"
+   ]
+  ],
+  "webhook.create": [
+   "crear un disparador de webhook",
+   [
+    "crear {n} disparador de webhook",
+    "crear {n} disparadores de webhook"
+   ]
+  ],
+  "webhook.create_unguarded": [
+   "crear un disparador de webhook que otras personas pueden activar",
+   [
+    "crear {n} disparador de webhook que otras personas pueden activar",
+    "crear {n} disparadores de webhook que otras personas pueden activar"
+   ]
+  ],
+  "webhook.enable": [
+   "activar un disparador de webhook",
+   [
+    "activar {n} disparador de webhook",
+    "activar {n} disparadores de webhook"
+   ]
+  ],
+  "webhook.disable": [
+   "desactivar un disparador de webhook",
+   [
+    "desactivar {n} disparador de webhook",
+    "desactivar {n} disparadores de webhook"
+   ]
+  ],
+  "webhook.attended": [
+   "impedir que un disparador de webhook se ejecute en modo desatendido",
+   [
+    "impedir que {n} disparador de webhook se ejecute en modo desatendido",
+    "impedir que {n} disparadores de webhook se ejecuten en modo desatendido"
+   ]
+  ],
+  "webhook.unattended_on": [
+   "permitir que un disparador de webhook se ejecute en modo desatendido",
+   [
+    "permitir que {n} disparador de webhook se ejecute en modo desatendido",
+    "permitir que {n} disparadores de webhook se ejecuten en modo desatendido"
+   ]
+  ],
+  "webhook.rotate": [
+   "cambiar la clave de un disparador de webhook",
+   [
+    "cambiar la clave de {n} disparador de webhook",
+    "cambiar la clave de {n} disparadores de webhook"
+   ]
+  ],
+  "channel.remove": [
+   "desvincular el chat de un panel",
+   [
+    "desvincular el chat de {n} panel",
+    "desvincular el chat de {n} paneles"
+   ]
+  ],
+  "failover.policy": [
+   "cambiar cómo se cambia de cuenta cuando se agota la cuota",
+   [
+    "cambiar cómo se cambia de cuenta cuando se agota la cuota",
+    "cambiar cómo se cambia de cuenta cuando se agota la cuota"
+   ]
+  ],
+  "share.rekey": [
+   "sustituir un enlace compartido (el antiguo dejará de abrirse)",
+   [
+    "sustituir {n} enlace compartido (el antiguo dejará de abrirse)",
+    "sustituir {n} enlaces compartidos (los antiguos dejarán de abrirse)"
+   ]
+  ],
+  "share.export": [
+   "exportar un paquete de ajustes",
+   [
+    "exportar un paquete de ajustes",
+    "exportar un paquete de ajustes"
+   ]
+  ],
+  "share.import": [
+   "importar un elemento de un paquete de ajustes",
+   [
+    "importar {n} elemento de un paquete de ajustes",
+    "importar {n} elementos de un paquete de ajustes"
+   ]
+  ],
+  "share.import_command": [
+   "importar un elemento de un paquete de ajustes, con un servidor MCP que ejecuta un comando en este ordenador",
+   [
+    "importar {n} elemento de un paquete de ajustes, con un servidor MCP que ejecuta un comando en este ordenador",
+    "importar {n} elementos de un paquete de ajustes, con un servidor MCP que ejecuta un comando en este ordenador"
+   ]
+  ],
+  "plugin.resume_all": [
+   "reanudar todos los complementos de Navide de terceros",
+   [
+    "reanudar todos los complementos de Navide de terceros",
+    "reanudar todos los complementos de Navide de terceros"
+   ]
+  ],
+  "plugin.network_on": [
+   "activar «Permitir solo los hosts de red declarados» en un complemento de Navide",
+   [
+    "activar «Permitir solo los hosts de red declarados» en {n} complemento de Navide",
+    "activar «Permitir solo los hosts de red declarados» en {n} complementos de Navide"
+   ]
+  ],
+  "plugin.network_off": [
+   "desactivar «Permitir solo los hosts de red declarados» en un complemento de Navide",
+   [
+    "desactivar «Permitir solo los hosts de red declarados» en {n} complemento de Navide",
+    "desactivar «Permitir solo los hosts de red declarados» en {n} complementos de Navide"
+   ]
+  ],
+  "plugin.prerelease": [
+   "cambiar «Recibir versiones preliminares» en un complemento de Navide",
+   [
+    "cambiar «Recibir versiones preliminares» en {n} complemento de Navide",
+    "cambiar «Recibir versiones preliminares» en {n} complementos de Navide"
+   ]
+  ],
+  "plugin.notify_agents_on": [
+   "activar «Notificar a los paneles de agente» en un complemento de Navide",
+   [
+    "activar «Notificar a los paneles de agente» en {n} complemento de Navide",
+    "activar «Notificar a los paneles de agente» en {n} complementos de Navide"
+   ]
+  ],
+  "plugin.notify_agents_off": [
+   "desactivar «Notificar a los paneles de agente» en un complemento de Navide",
+   [
+    "desactivar «Notificar a los paneles de agente» en {n} complemento de Navide",
+    "desactivar «Notificar a los paneles de agente» en {n} complementos de Navide"
+   ]
+  ],
+  "plugin.restart": [
+   "reiniciar un complemento de Navide",
+   [
+    "reiniciar {n} complemento de Navide",
+    "reiniciar {n} complementos de Navide"
+   ]
+  ],
+  "plugin_pack.remove": [
+   "desinstalar un paquete de complementos de Navide",
+   [
+    "desinstalar {n} paquete de complementos de Navide",
+    "desinstalar {n} paquetes de complementos de Navide"
+   ]
+  ],
+  "plugin_dev.reload": [
+   "recargar un complemento de Navide en desarrollo",
+   [
+    "recargar {n} complemento de Navide en desarrollo",
+    "recargar {n} complementos de Navide en desarrollo"
+   ]
+  ],
+  "plugin_dev.remove": [
+   "quitar de Navide una carpeta de complemento de Navide en desarrollo",
+   [
+    "quitar de Navide {n} carpeta de complemento de Navide en desarrollo",
+    "quitar de Navide {n} carpetas de complementos de Navide en desarrollo"
+   ]
+  ],
+  "testplace.join": [
+   "unirse a una prueba con el código que diste",
+   [
+    "unirse a una prueba con el código que diste",
+    "unirse a una prueba con el código que diste"
+   ]
+  ],
+  "testplace.leave": [
+   "salir de una prueba",
+   [
+    "salir de {n} prueba",
+    "salir de {n} pruebas"
+   ]
+  ],
+  "testplace.code_revoke": [
+   "revocar un código de prueba público",
+   [
+    "revocar {n} código de prueba público",
+    "revocar {n} códigos de prueba públicos"
+   ]
+  ],
+  "testplace.promote": [
+   "enviar una versión de prueba a revisión del Navide Marketplace",
+   [
+    "enviar {n} versión de prueba a revisión del Navide Marketplace",
+    "enviar {n} versiones de prueba a revisión del Navide Marketplace"
+   ]
+  ],
+  "app_update.download": [
+   "descargar la nueva versión de Navide",
+   [
+    "descargar la nueva versión de Navide",
+    "descargar la nueva versión de Navide"
+   ]
+  ],
+  "app_update.install": [
+   "reiniciar Navide para instalar la nueva versión",
+   [
+    "reiniciar Navide para instalar la nueva versión",
+    "reiniciar Navide para instalar la nueva versión"
+   ]
+  ],
+  "app_update.settings": [
+   "cambiar los ajustes de actualización de Navide",
+   [
+    "cambiar los ajustes de actualización de Navide",
+    "cambiar los ajustes de actualización de Navide"
+   ]
+  ],
+  "app_update.channel_beta": [
+   "cambiar el canal de actualización de Navide a Beta",
+   [
+    "cambiar el canal de actualización de Navide a Beta",
+    "cambiar el canal de actualización de Navide a Beta"
+   ]
+  ],
+  "tab.reorder": [
+   "reordenar las pestañas",
+   [
+    "reordenar las pestañas",
+    "reordenar las pestañas"
+   ]
+  ],
+  "window.detach_group": [
+   "abrir una pestaña en una ventana nueva",
+   [
+    "abrir {n} pestaña en una ventana nueva",
+    "abrir {n} pestañas en una ventana nueva"
+   ]
+  ],
+  "pane.minimize": [
+   "minimizar un panel en la barra lateral",
+   [
+    "minimizar {n} panel en la barra lateral",
+    "minimizar {n} paneles en la barra lateral"
+   ]
+  ],
+  "pane.restore": [
+   "restaurar un panel desde la barra lateral",
+   [
+    "restaurar {n} panel desde la barra lateral",
+    "restaurar {n} paneles desde la barra lateral"
+   ]
+  ],
+  "pane.collapse": [
+   "contraer un panel",
+   [
+    "contraer {n} panel",
+    "contraer {n} paneles"
+   ]
+  ],
+  "pane.expand": [
+   "expandir un panel",
+   [
+    "expandir {n} panel",
+    "expandir {n} paneles"
+   ]
+  ],
+  "pane.mute": [
+   "silenciar las notificaciones de un panel",
+   [
+    "silenciar las notificaciones de {n} panel",
+    "silenciar las notificaciones de {n} paneles"
+   ]
+  ],
+  "pane.unmute": [
+   "reactivar las notificaciones de un panel",
+   [
+    "reactivar las notificaciones de {n} panel",
+    "reactivar las notificaciones de {n} paneles"
+   ]
+  ],
+  "workspace.pin": [
+   "fijar un área de trabajo en la lista de recientes",
+   [
+    "fijar {n} área de trabajo en la lista de recientes",
+    "fijar {n} áreas de trabajo en la lista de recientes"
+   ]
+  ],
+  "workspace.unpin": [
+   "dejar de fijar un área de trabajo en la lista de recientes",
+   [
+    "dejar de fijar {n} área de trabajo en la lista de recientes",
+    "dejar de fijar {n} áreas de trabajo en la lista de recientes"
+   ]
+  ],
+  "workspace.remove": [
+   "quitar un área de trabajo de la lista de recientes",
+   [
+    "quitar {n} área de trabajo de la lista de recientes",
+    "quitar {n} áreas de trabajo de la lista de recientes"
+   ]
+  ],
+  "share.create": [
+   "compartir un documento por enlace",
+   [
+    "compartir {n} documento por enlace",
+    "compartir {n} documentos por enlace"
+   ]
+  ],
+  "share.revoke": [
+   "revocar un enlace compartido",
+   [
+    "revocar {n} enlace compartido",
+    "revocar {n} enlaces compartidos"
+   ]
+  ]
+ },
+ "_AREA_VERBS": {
+  "guard_allow.rules.add": "Reglas de permiso de Guard añadidas",
+  "guard_allow.rules.remove": "Reglas de bloqueo de Guard quitadas",
+  "guard_allow.terminal.set_category": "Comprobaciones de comandos de terminal desactivadas",
+  "guard_allow.add_pattern": "Patrones de permiso de terminal añadidos",
+  "guard_allow.remove_pattern": "Patrones de bloqueo de terminal quitados",
+  "guard_allow.add_exemption": "Exenciones de terminal añadidas",
+  "guard_allow.builtin.set_level": "Nivel de reglas integradas de Guard bajado",
+  "guard_allow.branches.remove": "Ramas protegidas quitadas",
+  "channel_bot.remove": "Eliminando el bot",
+  "channel.bind": "Chat vinculado",
+  "channel.bind_group": "Chat de grupo vinculado",
+  "channel.bind_new_chat": "Chat vinculado",
+  "skill.install": "Skill instalada",
+  "skill.delivery": "Skill puesta a disposición de más CLI",
+  "plugin.install": "Complemento instalado",
+  "plugin.update": "Complemento actualizado",
+  "plugin.rollback": "Complemento devuelto a la versión anterior",
+  "plugin.remove": "Complemento quitado; sus datos se conservan",
+  "plugin.purge": "Complemento quitado y sus datos eliminados",
+  "plugin.enable": "Complemento activado",
+  "plugin.disable": "Complemento desactivado",
+  "plugin.install_file": "Complemento instalado desde un archivo local",
+  "plugin.workspace_write": "Se permitió al complemento cambiar archivos en un área de trabajo",
+  "device.approve_access": "Se permitió a otro dispositivo controlar un panel",
+  "device.confirm_pairing": "Emparejamiento confirmado",
+  "device.block": "Dispositivo bloqueado",
+  "device.unblock": "Dispositivo desbloqueado",
+  "device.unpair": "Dispositivo desemparejado",
+  "device.defer": "Dispositivo dejado pendiente",
+  "device.rebuild_trust": "Registro de confianza rehecho",
+  "account.sign_in": "Inicio de sesión de la cuenta abierto",
+  "plugin.agent_write": "Se permitió a los agentes usar una herramienta que cambia archivos",
+  "plugin.backend_run": "Se permitió al complemento ejecutar su backend",
+  "plugin.web_port": "Se permitió al complemento manejar páginas web",
+  "plugin.browser_write": "Se permitió a los agentes usar una herramienta que maneja páginas web",
+  "plugin.web_credential_use": "Datos de acceso guardados introducidos en un sitio",
+  "plugin.web_credential_use_high": "Datos de acceso guardados introducidos en un sitio",
+  "plugin.web_credential_enter": "Introduce los datos de acceso en la ventana del ordenador",
+  "plugin.git_account_add": "Se permitió al complemento añadir una cuenta de Git",
+  "plugin.git_account_bind": "Se permitió al complemento vincular una cuenta de Git",
+  "plugin.git_account_use": "Se permitió al complemento usar una cuenta de Git",
+  "plugin.issue_dispatch": "Se permitió al complemento pasar un issue a un agente",
+  "plugin.issue_spawn": "Se permitió al complemento abrir un panel de agente para un issue",
+  "plugin.share_publish": "Se permitió al complemento publicar un documento en Navide Cloud",
+  "plugin.share_chat": "Se permitió al complemento publicar un enlace en un chat",
+  "plugin.keybindings": "Se permitió al complemento añadir atajos",
+  "plugin.send_to_pane": "Se permitió al complemento enviar texto a un panel",
+  "plugin.open_panes": "Se permitió al complemento abrir paneles",
+  "plugin.group_members": "Se permitió al plugin añadir paneles a un chat de grupo",
+  "plugin.action_confirm": "Se confirmaron las acciones del complemento",
+  "setting.set": "Ajuste cambiado",
+  "pairing.remove": "Quitando de la lista de permitidos",
+  "pairing.approve": "Añadido a la lista de permitidos",
+  "developer.sign_in": "Inicio de sesión en el Navide Marketplace empezado",
+  "developer_key.register": "Clave para publicar complementos registrada",
+  "developer.apply": "Solicitud de desarrollador del Navide Marketplace enviada",
+  "developer_member.add": "Miembro editor añadido",
+  "developer_member.remove": "Miembro editor quitado",
+  "plugin_version.yank": "Versión de complemento retirada",
+  "plugin_version.publish": "Versión de complemento enviada a revisión",
+  "plugin_version.publish_changed": "Versión de complemento enviada a revisión"
+ },
+ "_NOTES": {
+  "developer.sign_in": "Navide inicia sesión con la cuenta de Navide Cloud de este ordenador.",
+  "developer.apply": "Estos datos van a la revisión de desarrolladores de Navide Cloud. Al continuar, aceptas las condiciones para desarrolladores del Navide Marketplace.",
+  "developer_key.register": "Esta clave puede publicar complementos en tu nombre.",
+  "developer_member.add": "Podrá publicar complementos con este editor.",
+  "developer_member.remove": "Al quitarlo, pierde de inmediato el permiso para publicar.",
+  "plugin_version.publish": "Navide la firma en este ordenador y la sube; se publica cuando el Navide Marketplace la aprueba.",
+  "plugin_version.publish_changed": "Navide la firma en este ordenador y la sube; se publica cuando el Navide Marketplace la aprueba.",
+  "plugin_version.yank": "Una vez retirada, las instalaciones nuevas ya no podrán obtener esta versión.",
+  "device.unpair": "Al desemparejarlo, el dispositivo tendrá que emparejarse de nuevo para conectarse; el bloqueo se mantiene. No se puede deshacer.",
+  "device.block": "Al bloquearlo, se rechaza todo lo que pida y se borran sus solicitudes pendientes.",
+  "device.unblock": "Desbloquear no concede nada: lo que pida se decide según las reglas, que rechazan por defecto.",
+  "device.defer": "Lo que el dispositivo puede usar no cambia; no se te volverá a preguntar hasta que vuelva a conectarse.",
+  "device.rebuild_trust": "Se borran todos los emparejamientos de este ordenador y cada dispositivo tendrá que emparejarse de nuevo. No se puede deshacer.",
+  "account.sign_in": "Al permitirlo se abre un panel de inicio de sesión en el ordenador; terminas de iniciar sesión en su navegador.",
+  "plugin.browser_write": "Esto lo pidió un agente, no tú. Esta herramienta maneja páginas web (hace clic, escribe, envía). Una vez permitida, no se vuelve a preguntar por esta versión en esta área de trabajo; se te volverá a preguntar tras una actualización o un permiso nuevo. Puedes retirarlo en Ajustes.",
+  "plugin.web_credential_use": "Esto lo pidió un agente. Una vez permitido, los datos de acceso que guardaste en este ordenador se introducen en este sitio; la contraseña nunca se muestra aquí.",
+  "plugin.web_credential_use_high": "Esto lo pidió un agente. Una vez permitido, los datos de acceso que guardaste en este ordenador se introducen en este sitio; la contraseña nunca se muestra aquí. Es un inicio de sesión de alto riesgo: al confirmarlo se pedirá Touch ID o la contraseña del sistema.",
+  "plugin.web_credential_enter": "Introduce los datos de acceso en la ventana del ordenador; aquí no se pueden escribir. «Continuar» significa que los introducirás allí; «No» cierra esa ventana.",
+  "plugin.web_port": "Tu respuesta se guarda y no se vuelve a preguntar; puedes cambiarla en Ajustes.",
+  "plugin.backend_run": "Si dices que no, no se vuelve a preguntar por esta versión; puedes permitirlo en Ajustes.",
+  "plugin.workspace_write": "Una vez permitido, no se vuelve a preguntar en esta área de trabajo. Puedes retirarlo en Ajustes.",
+  "plugin.agent_write": "Esto lo pidió un agente, no tú. Una vez permitido, no se vuelve a preguntar por esta versión en esta área de trabajo; se te volverá a preguntar tras una actualización o un permiso nuevo. Puedes retirarlo en Ajustes.",
+  "webhook.create": "La clave no se muestra aquí: cámbiala en la página de ajustes de webhooks para verla.",
+  "webhook.create_unguarded": "La clave no se muestra aquí: cámbiala en la página de ajustes de webhooks para verla.",
+  "webhook.rotate": "La clave no se muestra aquí: cámbiala en la página de ajustes de webhooks para verla.",
+  "app_update.install": "Navide se reinicia para instalar: todos los paneles se interrumpen.",
+  "channel.bind_group": "Una vez vinculado, todos los del grupo leen lo que dice el panel.",
+  "channel.bind_new_chat": "Todavía no se ha dado acceso a nadie de este chat; una vez vinculado, quien escriba aquí leerá lo que dice el panel.",
+  "pairing.approve": "Una vez permitido, podrá dar órdenes a través de este bot a los paneles que vincules.",
+  "pane.wake_elsewhere": "Esta conversación ya está abierta en otra ventana; al despertarlo, ambas siguen la misma conversación.",
+  "pane.wake_key_unclear": "Navide no puede confirmar que esta clave pertenezca a este panel.",
+  "pane.new_conversation": "Empieza una conversación nueva; el contexto de la conversación actual no se traslada.",
+  "account.switch": "El inicio de sesión de este ordenador cambió desde la última vez que se guardó y Navide no sabe si es la misma cuenta. Continúa solo si nadie inició sesión con otra cuenta.",
+  "pairing.remove": "Una vez quitada, esta persona ya no podrá dar órdenes a través del bot.",
+  "channel_bot.remove": "Al eliminarlo, todos los chats con este bot se desconectan y no reciben más mensajes.",
+  "plugin.install": "Al continuar, aceptas los permisos de arriba; se instala cuando se verifica su firma.",
+  "plugin.update": "Al continuar, aceptas los permisos de arriba; se actualiza cuando se verifica su firma.",
+  "plugin.purge": "Al continuar, se quita el complemento y se eliminan sus datos. Los secretos del complemento se conservan.",
+  "plugin.rollback": "Al continuar, aceptas los permisos de arriba y se vuelve a la versión anterior.",
+  "plugin.install_file": "Un archivo local, no revisado por el Navide Marketplace. Al continuar, aceptas los permisos de arriba y se instala.",
+  "plugin.action_confirm": "Si no respondes en un minuto, no pasa nada.",
+  "plugin.group_members": "Una vez dentro, el plugin habla con estos paneles en el chat de grupo y puede darles instrucciones privadas."
+ },
+ "_AREA_FAILED": {
+  "plugin.install": "No se pudo instalar el complemento",
+  "plugin.update": "No se pudo actualizar el complemento",
+  "plugin.rollback": "No se pudo volver a la versión anterior del complemento",
+  "plugin.remove": "No se pudo quitar el complemento",
+  "plugin.purge": "No se pudo quitar el complemento",
+  "plugin.enable": "No se pudo activar el complemento",
+  "plugin.disable": "No se pudo desactivar el complemento",
+  "plugin.install_file": "No se pudo instalar el complemento desde un archivo local"
+ },
+ "_SETTING_DONE": {
+  "guard.enabled=false": "Guard está desactivado; ya no se revisan los comandos que ejecutan los agentes, los límites de red de los plugins dejan de aplicarse y las ejecuciones de webhooks sin supervisión ya no se revisan.",
+  "guard.commands_enabled=false": "La revisión de comandos peligrosos está desactivada; Guard ya no revisa los comandos que ejecutan los agentes.",
+  "agentTeam.yolo=true": "YOLO está activado; a partir de ahora ninguna CLI pedirá permiso."
+ },
+ "_LEADS": {
+  "plugin_version.publish_changed": "El paquete cambió después de que se te preguntara; este es el contenido nuevo."
+ },
+ "_BUILTIN_PLUGIN_NOTES": {
+  "plugin.disable": "Es un complemento integrado en Navide. Se puede volver a activar en Ajustes → Complementos de Navide.",
+  "plugin.enable": "Es un complemento integrado en Navide."
+ },
+ "_SETTING_NOTES": {
+  "agentTeam.yolo=true": "Una vez activado, ninguna CLI pide permiso.",
+  "agentTeam.cliPermission=force-on": "Una vez activado, esta CLI deja de pedir permiso."
+ },
+ "_WARNINGS": {
+  "widened": "⚠️ Pide más de lo que indicaba la tarjeta anterior. Esta es la lista completa",
+  "unconfirmed": "⚠️ No se pueden confirmar los permisos de esta versión: lo que puede hacer puede no coincidir con la lista",
+  "revoked": "⚠️ Se revocó la firma de este editor: no se puede confirmar su origen"
+ },
+ "_FAILURE_REASONS": {
+  "cancelled": "lo cancelaste en Navide",
+  "interrupted": "Navide se cerró antes de terminar",
+  "consent-required": "volver a esa versión necesita de nuevo tu consentimiento en Navide",
+  "version-gone": "la versión conservada ya no es la que aprobaste",
+  "incomplete": "a la solicitud le faltan datos necesarios",
+  "download-failed": "la descarga falló, inténtalo más tarde",
+  "signature": "no se pudo verificar su firma o su contenido",
+  "disclosure-changed": "pide más de lo que indicaba la tarjeta; se envió una tarjeta nueva",
+  "disclosure-unconfirmed": "no se pudieron confirmar sus permisos; se envió una tarjeta nueva",
+  "unknown": "algo salió mal y no se terminó"
+ },
+ "_VERBS": {
+  "scheduler.remove": "Tareas programadas eliminadas",
+  "scheduler.update": "Tareas programadas cambiadas",
+  "scheduler.enable": "Tareas programadas activadas",
+  "scheduler.disable": "Tareas programadas desactivadas",
+  "scheduler.run_now": "Tareas programadas ejecutadas ahora",
+  "plan.approve": "Plan aprobado",
+  "share.extend": "Plazo de enlaces compartidos ampliado",
+  "share.purge": "Enlaces compartidos revocados",
+  "account.rename": "Nombre de cuentas cambiado",
+  "account.reorder": "Cuentas reordenadas",
+  "workspace.rename": "Nombre del área de trabajo cambiado",
+  "pane.reorder": "Panel movido",
+  "plugin.setting": "Ajustes de complementos cambiados",
+  "plan.pin": "Planes fijados cambiados",
+  "plan.delete": "Planes movidos a la Papelera",
+  "plan.archive": "Planes archivados cambiados",
+  "plan.rename": "Nombre de planes cambiado",
+  "plan_note.edit": "Notas de revisión editadas",
+  "plan_note.delete": "Notas de revisión eliminadas",
+  "plan_todo.edit": "Tareas editadas",
+  "plan_todo.delete": "Tareas eliminadas",
+  "account.add": "Cuentas de CLI añadidas",
+  "account.delete": "Cuentas de CLI eliminadas",
+  "mcp_server.add": "Servidores MCP añadidos",
+  "mcp_server.update": "Servidores MCP cambiados",
+  "mcp_server.command": "Comando de servidores MCP configurado",
+  "mcp_server.enable": "Servidores MCP activados",
+  "mcp_server.disable": "Servidores MCP desactivados",
+  "memory.update": "Archivos de instrucciones editados",
+  "memory.restore": "Archivos de instrucciones restaurados",
+  "skill.create": "Skills creadas",
+  "skill.update": "Skills editadas",
+  "skill.delete": "Skills movidas a la Papelera",
+  "skill.migrate": "Skills movidas a la biblioteca compartida",
+  "skill.restore": "Skills devueltas a su carpeta de CLI",
+  "group_chat.create": "Chats de grupo creados",
+  "commander.create": "Comandantes creados",
+  "ship_log.detection_confirm": "La IA lo añadió al Registro de publicaciones según tu respuesta",
+  "ship_log.detection_dismiss": "Comandos de despliegue detectados ignorados",
+  "group_chat.update": "Chats de grupo cambiados",
+  "group_chat.members": "Miembros de chats de grupo cambiados",
+  "group_chat.delete": "Chats de grupo eliminados",
+  "execution.enable": "Tareas del sistema activadas",
+  "execution.disable": "Tareas del sistema desactivadas",
+  "execution.remove": "Tareas del sistema eliminadas",
+  "webhook.create": "Disparadores de webhook creados",
+  "webhook.enable": "Disparadores de webhook activados",
+  "webhook.disable": "Disparadores de webhook desactivados",
+  "webhook.attended": "Modo desatendido desactivado en disparadores de webhook",
+  "webhook.rotate": "Claves de disparadores de webhook cambiadas",
+  "channel.remove": "Paneles desvinculados de sus chats",
+  "failover.policy": "Cambio de cuenta al agotarse la cuota modificado",
+  "share.rekey": "Enlaces compartidos sustituidos",
+  "share.export": "Paquete de ajustes exportado",
+  "share.import": "Paquete de ajustes importado",
+  "share.import_command": "Paquete de ajustes importado",
+  "webhook.create_unguarded": "Disparadores de webhook creados",
+  "webhook.unattended_on": "Modo desatendido activado en disparadores de webhook",
+  "plugin.resume_all": "Todos los complementos de Navide de terceros reanudados",
+  "plugin.network_on": "«Permitir solo los hosts de red declarados» activado",
+  "plugin.network_off": "«Permitir solo los hosts de red declarados» desactivado",
+  "plugin.prerelease": "«Recibir versiones preliminares» cambiado",
+  "plugin.notify_agents_on": "«Notificar a los paneles de agente» activado",
+  "plugin.notify_agents_off": "«Notificar a los paneles de agente» desactivado",
+  "plugin.restart": "Complementos de Navide reiniciados",
+  "plugin_pack.remove": "Paquetes de complementos de Navide desinstalados",
+  "plugin_dev.reload": "Complementos de Navide en desarrollo recargados",
+  "plugin_dev.remove": "Carpetas de complementos de Navide en desarrollo quitadas",
+  "testplace.join": "Te uniste a pruebas",
+  "testplace.leave": "Saliste de pruebas",
+  "testplace.code_revoke": "Códigos de prueba públicos revocados",
+  "testplace.promote": "Versiones de prueba enviadas a revisión del Navide Marketplace",
+  "app_update.download": "Descarga de la nueva versión de Navide iniciada",
+  "app_update.install": "Navide se reiniciará en breve para instalar la nueva versión",
+  "app_update.settings": "Ajustes de actualización de Navide cambiados",
+  "app_update.channel_beta": "Canal de actualización de Navide cambiado a Beta",
+  "tab.reorder": "Pestañas reordenadas",
+  "window.detach_group": "Pestañas abiertas en su propia ventana",
+  "pane.minimize": "Paneles minimizados en la barra lateral",
+  "pane.restore": "Paneles restaurados",
+  "pane.collapse": "Paneles contraídos",
+  "pane.expand": "Paneles expandidos",
+  "pane.mute": "Notificaciones de paneles silenciadas",
+  "pane.unmute": "Notificaciones de paneles reactivadas",
+  "workspace.pin": "Áreas de trabajo recientes fijadas",
+  "workspace.unpin": "Áreas de trabajo recientes ya no fijadas",
+  "workspace.remove": "Áreas de trabajo quitadas de la lista de recientes",
+  "share.create": "Enlaces compartidos creados",
+  "share.revoke": "Enlaces compartidos revocados"
+ },
+ "_STRINGS": {
+  "fallback": "Hecho",
+  "count": " ({n})",
+  "more": "y {n} más",
+  "by": " · {pane}",
+  "restore": "Las tareas programadas eliminadas se pueden restaurar durante 24 horas desde la pestaña Eliminadas del panel Programación.",
+  "unasked": "No lo pediste tú: lo pidió {pane}.",
+  "unasked_outside": "No lo pediste tú: lo pidió una herramienta externa.",
+  "button_only": "Solo tú puedes confirmarlo, pulsando el botón.",
+  "irreversible": "Una vez eliminado, no se puede deshacer.",
+  "card_title": "{pane} quiere hacer este cambio. ¿Continuar?",
+  "approve": "Continuar",
+  "reject": "No",
+  "decided_ok": "Hecho.",
+  "decided_no": "Cancelado.",
+  "spent": "Este botón ya se usó o ha caducado.",
+  "press_in_dm": "Pulsa esta tarjeta en tu chat privado con el bot.",
+  "press_not_listed": "Solo las personas de la lista de permitidos pueden pulsar esta tarjeta.",
+  "wrong_chat": "Esta tarjeta no está en este chat.",
+  "part": "({i}/{n}) ",
+  "continued": "(continuación)",
+  "resend_hint": "La tarjeta no se envió completa. Responde «reenviar» para que se envíe de nuevo.",
+  "not_applied": "No se aplicó.",
+  "not_applied_why": "No se aplicó: {reason}.",
+  "elsewhere_completed": "Este cambio se aprobó y se aplicó en el ordenador.",
+  "elsewhere_failed": "Este cambio se aprobó en el ordenador, pero no se pudo aplicar.",
+  "elsewhere_rejected": "Este cambio se rechazó en el ordenador.",
+  "still_working": "El ordenador sigue con esto; recibirás el resultado cuando termine.",
+  "no_record": "Aplicado, pero no se guardó ningún registro del cambio.",
+  "resend_word": "reenviar",
+  "security_warning": "🔴 Aviso de seguridad: {text}",
+  "warn_line": "⚠️ {text}",
+  "window_notice_title": "Confírmalo en tu ordenador",
+  "window_notice_body": "Este tipo de solicitud solo se puede confirmar en tu ordenador.",
+  "window_notice_wants": "{pane} quiere hacer un cambio en el ordenador.",
+  "requested_by": "Solicitado por {pane}"
+ },
+ "_GRAMMAR": {
+  "colon": ": ",
+  "list_sep": ", ",
+  "value_hidden": "(valor oculto)",
+  "unknown_workspace": "un área de trabajo desconocida",
+  "workspace_pair": "{pane} ({workspace})",
+  "pair": "{key}: {value}",
+  "could_not": "No se pudo hacer el cambio",
+  "reason": "Motivo: {reason}",
+  "hidden_args_one": "El valor del argumento {v} está oculto",
+  "hidden_args_many": "Los valores de los argumentos {first} y {last} están ocultos",
+  "cjk_spacing": false,
+  "of": " de {of}"
+ },
+ "_ASK_WRAP": {
+  "title": "{subject} quiere {phrases}. ¿Continuar?",
+  "sep": ", ",
+  "last": " y ",
+  "says": "{subject} quiere {phrases}."
+ },
+ "_SPEAKER_REFUSAL": "No puedes quitar la cuenta desde la que estás dando órdenes.",
+ "_CLI_FORCE_ON": "{cli} ya no muestra solicitudes de permiso.",
+ "_CORRECTION": "Corrección: ",
+ "_MOVES": [
+  "Mueve al comandante los {b} vínculos de chat y las {s} tareas programadas de este panel.",
+  "Se movieron al comandante los {b} vínculos de chat y las {s} tareas programadas de este panel."
+ ],
+ "_GROUP_CHAT_BIND_NOTE": "Una vez vinculado, todos los del chat leen la conversación de este chat de grupo, y las personas de la lista de permitidos pueden participar.",
+ "_VERBS_WAY": {
+  "plan.pin=true": "Planes fijados",
+  "plan.pin=false": "Planes ya no fijados",
+  "plan.archive=true": "Planes archivados",
+  "plan.archive=false": "Planes desarchivados"
+ },
+ "_NAMES": {
+  "default_account": "Cuenta predeterminada",
+  "untitled_link": "Enlace compartido sin título",
+  "outside": "Una herramienta externa",
+  "unnamed": "(sin título)",
+  "note_pos": "nota {n}",
+  "todo_pos": "tarea {n}",
+  "same_name": "otro elemento tiene este nombre",
+  "pane_hint": "panel «{name}»",
+  "next_run_hint": "próxima ejecución: {time}",
+  "developer_account": "Cuenta de desarrollador",
+  "developer_application": "Solicitud de desarrollador",
+  "developer_publish": "Permiso para publicar complementos, espacio de nombres {id}",
+  "developer_key_new": "Una clave nueva",
+  "developer_key_replace": "Sustituye la clave actual; la antigua deja de funcionar",
+  "cloud_account": "Cuenta de Navide Cloud {id}",
+  "detected_deploy": "Comando de despliegue detectado"
+ },
+ "_DETAIL": {
+  "new_name": "Nombre nuevo: {v}",
+  "clear_name": "Borrar el nombre",
+  "new_value": "Valor nuevo: {v}",
+  "on": "Activado",
+  "off": "Desactivado",
+  "new_text": "Texto nuevo: {v}",
+  "current_text": "Texto: {v}",
+  "new_order": "Orden nuevo: {v}",
+  "by_quota": "Por cuota restante",
+  "days": "Ampliar {v} días",
+  "place_of": "Mover a donde está «{v}»",
+  "with_hint": "{v} ({h})",
+  "action_message": "Acción nueva: enviar una instrucción al panel «{v}»",
+  "action_message_any": "Acción nueva: enviar una instrucción a un panel",
+  "action_pipeline": "Acción nueva: iniciar la pipeline «{v}»",
+  "action_pipeline_any": "Acción nueva: iniciar una pipeline",
+  "action_text": "Instrucción nueva: {v}",
+  "when": "Hora nueva: {v}",
+  "until": "Hora de fin: {v}",
+  "enable": "Activar esta tarea programada",
+  "disable": "Desactivar esta tarea programada",
+  "max_runs": "Límite diario: {v} ejecuciones",
+  "every_minutes": "Cada {n} min",
+  "every_hours": "Cada {n} h",
+  "daily_at": "Cada día a las {time}",
+  "weekly_at": "Cada {days} a las {time}",
+  "day_separator": ", ",
+  "once_at": "Una vez, a las {time}",
+  "days_of_week": [
+   "lun",
+   "mar",
+   "mié",
+   "jue",
+   "vie",
+   "sáb",
+   "dom"
+  ],
+  "action_commander": "Acción nueva: enviar una instrucción al comandante",
+  "action_evolve": "Acción nueva: autoevolución",
+  "action_ship_digest": "Acción nueva: resumen del Registro de publicaciones",
+  "action_task": "Tarea nueva: {v}",
+  "catch_up": "Si se pierde: {v}",
+  "catch_up_once": "Ejecutar una vez",
+  "catch_up_skip": "Omitir",
+  "max_runs_default": "Límite diario: según Ajustes",
+  "timeout": "Cada ejecución puede durar hasta {v} min",
+  "heavy_on": "Marcada como pesada",
+  "heavy_off": "No marcada como pesada",
+  "until_clear": "Sin hora de fin",
+  "anchor": "Contando desde {time}",
+  "remote_workspace": "Área de trabajo: {v}",
+  "remote_org": "De otra organización: {v}",
+  "block_hint": "Para bloquear este dispositivo, responde «bloquear {v}».",
+  "pair_code": "Código de emparejamiento: {v} (permítelo solo si ambos dispositivos muestran los mismos dígitos)",
+  "fingerprint": "Huella de la clave: {v}",
+  "device_ref": "ID del dispositivo: {v}"
+ },
+ "_TELL_APART": {
+  "group": "grupo",
+  "direct": "privado",
+  "chat": "conversación",
+  "open": " (",
+  "close": ")"
+ },
+ "_NAMESPACE_LINE": "Espacio de nombres: {ns}",
+ "_BUILTIN_KEEPS_SECRETS": "Un complemento integrado en Navide conserva sus secretos",
+ "_BIND_ON_APPROVE": "Una vez permitido, su chat también se vincula al panel «{pane}» (lo pidió {asker})",
+ "_RESTART_NOTE": "Los paneles ya abiertos lo aplican al reiniciarse.",
+ "_SETTING_ADDED": "Añadido: ",
+ "_APPLICATION_FIELDS": {
+  "applicant_type": "Solicitas como",
+  "legal_name": "Nombre legal",
+  "display_name": "Nombre visible",
+  "contact_email": "Correo de contacto",
+  "country": "País",
+  "intended_namespace": "Espacio de nombres que quieres",
+  "description": "Qué piensas publicar",
+  "organization_name": "Nombre de la organización",
+  "organization_id": "Número de registro de la organización",
+  "website": "Sitio web",
+  "source_url": "Enlace al trabajo o al código fuente",
+  "needs_native_backend": "Necesita un backend nativo",
+  "domain": "Dominio que verificar"
+ },
+ "_APPLICATION_VALUES": {
+  "individual": "Particular",
+  "organization": "Organización",
+  "true": "Sí",
+  "false": "No"
+ },
+ "_APPLICATION_LINE": "{label}: {value}",
+ "_BY_AGENT": " (escrito por un agente)",
+ "_FIELDS": {
+  "type": "Tipo: {v}",
+  "action": "Al importar: {v}",
+  "cli": "CLI: {v}",
+  "provider": "Proveedor: {v}",
+  "command": "Comando: {v}",
+  "url": "URL: {v}",
+  "env": "Variables de entorno: {v} (valores ocultos)",
+  "headers": "Cabeceras: {v} (valores ocultos)",
+  "schedule": "Programación: {v}",
+  "location": "Ubicación: {v}",
+  "workspace": "Área de trabajo: {v}",
+  "description": "Descripción: {v}",
+  "content": "Contenido: {v}",
+  "members": "Miembros: {v}",
+  "add": "Añadir: {v}",
+  "remove": "Quitar: {v}",
+  "receive": "Qué recibe cada miembro: {v}",
+  "commander": "Comandante: {v}",
+  "budget": "Presupuesto por hora (tokens): {v}",
+  "rounds": "Rondas por tramo moderado: {v}",
+  "offline": "Cuando el comandante no está conectado: {v}",
+  "summary_writer": "Resumen: {v}",
+  "elsewhere": "Paneles de otra área de trabajo: {v}",
+  "source": "Origen: {v}",
+  "pipeline": "Pipeline: {v}",
+  "chat": "Chat: {v}",
+  "mode": "Cambiar a: {v}",
+  "prompts": "Prompts: {v}",
+  "mcp": "Servidores MCP: {v}",
+  "skills": "Skills: {v}",
+  "memory": "Archivos de instrucciones: {v}",
+  "env_values": "Variables de entorno: {v}",
+  "keys_dropped_program": "Cambió el programa que se ejecuta, así que las {v} claves guardadas no se trasladaron; para usarlas, vuelve a introducirlas en Navide en este ordenador.",
+  "keys_dropped_destination": "Cambió la dirección a la que se conecta, así que las {v} claves guardadas no se trasladaron; para usarlas, vuelve a introducirlas en Navide en este ordenador.",
+  "keys_dropped_neighbours": "Cambiaron otros ajustes junto a ellas, así que las {v} claves guardadas no se trasladaron; para usarlas, vuelve a introducirlas en Navide en este ordenador.",
+  "keys_dropped_unstored": "{v} claves no tenían ningún valor guardado, así que no se guardaron; para usarlas, introdúcelas en Navide en este ordenador.",
+  "publisher": "Editor: {v}",
+  "version": "Versión: {v}",
+  "folder": "Carpeta: {v}",
+  "plugin_source": "Origen: {v}",
+  "turn": "Cambiar a: {v}",
+  "uninstall_members": "Desinstalar también: {v}",
+  "keep_members": "Conservar: {v}",
+  "code_id": "Código de prueba público: #{v}",
+  "duty": "Función: {v}",
+  "account": "Cuenta: {v}",
+  "model": "Modelo: {v}",
+  "effort": "Esfuerzo: {v}",
+  "body_pane": "Panel que pasa a ser el comandante: {v}",
+  "shipped_line": "Qué se publicó: {v}",
+  "detected_at": "Hora: {v}",
+  "masked_keys": "Se ocultaron {v} claves; quien lo importe tendrá que volver a añadirlas.",
+  "unattended_warning": "Los mensajes enviados desde fuera ponen en marcha el agente de inmediato, sin preguntarte.",
+  "public_warning": "Cualquiera que tenga la URL puede rellenar el formulario y activarlo.",
+  "network_warning": "Este complemento puede conectarse a cualquier sitio web.",
+  "notify_warning": "Este complemento puede enviar mensajes a los agentes.",
+  "resume": "Se reanudará: {v}",
+  "also_resume": "También reanuda los que detuviste tú: {v}",
+  "current_version": "Versión actual: {v}",
+  "update_settings": "{v}",
+  "old_order": "Antes: {v}",
+  "beta_warning": "Las versiones Beta no están totalmente probadas y pueden ser menos estables.",
+  "recent_note": "Solo se quita la entrada de la lista de recientes: la carpeta y sus archivos no se tocan.",
+  "resume_note": "Devuelve los interruptores a como estaban y activa los complementos de Navide que desactivó esta detención.",
+  "reload_note": "Si sus permisos o su programa en segundo plano cambian antes de que lo apruebes, no se recarga.",
+  "folder_note": "Solo se quita de Navide: la carpeta y sus archivos se quedan en este ordenador.",
+  "leave_note": "La versión instalada se queda, pero no recibirás nuevas versiones de prueba.",
+  "revoke_note": "Nadie nuevo podrá unirse con él; los probadores que ya se unieron conservan el acceso.",
+  "promote_note": "Envía esta versión a revisión del Navide Marketplace; una vez aprobada, cualquiera puede instalarla desde el Marketplace.",
+  "share_days": "Se abre durante: {v} días",
+  "share_login": "Para abrirlo hay que iniciar sesión",
+  "share_no_login": "Sin inicio de sesión: cualquiera con el enlace puede abrirlo",
+  "share_to_chat": "El enlace también se envía al chat directo vinculado a este panel",
+  "share_outside": "Este es otro proyecto: {v}"
+ },
+ "_VALUES": {
+  "mode": {
+   "off": "Desactivado",
+   "notify": "Avisarme",
+   "auto": "Cambiar automáticamente"
+  },
+  "offline": {
+   "free": "Volver a la conversación libre",
+   "ask": "Pedirme que elija otro comandante"
+  },
+  "receive": {
+   "all": "Todos los mensajes",
+   "mention": "Solo menciones con @"
+  },
+  "source": {
+   "webhook": "Webhook",
+   "github": "GitHub",
+   "form": "Formulario"
+  },
+  "type": {
+   "prompts": "Prompts",
+   "mcp": "Servidores MCP",
+   "skills": "Skills",
+   "memory": "Archivos de instrucciones"
+  },
+  "action": {
+   "create": "Nuevo",
+   "overwrite": "Sobrescribe lo que hay aquí",
+   "skip": "No se puede importar"
+  },
+  "label": {
+   "bundle": "Paquete de ajustes",
+   "resume_all": "Todos los complementos de Navide de terceros",
+   "code": "Invitación o código de prueba público (no se muestra)",
+   "app_update_settings": "Ajustes de actualización de Navide"
+  },
+  "update_setting": {
+   "autoCheck": "Buscar actualizaciones automáticamente",
+   "autoDownload": "Descargar actualizaciones automáticamente",
+   "autoInstallOnQuit": "Instalar actualizaciones al salir",
+   "notifyOnCheckFailure": "Avisarme si la búsqueda de actualizaciones sigue fallando",
+   "retryDownload": "Reintentar las descargas fallidas",
+   "channel": "Canal de actualización",
+   "checkFailureThreshold": "Búsquedas fallidas antes de avisar",
+   "downloadRetryCount": "Reintentos de descarga",
+   "installTimeoutSeconds": "Tiempo límite de instalación (segundos)"
+  },
+  "update_settings": {
+   "True": "Activado",
+   "False": "Desactivado",
+   "stable": "Estable",
+   "beta": "Beta"
+  },
+  "turn": {
+   "True": "Activado",
+   "False": "Desactivado"
+  },
+  "plugin_source": {
+   "marketplace": "Revisado",
+   "prerelease": "Versión preliminar (revisada)",
+   "testplace": "Versión de prueba, sin revisión de una persona",
+   "local-signed": "Archivo local firmado por su editor; esta versión no la ha revisado Navide",
+   "local-unsigned": "Archivo local sin firmar, no revisado por Navide",
+   "developer-unpacked": "Carpeta local"
+  }
+ },
+ "_CAPS": {
+  "nativeBackend": "Incluye código nativo (se ejecuta en un entorno aislado)",
+  "files.read": "Lee archivos de tu proyecto y recibe un aviso cuando se abre",
+  "files.readWrite": "Lee y escribe archivos de tu proyecto y recibe un aviso cuando se abre",
+  "shell.allowlist": "Ejecuta comandos: {executables}",
+  "shell.full": "Ejecuta cualquier comando",
+  "networkViaShell": "Puede llegar a hosts remotos mediante esos comandos",
+  "agentEvents": "Recibe eventos del Host sobre tus paneles, planes, pipelines y tareas programadas (solo nombres y estados): {events}",
+  "pluginCalls": "Llama a estos complementos de Navide: {plugins}",
+  "api": "Permite que otros complementos de Navide llamen a {count} de sus métodos",
+  "pipelineNodes": "Añade {count} paso(s) de pipeline; las pipelines que inicia un agente, una tarea programada o un webhook también los ejecutan",
+  "aiCli": "Inicia sesiones de CLI de IA y lee su salida; puede abrir y cerrar paneles de IA y darles tareas",
+  "web": "Puede abrir y navegar por cualquier sitio web; los inicios de sesión en sitios se guardan en este ordenador; los agentes usan tus inicios de sesión en este complemento de Navide (pueden enviar solicitudes en sitios web por ti) y pueden leer todas las páginas que abre y su estado de sesión; después de que tomes el control, los scripts de agente que ya se ejecutan en una página solo se detienen al recargarla; mientras dejes que los agentes manejen una página, este complemento de Navide también puede ejecutar scripts en ella y leerla junto con su estado de sesión; puede abrir muchas páginas web a la vez, y cada una usa memoria.",
+  "agents": "Ve tus paneles de agente de este proyecto, qué panel abrió cada uno, los registros de entrega de mensajes (no lo que se dijo) y la lista de sesiones (sin el contenido de las conversaciones)",
+  "agentMessages": "Lee el texto completo de los mensajes entre tus agentes de este proyecto, que puede contener código, contenido de archivos o secretos",
+  "agentNotify": "Puede enviar notificaciones a los paneles de agente de este proyecto cuando lo actives en Ajustes; llegan como datos, nunca como instrucciones",
+  "agentConfirm": "Puede pedirte en este equipo que confirmes sus acciones",
+  "groupChat": "Puede crear chats de grupo y moderarlos: lee todo lo que se dice en ellos, decide quién habla a continuación y envía notas y recordatorios a las IA que participan. Solo los chats que creó.",
+  "gitAccounts": "Puede hacer push y pull con las cuentas de Git que guardaste en Navide, después de que permitas cada cuenta; Navide envía las solicitudes, así que nunca ve el token",
+  "share": "Puede publicar documentos de plan de este proyecto con tu cuenta de Navide Cloud y publicar sus enlaces en tus chats; Navide te pregunta antes de cada publicación y muestra lo que encontró el análisis de credenciales",
+  "channelAdapters": "Puede enviar y recibir mensajes de {platforms} en tu nombre: entrega los mensajes de chat a los paneles de agente que vincules y lee lo que esos paneles responden. Decide quién habla en esos chats, y desde ellos no se pueden aprobar solicitudes de permiso. Sus tokens de bot se envían a: {hosts}",
+  "secrets": "Guarda cifradas en este ordenador sus propias claves de API y tokens; Navide nunca las sube ni las muestra",
+  "ui": "Muestra sus propias vistas",
+  "agentTools": "Ofrece herramientas que los agentes pueden llamar ({read} de solo lectura, {write} de escritura)",
+  "network": "Sus vistas pueden conectarse a: {hosts}",
+  "networkBackend": "Su backend puede conectarse, a través de Navide, a: {hosts}",
+  "noPermissions": "No declara ningún permiso",
+  "noDisclosure": "Este paquete no tiene lista de permisos, así que no se muestra lo que puede hacer"
+ },
+ "_RISK": {
+  "label": "Riesgo: {level}",
+  "low": "Bajo",
+  "medium": "Medio",
+  "high": "Alto",
+  "highest": "Máximo"
+ },
+ "_LOCAL_PATH": "Archivo: {path}",
+ "_OTHER_CAPS": "Otros permisos: {n} más que no se pueden mostrar aquí; al continuar también los aceptas",
+ "_NEW_PERMISSIONS": "Esta recarga le da permisos nuevos.",
+ "_GAVE_PERMISSIONS": "Esta recarga le dio permisos nuevos:",
+ "_UNTRUSTED_FOLDER": "Otro programa añadió esta carpeta; Navide todavía no confía en ella.",
+ "_FOLDER": "Carpeta: {path}",
+ "_UNSIGNED": "Sin firmar: no se puede confirmar quién lo publicó",
+ "_UNLISTED": "No se pudieron mostrar los permisos de esta versión",
+ "_REPLACES": "Sustituye a {name}, ya instalado (desde {source})",
+ "_REPLACED_SOURCE": {
+  "local": "un archivo local",
+  "marketplace": "el Navide Marketplace"
+ },
+ "_REPLACES_STAGED": "Sustituye a la versión {version} de archivo local que espera un reinicio",
+ "_ADDED": " (nuevo)",
+ "_ROLLBACK": {
+  "delisted": "⚠️ El Navide Marketplace ya no ofrece esta versión anterior",
+  "unlisted": "No se pudieron mostrar los permisos de la versión anterior, así que no se pueden comparar",
+  "uncompared": "No se pudieron mostrar los permisos de la versión instalada, así que no se pueden comparar",
+  "same": "Los mismos permisos que la versión instalada",
+  "dropped": " (desaparece al volver a la versión anterior)"
+ },
+ "_SYNC_WHAT": {
+  "mcp": "el servidor MCP",
+  "skills": "la skill",
+  "skill-files": "la skill",
+  "prompts": "el prompt"
+ },
+ "_SYNC_TEXT": {
+  "from": "Tu dispositivo «{device}»",
+  "from_unknown": "Otro dispositivo",
+  "new": "{who} sincronizó algo nuevo: {what} «{name}». ¿Activarlo aquí?",
+  "changed": "{who} sincronizó un cambio en {what} «{name}». ¿Aplicarlo aquí?",
+  "delete": "{who} eliminó {what} «{name}». ¿Eliminarlo también aquí?",
+  "not_displayable": "Este elemento no se puede mostrar completo.",
+  "command": "Comando: {v}",
+  "args": "Argumentos: {v}",
+  "env": "Variables de entorno (solo nombres): {v}",
+  "headers": "Cabeceras (solo nombres): {v}",
+  "transport": "Transporte: {v}",
+  "url": "URL: {v}",
+  "cwd": "Carpeta de trabajo: {v}",
+  "changes": "Cambios: {v}",
+  "files": "Archivos: {v}",
+  "targets": "Para: {v}",
+  "all_targets": "Para: todas las CLI",
+  "enabled": "Activado: {v}",
+  "skill_md": "SKILL.md empieza así:",
+  "prompt": "Empieza así:",
+  "yes": "sí",
+  "no": "no",
+  "skill_full": "SKILL.md:",
+  "prompt_full": "Texto:",
+  "only_first": "Solo se muestran las primeras {n} de {m} líneas; el texto completo va adjunto.",
+  "hidden": "Se ocultaron {n} partes que parecen claves; la página de ajustes de este ordenador las muestra completas.",
+  "hidden_one": "Se ocultó 1 parte que parece una clave; la página de ajustes de este ordenador la muestra completa.",
+  "partial": "Parte de este elemento no se muestra; al aprobarlo se aplica entero.",
+  "runs": "Nota: una vez aprobado, este comando se ejecuta en este ordenador.",
+  "executable": "Nota: contiene archivos ejecutables: {v}",
+  "fields": {
+   "command": "comando",
+   "args": "argumentos",
+   "env": "variables de entorno",
+   "headers": "cabeceras",
+   "transport": "transporte",
+   "url": "URL",
+   "cwd": "carpeta de trabajo",
+   "enabled": "activado/desactivado"
+  }
+ },
+ "_HIDDEN": "‹oculto›",
+ "_FAILURE_CODES": {
+  "PLUGIN_UPDATE_REQUIRED": "el complemento de Navide Plans necesita una actualización. Actualízalo en la página Complementos de Navide y vuelve a intentarlo",
+  "PLUGIN_TOOL_UNAVAILABLE": "el complemento de Navide Plans está desactivado. Actívalo en la página Complementos de Navide y vuelve a intentarlo"
+ },
+ "_HIGH_RISK_NOTICE": {
+  "title": "Aviso de relleno de datos de acceso — Riesgo alto",
+  "line": "El panel «{pane}» quiere introducir {username} en {label} (riesgo alto).",
+  "confirm": "Confírmalo en tu ordenador con Touch ID o la contraseña del sistema."
+ },
+ "settings_registry": {
+  "NAMES": {
+   "guard.enabled": "Guard",
+   "guard.commands_enabled": "Revisar comandos peligrosos",
+   "agentTeam.yolo": "Omitir las solicitudes de permiso de forma predeterminada",
+   "agentTeam.cliPermission": "Omisión de permisos",
+   "guard.allow_prefixes": "Excepciones de permiso de Guard",
+   "agentTeam.limits.arenaMaxCandidates": "Máximo de modelos por arena",
+   "agentTeam.resources.autoReclaim": "Liberar paneles inactivos cuando falte memoria",
+   "agentTeam.resources.idleMinutes": "Tiempo de inactividad antes de liberar",
+   "agentTeam.resources.maxLiveClisMode": "Cómo se fija el límite de CLI en marcha",
+   "agentTeam.resources.maxLiveClis": "Máximo de CLI en marcha a la vez",
+   "agentTeam.limits.evolveTimeoutReclaimMinutes": "Liberar los paneles de autoevolución que superen el tiempo",
+   "agentTeam.limits.focusedReclaimHours": "Liberar también el panel enfocado si lleva tiempo sin usarse",
+   "agentTeam.plugins.webViewsPerPlugin": "Páginas web por complemento de Navide",
+   "agentTeam.plugins.webViewsAttached": "Páginas web que un complemento de Navide muestra a la vez",
+   "agentTeam.plugins.uploadFiles": "Archivos por subida de un complemento de Navide",
+   "agentTeam.plugins.uploadTotalMb": "Tamaño de una subida de un complemento de Navide",
+   "agentTeam.plugins.backendRestarts": "Reinicios de un backend de complemento de Navide que falla (cada 10 minutos)",
+   "agentTeam.plugins.networkResponseMb": "Tamaño de descarga de un complemento de Navide",
+   "agentTeam.plugins.networkTimeoutSeconds": "Espera de las solicitudes de un complemento de Navide",
+   "agentTeam.plugins.networkRequests": "Solicitudes simultáneas de un complemento de Navide",
+   "agentTeam.plugins.networkWebSockets": "Conexiones en vivo simultáneas de un complemento de Navide",
+   "scheduler.settings.max_runs_per_day": "Ejecuciones diarias por tarea programada",
+   "scheduler.settings.agent_max_runs_per_day": "Ejecuciones diarias por tarea programada creada por un panel",
+   "scheduler.settings.agent_min_every_ms": "Intervalo mínimo de las tareas programadas creadas por un panel",
+   "scheduler.settings.max_every_ms": "Intervalo máximo",
+   "channels.chat_rate_max": "Mensajes por minuto",
+   "pipeline.limits.max_loops": "Máximo de devoluciones por bucle",
+   "pipeline.limits.max_tries": "Máximo de intentos por paso",
+   "pipeline.limits.max_retry_wait_ms": "Espera máxima entre intentos",
+   "pipeline.limits.max_subpipeline_depth": "Anidamiento máximo de subpipelines",
+   "agent_message_log.retention_days": "Conservar los mensajes durante",
+   "agentTeam.resources.diskFreeGb": "Aviso de poco espacio en disco",
+   "agentTeam.systemNotifyEnabled": "Notificaciones del sistema",
+   "agentTeam.voiceReadbackEnabled": "Leer las respuestas en voz alta",
+   "agentTeam.resources.autoReclaimIdlePanes": "Liberar automáticamente los paneles inactivos",
+   "agentTeam.idleReclaim": "Liberar CLI inactivas",
+   "agentTeam.idleReclaimMinutes": "Liberar tras",
+   "agentTeam.resumeBehavior": "Reanudar conversaciones al abrir",
+   "agentTeam.resumeMenuAuto": "Al despertar un panel automáticamente",
+   "agentTeam.restoreScope": "Alcance de la reanudación",
+   "agentTeam.resumeInterruptedOnLaunch": "Reanudar los paneles que estaban trabajando tras reiniciar Navide",
+   "agentTeam.resumeConcurrency": "Límite de reanudaciones simultáneas",
+   "agentTeam.quotaResetResume": "Continuar cuando se restablezca la cuota",
+   "agentTeam.paneRescue.auto": "Recuperar automáticamente los paneles detenidos",
+   "channels.share_open_notify": "Avisos de apertura de enlaces compartidos",
+   "quota_failover.policy": "Cambio de cuenta cuando se agota la cuota",
+   "agentTeam.loopFailoverResume": "Reanudar un loop justo después de cambiar cuando se agota la cuota",
+   "agentTeam.accounts.followSwitch": "Mover los panes fijados al cambiar de cuenta de Claude",
+   "agentTeam.autoResumeOnReconnect": "Reanudar las sessions tras reiniciarse el servicio en segundo plano de Navide",
+   "agentTeam.resources.liveCliCap": "Máximo de CLI en marcha a la vez",
+   "telemetry.usage_enabled": "Estadísticas de uso anónimas",
+   "telemetry.crash_enabled": "Informes de fallos",
+   "marketplace.trustRefresh": "Actualización de confianza de Navide Marketplace"
+  },
+  "ENUM_WORDS": {
+   "agentTeam.idleReclaimMinutes": {
+    "never": "Nunca"
+   },
+   "agentTeam.resumeBehavior": {
+    "always": "Reanudar siempre",
+    "never": "Empezar siempre de cero",
+    "ask": "Preguntar cada vez"
+   },
+   "agentTeam.resumeMenuAuto": {
+    "ask": "Preguntarme cada vez",
+    "summary": "Retomar desde el resumen",
+    "full": "Retomar la sesión completa"
+   },
+   "agentTeam.restoreScope": {
+    "single": "Una CLI",
+    "page": "Página actual de la cuadrícula",
+    "tab": "Pestaña activa",
+    "all": "Todas las CLI",
+    "auto": "Automático"
+   },
+   "quota_failover.policy": {
+    "off": "Desactivado",
+    "notify": "Avisarme",
+    "auto": "Cambiar automáticamente"
+   }
+  },
+  "WORDS": {
+   "true": "Activado",
+   "false": "Desactivado",
+   "null": "Sin límite",
+   "unlimited": "Sin límite",
+   "auto": "Automático",
+   "manual": "Manual",
+   "inherit": "Seguir el ajuste global",
+   "force-on": "Omitir siempre",
+   "force-off": "No omitir nunca"
+  },
+  "UNITS": {
+   "minutes": "{n} min",
+   "hours": "{n} h",
+   "seconds": "{n} s",
+   "days": "{n} días",
+   "MB": "{n} MB",
+   "ms": "{n} ms"
+  },
+  "GRAMMAR": {
+   "cli_pair": "{base} ({cli})",
+   "list_sep": ", ",
+   "none": "(ninguno)"
+  }
+ },
+ "_CARD_WARNING": {
+  "network_off": "Este plugin podrá enviar datos a cualquier sitio web",
+  "share_revoke": "Quien tenga el enlace dejará de poder abrirlo al instante, y no se puede deshacer",
+  "account_delete": "Borra esta cuenta y sus datos; no se puede deshacer",
+  "chat_remove": "Ya no podrás controlar el ordenador desde este chat",
+  "device": "Este dispositivo podrá manejar tu ordenador",
+  "web_credential": "Rellena tus datos de acceso guardados en {site}",
+  "mcp_add": "Los paneles podrán usar este servicio y enviarle datos",
+  "relax": "Ya no se te preguntará por acciones como esta",
+  "account_settings": "Cambia la configuración de la cuenta",
+  "action_high": "Las acciones de este plugin pueden cambiar tu ordenador o tus datos",
+  "action_medium": "Revisa lo que va a hacer este plugin"
+ },
+ "_CARD_BUTTONS": {
+  "network_off": [
+   "Quitar el límite",
+   "Mantener el límite",
+   ""
+  ],
+  "share_revoke": [
+   "Revocar {n} enlaces",
+   "No revocar",
+   "Revocar {n} enlaces"
+  ],
+  "account_delete": [
+   "Borrar cuenta",
+   "No borrar",
+   ""
+  ],
+  "chat_remove": [
+   "Quitar",
+   "No quitar",
+   ""
+  ],
+  "device": [
+   "Permitir este dispositivo",
+   "No permitir",
+   ""
+  ],
+  "web_credential": [
+   "Permitir rellenar",
+   "No permitir",
+   ""
+  ],
+  "mcp_add": [
+   "Añadir",
+   "No añadir",
+   ""
+  ],
+  "relax": [
+   "Relajar",
+   "No relajar",
+   ""
+  ],
+  "account_settings": [
+   "Aplicar",
+   "No aplicar",
+   ""
+  ],
+  "action": [
+   "Permitir",
+   "No permitir",
+   ""
+  ]
+ }
+}

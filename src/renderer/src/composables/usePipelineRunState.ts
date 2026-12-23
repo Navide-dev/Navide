@@ -24,6 +24,10 @@ interface NodeStatesPayload {
   gate?: unknown
 }
 
+/** Longer than the backend waits for windows to claim their runs
+ *  (CLAIM_GRACE_S in pipeline_liveness.py). */
+const RECHECK_MS = 35_000
+
 /** Node id of the gate a run is paused on, from either wire shape. */
 export function gateIdOf(raw: unknown): string | null {
   if (typeof raw === 'string') return raw || null
@@ -48,7 +52,7 @@ export function usePipelineRunState(
   async function seed(ws: string): Promise<void> {
     if (!ws) { snapshot.value = { ...EMPTY_RUN }; return }
     try {
-      const resp = await backend.send<{ project: Record<string, unknown> | null }>('project.peek', { workspace_path: ws })
+      const resp = await backend.send<{ project: Record<string, unknown> | null; interrupted?: boolean }>('project.peek', { workspace_path: ws })
       if (ws !== workspacePath()) return
       const p = resp.ok ? resp.payload?.project : null
       if (!p) { snapshot.value = { ...EMPTY_RUN }; return }
@@ -57,6 +61,7 @@ export function usePipelineRunState(
         state: String(p.state ?? 'idle'),
         nodes: (p.node_states as Record<string, NodeRunState> | undefined) ?? {},
         gate: gateIdOf(p.node_gate),
+        interrupted: resp.payload?.interrupted === true,
       }
     } catch {
       // A transport blip leaves the last known state; the broadcast catches up.
@@ -73,9 +78,19 @@ export function usePipelineRunState(
       gate: gateIdOf(p.gate),
     }
   })
-  onScopeDispose(() => off())
+  // Nothing is sent when a run loses the window driving it, or when one claims
+  // it after a restart, so `interrupted` is read again while it can change.
+  const recheck = setInterval(() => {
+    if (run.value.state === 'running' && hostRun?.()?.state !== 'running') void seed(workspacePath())
+  }, RECHECK_MS)
+  onScopeDispose(() => { off(); clearInterval(recheck) })
 
-  watch(workspacePath, (ws) => { void seed(ws) }, { immediate: true })
+  // Drop the old workspace's run first: while the read is out, or if it fails,
+  // it must not pass for this one's.
+  watch(workspacePath, (ws) => { snapshot.value = { ...EMPTY_RUN }; void seed(ws) }, { immediate: true })
+  // Broadcasts sent while the connection was down are gone, and a first read
+  // can time out on a cold start.
+  watch(() => backend.status?.value, (s) => { if (s === 'connected') void seed(workspacePath()) })
   // The host's run starting or ending changes the project record too; re-read
   // it so a finished run does not leave a stale 'running' behind.
   watch(() => hostRun?.()?.state, (now, before) => {
@@ -88,7 +103,7 @@ export function usePipelineRunState(
     const host = hostRun?.()
     const s = snapshot.value
     if (host && host.workspacePath === workspacePath() && host.state === 'running') {
-      return { ...s, state: 'running', pipelineId: host.pipelineId || s.pipelineId, lastStage: host.lastStage }
+      return { ...s, state: 'running', pipelineId: host.pipelineId || s.pipelineId, lastStage: host.lastStage, interrupted: false }
     }
     return s
   })

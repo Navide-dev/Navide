@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
+import { i18n } from '@navide/plugin-ui/foundation'
 import RestoredPanePlaceholder from '../RestoredPanePlaceholder.vue'
 
 function mountPlaceholder(realizing = false, autoNamed = false) {
@@ -38,6 +39,22 @@ describe('RestoredPanePlaceholder', () => {
     expect(wrapper.text()).toContain('Click to resume')
     expect(wrapper.find('.terminal').exists()).toBe(false)
     expect(wrapper.find('.xterm').exists()).toBe(false)
+  })
+
+  // A restored pane opened by cli_open_agent(category) shows its badge before
+  // it is realized, not only after.
+  it('shows the routing badge from the saved record', () => {
+    expect(mountPlaceholder().find('[data-testid="routing-pane-chip"]').exists()).toBe(false)
+
+    const wrapper = mount(RestoredPanePlaceholder, {
+      props: {
+        paneId: 'saved-pane-1',
+        title: 'Planning',
+        routing: { category: 'review', layer: 'global', rank: 1, skipped: [], overridden: [], agent: 'codex' },
+      },
+      global: { plugins: [i18n], mocks: { $t: (key: string) => key } },
+    })
+    expect(wrapper.get('[data-testid="routing-pane-chip"]').text()).toContain('review')
   })
 
   it('marks an auto-derived title and leaves a user-set one unmarked', () => {

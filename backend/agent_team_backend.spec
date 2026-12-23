@@ -54,6 +54,20 @@ a = Analysis(
         # How each CLI is launched and resumed, read via Path(__file__) by
         # cli_vendors/_declared.py when the vendor registry is built.
         ('agent_team_backend/cli_declarations.json', 'agent_team_backend'),
+        # The window's labels a paired phone sees, read via Path(__file__) by
+        # mobile_settings.py (generated from the renderer's locale files).
+        ('agent_team_backend/mobile_settings_labels.json', 'agent_team_backend'),
+        # The confirmation card's other languages, read via Path(__file__) by
+        # change_gate_text.py. test_pyinstaller_spec.py fails when a file there is not listed.
+        ('agent_team_backend/change_gate_locales/zh-CN.json', 'agent_team_backend/change_gate_locales'),
+        ('agent_team_backend/change_gate_locales/ja-JP.json', 'agent_team_backend/change_gate_locales'),
+        ('agent_team_backend/change_gate_locales/ko-KR.json', 'agent_team_backend/change_gate_locales'),
+        ('agent_team_backend/change_gate_locales/de-DE.json', 'agent_team_backend/change_gate_locales'),
+        ('agent_team_backend/change_gate_locales/fr-FR.json', 'agent_team_backend/change_gate_locales'),
+        ('agent_team_backend/change_gate_locales/es-ES.json', 'agent_team_backend/change_gate_locales'),
+        ('agent_team_backend/change_gate_locales/pt-BR.json', 'agent_team_backend/change_gate_locales'),
+        ('agent_team_backend/change_gate_locales/ru-RU.json', 'agent_team_backend/change_gate_locales'),
+        ('agent_team_backend/change_gate_locales/vi-VN.json', 'agent_team_backend/change_gate_locales'),
         # Skills shipped with Navide, read via Path(__file__) by
         # skills_installer.py for a `navide:<folder>` source.
         # test_pyinstaller_spec.py fails when a file there is not listed.
@@ -202,6 +216,9 @@ a = Analysis(
         # Dev-only; never needed at runtime.
         'pytest',
         'pytest_asyncio',
+        # Dev web mode's file vault: never in a release build.
+        # scripts/check-no-dev-web.mjs fails the build if it is.
+        'agent_team_backend.dev_web_vault',
     ],
     noarchive=False,
 )

@@ -22,3 +22,8 @@ def test_sensitive_capabilities_flags_fs_and_terminal() -> None:
 
 def test_sensitive_capabilities_empty_when_none_sensitive() -> None:
     assert sensitive_capabilities(["ui", "git", "search", "chat"]) == []
+
+
+def test_group_chat_moderation_is_sensitive() -> None:
+    # A plugin that moderates group chats reads everything said in them.
+    assert sensitive_capabilities(["ui", "groupChat"]) == ["groupChat"]

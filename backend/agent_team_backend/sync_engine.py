@@ -264,6 +264,13 @@ def round_is_current() -> bool:
     return began is None or began[0].generation == began[1]
 
 
+#: The device a record being applied was pushed from (its ``deviceId``), for
+#: the time ``adapter.apply`` runs on a pull: a record held for approval
+#: (``sync_approvals.hold``) remembers it, so its card can name the device.
+#: Set and reset around the one call, on the worker thread that makes it.
+SOURCE_DEVICE: contextvars.ContextVar[str] = contextvars.ContextVar("sync_source_device", default="")
+
+
 class DeferItem(Exception):
     """Raised by an adapter's ``apply`` when a record cannot land yet — its
     files are still on their way. The pull stops just short of that row, the
@@ -1703,6 +1710,7 @@ class SyncEngine:
             # agreed hash stays empty: this machine holds nothing for it.
             if self._backing_off(scope, item_id):
                 raise _HoldPull(rev, item_id)
+            token = SOURCE_DEVICE.set(device)
             try:
                 held = adapter.apply(item_id, remote) is not False
                 self._defers.pop((scope, item_id), None)
@@ -1715,6 +1723,8 @@ class SyncEngine:
                 # The class only: an adapter's message may quote the payload.
                 log.warning("%s refused %s (%s)", scope, item_id, type(err).__name__)
                 held = False
+            finally:
+                SOURCE_DEVICE.reset(token)
             if not held and not _sensitive(adapter):
                 # A refusal of an ordinary scope records nothing. Writing the
                 # rev down with an empty hash read, on the next push, as "this
@@ -1914,7 +1924,7 @@ class SyncEngine:
         """Whether the record provably came from the device it names.
 
         ``_ORIGIN_VERIFIED`` when it carries that device's signature under the
-        key pinned for it — or under this machine's own key, for a record that
+        key pinned for it at pairing — or under this machine's own key, for a record that
         names this machine: the server stamps ``deviceId``, so "it says it is
         ours" is the server's word, not proof. ``_ORIGIN_FORGED`` when a key is
         known and the signature does not match. ``_ORIGIN_UNKNOWN`` when no key
@@ -1954,17 +1964,18 @@ class SyncEngine:
     def _origin_ok(
         self, raw: dict[str, Any], *, scope: str, item_id: str, key: str | None = None
     ) -> bool:
-        """Whether the record really came from the device it names.
+        """Whether the record carries a valid signature of the device it names.
 
-        Trust on first use, the same rule the message path already follows: a
-        peer whose signing key has never been pinned is accepted, and one whose
-        key no longer matches what was pinned is refused rather than re-pinned.
+        Only a key pinned at pairing proves that: with no key there is nothing
+        to check against, so the answer is False, never trust on first use
+        (``_origin`` reads that case as ``_ORIGIN_UNKNOWN`` before asking here).
+        A key that no longer matches what was pinned is refused, not re-pinned.
         """
         device = str(raw.get("deviceId") or "")
         if key is None:
             key = self._signing_key_for(device)
         if not key:
-            return True
+            return False
         return device_signing.verify_sync(
             str(raw.get("sig") or ""),
             public_key_b64=key,

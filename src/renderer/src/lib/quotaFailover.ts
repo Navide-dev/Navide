@@ -154,10 +154,12 @@ export function judgeReading(
     !(now !== undefined && w.resetsAt && Date.parse(w.resetsAt) <= now))
   const present = new Set(windows.map((w) => w.kind))
   const scoped = new Set(semantics?.scoped ?? [])
-  // Without declared semantics every non-scoped window is taken as hard: a
+  // Without declared semantics every account-level window is taken as hard: a
   // spent one still blocks, but nothing can be positive (`required` unknown).
+  // A "-model" window covers one model group, as in the backend's
+  // `_binding_windows`.
   const hard = semantics ? new Set(semantics.hard) : null
-  const hardWindows = windows.filter((w) => (hard ? hard.has(w.kind) : !scoped.has(w.kind)))
+  const hardWindows = windows.filter((w) => (hard ? hard.has(w.kind) : !scoped.has(w.kind) && !w.kind.endsWith('-model')))
   const spent = hardWindows.filter((w) => {
     const remaining = windowRemaining(w)
     return remaining !== null && remaining <= 100 - EXHAUSTED_USED_PCT
@@ -749,4 +751,59 @@ export function noCandidateReasons(ranking: CandidateRanking): ExclusionReason[]
     if (item.reason !== 'current') reasons.add(item.reason)
   }
   return [...reasons].sort()
+}
+
+// ── Stuck reminders ─────────────────────────────────────────────────────────
+
+/** The pane a stopped run waits on, as a `quota_failover.stuck` event names it. */
+export interface StuckBlockedPane {
+  paneId?: string
+  workspacePath?: string
+  reason?: string
+}
+
+/** The name a stuck reminder gives the pane whose open prompt stopped the run:
+ *  its own name while this window holds it, else its folder. '' when the run
+ *  did not stop on a prompt (or on the expiry notice), so the plain reminder
+ *  is shown instead. */
+export function stuckPromptPaneName(
+  ev: { final?: boolean; blockedPane?: StuckBlockedPane | null },
+  panes: ReadonlyArray<{ id: string; name: string }>,
+): string {
+  const blocked = ev.blockedPane
+  if (ev.final || blocked?.reason !== 'permission-pending') return ''
+  return stuckPaneName(blocked, panes)
+}
+
+/** A pane the switch left behind that did not follow, as the final
+ *  `quota_failover.stuck` event names it. */
+export interface StuckHeldPane {
+  paneId?: string
+  workspacePath?: string
+  end?: string
+}
+
+const HELD_NOTICE_KEYS = {
+  unanswered: 'announce.quota.held-unanswered',
+  'no-account': 'announce.quota.held-no-account',
+  failed: 'announce.quota.held-failed',
+} as const
+
+/** The final notice for a held pane that did not follow: how it ended, in the
+ *  user's words, and which pane. null for any other notice. */
+export function stuckHeldNotice(
+  ev: { final?: boolean; heldPane?: StuckHeldPane | null },
+  panes: ReadonlyArray<{ id: string; name: string }>,
+): { key: (typeof HELD_NOTICE_KEYS)[keyof typeof HELD_NOTICE_KEYS]; pane: string } | null {
+  const held = ev.heldPane
+  const key = held?.end ? HELD_NOTICE_KEYS[held.end as keyof typeof HELD_NOTICE_KEYS] : undefined
+  if (!ev.final || !held || !key) return null
+  const pane = stuckPaneName(held, panes)
+  return pane ? { key, pane } : null
+}
+
+/** A pane's own name while this window holds it, else its folder. */
+function stuckPaneName(ref: { paneId?: string; workspacePath?: string }, panes: ReadonlyArray<{ id: string; name: string }>): string {
+  const own = panes.find((p) => p.id === ref.paneId)?.name
+  return own || (ref.workspacePath ?? '').split(/[\\/]/).filter(Boolean).pop() || ''
 }

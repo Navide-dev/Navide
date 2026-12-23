@@ -5,9 +5,10 @@
 // (content-visibility). Same renderMarkdown output and guarantees as a reply.
 import { onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { renderMarkdown, splitMarkdownChunks, type RenderedMarkdown } from '../lib/richTurns'
+import { renderMarkdown, renderScreenText, splitMarkdownChunks, type RenderedMarkdown } from '../lib/richTurns'
 
-const props = defineProps<{ text: string }>()
+/** screen: the text is a screen's, shown as it was (RichTurn.screen). */
+const props = defineProps<{ text: string; screen?: boolean }>()
 const emit = defineEmits<{
   (e: 'piece-click', ev: MouseEvent, out: RenderedMarkdown): void
 }>()
@@ -30,7 +31,7 @@ function start(): void {
   const step = (): void => {
     const until = performance.now() + FRAME_BUDGET_MS
     // At least one piece per frame, so it always moves on.
-    do done.push(renderMarkdown(sources[done.length], { copy }))
+    do done.push(props.screen ? renderScreenText(sources[done.length]) : renderMarkdown(sources[done.length], { copy }))
     while (done.length < sources.length && performance.now() < until)
     pieces.value = done.slice()
     if (done.length < sources.length) frame = requestAnimationFrame(step)

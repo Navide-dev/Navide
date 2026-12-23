@@ -108,9 +108,11 @@ describe('the refresh a limit hit triggers is addressed to a slot', () => {
     // on a named profile the cooldown cleared belongs to the wrong account and
     // the badge keeps its stale figure for another CLAUDE_CLI_READ_INTERVAL.
     const check = appSource.slice(appSource.indexOf('function checkPaneUsageLimit('))
-    expect(check).toContain(
-      'refreshUsage(pane.agentKey, cliProfilesApi.defaultProfileId(pane.agentKey))'
-    )
+    expect(check).toContain('refreshUsage(pane.agentKey, paneLimitSlot(pane))')
+    // The slot is the account the pane runs on: its own dir when fixed there,
+    // else the active profile.
+    const slot = appSource.slice(appSource.indexOf('function paneLimitSlot('), appSource.indexOf('function checkPaneUsageLimit('))
+    expect(slot).toContain('paneAccountFixed(pane) ? pane.profileId ?? null : cliProfilesApi.defaultProfileId(pane.agentKey)')
   })
 })
 
@@ -181,7 +183,7 @@ describe('an account switch lets go of the quota flag', () => {
     expect(body).toContain('w.dismissedLimitUntil = null')
     // The exhausted account is stamped when the flag lights.
     const check = appSource.slice(appSource.indexOf('function checkPaneUsageLimit('))
-    expect(check).toContain('watcher.limitProfileId = cliProfilesApi.defaultProfileId(pane.agentKey)')
+    expect(check).toContain('watcher.limitProfileId = paneLimitSlot(pane)')
     const helperStart = appSource.indexOf('function clearPaneUsageLimit(')
     expect(helperStart).toBeGreaterThan(-1)
     const helper = appSource.slice(helperStart, appSource.indexOf('\n}\n', helperStart))
@@ -412,9 +414,7 @@ describe('an overruled limit sentence is still dealt with', () => {
     const check = checkUsageLimitBody()
     const veto = check.indexOf('if (hit === QUOTA_READING_VETO) {')
     const branch = check.slice(veto, check.indexOf('if (hit === null) {', veto))
-    expect(branch).toContain(
-      'refreshUsage(pane.agentKey, cliProfilesApi.defaultProfileId(pane.agentKey))'
-    )
+    expect(branch).toContain('refreshUsage(pane.agentKey, paneLimitSlot(pane))')
   })
 })
 

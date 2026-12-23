@@ -1,6 +1,8 @@
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { useBackend } from './useBackend'
 import { settingsGet, settingsSet } from '@navide/plugin-ui/shared'
+import { i18n } from '@navide/plugin-ui/foundation'
+import { progress, type ProgressJob } from './useProgressIsland'
 
 const BENCHMARK_STORAGE_KEY = 'agent-team.benchmark-results'
 
@@ -305,8 +307,13 @@ export function useAnalyzer(backend: ReturnType<typeof useBackend>) {
   const _offSettingsChanged = backend.on('analyzer.settings_changed', (payload) => {
     analyzerSettings.value = payload as AnalyzerSettings
   })
+  // The download in the status bar's progress island, whatever page is open.
+  let pullJob: ProgressJob | null = null
   const _offPullProgress = backend.on('analyzer.pull_progress', (payload) => {
     pullProgress.value = payload as PullProgress
+    const p = payload as PullProgress
+    pullJob ??= progress.start({ label: i18n.global.t('progressIsland.job.ollamaModel', { name: p.name }), percent: true })
+    pullJob.update({ done: p.completed ?? 0, total: p.total ?? 0 })
   })
   const _offQueued = backend.on('analyzer.queued', (payload) => {
     const p = payload as { pane_id?: string; stage_id?: string; workspace_path?: string }
@@ -320,9 +327,12 @@ export function useAnalyzer(backend: ReturnType<typeof useBackend>) {
     if (p.ok) {
       pullError.value = ''
       void refreshModels()
+      pullJob?.finish({ summary: i18n.global.t('progressIsland.job.ollamaModelDone', { name: p.name }) })
     } else {
       pullError.value = p.error ?? 'pull failed'
+      pullJob?.fail({ summary: i18n.global.t('progressIsland.job.ollamaModelFailed', { name: p.name }), details: [pullError.value] })
     }
+    pullJob = null
   })
 
   async function refreshAll(): Promise<void> {
@@ -340,6 +350,8 @@ export function useAnalyzer(backend: ReturnType<typeof useBackend>) {
       else {
         pulling.value = false
         pullProgress.value = null
+        pullJob?.finish()
+        pullJob = null
         benchmarking.value = false
         benchmarkProgress.value = null
       }

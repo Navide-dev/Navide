@@ -15,6 +15,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
+import { ORG_SITE_LABEL } from '../../../../shared/accountSite'
 import type { useBackend } from '../../composables/useBackend'
 import SettingsCard from '../settings/SettingsCard.vue'
 import SettingsEmptyState from '../settings/SettingsEmptyState.vue'
@@ -64,6 +65,8 @@ const POLL_MS = 3000
 
 const props = defineProps<{ backend: ReturnType<typeof useBackend> }>()
 const { t, locale } = useI18n()
+/** The organisation site's address, filled into the copy that names it. */
+const SITE = { site: ORG_SITE_LABEL }
 
 const org = ref<OrgSnapshot | null>(null)
 const pairings = ref<OrgPairing[]>([])
@@ -206,9 +209,9 @@ function subline(row: OrgPeerRow): string {
 /** How this row can be paired again: re-sharing and re-joining are the other
  *  side's to do; only a lapsed link is fixed by linking again. */
 function repairHint(row: OrgPeerRow): string {
-  if (row.revoked?.reason === 'exposure-withdrawn') return t('settings.cloud.org.reshare-hint')
+  if (row.revoked?.reason === 'exposure-withdrawn') return t('settings.cloud.org.reshare-hint', SITE)
   if (row.revoked?.reason === 'member-removed') return t('settings.cloud.org.rejoin-hint')
-  return t('settings.cloud.org.repair-hint')
+  return t('settings.cloud.org.repair-hint', SITE)
 }
 
 /** Offline, and otherwise ready to pair: the one case the row has to explain. */
@@ -239,10 +242,10 @@ function initial(name: string): string {
       v-if="emptyNotice"
       class="org-empty"
       :data-notice="emptyNotice"
-      :message="t('settings.cloud.org.' + emptyNotice)"
+      :message="t('settings.cloud.org.' + emptyNotice, SITE)"
     >
       <button type="button" class="org-manage" data-action="manage" :disabled="opening" :aria-busy="opening" @click="manage">
-        {{ opening ? t('settings.cloud.org.manage-opening') : t('settings.cloud.org.manage') + ' ↗' }}
+        {{ opening ? t('settings.cloud.org.manage-opening') : t('settings.cloud.org.manage', SITE) + ' ↗' }}
       </button>
     </SettingsEmptyState>
     <div v-else class="org-head">
@@ -251,7 +254,7 @@ function initial(name: string): string {
         {{ localOrgName ? t('settings.cloud.org.intro', { org: localOrgName }) : t('settings.cloud.org.intro-generic') }}
       </p>
       <button type="button" class="org-manage" data-action="manage" :disabled="opening" :aria-busy="opening" @click="manage">
-        {{ opening ? t('settings.cloud.org.manage-opening') : t('settings.cloud.org.manage') + ' ↗' }}
+        {{ opening ? t('settings.cloud.org.manage-opening') : t('settings.cloud.org.manage', SITE) + ' ↗' }}
       </button>
     </div>
     <p v-if="manageError" class="org-note danger" data-notice="manage-failed" role="alert">{{ manageError }}</p>
@@ -364,7 +367,7 @@ function initial(name: string): string {
           {{ reasonLabel(grant.revoked?.reason) }}
           <span v-if="grant.revoked?.at" class="org-revoked-when">{{ t('settings.cloud.org.revoked-since', { when: when(grant.revoked.at) }) }}</span>
         </p>
-        <p class="org-device-sub">{{ t('settings.cloud.org.revoked-body') }}</p>
+        <p class="org-device-sub">{{ t('settings.cloud.org.revoked-body', SITE) }}</p>
       </div>
       <ul class="org-list">
         <li v-for="row in grant.peers" :key="row.deviceId" class="org-row" :data-device-id="row.deviceId">
@@ -374,7 +377,7 @@ function initial(name: string): string {
             <span class="org-device-sub">{{ [row.ownerName ? t('settings.cloud.org.owner', { name: row.ownerName }) : '', row.pairedAt ? t('settings.cloud.org.paired-on', { when: when(row.pairedAt) }) : ''].filter(Boolean).join(' · ') }}</span>
           </span>
           <span class="org-badge" data-state="revoked">{{ t('settings.cloud.org.state-ended') }}</span>
-          <button type="button" class="org-btn" data-action="pair" disabled :title="t('settings.cloud.org.repair-hint')">
+          <button type="button" class="org-btn" data-action="pair" disabled :title="t('settings.cloud.org.repair-hint', SITE)">
             {{ t('settings.cloud.org.pair') }}
           </button>
         </li>

@@ -7,7 +7,8 @@ Nothing else moves: approved and rejected are final, and a version cannot go
 back to pending. Only approved rows are signed and visible through public
 reads (repository.py filters on `review_status`). There is no auto-approve
 for review-required publishers; admin-created (official) publishers are not
-review-required, so their publishes are approved at submission as before.
+review-required, so their publishes are approved at submission, unless the
+secret scan finds something: that upload waits here as pending too.
 """
 
 from __future__ import annotations
@@ -24,9 +25,11 @@ from .models import Extension, ExtensionVersion, Publisher
 from .packs import pack_conflict
 from .registry_trust import RegistryTrustSigner
 from .repository import RegistryRepository
-from .package import PackageSource, source_size
+from .package import PackageSource, source_digest, source_size
 from .secret_scan import scan_package
 from .similarity import check_extension_name
+from .static_scan import run_scan
+from .storage import StorageBackend, StorageError
 from .trust import compute_trust_tier, sensitive_capabilities
 from .versions import TESTPLACE_CHANNEL, latest_stable_version
 
@@ -42,6 +45,10 @@ MAX_REASON_LENGTH = 500
 
 class ReviewError(ValueError):
     pass
+
+
+class ArtifactMissing(ReviewError):
+    """A version's stored package is gone from storage."""
 
 
 def can_transition(current: str, target: str) -> bool:
@@ -83,6 +90,12 @@ def manifest_listing(manifest: dict) -> tuple[str | None, str | None, list[str]]
     )
 
 
+def secret_scan_report(data: PackageSource, manifest: dict) -> dict:
+    """The secret scan of a package; a native backend is scanned whole."""
+    has_backend = manifest.get("backend") is not None
+    return scan_package(data, backend_prefix="backend/" if has_backend else None).as_dict()
+
+
 def submission_report(
     session: Session,
     *,
@@ -106,9 +119,7 @@ def submission_report(
     return {
         "signature": "publisher-signed" if signature_present else "unsigned",
         "similarity": similarity,
-        "secret_scan": scan_package(
-            data, backend_prefix="backend/" if has_backend else None
-        ).as_dict(),
+        "secret_scan": secret_scan_report(data, manifest),
         "native_backend": has_backend,
         "capabilities": capabilities,
         "sensitive_capabilities": sensitive_capabilities(capabilities),
@@ -327,6 +338,55 @@ def approve(
     session.commit()
     for row in rows:
         session.refresh(row)
+    return rows
+
+
+def rescan(
+    session: Session,
+    signer: RegistryTrustSigner,
+    storage: StorageBackend,
+    *,
+    extension: Extension,
+    version: str,
+) -> list[ExtensionVersion]:
+    """Rescan the published (approved) artifacts of `extension@version` from
+    storage: the secret scan goes to `review_report.secret_scan`, the static
+    scan to `scan`, and the disclosure is signed again over the unchanged
+    package envelope. `review_status` is never changed. Every artifact is
+    scanned before any is written, so a refusal changes nothing."""
+    rows = list(
+        session.exec(
+            select(ExtensionVersion)
+            .where(
+                ExtensionVersion.extension_id == extension.id,
+                ExtensionVersion.version == version,
+                ExtensionVersion.review_status == APPROVED,
+            )
+            .order_by(ExtensionVersion.target)
+        ).all()
+    )
+    if not rows:
+        raise ReviewError("no published artifact for this version")
+    results = []
+    for row in rows:
+        manifest = row.manifest or {}
+        try:
+            stream = storage.open_stream(row.package_key)
+        except StorageError as exc:
+            raise ArtifactMissing(f"stored package for target {row.target} is missing") from exc
+        with stream:
+            digest = source_digest(stream)
+            if digest != row.package_digest:
+                raise ReviewError("stored package does not match its digest; it cannot be rescanned")
+            secrets = secret_scan_report(stream, manifest)
+            scan = run_scan(stream, artifact_digest=digest, target=row.target, manifest=manifest)
+        signed = sign_disclosure(signer, manifest, row.registry_envelope or {}, scan)
+        results.append((row, secrets, scan, signed))
+    for row, secrets, scan, signed in results:
+        row.review_report = {**(row.review_report or {}), "secret_scan": secrets}
+        row.scan = scan
+        row.disclosure, row.disclosure_envelope, row.disclosure_signature = signed
+        session.add(row)
     return rows
 
 

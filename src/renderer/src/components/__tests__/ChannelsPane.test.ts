@@ -449,6 +449,25 @@ describe('ChannelsPane', () => {
       expect(mock.sent.find((s) => s.type === 'channels.confirm_plugin_hosts')?.payload).toEqual({ platform, account: 'default' })
     })
 
+    it('names the group chats removing a bot disconnects, alone or beside its panes', async () => {
+      seedTwoBots()
+      const group = (id: string, acct: string) => ({
+        pane_id: `groupchat:${id}`, group_chat_id: id, platform: 'telegram', account: acct, chat_id: `-${id}`, thread_id: '', title: id, verbosity: 'standard',
+      })
+      mock.setResponse('channels.bindings', {
+        ok: true,
+        bindings: [{ pane_id: 'p1', platform: 'telegram', account: 'bot-b1', chat_id: '-1', thread_id: '', title: 'a' }],
+        group_chat_bindings: [group('g1', 'bot-b1'), group('g2', 'default')],
+      })
+      const w = await render()
+      await bot(w, 'bot-b1').get('[data-testid="channel-manage"]').trigger('click')
+      await bot(w, 'bot-b1').get('[data-testid="channel-remove"]').trigger('click')
+      expect(bot(w, 'bot-b1').get('[data-testid="channel-remove-ask"]').text()).toContain('(panes: 1, group chats: 1)')
+      await bot(w, 'default').get('[data-testid="channel-manage"]').trigger('click')
+      await bot(w, 'default').get('[data-testid="channel-remove"]').trigger('click')
+      expect(bot(w, 'default').get('[data-testid="channel-remove-ask"]').text()).toContain('1 group chat connected through it')
+    })
+
     it('removes one bot only after confirming, naming how many panes it disconnects', async () => {
       seedTwoBots()
       const w = await render()
@@ -1335,6 +1354,30 @@ describe('ChannelsPane', () => {
       await row(w, 'p2').get('[data-testid="channel-binding-focus"]').trigger('click')
       await flushPromises()
       expect(bot(w, 'default').get('[data-testid="channel-bindings-error"]').text()).toBe('“evolve-scout” is not open in any window.')
+    })
+
+    it('lists a group chat binding, unbound from here, with no jump to a pane', async () => {
+      seedBots()
+      mock.setResponse('channels.overview', {
+        ok: true,
+        bots: [
+          { platform: 'telegram', account: 'default', orphans: [], chats: [
+            { chat_id: '-500', title: 'Team', kind: 'supergroup', supports_topics: false, bindings: [
+              binding('groupchat:g1', { chat_id: '-500', group_chat_id: 'g1', verbosity: 'standard', pane: pane('Release talk') }),
+            ] },
+          ] },
+        ],
+      })
+      mock.setResponse('channels.unbind_many', { ok: true, results: [{ pane_id: 'groupchat:g1', ok: true, removed: true }] })
+      const w = await render()
+      const r = row(w, 'groupchat:g1')
+      expect(r.get('[data-testid="channel-binding-pane"]').text()).toBe('Release talk')
+      expect(r.get('[data-testid="channel-binding-group-chat"]').text()).toBe('Group chat')
+      expect(r.find('[data-testid="channel-binding-focus"]').exists()).toBe(false)
+      await r.get('[data-testid="channel-binding-unbind"]').trigger('click')
+      await r.get('[data-testid="channel-binding-unbind"]').trigger('click')
+      await flushPromises()
+      expect(mock.sent.find((s) => s.type === 'channels.unbind_many')?.payload).toEqual({ pane_ids: ['groupchat:g1'] })
     })
 
     it('unbinds one row only on the second press', async () => {

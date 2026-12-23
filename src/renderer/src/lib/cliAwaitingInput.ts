@@ -47,6 +47,10 @@
 //   muse      —      No hook system and no permission record in its log.
 //   pi        —      Documented as deliberately having no permission prompts.
 //                    It never stops to ask, so the state does not exist.
+//   hermes    text   Dangerous-command panel, read from its source (2026-12-13).
+//   openclaw  text   TUI plugin approval, read from its npm build (2026-12-13).
+//   devin     text   Tool approval, from its docs and binary strings; the
+//   kiro      text   row layout of both is unverified on a signed-in pane.
 
 import { AGENT_SPECS } from '@navide/plugin-shell'
 
@@ -95,6 +99,15 @@ const RESOLVED_NOTIFICATION_TYPES: ReadonlySet<string> = new Set([
  *  fact free. Losing the badge on an old build is the cheaper failure. */
 export function notificationMeansAwaiting(notificationType: string | undefined): boolean {
   return notificationType !== undefined && AWAITING_NOTIFICATION_TYPES.has(notificationType)
+}
+
+/** A Notification hook that asks the user nothing: idle_prompt, push_notification,
+ *  agent_completed, auth_success, an unknown type. It reports; it is no work in a
+ *  turn. One can land right after Stop, and stamped as activity it held a finished
+ *  pane mid-turn until QUIET_TURN_STALE_MS (12-17: a reclaim refused for 30 minutes).
+ *  The awaiting types still count: they block the turn they belong to. */
+export function isInformationalNotice(detail: string | undefined, notificationType: string | undefined): boolean {
+  return detail === 'hook:notification' && !notificationMeansAwaiting(notificationType)
 }
 
 /** True when a Notification hook payload means an earlier wait has ended.

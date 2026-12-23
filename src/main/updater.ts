@@ -10,7 +10,7 @@ import {
 import { withMirrorFeed } from './updater-mirror-feed'
 import { readUpdaterSettings, writeUpdaterSettings } from './updater-settings'
 import { readUpdaterState, writeUpdaterState } from './updater-state-store'
-import type { UpdateSettingsResult, UpdaterSettings, UpdateState, UpdateStatus } from '../shared/updater'
+import type { UpdateActionResult, UpdateSettingsResult, UpdaterSettings, UpdateState, UpdateStatus } from '../shared/updater'
 import { isLinux, isMac, isWindows } from '../shared/osplat'
 import { warnMain } from './main-log'
 
@@ -87,6 +87,55 @@ function readLastCheckedAt(): string | undefined {
   }
 }
 
+// Who else hears about every state change (the backend, for the owner's chat).
+const stateListeners = new Set<(state: UpdateState) => void>()
+
+/** Hear every updater state change. Returns the unsubscribe. */
+export function onUpdaterStateChanged(listener: (state: UpdateState) => void): () => void {
+  stateListeners.add(listener)
+  return () => { stateListeners.delete(listener) }
+}
+
+/** The updater's current state, or null before initUpdater. */
+export function getUpdaterState(): UpdateState | null {
+  return service?.getState() ?? null
+}
+
+let installStarting: (() => void) | undefined
+
+/**
+ * Restart to update, exactly as the in-app button does: waive the quit
+ * confirmation, then hand over to the installer. Shared by the IPC handler and
+ * the owner's chat (app-update-host.ts).
+ */
+export function installUpdate(): UpdateActionResult {
+  if (!service) return { ok: false, state: { status: 'unsupported', currentVersion: app.getVersion() }, error: 'Updates are not ready.' }
+  // Before, not after: quitAndInstall can take the app down synchronously.
+  installStarting?.()
+  installWaived = true
+  const result = service.install()
+  // A rejected precondition never enters 'installing', so the state-change
+  // rollback in publishState cannot fire — undo the waiver here. The throw
+  // and timeout paths do transition, and publishState handles those.
+  if (!result.ok) abandonInstall()
+  return result
+}
+
+/** Download the update offered, as the Settings button does. */
+export function downloadUpdate(): Promise<UpdateActionResult> {
+  if (!service) return Promise.resolve({ ok: false, state: { status: 'unsupported', currentVersion: app.getVersion() }, error: 'Updates are not ready.' })
+  return service.download()
+}
+
+/** After an error: download what was offered, or check again first. */
+export async function retryUpdate(): Promise<UpdateActionResult> {
+  if (!service) return downloadUpdate()
+  const before = service.getState()
+  if (before.status === 'error' && before.availableVersion) return service.download()
+  const checked = await service.check()
+  return service.getState().status === 'available' ? service.download() : checked
+}
+
 function publishState(state: UpdateState): void {
   // An install that leaves 'installing' without the app going down (install
   // timeout, quitAndInstall error) must hand back whatever the host waived
@@ -96,6 +145,7 @@ function publishState(state: UpdateState): void {
   lastPublishedStatus = state.status
   if (wasInstalling && state.status !== 'installing') abandonInstall()
   broadcast('updater:state-changed', state)
+  for (const listener of stateListeners) listener(state)
   persistState(state)
   if (state.status === 'error') console.error('[updater]', state.message)
   // Background auto-download: once an update is detected, kick off the download
@@ -135,6 +185,10 @@ function applyChannel(next: UpdaterSettings): void {
   // ready. 'latest' is electron-updater's stable channel.
   autoUpdater.channel = next.channel === 'beta' ? 'beta' : 'latest'
   autoUpdater.allowPrerelease = next.channel === 'beta'
+  // The channel setter turns allowDowngrade on as a side effect, which would
+  // offer (and, within one minor, auto-download) any feed version older than
+  // the installed one. Installing an older version is an explicit choice.
+  autoUpdater.allowDowngrade = false
 }
 
 function startPeriodicCheck(): void {
@@ -165,6 +219,92 @@ const CACHE_BUSY_STATUSES: readonly UpdateStatus[] = ['downloading', 'downloaded
 export function updaterCacheBusyStatus(): UpdateStatus | null {
   const status = service?.getState().status
   return status && CACHE_BUSY_STATUSES.includes(status) ? status : null
+}
+
+/**
+ * Whether a downloaded update is staged to install when the App quits. Once
+ * staged it cannot be withdrawn (see setAutoInstallOnQuit), so installing
+ * another version, which also replaces the App on quit, must wait.
+ */
+export function updateStagedForQuit(): boolean {
+  return service?.getState().quitInstallArmed === true
+}
+
+// Set while a version switch is under way: no regular update may be armed to
+// install on quit until it is released.
+let switchHold = false
+
+/**
+ * Hold quit-time installs for a version switch. False when an update is
+ * already armed, which cannot be withdrawn: the switch must not go ahead.
+ */
+export function holdQuitInstallForSwitch(): boolean {
+  if (updateStagedForQuit()) return false
+  switchHold = true
+  service?.setAutoInstallOnQuit(false)
+  return true
+}
+
+/** The switch did not happen after all: the user's own setting applies again. */
+export function releaseQuitInstallForSwitch(): void {
+  if (!switchHold) return
+  switchHold = false
+  if (settings) service?.setAutoInstallOnQuit(settings.autoInstallOnQuit)
+}
+
+function notReady(): UpdateActionResult {
+  return { ok: false, state: { status: 'unsupported', currentVersion: app.getVersion() }, error: 'Updates are not ready.' }
+}
+
+/** Check for an update, as the in-app button does. Shared with the owner's chat. */
+export function checkForUpdate(): Promise<UpdateActionResult> {
+  return service ? service.check() : Promise.resolve(notReady())
+}
+
+/** The stored updater preferences, or null before initUpdater. */
+export function getUpdaterSettings(): UpdaterSettings | null {
+  return settings
+}
+
+let updaterEnabled = false
+
+/**
+ * Store a settings patch and apply it to the running updater. Shared by the
+ * Settings window and the owner's chat (app-update-host.ts).
+ */
+export function setUpdaterSettings(patch: Partial<UpdaterSettings>): UpdateSettingsResult {
+  try {
+    const wasAutoCheck = settings?.autoCheck ?? false
+    settings = writeUpdaterSettings(settingsFile, patch ?? {})
+    if (updaterEnabled) {
+      applyChannel(settings)
+      // Applies to the update already sitting in the cache too — turning the
+      // switch on should not require re-downloading anything.
+      service!.setAutoInstallOnQuit(settings.autoInstallOnQuit && !switchHold)
+      if (settings.autoCheck) {
+        startPeriodicCheck()
+        // Turned on at runtime: check right away instead of waiting for the
+        // next periodic tick, so ticking the box feels like it does something.
+        if (!wasAutoCheck) void service!.check({ silent: true })
+      } else {
+        stopPeriodicCheck()
+      }
+      // If auto-download was just enabled and a patch update is already
+      // waiting, start it now rather than waiting for the next check.
+      // Minor/major updates always wait for the user's decision.
+      const current = service!.getState()
+      if (settings.autoDownload && current.status === 'available' && current.severity === 'patch') {
+        queueMicrotask(() => { void service?.download() })
+      }
+    }
+    return { ok: true, settings }
+  } catch (error) {
+    return {
+      ok: false,
+      settings: settings ?? readUpdaterSettings(settingsFile),
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
 }
 
 export function initUpdater(options: {
@@ -213,55 +353,14 @@ export function initUpdater(options: {
     service.setAutoInstallOnQuit(settings.autoInstallOnQuit)
   }
 
+  updaterEnabled = options.enabled
   ipcMain.handle('updater:get-state', () => service!.getState())
-  ipcMain.handle('updater:check', () => service!.check())
-  ipcMain.handle('updater:download', () => service!.download())
-  ipcMain.handle('updater:install', () => {
-    // Before, not after: quitAndInstall can take the app down synchronously.
-    options.onInstallStarting?.()
-    installWaived = true
-    const result = service!.install()
-    // A rejected precondition never enters 'installing', so the state-change
-    // rollback in publishState cannot fire — undo the waiver here. The throw
-    // and timeout paths do transition, and publishState handles those.
-    if (!result.ok) abandonInstall()
-    return result
-  })
+  ipcMain.handle('updater:check', () => checkForUpdate())
+  ipcMain.handle('updater:download', () => downloadUpdate())
+  installStarting = options.onInstallStarting
+  ipcMain.handle('updater:install', () => installUpdate())
   ipcMain.handle('updater:get-settings', (): UpdaterSettings => settings!)
-  ipcMain.handle('updater:set-settings', (_event, patch: Partial<UpdaterSettings>): UpdateSettingsResult => {
-    try {
-      const wasAutoCheck = settings?.autoCheck ?? false
-      settings = writeUpdaterSettings(settingsFile, patch ?? {})
-      if (options.enabled) {
-        applyChannel(settings)
-        // Applies to the update already sitting in the cache too — turning the
-        // switch on should not require re-downloading anything.
-        service!.setAutoInstallOnQuit(settings.autoInstallOnQuit)
-        if (settings.autoCheck) {
-          startPeriodicCheck()
-          // Turned on at runtime: check right away instead of waiting for the
-          // next periodic tick, so ticking the box feels like it does something.
-          if (!wasAutoCheck) void service!.check({ silent: true })
-        } else {
-          stopPeriodicCheck()
-        }
-        // If auto-download was just enabled and a patch update is already
-        // waiting, start it now rather than waiting for the next check.
-        // Minor/major updates always wait for the user's decision.
-        const current = service!.getState()
-        if (settings.autoDownload && current.status === 'available' && current.severity === 'patch') {
-          queueMicrotask(() => { void service?.download() })
-        }
-      }
-      return { ok: true, settings }
-    } catch (error) {
-      return {
-        ok: false,
-        settings: settings ?? readUpdaterSettings(settingsFile),
-        error: error instanceof Error ? error.message : String(error),
-      }
-    }
-  })
+  ipcMain.handle('updater:set-settings', (_event, patch: Partial<UpdaterSettings>): UpdateSettingsResult => setUpdaterSettings(patch))
 
   app.on('will-quit', stopPeriodicCheck)
 

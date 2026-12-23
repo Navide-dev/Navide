@@ -35,7 +35,7 @@ signs in through the Registry in the browser and stores a publish token in
 `--registry`, `$NAVIDE_REGISTRY_URL`, or `https://server.navide.dev/registry`
 (the Registry API; the website is `https://marketplace.navide.dev`, and
 `login` against the Official Registry opens its sign-in page on
-`https://developers.navide.dev`).
+`https://cloud.navide.dev`).
 `dev-backend` runs a built backend under the same sandbox profile Navide uses
 and serves the filesystem, shell and web ports the manifest declares, denies
 the rest with `CAPABILITY_DENIED`, and answers `BACKEND_UNAVAILABLE` for ports
@@ -56,8 +56,9 @@ Host for a plugin's own unit tests. It builds a `PluginContext` whose
 `capabilities.invoke` answers from the handlers you pass and refuses an address
 your test permissions do not declare with `CAPABILITY_DENIED`, judged from the
 same capability catalog (`capabilities-v1.json`) Navide enforces. `emit()`
-delivers Host events to the plugin's subscribers (an `agents.*` event only when
-it is declared), and `calls` and `effects` record what the plugin did. It runs
+delivers Host events to the plugin's subscribers (an `agents.*` or `groupChat.*` event only
+when it is declared under `agentEvents` and its namespace, `agents` or
+`groupChat`, is in `system`), and `calls` and `effects` record what the plugin did. It runs
 no Host code and grants nothing real.
 
 <!-- docs-typecheck: skip (test snippet; `plugin` and `expect` come from the reader's own test file) -->

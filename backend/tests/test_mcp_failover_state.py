@@ -263,11 +263,15 @@ async def test_accounts_list_reports_the_store_through_named_fields_only(profile
     result = await plan_mcp.cli_accounts_list(_ctx())
 
     assert result["ok"] is True
+    # authKind is part of every row (cli_accounts_list's docstring); these
+    # accounts are logins, so none carries allowAgents.
     assert result["accounts"] == [
-        {"id": "a1", "agentKey": "claude", "name": "Work", "createdAt": "2026-10-01T00:00:00Z"},
-        {"id": "c1", "agentKey": "codex", "name": "Account 2", "createdAt": "2026-10-02T00:00:00Z"},
+        {"id": "a1", "agentKey": "claude", "name": "Work", "createdAt": "2026-10-01T00:00:00Z",
+         "authKind": "login"},
+        {"id": "c1", "agentKey": "codex", "name": "Account 2", "createdAt": "2026-10-02T00:00:00Z",
+         "authKind": "login"},
         {"id": "o1", "agentKey": "opencode", "name": "Account 2", "scope": "anthropic",
-         "createdAt": "2026-10-03T00:00:00Z"},
+         "createdAt": "2026-10-03T00:00:00Z", "authKind": "login"},
     ]
     assert result["active"] == {"claude": "a1", "codex": "__default__", "opencode": "o1"}
     assert result["defaultNames"] == {"claude": "Personal"}
@@ -298,6 +302,6 @@ async def test_accounts_list_refuses_an_unknown_caller_before_reading(profiles: 
 
 
 @pytest.mark.asyncio
-async def test_accounts_list_is_registered_with_only_the_agent_filter() -> None:
+async def test_accounts_list_is_registered_with_the_agent_filter_and_include_panes() -> None:
     tools = {tool.name: tool for tool in await plan_mcp.server.list_tools()}
-    assert set(tools["cli_accounts_list"].inputSchema.get("properties") or {}) == {"agent"}
+    assert set(tools["cli_accounts_list"].inputSchema.get("properties") or {}) == {"agent", "include_panes"}

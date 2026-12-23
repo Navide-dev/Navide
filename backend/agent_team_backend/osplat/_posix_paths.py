@@ -466,11 +466,12 @@ class PosixScripts:
 
     def hook_rewake(
         self, *, port_file: str, header_file: str, url_path: str, timeout_s: int,
+        env_header: tuple[str, str] | None = None,
         bash_builtin: bool = False,
     ) -> str:
         post = self._post(
             header_file=header_file, url_path=url_path, event="rewake", timeout_s=timeout_s,
-            discard=False,
+            discard=False, env_header=env_header,
         )
         fetch = f"BODY=$({post} || true)"
         if bash_builtin:
@@ -478,7 +479,7 @@ class PosixScripts:
             # and curl; see hook_post_json.
             exchange = _bash_exchange(
                 header_file=header_file, url_path=url_path, event="rewake", timeout_s=timeout_s,
-                keep_body=True, env_header=None,
+                keep_body=True, env_header=env_header,
             )
             # `${R%...}` drops the trailing newlines `$( )` drops, so a body of
             # blank lines still wakes nobody.

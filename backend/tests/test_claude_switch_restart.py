@@ -121,6 +121,60 @@ async def test_a_target_dir_that_is_not_signed_in_asks_for_a_sign_in(h: Harness)
     assert _moves(h) == []
 
 
+@pytest.mark.asyncio
+async def test_switching_back_to_default_broadcasts_the_restart_when_the_caller_hangs_up(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """0.2.55 VM #30: switch to an account that is not signed in, then back to
+    the built-in default, from a client that closes right after the answer.
+    The disconnect cancels the handler task; the forced broadcast that makes
+    every window restart its panes must still go out, or the pane stays in
+    the other account's dir with nothing on screen."""
+    import asyncio
+
+    b = _account(h, signed_in=False)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin=DEFAULT_SLOT_ID, credential_source="vault")
+    got = await _call(s, "cli_profiles.set_default",
+                      {"agent_key": "claude", "profile_id": b, "force": True})
+    assert got["ok"] and got["payload"]["needsLogin"] is True
+    assert h.store.list()["defaults"]["claude"] == b
+
+    answered = asyncio.Event()
+    release = asyncio.Event()
+    real_send = s.send_json
+
+    async def send_json(msg: dict) -> None:
+        await real_send(msg)
+        if msg.get("id") == "m1":
+            answered.set()
+
+    async def slow_audit(*args, **kwargs) -> None:
+        await release.wait()
+
+    monkeypatch.setattr(s, "send_json", send_json)
+    monkeypatch.setattr(ws_handlers, "_audit_manual_switch", slow_audit)
+    before = len(h.events_of("cli_profiles.changed"))
+    handler = ws_handlers.lookup("cli_profiles.set_default")
+    task = asyncio.create_task(handler(
+        s, "m1", "cli_profiles.set_default",
+        {"agent_key": "claude", "profile_id": None, "force": True},
+    ))
+    await asyncio.wait_for(answered.wait(), 5)
+    task.cancel()  # the client hung up: Session cancels its handler tasks
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    release.set()
+    for _ in range(50):
+        if len(h.events_of("cli_profiles.changed")) > before:
+            break
+        await asyncio.sleep(0.01)
+    changed = h.events_of("cli_profiles.changed")[before:]
+    assert changed, "the forced switch back was never broadcast"
+    assert changed[-1]["payload"]["forced"] is True
+    assert changed[-1]["payload"]["defaults"].get("claude") in (None, DEFAULT_SLOT_ID)
+
+
 # ── b. failover transaction ─────────────────────────────────────────────────
 
 async def _auto_incident(h: Harness, b: str) -> tuple[qf.Incident, qf.Transaction, Any]:
@@ -285,3 +339,65 @@ async def test_switch_interrupted_needs_a_pane_id_and_survives_a_failing_notice(
     got = await _call(h.session(), "cli_profiles.switch_interrupted",
                       {"pane_id": "pane-new", "agent_key": "claude"})
     assert got["ok"] and got["payload"] == {"ok": True, "told": 0}
+
+
+# ── e. panes.recovery_failed (G4, plan 0-2-55_72703f) ───────────────────────
+
+@pytest.mark.asyncio
+async def test_pane_recovery_failure_goes_to_the_workspaces_chats(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend import channels
+
+    told: list[tuple[str, str]] = []
+
+    class Manager:
+        async def notify_panes_not_recovered(self, text: str, workspace: str) -> int:
+            told.append((text, workspace))
+            return 1
+
+    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    monkeypatch.setattr(app, "is_main_window", lambda session: True)
+    got = await _call(h.session(), "panes.recovery_failed", {"text": "1 pane did not come back\nweb: exited",
+                                                             "workspace_path": "/ws/a"})
+    assert got["ok"] and got["payload"] == {"ok": True, "told": 1}
+    assert told == [("1 pane did not come back\nweb: exited", "/ws/a")]
+
+
+@pytest.mark.asyncio
+async def test_pane_recovery_failure_needs_text_and_survives_a_failing_notice(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend import channels
+
+    class Manager:
+        async def notify_panes_not_recovered(self, text: str, workspace: str) -> int:
+            raise RuntimeError("chat down")
+
+    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    monkeypatch.setattr(app, "is_main_window", lambda session: True)
+    got = await _call(h.session(), "panes.recovery_failed", {"text": "  "})
+    assert not got["ok"] and got["error"]["code"] == "BAD_REQUEST"
+    got = await _call(h.session(), "panes.recovery_failed", {"text": "x" * 9000})
+    assert got["ok"] and got["payload"] == {"ok": True, "told": 0}
+
+
+@pytest.mark.asyncio
+async def test_pane_recovery_failure_is_refused_outside_a_main_window(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Review 12-09: a plugin or editor session must not make the chats speak.
+    from agent_team_backend import channels
+
+    told: list[str] = []
+
+    class Manager:
+        async def notify_panes_not_recovered(self, text: str, workspace: str) -> int:
+            told.append(text)
+            return 1
+
+    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    monkeypatch.setattr(app, "is_main_window", lambda session: False)
+    got = await _call(h.session(), "panes.recovery_failed", {"text": "1 pane did not come back"})
+    assert not got["ok"] and got["error"]["code"] == "FORBIDDEN"
+    assert told == []

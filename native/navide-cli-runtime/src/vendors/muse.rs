@@ -22,6 +22,10 @@ pub static CLI: Cli = Cli {
         // From the binary's --help, which lists one more (`max`) than the
         // published configuration docs. Meta-hosted models reject `none`.
         efforts: &["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
+        // Keeps META_API_KEY out of the commands the agent runs (1.4.21+;
+        // https://dev.meta.ai/docs/muse-code/changelog). A default only: a
+        // value the user set wins.
+        env_defaults: &[("MUSE_SHELL_DROP_META_API_KEY", "1")],
         ..Launch::of("muse")
     },
     resume: Resume {

@@ -115,3 +115,20 @@ async def test_a_parent_and_sub_agent_pair_counts_as_many_turns_as_on_main(
     assert stamps == ["2026-09-05T01:11:21Z", "2026-09-05T01:12:01Z", "2026-09-05T01:13:05Z"]
     turn_events = [e for e in sink["broadcast"] if e["payload"]["event_type"] == "turn_complete"]
     assert [e["payload"]["timestamp"] for e in turn_events] == ["2026-09-05T01:12:01Z"]
+
+
+@pytest.mark.asyncio
+async def test_a_logged_turn_end_reports_the_output_still_on_its_way(
+    sink: dict[str, list], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The log reader's turn end carries the pane's undelivered output too
+    (0.2.55 B5); agent_active does not."""
+    monkeypatch.setattr(
+        app, "_TERMINALS",
+        SimpleNamespace(output_backlog_bytes=lambda pane: 99 if pane == "pane-1" else 0),
+    )
+    await app._on_log_activity(_event("turn_complete"))
+    await app._on_log_activity(_event("agent_active"))
+    done, active = [e["payload"] for e in sink["broadcast"]]
+    assert done["output_backlog_bytes"] == 99
+    assert "output_backlog_bytes" not in active

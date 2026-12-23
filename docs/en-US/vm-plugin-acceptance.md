@@ -2,7 +2,7 @@
 
 The VM round for the 0.2.53 third-party plugin capabilities: the backend
 sandbox (C1 Windows, C5 Linux, macOS as the baseline), backend network (C2),
-channel adapters (C3), automatic pauses (C7), Git accounts through the Host
+channel adapters (C3), anomaly notices (C7), Git accounts through the Host
 (G6), sharing (G7), the public `web` port and the sandbox exemption request
 (G8), `aiCli.dispatch` (P6), the Plans fallback when its backend dies (P1),
 the start-up error panels of Mini-IDE and Plans (G4, P4), and a regression
@@ -187,15 +187,17 @@ directory, before the run, and removes them after.
 | token never reaches the plugin | The stand-in received the real token (the Host filled `{{secret.<ref>.token}}`), and what the probe recorded (`channel-debug.json`) never contains it and does contain `[redacted]` (the stand-in echoes the token back). |
 | reply goes out through `channel.send` | A message from a bound pane reaches the stand-in's `sendMessage`. |
 
-### C7: automatic pause (`crash`, `watchdog`, `crashcpu`)
+### C7: anomaly notices (`crash`, `watchdog`, `crashcpu`)
+
+A rule that trips tells the user and leaves the plugin running (since 0.2.57).
 
 | Item | PASS when |
 |---|---|
-| repeated crashes pause the plugin (R3) | The backend exits on request five times, 5 s apart; within 2 minutes `plugins_list_installed` shows it disabled. The matching `main.log` lines are kept as detail. |
+| repeated crashes are told (R3) | The backend exits on request five times, 5 s apart; within 2 minutes the main window shows the notice and `plugins_list_installed` still shows it enabled. The matching `main.log` lines are kept as detail. |
 | other plugins keep working | `probesandbox_step` still answers. |
 | the core keeps working | The backend WebSocket answers and `plan_create` succeeds. |
-| memory over the limit pauses the plugin (R4) | The backend holds 900 MiB (the limit is 512 MiB RSS, two samples 5 s apart); it is disabled within 150 s. The seconds it took are recorded for C1 section 4. |
-| sustained CPU pauses the plugin (R4) | After the user resumes it, the backend spins all cores for 7 minutes; it is disabled within 8 minutes (the watchdog's limit is 0.95 cores sustained for 5 minutes). |
+| memory over the limit is told (R4) | The backend holds 900 MiB (the limit is 512 MiB RSS, two samples 5 s apart); the notice shows within 150 s and the plugin stays enabled. The seconds it took are recorded for C1 section 4. |
+| sustained CPU is told (R4) | The backend spins all cores for 7 minutes; the notice shows within 8 minutes (the watchdog's limit is 0.95 cores sustained for 5 minutes) and the plugin stays enabled. |
 
 ### G6: Git accounts (`gitcreds`)
 

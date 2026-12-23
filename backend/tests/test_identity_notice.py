@@ -12,6 +12,12 @@ import pytest
 
 from agent_team_backend import identity_notice, server_link
 from agent_team_backend.channels import quick_menu
+from agent_team_backend import prompt_skills
+
+
+async def _app_lang(ui_settings: Any) -> str:
+    """The fake manager's chat language: none chosen, so the App's."""
+    return prompt_skills.language(await ui_settings())
 
 
 def _fake_token() -> str:
@@ -209,7 +215,7 @@ def test_the_manager_pushes_to_the_main_bot_direct_chats_only(monkeypatch):
     sent: list[tuple[Any, str]] = []
     owner = SimpleNamespace(location=lambda: "owner-chat", platform="telegram")
 
-    async def send(loc: Any, text: str) -> None:
+    async def send(loc: Any, text: str, **_: Any) -> None:
         sent.append((loc, text))
 
     async def ui_settings() -> dict[str, Any]:
@@ -217,7 +223,7 @@ def test_the_manager_pushes_to_the_main_bot_direct_chats_only(monkeypatch):
 
         return {prompt_skills.LANGUAGE_KEY: "en-US"}
 
-    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _owner_chats=lambda: [owner], _ui_settings=ui_settings)
+    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _main_bot_chats=lambda: [owner], _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings))
     asyncio.run(manager_mod.ChannelManager.notify_identity(fake, "bot", "needs-login", label="Main",
                                                            platform="telegram"))
     assert sent == [("owner-chat", quick_menu.text("en-US", "identity_bot_needs_login", name="Main",
@@ -324,7 +330,7 @@ def test_a_cli_notice_carries_a_sign_in_button(monkeypatch):
 
         return {prompt_skills.LANGUAGE_KEY: "en-US"}
 
-    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _owner_chats=lambda: [owner], _ui_settings=ui_settings)
+    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _main_bot_chats=lambda: [owner], _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings))
     asyncio.run(manager_mod.ChannelManager.notify_identity(
         fake, "cli", "expiring", label="Work", platform="claude", days=7, relogin=("claude", "p-1")))
     assert sent[0]["text"] == quick_menu.text("en-US", "identity_cli_expiring", name="Work", platform="claude", days=7)
@@ -387,3 +393,65 @@ def test_a_window_proven_after_it_announced_ready_still_gets_the_replay(wired, m
     notices = [m for m in got if m.get("type") == identity_notice.EVENT]
     assert [n["payload"]["key"] for n in notices] == ["cli:claude:p-1"]
     assert notices[0]["payload"]["status"] == "needs-login"
+
+
+def test_an_unrenewed_login_end_is_shown_again_after_a_restart_but_not_chatted_again(wired):
+    subject = "claude:p-1:expiry"
+    ends = 1_900_000_000_000.0
+
+    async def run() -> None:
+        await identity_notice.report("cli", subject, "expiring", "Work", days=2, stage="2", ends_at=ends)
+        await identity_notice.report("bot", "telegram:default", "needs-login", "Main")
+        identity_notice._reset_for_tests()  # the backend restarted: only the file remains
+        wired.events.clear()
+        assert await identity_notice.report("cli", subject, "expiring", "Work", days=2, stage="2", ends_at=ends) is None
+        await identity_notice.report("cli", subject, "expiring", "Work", days=1, stage="2", ends_at=ends)
+        await identity_notice.report("bot", "telegram:default", "needs-login", "Main")
+
+    asyncio.run(run())
+    notices = [e for e in wired.events if e["type"] == identity_notice.EVENT]
+    assert [n["payload"]["key"] for n in notices] == ["cli:" + subject]
+    assert notices[0]["payload"]["endsAt"] == int(ends)
+    assert notices[0]["payload"]["days"] == 2
+    assert len(wired.manager.sent) == 2  # the first run's two chat lines only
+
+
+def test_a_shown_again_login_end_reaches_a_window_that_becomes_ready(wired):
+    from agent_team_backend import ws_handlers
+
+    async def run() -> list[dict[str, Any]]:
+        await identity_notice.report("cli", "claude:p-1:expiry", "expiring", "Work", days=7, stage="7")
+        identity_notice._reset_for_tests()
+        await identity_notice.report("cli", "claude:p-1:expiry", "expiring", "Work", days=7, stage="7")
+        got: list[dict[str, Any]] = []
+
+        async def send_json(msg: dict[str, Any]) -> None:
+            got.append(msg)
+
+        window = SimpleNamespace(send_json=send_json, ui_bus_ready=False, ui_focused_at=0, navide_window=True)
+        await ws_handlers.ui_invoke_ready(window, "0", "ui.invoke.ready", {})
+        return got
+
+    got = asyncio.run(run())
+    assert [m["payload"]["key"] for m in got if m.get("type") == identity_notice.EVENT] == ["cli:claude:p-1:expiry"]
+
+
+def test_a_renewed_login_end_is_cleared_and_not_shown_again(wired):
+    subject = "claude:p-1:expiry"
+
+    async def run() -> None:
+        await identity_notice.report("cli", subject, "expiring", "Work", days=2, stage="2")
+        identity_notice._reset_for_tests()
+        assert await identity_notice.report("cli", subject, "ok") == "clear"
+        identity_notice._reset_for_tests()
+        wired.events.clear()
+        assert await identity_notice.report("cli", subject, "ok") is None
+
+    asyncio.run(run())
+    assert wired.events == []
+
+
+def test_a_login_end_that_is_not_a_number_is_left_out(wired):
+    asyncio.run(identity_notice.report("cli", "claude:p-1:expiry", "expiring", "Work", days=2, stage="2",
+                                       ends_at=float("inf")))
+    assert "endsAt" not in wired.events[0]["payload"]

@@ -1301,3 +1301,29 @@ async def test_killing_an_uncontained_agent_still_running_ends_its_tree(service,
         for pid in (agent, child):
             with contextlib.suppress(OSError):
                 osplat.process_tree.kill(pid, force=True)
+
+
+async def test_the_agents_modes_reach_the_pane_and_follow_a_mode_change(service, tmp_path) -> None:
+    session = await service.create(
+        pane_id="p1", agent_key="fake", argv=_argv("plan_diff"), cwd=str(tmp_path),
+        env={**os.environ, "ACP_FAKE_MODES": "1"},
+    )
+
+    assert session.snapshot()["modes"] == {
+        "currentModeId": "default",
+        "availableModes": [{"id": "default", "name": "Ask every step"}, {"id": "plan", "name": "Plan only"}],
+    }
+    await service.prompt(session.id, "fix it")
+    await _until(lambda: service.events.of("acp.turn_end"))
+
+    assert session.snapshot()["modes"]["currentModeId"] == "plan"
+    kinds = [p["update"]["sessionUpdate"] for p in service.events.of("acp.update")]
+    assert kinds[:2] == ["current_mode_update", "plan"]
+    diff = next(p["update"] for p in service.events.of("acp.update") if p["update"]["sessionUpdate"] == "tool_call")
+    assert diff["content"][0] == {"type": "diff", "path": "/w/a.py", "oldText": "x = 1\n", "newText": "x = 2\n"}
+
+
+async def test_an_agent_without_modes_leaves_them_empty(service, tmp_path) -> None:
+    session = await service.create(pane_id="p1", agent_key="fake", argv=_argv("reply"), cwd=str(tmp_path))
+
+    assert session.snapshot()["modes"] == {}

@@ -148,7 +148,10 @@ pane stays here until it is actually injected), `delivered`, or `failed`.
 On `failed`, `reason` is the receiving window's verdict: `loop-paused` (the
 two panes kept sending each other the same messages, so repeats between them
 are held for a few minutes), `inject-failed` (typing it into the
-pane did not take), `pane-closed` (the target went away before delivery), or
+pane did not take), `pane-closed` (the target went away before delivery),
+`pane-exited` (the target pane's CLI has ended and nothing is bringing it
+back — reopen that pane, then resend; a pane a relaunch or backend restart is
+still retrying keeps its messages waiting instead), or
 `no-report` (the attempt never reported an outcome).
 
 `unconfirmed` (reason `delivery-unconfirmed`) is neither of those: the text
@@ -325,7 +328,11 @@ recorded as diagnostics, readable via `ui_diagnostics`.
 | `cli_list_sessions` | `agent=""`, `workspace_path`, `limit=50` (capped at 200), `include_gone=true` | The conversations in this workspace a pane could be opened onto — where the `session_id` `cli_open_agent` takes comes from. A CLI session outlives the pane that ran it: the pane closes, the app restarts, the pane is rebuilt, and the vendor's transcript stays on disk. Returns `{workspace_path, sessions, count, scanned}`, newest first; each row is `{session_id, agent_key, pane_id, pane_name, spawned_at, removed_at, starred, live, resumable, spawned_by, run_group_id}`. The last two say where a resume would put the pane back — the position that conversation last occupied, not the caller's — with `spawned_by: ""` meaning it was a root pane. **`resumable: false` is history, not an option** — the transcript is gone (or the CLI has no id-based resume) and `cli_open_agent` refuses the id; it is the vendor's own on-disk check, the same one behind the Rebuild button. `live` says the pane that owned the conversation is still open: resuming a live session into a second pane is what forks or corrupts it, because the CLI holding it does not expect a second reader — `cli_send` to that pane instead, or pass `include_gone: false` to list only live ones. `pane_id` is the pane that owned the conversation and may be long gone; it is for recognising the row, not for addressing anything. One conversation is listed once however many panes have pointed at it, since a rebuilt or restored pane writes a fresh history row carrying the same id. `scanned` says how deep into the history the call actually went — one call reads the most recent few hundred panes rather than the whole store. Read-only |
 | `cli_place_pane` | `target`, `pane_id?`, `run_group_id?`, `spawned_by?` | Move a pane: change the tab group it sits in and/or the pane it is a child of — the write half of the lineage `cli_list_targets` and `cli_list_sessions` report. Two independent halves, each optional; pass only what should change, since `""` is a real value for both (the ungrouped 手動 tab, and the root of the lineage) and a half not passed is left alone. `spawned_by` takes a `pane_id`, not a name, and a stale id is resolved through the alias table. Refused when the parent is the pane itself or one of its descendants (the tree would loop), a pane in another workspace, or a group no tab has. Group is applied first, then parent, and `applied` in the answer says which halves landed — a parent refusal does not undo a group move that already did. Same write paths as dragging the pane in the sidebar, so the record and the screen agree and a restart keeps the position. Does not touch the pane's CLI. Local panes only. Returns `{ok, target, name, pane_id, applied, run_group_id, spawned_by}` with the position afterwards |
 | `cli_rename_pane` | `target`, `new_name`, `pane_id?` | Rename a CLI pane (0.2.40): its title and its messaging address, through the same checks and write path as editing the title, so `cli_list_targets`, `cli_send`, `cli_get_status` and `cli_list_sessions`' `pane_name` follow at once. A name another pane holds is refused (`name-taken`), an empty or multi-line one too (`invalid-name`). Pane callers only, and only for their own pane and the panes in their workspace they opened, directly or through panes they opened (`opened_by`, fixed when the pane is spawned — adopting a pane with `cli_place_pane` does not grant it; `rename-not-permitted`); CLI panes and restore placeholders (`not-cli-pane` otherwise); local panes only (`rename-local-only`). Scheduled jobs still naming the old name are not rewritten but listed in `warnings`. Returns `{ok, old_name, new_name, pane_id, address, warnings?}`. `ui_invoke` refuses `ui.pane.rename` with `ui_dedicated_tool` |
-| `cli_set_model` | `target`, `model`, `effort?`, `pane_id?` | Switch a running CLI pane's model (0.2.40). Claude is switched in its `/model` picker with `s`, this session only (`method: "picker"`); Codex gets `/model <id>` typed in bare, also this session only (`method: "slash"`); other CLIs taking `--model`, and any `effort`, restart onto it resuming the conversation (`method: "restart"`, new `pane_id`), as does a Claude switch the picker cannot make (`fallback` says why). Only an idle pane (`pane-busy` with `hold` otherwise); own pane (`self-set-model`), terminals, ACP and sign-in panes are refused; local panes only. Returns `{ok, target, pane_id, model, effort?, method, fallback?}` |
+| `cli_set_model` | `target`, `model`, `effort?`, `pane_id?`, `when_idle?` | Switch a running CLI pane's model (0.2.40). Claude is switched in its `/model` picker with `s`, this session only (`method: "picker"`); Codex gets `/model <id>` typed in bare, also this session only (`method: "slash"`); other CLIs taking `--model`, and any `effort`, restart onto it resuming the conversation (`method: "restart"`, new `pane_id`), as does a Claude switch the picker cannot make (`fallback` says why). Only an idle pane (`pane-busy` with `hold` otherwise), unless `when_idle` is true: a busy pane is then switched once its turn ends (`queued: true`, one pending switch per pane, the newer replacing the older; cleared if the pane closes, is rebuilt or changes CLI). Own pane (`self-set-model`) is refused unless `when_idle` is true; terminals, ACP and sign-in panes are refused; local panes only. Returns `{ok, target, pane_id, model, effort?, method, fallback?}` |
+| `cli_rebuild_pane` | `target` \| `pane_id` \| `pane_ids`, `filter?: {status, workspace_path?}`, `force?` | Rebuild panes the way the pane toolbar's Rebuild does — end the CLI and resume its conversation in a new one — without taking focus (0.2.55). `filter.status` is `error`, `exited` or `account_mismatch` (or a list), over your own workspace unless `workspace_path` names one. A pane mid-turn, starting or awaiting an answer is refused (`pane-busy`, `pane-awaiting`) unless `force`, which the Guard audit trail records. Own pane (`self-rebuild`), placeholders and remote panes are refused. One pane returns `{ok, target, pane_id, rebuilt, new_pane_id, resumed_session_id, reason}`; a batch `{ok, rebuilt, results: [...]}` with one row per pane. A pane on the wrong account is settled on its CLI's own account prompt instead and answers `mode` (`copied`: same pane, new session; `original-account`: reopened on its starting account). After an automatic account switch, Navide rebuilds a moved pane still in one of those states about 45 s later and records the result on the switch's incident (`readiness`) |
+| `cli_rescue_scan` | `workspace_path?` | Health check (0.2.55): every stopped CLI pane in every workspace of every window, with `problems` (`exited` even when the pane still reads busy, `account-dialog`, `login-expired`, `update-prompt`, `trust-folder`, `limit-menu`, `quota`, `hung-busy`, `queue-stuck`, `still-starting`), what a rescue would do (`remedies`), what only the user can settle (`needs_user`), `suggest_close` for a pane whose CLI ended after it reported its work done, and `missed_messages`. Commanders and chat-bound panes first; `recent_rescues` lists what was done lately. Placeholders are never listed |
+| `cli_rescue_pane` | `target` \| `pane_id` | Bring one stopped pane back (0.2.55): an exited or hung CLI is resumed on its own conversation in the same pane, the account dialog is answered by meaning, the update menu and the pane's own trust prompt get the CLI's own keys. A resumed pane is told to continue, with its failed messages as one deduplicated list (older ones marked as possibly out of date). What only the user can settle and finished panes are answered, not acted on. Own pane (`self-rescue`), placeholders and remote panes are refused. Returns `{ok, target, pane_id, rescued, new_pane_id, done, problems, needs_user, suggest_close, missed_sent, reason}`. Navide also runs this on its own every 30 s (Settings key `agentTeam.paneRescue.auto`, on by default), backs off after 2 tries in 30 min, and tells the pane's commander and bound chats |
+| `cli_set_cli` | `target` \| `pane_id`, `agent_key`, `account?`, `handoff?`, `ask_old?` | Switch a running pane to another CLI in place — Claude Code to Codex, say — keeping its place, name, role, chat bindings, schedules and queued messages; the old pane id keeps reaching it (0.2.55). The new CLI starts a new conversation on its default model and gets a handoff as its first message: the recent turns, files touched, unanswered messages and, for a commander, its identity, duty, memory and open dispatches, credentials masked; the full copy is in `handoff_path` (0600). With `ask_old` (default) the old CLI is first asked to write its own handoff, given up to 90 s, unless its usage limit is hit, it is signed out or busy; `note` says which (`written`, `quota`, `login`, `busy`, `timeout`, `no-text`, `unreachable`, `skipped`). Only yourself and panes you opened (`set-cli-not-permitted`); switching yourself is queued until this turn ends and answers `queued: true`. Other panes must be idle (`pane-busy`). If the new CLI does not start, the old one resumes in the same pane and the answer says `restored: true`. Returns `{ok, target, pane_id, agent_key, handoff_path, note, commander?}` |
 
 `cli_read_log`'s `since` reads incrementally: pass back the `next_cursor` from
 your previous call to get only what the pane has said since then, instead of
@@ -415,6 +422,13 @@ window itself instead of this table.
 
 #### `ui.*` action reference
 
+These actions refuse an id this window has no pane under with `error_code`
+`unknown-pane-id`: `ui.pane.close`, `ui.pane.focus`, `ui.pane.getStatus`, `ui.pane.open`, `ui.pane.interrupt`, `ui.pane.place`, `ui.pane.rename`, `ui.pane.reconnectMcp`, `ui.pane.setModel`, `ui.pane.listModels`, `ui.pane.sendKeys`, `ui.groupPeers`, `ui.messaging.readIncoming` and `ui.messaging.settleRead`.
+So closing a pane that is already gone is not reported as a success, and
+`cli_close_agent` answers the same. `ui.pane.reclaim` takes several ids and
+lists an unknown one under `refused` instead; `ui.pane.create` takes no pane
+id.
+
 | Action | Args | Effect |
 |---|---|---|
 | `ui.actions.describe` | `{prefix?}` | Describe the registered actions, or only the ids starting with `prefix`. Returns one row per action: `{id, title, category, args?, summary?, humanOnly?, dedicatedTool?, workspaceScoped}`. `humanOnly` is `true`, or the condition it applies under, for what is refused with `ui_human_only`; `dedicatedTool` names the tool to use for what `ui_invoke` refuses. Only `ui.*` rows carry `args` and `summary` |
@@ -432,6 +446,11 @@ window itself instead of this table.
 | `ui.pane.place` | `{paneId, runGroupId?, spawnedBy?}` | Move a pane to a tab group and/or make it a child of another pane. Each key is optional and independent; `""` is a value (ungrouped tab / root), an absent key is left alone. Group first, then parent. Returns `{paneId, applied, runGroupId, spawnedBy}`. The action behind `cli_place_pane` |
 | `ui.pane.rename` | `{paneId, name}` | Rename a CLI pane's title and messaging handle without the collision prompt. The action behind `cli_rename_pane`, which is the only way an agent reaches it |
 | `ui.pane.setModel` | `{paneId, model, effort?}` | Switch a pane's model through its `/model` picker or command, or by rebuilding it. The action behind `cli_set_model`, which is the only way an agent reaches it |
+| `ui.pane.rebuild` | `{paneId \| paneIds, filter?, force?}` | Rebuild named panes around a resumed CLI. The action behind `cli_rebuild_pane`, which is the only way an agent reaches it |
+| `ui.pane.rescue` | `{paneId \| paneIds}` | Bring stopped panes back and hand them what they missed. The action behind `cli_rescue_pane`, which is the only way an agent reaches it |
+| `ui.pane.rescueScan` | `{workspacePath?}` | List this window's stopped panes and why (`cli_rescue_scan` asks every window) |
+| `ui.pane.setCli` | `{paneId, agentKey, profileId?, kickoff}` | Switch a pane to another CLI in place. The action behind `cli_set_cli`, which is the only way an agent reaches it |
+| `ui.pane.listModels` | `{paneId}` | List the models an idle claude pane's `/model` picker offers: opens the picker, reads its rows and closes it with Esc, picking nothing. Returns `{ok, models: [{id, label, current}]}`; rows under "More models" and rows no model id names ("1M context") are left out. Refused with `unsupported` for other CLIs and `pane-busy` (with `hold`) for a pane that is not idle. The chat `/model` menu uses it |
 | `ui.tab.switch` | `{tabId}` | Switch the active stage/run-group tab |
 | `ui.preview.show` | `{kind, …}` | Show a file, diff or inline snippet in the right rail's preview panel |
 | `ui.window.openPlans` | `{rel_path?}` | Open the Plan window; with `rel_path` (`.agent-team/plans/<name>.html`, relative, no `..`) it opens focused on that one plan document |
@@ -533,9 +552,9 @@ the `preview_record` calls made against a workspace, and an entry without a
 
 | Tool | Parameters | What it does |
 |---|---|---|
-| `cli_usage` | `agent=""` | How much CLI quota each vendor has left, as Navide tracks it. Worth reading before handing work to another pane: `cli_send` queues a task for a CLI whose plan is exhausted just as happily as for one that can run it, and the message lands only for the other agent to fail on it. `agent` narrows the answer to one vendor key (`claude`, `codex`, …) — the same key `cli_whoami` reports as `agent_key`. Returns `{ok, providers, accounts, enabled, intervalSec}`, plus `agent` when a filter was applied: `providers` maps a vendor key to its current snapshot, `accounts` maps a vendor key to its per-account snapshots for the vendors where Navide tracks more than one login. The numbers are the vendors' own, reported unchanged and never normalised into one shape, so read the fields a vendor gives you. `enabled: false` means quota polling is switched off, so what is here is only what was read last. A vendor with no entry at all is one Navide cannot read a quota for — which is not the same claim as a vendor with quota left |
+| `cli_usage` | `agent=""` | How much CLI quota each vendor has left, as Navide tracks it. Worth reading before handing work to another pane: `cli_send` queues a task for a CLI whose plan is exhausted just as happily as for one that can run it, and the message lands only for the other agent to fail on it. `agent` narrows the answer to one vendor key (`claude`, `codex`, …) — the same key `cli_whoami` reports as `agent_key`. Returns `{ok, providers, accounts, enabled, intervalSec}`, plus `agent` when a filter was applied: `providers` maps a vendor key to its current snapshot, `accounts` maps a vendor key to its per-account snapshots for the vendors where Navide tracks more than one login. The numbers are the vendors' own, reported unchanged and never normalised into one shape, so read the fields a vendor gives you. `enabled: false` means quota polling is switched off, so what is here is only what was read last. A vendor with no entry at all is one Navide cannot read a quota for — which is not the same claim as a vendor with quota left Each per-account snapshot also carries `accountName` — the name the user gave the account, else the email it is signed in with, else its stored name (`Account N`, `Default`) — and `accountEmail` when the email can be read without touching a credential (claude only). |
 | `cli_failover_state` | `agent=""` | Where Navide's quota failover stands: what it is doing about an exhausted CLI account and what it may still do. Read-only — nothing is refreshed, switched or confirmed, and no credential is read. `agent` narrows the answer to one vendor key. Returns `{ok, policy, auditDegraded, capabilities, budget, unreconciled, incidents, transactions, recentIncidents, recentTransactions}`, plus `agent` when a filter was applied. `policy` is `off` / `notify` / `auto`; `budget` covers AUTOMATIC switches per account pool (`{used, minGapSec, nextAllowedAt}`, `used` being those in the last `minGapSec` seconds) — no cap on how many, only a minimum gap between two — and switches made by hand do not count; a vendor under `unreconciled` refuses every account switch until the user resolves the half-finished one in Navide. Rows pass named fields only: accounts are named by slot id, and the live login's identity and fingerprint, raw error text and evidence lifted from a pane's output are never returned |
-| `cli_accounts_list` | `agent=""` | The CLI accounts Navide keeps and which one each CLI runs on — the accounts Settings → Accounts shows, read from Navide's account store only. Returns `{ok, accounts, active, defaultNames, paneDefaults, panes}`, plus `agent` when a filter was applied: `accounts` is every added account `{id, agentKey, name, scope?, createdAt}`; `active` maps a vendor to the account it runs on, `"__default__"` being the built-in Default row; `defaultNames` holds the names given to Default rows; `paneDefaults` the account new panes are pinned to when it differs; `panes` every open local pane of a vendor with accounts, `{paneId, name, address, agentKey, profileId, runsOn}`, with the account it runs on now (`runsOn` `"account-dir"` or `"live"`, as `cli_get_status`' `account`). A `name` is the name the user gave the account; an account Navide added on its own is named after the email it was signed in with, so a name can be an email. No signed-in state: that would mean reading the credentials (the Keychain for claude), which this never does. Read-only Each row carries `authKind`, `"api-key"` for an API key account; the key is never returned. |
+| `cli_accounts_list` | `agent=""`, `include_panes=false` | The CLI accounts Navide keeps and which one each CLI runs on — the accounts Settings → Accounts shows, read from Navide's account store only. Returns `{ok, accounts, active, defaultNames, defaultEmails, paneDefaults, paneCounts, panes?}`, plus `agent` when a filter was applied: `accounts` is every added account `{id, agentKey, name, scope?, createdAt}`; `active` maps a vendor to the account it runs on, `"__default__"` being the built-in Default row; `defaultNames` holds the names given to Default rows; `paneDefaults` the account new panes are pinned to when it differs; `panes` every open local pane of a vendor with accounts, `{paneId, name, address, agentKey, profileId, runsOn}`, with the account it runs on now (`runsOn` `"account-dir"` or `"live"`, as `cli_get_status`' `account`). A `name` is the name the user gave the account; an account Navide added on its own is named after the email it was signed in with, so a name can be an email. No signed-in state: that would mean reading the credentials (the Keychain for claude), which this never does. Read-only Each row carries `authKind`, `"api-key"` for an API key account; the key is never returned. Left at the default, `include_panes=false`, the answer carries `paneCounts` (`{vendor: {account id: open panes}}`) instead of `panes`, so it stays small however many panes are open; `include_panes=true` adds the `panes` rows. A claude account row also carries `email`, and `defaultEmails` maps a vendor to its Default row's email, read from Claude Code's display account record, never a credential: an `Account N` row still says whose it is. An account added from 0.2.55 on is named after the email it signs in with; an existing `Account N` keeps its name. |
 | `cli_account_sign_in` | `agent`, `profile_id`, `reason`, `mode="isolated"` | Opens the sign-in Navide already offers for one CLI account — the same sign-in pane Settings → Accounts starts, running the CLI's own login command in the caller's window — so the user only finishes it in the browser. Nothing opens until the user agrees in a dialog in the main window, which starts on Cancel and shows the vendor, the account (its name, which is the email for an account Navide added on its own), the calling pane, the workspace the sign-in pane opens in (the caller's own) and the agent's `reason` (required, cut at 300 characters, and the dialog says when it was cut), labelled as written by the agent with invisible characters shown. A confirmation still open when the tool call is cancelled or times out, or when the window loses the backend, closes as `confirm-timeout` and opens nothing. A no, no answer before the deadline (one ordinary UI action's wait before the window's), another agent's sign-in already waiting, or the window leaving the caller's workspace meanwhile opens nothing and answers `declined`, `confirm-timeout`, `busy`, `wrong-workspace` or `workspace-changed`. `mode` `isolated` signs a parked account in inside its own private home; `folder` signs a claude account in inside its own config folder. The active account, the built-in Default and a vendor whose sign-in replaces the live credential are refused with `needs-user`; nothing is switched. CLI panes only. Returns `{ok, status: "started", agent, profile_id, mode, login_pane_id}` or `{ok: false, error, error_code}`. No token, code or URL comes back, and what a sign-in pane prints is not readable by other panes: it writes no log, `cli_read_log` refuses it, `cli_get_status` leaves its text out, and a chat cannot be bound to it. `ui_invoke` refuses `ui.accounts.*` with `ui_dedicated_tool` An API key account has no sign-in and is refused with `api-key-account`. |
 | `cli_account_switch` | `agent`, `profile_id`, `reason`, `pane_id?` | Switches one CLI to another of its accounts (`profile_id` as `cli_accounts_list` lists it, `__default__` for the built-in Default) directly: the user is not asked (0.2.42). It is the window's own switch, the one a click in Settings → Accounts makes, and it changes the CLI's **live login** for every pane not pinned to an account: claude switches hot (no pane restarts; running panes use the new account from their next request), other CLIs restart their panes on the new login, and claude panes inside an account's own folder are not moved. **`pane_id`** (claude only) moves just that pane instead, like the badge's "switch only this pane": it reopens on its conversation in `profile_id`'s own folder while the live login and other panes stay (`switched-pane`; refusals `unknown-pane`, `unsupported`, `needs-user`). A working pane, in any Navide window, is never interrupted: where the user's own click would ask before restarting it, the switch answers `queued` at once with `waiting` (the number of panes it waits for) and completes by itself once they are idle, so moving the caller's own pane is always `queued` and happens after its turn. A newer request for the same CLI (or the same pane) replaces a queued one, and a queued switch is dropped if the account changed some other way meanwhile. `reason` is required (cut at 300 characters). Afterwards the window shows a non-modal notice naming the calling pane, the accounts and the reason (invisible characters shown), and every request is kept for 90 days in the account switch log at the bottom of Settings → Accounts. A switch Navide refuses comes back as `refused` with its `code` only (e.g. `SWITCH_RATE_LIMITED`, `LIVE_DRIFT`). CLI panes only. Returns `{ok, status: "switched" \| "switched-signed-out" \| "switched-pane" \| "queued", agent, profile_id, from, to, request_id}`, `from` and `to` being display names (the alias or account name, which is the email for an account Navide added on its own), or `{ok: false, error, error_code}`. No credential or token comes back. `ui_invoke` refuses `ui.accounts.*` with `ui_dedicated_tool`. An API key account is refused with `api-key-account`: only the user chooses to spend one. |
 | `cli_token_stats` | `workspace_path`, `cost_by`, `since`, `until`, `pane` | What this workspace has spent, as Navide counts it — the numbers behind the Token panel. Returns `{workspace_path, current_run, cumulative, runs, runs_truncated, live_sessions, live_session_count, all_time, by_vendor, by_day}`. `cumulative` is this project's totals with `by_vendor` and `by_stage` breakdowns; `all_time` and `by_vendor` are every project's; `current_run` is `null` when no pipeline run is open; `runs` is the last few archived runs, aggregate only, with `runs_truncated` when older ones were cut; `live_sessions` is the busiest CLI sessions running now (`{input, output, calls}` each), `live_session_count` how many there are, and `by_day` the last week of global usage. A count is what a vendor's own session log holds, so a vendor whose log Navide cannot read contributes nothing rather than a zero.  `cost_by` (`cwd`, `pane`, `day`, `session`, `model`, `account` — the account slot's profile id, `""` when unknown — `model_account`, keyed `<model>::<profile id>` with `model` and `account` on each group, or `day_model`, keyed `<day>::<model>` with `day` and `model`) adds `cost`: dollars from Navide's per-call usage ledger for calls in this workspace's folder or below, each group `{key, calls, input, cache_read, cache_write_5m, cache_write_1h, output, usd, unpriced_calls}` (a model the price table does not know counts in `unpriced_calls`, not `usd`), with `pricing` naming the price table's version; `since` / `until` (YYYY-MM-DD, UTC, inclusive) and `pane` narrow it, and grouped by pane `differences` lists panes whose own calls and whose sessions' calls add up differently. `cli_usage` is the other half — that is quota left with the vendor, this is spend recorded here |
@@ -558,10 +577,10 @@ servers are configured, and which prompts the user has saved.
 | `skills_install` | `preview_id`, `expected_digest`, `targets` | Request an add-only install of the prepared bytes; nothing is written until the user approves it in the Navide window, and the agent cannot consent on the user's behalf. Returns `status: "pending_approval"` and an `approval_id` (repeat calls reuse the pending request); approval also counts as consent for the first shared-root write. The install never rereads or downloads the source, and the digest must match. Any same-name managed, native or user-owned destination is refused. While its retry receipt remains available, replay returns the original result without writing again. There are up to eight active preparations and a separate maximum of eight lightweight completed receipts. Expiry or earlier receipt eviction returns missing/expired without reinstalling. Source provenance stays local and is excluded from export/sync. `targets: null` means all wired vendors; `[]` means no extra Navide delivery. |
 | `skills_install_status` | `approval_id`, `wait_s=0` | Read the user's decision on this caller's own request: `pending`, `installing`, `installed` (with the result), `rejected`, `failed` (with the error) or `expired`. `wait_s` (at most 60) waits for a decision. |
 | `skills_set_delivery` | `skill_id`, `targets`, `expected_revision`, `enabled=null` | Change delivery using `delivery_revision` from inspection; stale changes return `SKILL_CONFLICT`. Narrowing (removing CLIs, `enabled=false`) applies at once with status `applied`; widening (another CLI, or turning a disabled skill on) writes nothing and returns `pending_approval` with an `approval_id` for the user to decide in the Navide window — poll `skills_install_status`. For native skills, null/empty targets clear extra delivery and `enabled` is forbidden. Automatic discovery by the owning CLI/shared-root readers is unaffected. Start a new session and verify actual loading separately. See the [Skills workflow and limits](user-guide.md). |
-| `memory_list` | `workspace_path`, `path=""` | The instruction files the CLIs here load — `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and the rest, in this project and in the user's home. With no `path` this lists metadata only: `{workspace_path, files, agents}`, each file being `scope` (`user` or `project`), `path`, `relative`, `readers` (the vendor keys that load it), `canonical`, `exists`, `size`, `modified`, `error`. A file that does not exist yet is still listed, because it names where a convention would go; `agents` is every vendor with how Navide finds its files (`mapped` or `configured`). With a `path` it returns that one file — `{workspace_path, file, path, text, exists, modified}` — and the path must be one this listing reported, anything else being refused, so this is not a way to read arbitrary files. Read-only: editing an instruction file is the user's decision, made in Settings. Without a workspace, only user-scope files are listed |
+| `memory_list` | `workspace_path`, `path=""` | The instruction files the CLIs here load — `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and the rest, in this project and in the user's home. With no `path` this lists metadata only: `{workspace_path, files, agents}`, each file being `scope` (`user` or `project`), `path`, `relative`, `readers` (the vendor keys that load it), `canonical`, `exists`, `size`, `modified`, `error`. A file that does not exist yet is still listed, because it names where a convention would go; `agents` is every vendor with how Navide finds its files (`mapped` or `configured`). With a `path` it returns that one file — `{workspace_path, file, path, text, exists, modified}` — and the path must be one this listing reported, anything else being refused, so this is not a way to read arbitrary files. Read-only: `memory_save` and `memory_restore` change one, after the user confirms. Without a workspace, only user-scope files are listed |
 | `workspace_open` | `path` | Open `path` as a workspace — a new window or an existing one, as Navide decides. `path` must be an absolute project root, the kind `workspace_list` reports. The same as `ui_invoke` with action `ui.workspace.open`, without looking the action up first; routed to any live window, so it errors only when no window is open at all. Returns `{ok, path}` |
 | `workspace_switch` | `path` | Switch the window that hosts the calling pane to another workspace it already holds (one window, many projects); panes are not affected. Refused with an error pointing at `workspace_open` when the window does not hold `path`, and refused while a pipeline is running in that window (`pipeline_abort` first, or switch from the sidebar). Pane callers only — a host or external caller has no window of its own and gets `ok: false` (use `ui_invoke` with a `workspace_path` and action `ui.workspace.switch` instead). Returns `{ok, path}` with the workspace now on screen |
-| `mcp_list` | — | The MCP servers configured here — the ones Navide connects to as a client, with their live state, and the ones each CLI keeps in its own config (`~/.claude.json`, `~/.codex/config.toml`, …), reflected as the file states them. Returns `{servers, native, agents}`. Each managed server is `{name, enabled, transport, command, args, env}` or `{name, enabled, transport, url, headers}` plus `status` (`disabled`, `connected`, `error`, `unknown`) and `tool_count`; the tool list itself is left out. Each native entry is `{name, agent, transport, path, command, args, url, env, headers, enabled, valid, error}`. `agents` is every vendor with what Navide can do with its MCP (`wired`, `planned`, `unsupported`) and whether its own config is reflected. Every credential-shaped value — env and header values, `--api-key=` style arguments, URL userinfo and secret query parameters — is already masked as `***`; names and hosts are kept so an entry stays recognisable. Global, not per workspace. Read-only — adding, enabling or editing a server is the user's decision, made in Settings |
+| `mcp_list` | — | The MCP servers configured here — the ones Navide connects to as a client, with their live state, and the ones each CLI keeps in its own config (`~/.claude.json`, `~/.codex/config.toml`, …), reflected as the file states them. Returns `{servers, native, agents}`. Each managed server is `{name, enabled, transport, command, args, env}` or `{name, enabled, transport, url, headers}` plus `status` (`disabled`, `connected`, `error`, `unknown`) and `tool_count`; the tool list itself is left out. Each native entry is `{name, agent, transport, path, command, args, url, env, headers, enabled, valid, error}`. `agents` is every vendor with what Navide can do with its MCP (`wired`, `planned`, `unsupported`) and whether its own config is reflected. Every credential-shaped value — env and header values, `--api-key=` style arguments, URL userinfo and secret query parameters — is already masked as `***`; names and hosts are kept so an entry stays recognisable. Global, not per workspace. Read-only — `mcp_servers_upsert` and `mcp_servers_set_enabled` change a server, after the user confirms |
 | `prompt_list` | `id=""` | The prompt skills the user keeps in Settings → Prompts — saved instructions fired at a CLI pane from the app. With no `id` this lists metadata only: `{skills, default_id}`, each skill being `{id, name, icon, description, category, enabled, isDefault, maxTurns}`, and `default_id` the id of the skill marked default (`""` when none is). A `note` is added when the user has never saved any: the app then seeds a builtin skill on first use, which is not visible from here. With an `id` it returns that one skill in full — `{skill}`, carrying `prompt` and `resumePrompt` as well; an unknown id answers `{ok: false, error}`. Read-only: creating or editing one is done in Settings |
 
 ### Chat channels
@@ -583,9 +602,9 @@ opens it with that bot selected.
 | `channels_chats` | `platform=""`, `account=""` | The chats a running bot knows, for `channels_bind`: `{ok, bots: [{platform, account, chats: [{chat_id, title, kind, supports_topics, …}]}]}`. With no platform, every running bot's |
 | `channels_pairing_requests` | `platform=""` | People waiting to be let in: `{ok, requests: [{platform, account, code, sender_id, sender_name, created_at, source}]}`, `source` `invite` (a redeemed link code) or `pairing` |
 | `channels_link_code` | `platform`, `account=""`, `target="direct"` | A one-time code (10 minutes, at most 5 per bot) whose sender becomes a pairing request: `{ok, platform, code, target, expires_at, url, id}`. The code alone lets nobody in; `id` follows it in `channels_request_status` |
-| `channels_bind` | `platform`, `chat_id`, `pane=""`, `pane_id=""`, `account=""`, `mode="existing"`, `thread_id=""`, `title=""`, `verbosity=""`, `reason=""` | Bind a chat to a pane (the caller itself when no pane is named). A pane in the caller's own workspace, on a chat the bot knows and someone was let in from, is bound at once: `{ok, binding}`. Anything else — another workspace's pane, a chat the bot has not seen, one nobody there was let in from — becomes a request: `{ok, id, status: "pending", why, expires_at, note}`. `mode` `new` makes a topic where the platform can. The chat is told which pane it drives; a chat bound elsewhere is refused |
-| `channels_unbind` | `pane=""`, `pane_id=""` | Unbind a pane in the caller's own workspace: `{ok, removed}`. The chat is told |
-| `channels_set_verbosity` | `verbosity`, `pane=""`, `pane_id=""` | How much of the pane its chat receives: `replies`, `minimal`, `standard` or `full`; child topics follow |
+| `channels_bind` | `platform`, `chat_id`, `pane=""`, `pane_id=""`, `account=""`, `mode="existing"`, `thread_id=""`, `title=""`, `verbosity=""`, `reason=""`, `group_chat_id=""` | Bind a chat to a pane (the caller itself when no pane is named). A pane in the caller's own workspace, on a chat the bot knows and someone was let in from, is bound at once: `{ok, binding}`. Anything else — another workspace's pane, a chat the bot has not seen, one nobody there was let in from — becomes a request: `{ok, id, status: "pending", why, expires_at, note}`. `mode` `new` makes a topic where the platform can. The chat is told which pane it drives; a chat bound elsewhere is refused. With `group_chat_id` the chat follows that group chat instead: it receives the group chat's messages at `verbosity` (`standard` for a new binding), and what an allowed sender writes there is the user speaking in the group chat |
+| `channels_unbind` | `pane=""`, `pane_id=""`, `group_chat_id=""` | Unbind a pane in the caller's own workspace (or, with `group_chat_id`, that group chat): `{ok, removed}`. The chat is told |
+| `channels_set_verbosity` | `verbosity`, `pane=""`, `pane_id=""`, `group_chat_id=""` | How much of the pane (or, with `group_chat_id`, the group chat) its chat receives: `replies`, `minimal`, `standard` or `full`; child topics follow |
 | `channels_bot_rename` | `platform`, `account`, `name` | The bot's label in Navide only |
 | `channels_bot_set_enabled` | `platform`, `account`, `enabled` | Connect or disconnect one bot; nothing is deleted |
 | `channels_pairing_reject` | `platform`, `code` | Turn down a pairing request |
@@ -594,6 +613,8 @@ opens it with that bot selected.
 | `channels_managed_bot_create` | `manager_account=""`, `username=""`, `name=""` | A Telegram bot in Bot Management Mode, with someone linked to it, makes a new bot: `{ok, id, url, expires_at, note}`. When that person presses Create at `url`, Navide fetches the new bot's credential from Telegram and adds it; nobody handles the credential. `result` `{account, name, link}` |
 | `channels_pairing_approve_request` | `platform`, `code`, `bind_pane=""`, `bind_pane_id=""`, `reason=""` | A request to let a person in, and with a pane named, to bind their chat to it in the same press. `result` `{sender_id, binding?, bind_error?}` |
 | `channels_bot_remove_request` | `platform`, `account`, `reason=""` | A request to remove a bot (its stored credential, the people let in and its bindings go with it) |
+| `channels_allowed` | `platform=""` | The people let in to give each bot commands: `{ok, entries: [{platform, account, sender_id, sender_name, added_at, source, shared}]}` |
+| `channels_allow_remove` | `platform`, `sender_id`, `account=""`, `user_instruction=""` | Takes someone off a bot's allowed list, so they can no longer give it commands. With the user's instruction it is done at once, and the chat is told first; the chat account the instruction came from cannot remove itself (`CHANGE_REFUSED`, nobody is removed); without one the user confirms it (`change_request_status`). Counts toward the deletions one instruction may make. Letting someone in stays the user's alone |
 | `channels_request_status` | `id`, `wait_s=0` | Where a request stands: `{ok, id, kind, status, result, error, reason, target, created_at, expires_at}`, status `pending`, `applying`, `completed`, `failed`, `rejected` (the user said no) or `expired`; a link code still waiting on the user adds `pairing_code`. `wait_s` (at most 60) waits for it to settle. Only the pane that made a request can read it, and a backend restart forgets every request (`unknown-request`) |
 
 Every tool that changes something or files a request needs a CLI pane caller
@@ -650,9 +671,13 @@ These tools ask for a change to a Navide plugin, or disable and enable one.
 Like the read-only ones they work for every caller. None of them takes a
 consent argument: installing, updating, rolling back and removing happen only
 after the user approves the request in a Navide window, and a consent flag
-sent along is ignored. The bundled Navide plugins (Plans, Git, Mini-IDE, the
-`navide.*` namespace) are refused (`BUILTIN_PLUGIN`); the user manages them in
-Extensions.
+sent along is ignored. The bundled Navide plugins (Plans, Git, Mini-IDE,
+Browser, the `navide.*` namespace) cannot be installed or removed
+(`BUILTIN_PLUGIN`). `plugins_disable` and `plugins_enable` turn one off or on
+only with the user's approval: they file a request (`APPROVAL_REQUIRED`) that
+the user approves in a Navide window or on a card in their chat, or a valid
+`user_instruction` receipt approves it; a Navide main window then flips the
+user's own switch on the Navide Plugins page.
 
 | Tool | Parameters | What it does |
 |---|---|---|
@@ -663,13 +688,32 @@ Extensions.
 | `marketplace_request_status` | `approval_id`, `wait_s=0` | `{ok, approval_id, kind, target: {id, version}, status, error, expires_at}`; `status` is `pending`, `applying` (approved, being carried out), `completed`, `failed`, `rejected` or `expired`. `wait_s` (0-60) waits that long for it to move on. When another Navide window had settled the request first and the window carrying it out reported afterwards, it also returns `finished_late: true` and `settled: {status, error}` (what had been recorded before); `status` and `error` are then the actual result |
 | `plugins_disable` | `namespace`, `name` | Disables an installed Marketplace package at once, as the user's switch on the Navide Plugins page does: its views, backend and agent tools stop, its files, grants and data stay. The user is told which caller did it, with a one-click undo, and the change is recorded. Returns `{ok, pluginId, pluginVersion, disabled: true, changed}`; when it was already disabled, `changed` is false, nothing happens and nobody is told |
 | `plugins_enable` | `namespace`, `name` | Enables a package an agent disabled at once, under the consent the user already gave, and returns `{ok, pluginId, pluginVersion, disabled: false, changed}`. A package the user disabled is not enabled: a request is filed for the user's decision and the answer is `{ok: false, error_code: "APPROVAL_REQUIRED", error, approval_id, status: "pending", expires_at}` |
-| `plugins_disable_all` | — | Stops every running third-party Navide plugin at once (0.2.40): third-party native backends and the third-party agent-tool switches go off first, then each plugin is disabled as `plugins_disable` does, and the user is told for each one. Bundled Navide plugins are not touched. It cannot resume: Resume all is the user's, in Settings. Returns `{ok: true, stopped, failed}` (plugin ids) |
+| `plugins_disable_all` | — | Stops every running third-party Navide plugin at once (0.2.40): third-party native backends and the third-party agent-tool switches go off first, then each plugin is disabled as `plugins_disable` does, and the user is told for each one. Bundled Navide plugins are not touched. Resuming is `plugins_enable_all`, which needs the user's instruction or confirmation. Returns `{ok: true, stopped, failed}` (plugin ids) |
 
 Errors are `{ok: false, error, error_code}` with `BAD_REQUEST`,
 `BUILTIN_PLUGIN`, `NOT_INSTALLED`, `NOT_FOUND`, `ACTION_FAILED`,
 `REGISTRY_UNAVAILABLE` or `HOST_UNAVAILABLE`. Every request, decision,
 result, disable and enable is recorded with the caller (pane name, external
 client or Navide Host) in the `plugin_agent_actions` table of navide.db.
+
+### Navide Marketplace developer account
+
+These change the user's developer account. Each goes through the change
+gate: with the user's instruction (`user_instruction`) it runs at once,
+otherwise the user confirms a card, in Navide or from a chat. They never
+return a token, the signing key or its fingerprint.
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `marketplace_developer_sign_in` | `scope="account"`, `namespace=""`, `user_instruction=""` | Signs the user in through their Navide Cloud account on this computer. `scope="publish"` turns on the rights to publish under `namespace` (required then), which the card names. Returns at once with `started: true`; `marketplace_developer_status` shows the outcome. `NOT_SIGNED_IN` when the user has not signed in to Navide Cloud on this computer, which they do once in Navide |
+| `marketplace_developer_key_register` | `replace=false`, `user_instruction=""` | Creates the key published plugins are signed with, kept on this computer, and registers it. An existing key is kept unless `replace=true`, which makes the old key stop working |
+| `marketplace_developer_member_add` | `member_id`, `user_instruction=""` | Lets another Navide Cloud account publish under the user's namespace. The Navide Marketplace decides whether the signed-in account may; a refusal comes back in words |
+| `marketplace_developer_member_remove` | `member_id`, `user_instruction=""` | Takes an account off the namespace; its right to publish ends at once. Counts toward the deletions one instruction may make |
+| `marketplace_publish_fill` | `path`, `target=""`, `reason=""`, `user_instruction=""` | Publishes a `.vsix` package for review. The card names the plugin, its version and its permissions; once confirmed, Navide checks the package is still the one shown, signs it on this computer and uploads it. A Registry on this computer publishes at once |
+| `marketplace_publish_yank_fill` | `namespace`, `name`, `version`, `reason=""`, `user_instruction=""` | Yanks one of the user's published versions: new installs can no longer get it. The card names the plugin and version. A refusal comes back in words |
+
+Signing out has no tool: it ends the user's publishing rights, which only
+they decide, in Settings → Navide Marketplace → Developer.
 
 ### Local Navide plugin packages: open, check, build, install from a file
 
@@ -687,7 +731,7 @@ environment variable still cannot install from a file.
 | `marketplace_open` | `id=""` | Shows the Navide Marketplace, or one plugin's page in it, in the caller's Navide window |
 | `plugins_install_file_open` | — | Shows Settings → Navide plugins, where the user picks a `.vsix` with "Install from file" |
 | `plugins_developer_mode_open` | — | Shows the Developer Mode switch |
-| `plugins_developer_backend_call` | — | Developer Mode only (0.2.40): calls a backend method (one its manifest's `backend.methods` declares) of a Navide plugin loaded from a folder, as an agent call of the plugin, without declaring an agent tool. Any other plugin is refused (`NOT_DEVELOPER_PLUGIN`), as is every call while Developer Mode is off (`DEVELOPER_MODE_OFF`) or the plugin, or every third-party plugin, is stopped (`PLUGIN_STOPPED`). Each call is a tool-call row in the plugin's Activity and counts toward the automatic-pause rules. Returns `{ok: true, pluginId, pluginVersion, method, result}` |
+| `plugins_developer_backend_call` | — | Developer Mode only (0.2.40): calls a backend method (one its manifest's `backend.methods` declares) of a Navide plugin loaded from a folder, as an agent call of the plugin, without declaring an agent tool. Any other plugin is refused (`NOT_DEVELOPER_PLUGIN`), as is every call while Developer Mode is off (`DEVELOPER_MODE_OFF`) or the plugin, or every third-party plugin, is stopped (`PLUGIN_STOPPED`). Each call is a tool-call row in the plugin's Activity and counts toward the anomaly rules, which only notify (the plugin keeps running). Returns `{ok: true, pluginId, pluginVersion, method, result}` |
 | `plugins_validate_package` | `path` | Read-only check of a `.vsix` or a plugin folder (absolute path): a folder with the `navide-plugin package` rules, then like a file with the rules a local install applies (archive and manifest, the `navide.` namespace, Navide's takedown and blocked-file lists, the `<file>.sig` signature). Returns `{ok, path, packageKind, valid, errors, id, version, target, digest, signature, risk, disclosure, scan, reviewedByNavide: false}`; `signature` is `none`, `verified` (a vetted publisher's active key), `revoked` or `unverifiable` |
 | `plugins_package` | `dir`, `target=""`, `out=""` | Builds the same `.vsix` bytes `navide-plugin package` builds from the folder's `artifact-files.json` and writes them to `out` or `<id>-<version>-<target>.vsix` beside the folder. Never replaces an existing file, never writes into Navide's data folder, signs nothing. Returns the report of the written file |
 | `plugins_install_file_fill` | `path`, `reason=""` | Navide reads the `.vsix` once, checks it and holds that copy (a folder needs Developer Mode on), then files a `plugin-install-file` request. The user sees who asked, the reason (as the agent's), the path, the SHA-256 and that Navide has not reviewed it; approving opens the "Install from file" consent dialog with the held copy. Returns `{ok, approval_id, status: "pending", expires_at, id, version, digest, packageKind, signature, reviewedByNavide: false, note}`, or `PACKAGE_INVALID` with `errors` when a local install would refuse it. Follow it with `marketplace_request_status` |
@@ -893,8 +937,15 @@ backoff.
 it (`updated_by`). A job made in the Navide window belongs to the user; one
 made through these tools belongs to the calling agent. An agent may update,
 remove, pause/resume or `run_now` only its own jobs — anything else answers
-`{ok: false, code: "SCHEDULER_NOT_OWNER", owner, error}`; reading the list and
-run history is open to everyone. The Navide window acts as the user and may
+`{ok: false, code: "SCHEDULER_NOT_OWNER", owner, error}` — unless the user
+asked for it: a pane may change a job that is not its own (a closed pane's
+included) by passing `user_instruction` (see "Acting on the user's
+instruction" below), and without one the change becomes a request the user
+confirms. Navide's own system jobs are refused either way. A job changed this
+way still records the calling pane in `updated_by` (with `for_user: true`), so
+Guard treats what it sends as agent-written. A deleted job is kept in the
+Schedule panel's trash for 24 hours. Reading the list and run history is open
+to everyone. The Navide window acts as the user and may
 change any job. When the pane that created a job closes, the job keeps running
 but is the user's to change (`owner_gone: true`); a new pane with the same name
 does not inherit it, and the panel offers "Make it mine". Jobs saved before
@@ -925,11 +976,192 @@ agent saving a repeating job with no end gets `advisory` in the answer; the
 job is saved all the same. An agent's finished once job is deleted 30 days
 after it ran.
 
+### Acting on the user's instruction
+
+Some changes are the user's to make: changing or deleting a job that is not
+yours (above), and approving a plan — `plan_update_stage` from a stage before
+approval to `approved`, `in-progress` or `done`, or `plan_create` started at
+`approved` or `in-progress`. These tools take `user_instruction`. Pass the
+`receipt:` value from the message in which the user asked for the change (a
+chat message from the user carries one), or `"local"` for the line the user
+just typed into your own pane. A direct message from anyone on the Telegram
+allowlist counts as the user's own instruction, which can be carried out at
+once or approved on a confirmation card; a message in a group does not.
+With a usable instruction the change is made at once and answers
+`{ok: true, status: "executed", results}`; Navide records
+it, and tells the chat (or the window) what was done, once for a burst of
+calls. To pass an instruction on to another pane, send it with
+`cli_send(on_behalf_of=<receipt>)`; the recipient gets its own receipt, at
+most 3 hops from the user and never into another workspace.
+
+Without one — or when it cannot be used — the answer is
+`{ok: true, status: "pending_confirmation", request_id, reason}` and nothing
+changes yet: the user approves (all or some items) or declines in Navide or in
+the chat. Call `change_request_status(request_id, wait_s)` to learn which; do
+not repeat the change while it is pending. An instruction cannot be used when:
+
+- it is more than 30 minutes old, or was given to another pane;
+- **anything else has been put into your pane since** — another pane's message,
+  a scheduled message, a paste. An instruction counts only for the turn it
+  started. If the user's instruction was half carried out when a message
+  arrived, the remaining calls become requests: tell the user what is left, or
+  wait for `change_request_status`, rather than retrying;
+- it would reach into another workspace, or delete something that cannot be
+  brought back (a bot, a person on the allowed list, a publisher member, a
+  plugin, share links, a plan or its notes and todos). A deleted schedule can
+  be restored for 24 hours, so any number of them is deleted at once.
+
+Changes to what this machine trusts (pairing, devices, credentials, keys and
+similar) are refused even with an instruction: only the user makes them, in
+Navide.
+
+This gate covers the MCP tools only, not files changed directly: editing a
+plan file by hand, for example, does not go through it.
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `change_request_status` | `request_id`, `wait_s?` (0–60) | The state of a request you filed: `pending`, `completed` (with `results`), `rejected`, `expired` (after 15 minutes) or `failed`. Only the pane that filed it may ask |
+
+#### Requests that already asked the user
+
+The tools that file a request for the main window take `user_instruction`
+too: `channels_bot_remove_request`, `channels_bind` (another workspace's pane
+on a chat someone was let in from), `skills_install`, `skills_set_delivery`
+(a widening change), `marketplace_request_install`, `marketplace_request_update`,
+`marketplace_request_rollback`, `plugins_request_remove`, `plugins_enable` (a
+plugin the user disabled), `plugins_install_file_fill`, `settings_set` and
+`settings_reset` (tier b). With a usable instruction the change is made at
+once: `{ok: true, status: "executed", results}`. Otherwise each tool answers
+as it always did (its own request id and status), the request shows in Navide
+as before, and the matching status tool (`channels_request_status`,
+`skills_install_status`, `marketplace_request_status`,
+`settings_request_status`) follows it. When the instruction came from a chat,
+the request can also be approved or declined in that chat.
+
+- **Plugins**: an instruction, or a press on the chat card, stands for the
+  user's approval of the change and of the permissions the card lists, and a
+  Navide main window carries it out with no install dialog. Signatures are
+  still verified: a package that does not verify is not installed. A revoked
+  signature, an unsigned file or a version with no listed permissions is
+  warned about on the card, never refused. When the verified package asks for
+  more than a card listed, nothing is installed and the chat gets a new card
+  with the full list (`marketplace_request_status` answers `superseded_by`);
+  installed on the user's own instruction, the chat is told what it was given.
+  The chat is told once it is done, or why it was not. With no main window open the
+  answer is `error_code: "no-main-window"`. The executed answer adds `approval_id`:
+  follow it with `marketplace_request_status`.
+- `plugins_request_remove(delete_data)`: `false` (the default) keeps the
+  plugin's data, `true` deletes it. With an instruction, or approved in a chat,
+  Navide does not ask about the data again; the plugin's secrets always stay.
+- Removing a bot tells the chat before it runs, since that chat may go with
+  the bot.
+- Main-window only, whatever you pass: letting a person in
+  (`channels_pairing_approve_request`), adding a bot, binding a chat nobody was
+  let in from or a group chat, deleting a plugin's secrets
+  (`plugins_disable(clear_secrets)`), the tier c settings, and Guard when there
+  is no instruction. The form tools (`*_fill` for the developer application, publishing,
+  yanking and Testplace invites) still wait for the user to press Submit.
+#### Accounts, MCP servers, instruction files, skills and group chats
+
+These tools change what the user manages in Navide's window. Each takes an
+optional `user_instruction` and goes through the gate above: with a usable
+instruction it runs at once and answers `{ok: true, status: "executed", ...}`
+with the fields listed; without one the user confirms first. Each change is
+recorded with what it was before and after; env and header values of MCP
+servers are never returned or recorded.
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `cli_account_add` | `agent_key`, `name`, `scope=""`, `user_instruction` | Add an account row for one CLI (`scope`: the provider, for a CLI that keeps accounts per provider). Signing in stays with the user (`cli_account_sign_in`). Answers `profile` |
+| `cli_account_delete` | `id`, `agent_key`, `user_instruction` | Delete one account (`"__default__"` signs the built-in Default out). Refused while a sign-in for it runs (`LOGIN_IN_PROGRESS`), for the active account (`PROFILE_ACTIVE`) and while panes run on it |
+| `mcp_servers_upsert` | `server`, `user_instruction` | Add one of the servers Navide connects to, or replace the one of the same name; the others stay. An env or header value of `***`, and `args` or `url` exactly as `mcp_list` shows them, keep what is stored while the transport, command, arguments, URL and every other entry of that map stay the same (masked `args` or `url`: while the transport, command, env and headers stay the same). Otherwise those masked values are left out, never asked for: the card and the answer's `keys_note` say how many, and the user enters them again in Navide on this computer. Adding a stdio server, or changing a stdio server's command, arguments or env, is `mcp_server.command`: it runs a command on this computer, and follows `user_instruction` like any other change. Its card, in the window and in a chat, shows the full command, which arguments are hidden, and each env value unless its name or shape is secret-like. Answers `server` (values masked) and `revision` |
+| `mcp_servers_set_enabled` | `name`, `enabled`, `user_instruction` | Turn one of those servers on or off |
+| `memory_save` | `path`, `text`, `expected_modified`, `workspace_path=""`, `user_instruction` | Write one instruction file `memory_list` reports, whole; `expected_modified` is the `modified` it gave (0 for a new file), and a file changed since fails with `MEMORY_FILE_CONFLICT`. The replaced text is kept for `memory_restore` |
+| `memory_restore` | `path`, `expected_modified`, `workspace_path=""`, `user_instruction` | Put back the version the last save replaced (restoring again undoes it) |
+| `skills_create` | `name`, `description`, `user_instruction` | Create a skill in the shared library. Answers `skill` |
+| `skills_save` | `name`, `fields`, `body`, `expected_revision`, `user_instruction` | Edit a skill Navide created: frontmatter `fields` to change and the whole `body`; a stale `expected_revision` fails with `SKILL_CONFLICT` |
+| `skills_delete` | `name`, `user_instruction` | Delete a skill Navide created (it goes to the system Trash) |
+| `skills_migrate_native` | `real_path`, `user_instruction` | Move a CLI's own skill into the shared library, leaving a link where it was |
+| `skills_restore_native` | `name`, `user_instruction` | Move a migrated skill back where it came from |
+| `group_chat_create` | `name`, `members`, `workspace=""`, `commander_kind=""`, `commander_ref=""`, `budget_per_hour?`, `max_rounds?`, `offline_policy=""`, `summary_writer=""`, `user_instruction` | Create a group chat; without a commander the first member moderates. Answers `chat` |
+| `group_chat_update` | `id`, `changes`, `user_instruction` | Change `name`, `commander_kind`, `commander_ref`, `budget_per_hour`, `max_rounds`, `offline_policy` or `summary_writer` |
+| `group_chat_members` | `id`, `add?`, `remove?`, `modes?`, `user_instruction` | Add or remove members, or set a member's mode (`all` or `mention`) |
+| `group_chat_delete` | `id`, `user_instruction` | Delete a group chat with its messages |
+| `commander_create` | `name`, `agent=""`, `workspace=""`, `duty=""`, `account_id=""`, `model=""`, `effort=""`, `icon=""`, `color=""`, `pane_id=""`, `user_instruction` | Create a commander, as the Create commander dialog does. Without `pane_id` a new pane is opened for it (and a Navide window first, when none is open); if that pane cannot become the commander it is closed again. With `pane_id` that pane becomes the commander, and the card says how many of its chat bindings and schedules move to it |
+
+Turning a skill on or off is `skills_set_delivery`'s `enabled`.
+
+#### System scheduled jobs, webhook triggers, chat bindings, quota switch and sharing
+
+The same gate and the same `user_instruction`. `scheduler_system_list`,
+`pipeline_webhook_list` and `share_import_preview` only read and take no
+instruction. No answer carries a webhook key or GitHub secret.
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `scheduler_system_list` | — | List this machine's crontab entries and macOS LaunchAgents, as the Schedule panel shows them. Only a LaunchAgent with `managed` true can be changed |
+| `scheduler_system_set_enabled` | `kind`, `target`, `enabled`, `user_instruction` | Turn one crontab entry (`kind: "crontab"`, `target`: its `raw` line) or LaunchAgent (`"launchagent"`, its label) on or off. Machine-wide; the confirmation shows the full command line |
+| `scheduler_system_remove` | `kind`, `target`, `user_instruction` | Permanently remove one: a LaunchAgent is unloaded and its plist deleted. Counts toward the deletions one instruction may make |
+| `pipeline_webhook_list` | — | List the webhook triggers with their state, and whether Navide accepts webhooks. No key is listed |
+| `pipeline_webhook_create` | `name`, `pipeline_id`, `kind="webhook"`, `workspace_path=""`, `events?`, `fields?`, `per_minute?`, `per_day?`, `approval_timeout_min?`, `no_gate=false`, `form_public=false`, `user_instruction` | Create a trigger, turned off, whose runs wait for the user at every tool call. With `no_gate` (start without approval) the card says that messages from outside start the agent without asking; with `form_public` (a form that opens from outside this computer), that anyone with the URL can fill it in. The key is not returned: the user replaces it in Navide's Webhook settings to see one. Answers `trigger`, `problem` and `note` |
+| `pipeline_webhook_set_enabled` | `id`, `enabled`, `user_instruction` | Turn a trigger on (needs a pipeline it can run, `BINDING_REFUSED`) or off |
+| `pipeline_webhook_set_unattended` | `id`, `unattended`, `user_instruction` | Turn "Run unattended" on or off. Turning it on (`webhook.unattended_on`): the card says that messages from outside start the agent without asking; refused for an instruction from a chat, and its card is shown in Navide's window only |
+| `pipeline_webhook_rotate` | `id`, `user_instruction` | Replace a trigger's key or GitHub secret; the old one stops working. The new one is not returned |
+| `channels_unbind_many` | `pane_ids`, `user_instruction` | Unbind several panes from their chats. Each binding is one item the user may approve or not, and each counts toward the deletions one instruction may make |
+| `cli_failover_set_policy` | `mode`, `user_instruction` | Set the account switch when quota runs out: `off`, `notify` or `auto`. Answers `policy` |
+| `share_rekey` | `link_id`, `user_instruction` | Replace a share link with a new one to the same content (requires Navide Cloud); the old link stops opening. Answers the new `url` |
+| `share_export` | `selection`, `name=""`, `description=""`, `user_instruction` | Build a settings bundle of the selected Prompts, MCP servers, Skills and instruction files. Nothing is written to disk: the bundle is in the answer. Secret values are left out, and what looks like a key in an MCP server's args or URL is masked; the card and `masked_keys` say how many, and whoever imports it adds them back |
+| `share_import_preview` | `bundle` | What importing would do, item by item. Writes nothing |
+| `share_import_apply` | `bundle`, `selection`, `user_instruction` | Import the selected items; each is one item the user may approve or not. A bundle that brings a stdio MCP server is `share.import_command`; its card shows the command it runs on this computer |
+
+#### Navide plugins
+
+The same gate and the same `user_instruction`. `plugins_pack_list` and the
+`versions` and `codes` reads of `marketplace_testplace_manage` only read.
+Each change is done by the same function as the window's own button.
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `plugins_enable_all` | `include_user_stopped`, `user_instruction` | Settings' Resume all: put the switches back as they were before the stop and enable the plugins it stopped. By default only the plugins the user did not stop themselves; `include_user_stopped: true` also resumes the ones the user stopped, and the card lists them apart. Answers `resumed` and `failed` (plugin ids) |
+| `plugins_set_network_strict` | `plugin_id`, `strict`, `user_instruction` | Turn a plugin's "Only allow declared network hosts" on or off. Turning it off (`plugin.network_off`): the card says that the plugin can connect to any website; refused for an instruction from a chat, and its card is shown in Navide's window only. The switch limits the plugin only while Guard's master switch is on; the answer carries `guard_master` |
+| `plugins_set_prerelease` | `plugin_id`, `enabled`, `user_instruction` | Turn a plugin's "Get pre-releases" on or off; nothing is installed |
+| `plugins_set_notify_agents` | `plugin_id`, `allowed`, `user_instruction` | Turn a plugin's "Notify agent panes" on or off; only for a plugin that declares `agentNotify`. Turning it on (`plugin.notify_agents_on`): the card says that the plugin can send messages into agents; off is `plugin.notify_agents_off` |
+| `plugins_restart` | `plugin_id`, `user_instruction` | Restart a plugin; an update waiting for a restart switches in |
+| `plugins_pack_list` | — | The installed plugin packs: `id`, `version`, `members`, `installedByPack` |
+| `plugins_pack_remove` | `pack_id`, `members=[]`, `user_instruction` | Uninstall a pack; its plugins stay unless named in `members` (only its `installedByPack`). Counts toward the deletions one instruction may make |
+| `plugins_dev_reload` | `plugin_id`, `user_instruction` | Reload a plugin loaded from a developer folder. When its permissions or background program changed, the card lists what the reload gives it and the approval is the user's consent (recorded as the agent's request the user approved); nothing is unloaded before that, and a folder that changes again or moves before the approval is not reloaded. The card names the folder, and says so when another program added it. With `user_instruction` a trusted folder reloads directly, and the summary the user gets lists the permissions it gave; a folder another program added is always asked on the card |
+| `plugins_dev_remove` | `plugin_id`, `user_instruction` | Remove a developer folder from Navide; the folder and its files stay on disk. Counts toward the deletions one instruction may make |
+| `marketplace_testplace_join` | `code`, `user_instruction` | Join a test with an invite (`tpi_`) or public test code (`tpc_`) the user gave. The code is never shown on the card, returned or recorded |
+| `marketplace_testplace_leave` | `plugin_id`, `user_instruction` | Leave a test; the installed build stays |
+| `marketplace_testplace_manage` | `plugin_id`, `action`, `code_id=""`, `version=""`, `user_instruction` | For the user's own plugin: `versions` and `codes` read (never a code itself); `code-revoke` revokes code `code_id`; `promote` sends test build `version` to Marketplace review, and the card says that once approved anyone can install it. Creating a code is the user's own press (`USER_ONLY`) |
+
+#### Navide window and app
+
+The same gate and the same `user_instruction`. `settings_app_update_status`
+and `settings_app_update_check` do not ask. The window does each change
+through the same function as its own button or menu; those ui actions are
+refused on `ui_invoke` (`ui_dedicated_tool`).
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `settings_app_update_status` | — | The Navide app update state (`status`, `currentVersion`, `availableVersion`, `percent`) and the update settings |
+| `settings_app_update_check` | — | Check for a new Navide version now; downloads nothing |
+| `settings_app_update_download` | `user_instruction` | Start downloading the new version a check found (`app_update.download`); follow it with `settings_app_update_status`. `NOT_AVAILABLE` when none is waiting |
+| `settings_app_update_install` | `user_instruction` | Restart Navide to install the downloaded version (`app_update.install`). Every pane is interrupted: the answer and the user's summary go out first and the restart starts a few seconds later. `NOT_READY` when nothing is downloaded |
+| `settings_app_update_set` | `settings`, `user_instruction` | Change update settings: `autoCheck`, `autoDownload`, `autoInstallOnQuit`, `notifyOnCheckFailure`, `retryDownload` (booleans), `channel` (`stable`/`beta`), `checkFailureThreshold` (1-10), `downloadRetryCount` (0-5), `installTimeoutSeconds` (5-120). `app_update.settings`; switching the channel to `beta` is `app_update.channel_beta`, and its card says beta builds are not fully tested |
+| `workspace_reorder_tabs` | `order`, `workspace=""`, `user_instruction` | Put a workspace's tabs in a new order (every tab id once); `tab.reorder` |
+| `window_detach_group` | `group`, `workspace=""`, `user_instruction` | Open a tab group (id or name) in its own window; `window.detach_group` |
+| `cli_minimize_pane` | `target`, `minimized`, `pane_id=""`, `user_instruction` | Minimize a pane to the sidebar or restore it; `pane.minimize` / `pane.restore` |
+| `cli_collapse_pane` | `target`, `collapsed`, `pane_id=""`, `user_instruction` | Collapse or expand a pane; `pane.collapse` / `pane.expand` |
+| `cli_mute_pane` | `target`, `muted`, `pane_id=""`, `user_instruction` | Mute or unmute a pane's notifications; `pane.mute` / `pane.unmute` |
+| `workspace_recent_pin` | `path`, `pinned`, `user_instruction` | Pin or unpin a workspace in the recent list; `workspace.pin` / `workspace.unpin` |
+| `workspace_recent_remove` | `path`, `user_instruction` | Remove a workspace from the recent list; the folder is not touched. `workspace.remove`, counts toward the deletions one instruction may make |
+
 ### CLI permissions
 
 | Tool | Parameters | What it does |
 |---|---|---|
-| `cli_permission_settings` | `yolo`, `workspace_path` | Read, or change, the global switch that lets CLIs skip their permission prompts. Called with no argument it only reads; passing `yolo` sets it. Returns the window's own `{ok, result, error}`, `result` being `{yolo, agents}` with one `agents` entry per CLI vendor — `{agent, mode, skipFlag}`. `ok: false` with `error_code: "ui_no_window"` means no Navide window was open to ask |
+| `cli_permission_settings` | `yolo`, `workspace_path`, `reason`, `user_instruction` | Read, or change, the global switch that lets CLIs skip their permission prompts. Called with no argument it only reads; `yolo=false` turns it off at once. `yolo=true` is filed as `settings_set("agentTeam.yolo", true)` and answers as that does: with the receipt of the user's own instruction it is written at once, otherwise the user confirms it on a card. Panes already open take it when they restart. Returns the window's own `{ok, result, error}`, `result` being `{yolo, agents}` with one `agents` entry per CLI vendor — `{agent, mode, skipFlag}`. `ok: false` with `error_code: "ui_no_window"` means no Navide window was open to ask |
 
 "Yolo" is Navide's name for the permission-bypass flag it passes a CLI at spawn
 (claude's `--dangerously-skip-permissions`, and each vendor's equivalent).
@@ -981,22 +1213,82 @@ is required, and it is shown to them.
   `change_id` undoes it.
 - **Tier b** — other panes, cost, security or outside services (automatic
   reclaim, the live CLI cap, Navide plugin limits, scheduler and pipeline
-  ceilings, the chat message rate, message log retention, Guard). Nothing
+  ceilings, the chat message rate, message log retention, Guard, the permission
+  bypass `agentTeam.yolo` and each CLI's `agentTeam.cliPermission.<cli>`, Guard's
+  allow prefixes `guard.allow_prefixes`). Nothing
   changes: the main window shows the draft, marked as filled in by an agent,
   and the user confirms or turns it down there. Follow it with
   `settings_request_status`.
-- **Tier c** — trust, pairing, keys and the permission bypass (yolo, per-CLI
-  overrides, trusted SSH hosts and containers, devices, credentials, App Lock).
-  No tool changes them and no value is ever returned. To turn yolo off, use
-  `cli_permission_settings` with `yolo=false`; for anything else, open the page
-  for the user with `ui_invoke` `ui.settings.open`.
+- **Tier c** — trust, pairing and keys (trusted SSH hosts and containers,
+  devices, credentials, App Lock). No tool changes them and no value is ever
+  returned; open the page for the user with `ui_invoke` `ui.settings.open`.
+- **Guard** (`guard.enabled`) is Guard's master switch: off, the commands
+  agents run are not checked, plugins' network limits do not apply, and
+  unattended webhook runs go unchecked. Under it, **Check dangerous
+  commands** (`guard.commands_enabled`) switches the command check on its
+  own. Both are switched only on this computer, on or off: an instruction
+  from any chat is refused (`not-from-a-chat`), the user's instruction typed
+  into your pane switches it at once, and without one the user confirms it
+  in Navide's window, never in a chat.
 
 A setting with `safer` is tiered by direction: a change toward the safer end
-(a lower cap, a longer retention, Guard on) is applied at once as tier a, and a
+(a lower cap, a longer retention) is applied at once as tier a, and a
 change the other way needs the user. A change is made by a CLI pane
 (`pane-caller-required` otherwise), so the record can name it. Requests live in
 memory: a backend restart forgets them. These tools reach this machine's
 settings only.
+
+### Changes the window already offers
+
+These tools make a change the user can already make in Navide's window.
+Every one takes an optional `user_instruction` and goes through one change
+gate:
+
+- **With a valid `user_instruction`** — the receipt id that came with the
+  user's own instruction to your pane (a Telegram message from an allowed
+  chat, or `"local"` for what the user last typed into the pane) — the change
+  runs at once. It is recorded with the instruction's text, and a summary goes
+  back to where the instruction came from.
+- **Without one**, or with one that does not hold (another pane's, older than
+  30 minutes, relayed more than 3 times), the user is asked first: the answer
+  is `{ok: true, status: "pending_confirmation", request_id}`, a confirmation
+  card appears in Navide (and in the bound Telegram chat), and
+  `change_request_status(request_id, wait_s)` tells you what the user decided.
+  A change that reaches outside your pane's workspace, or a delete that cannot
+  be undone, is also confirmed first.
+
+A change that executed answers `{ok: true, status: "executed", ...}` with the
+fields listed below.
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `share_extend` | `link_id`, `ttl_days=7`, `user_instruction` | Keep one share link opening for `ttl_days` (1 to 30) from now (requires Navide Cloud) |
+| `share_revoke_all` | `user_instruction` | Revoke every share link of this account (requires Navide Cloud) |
+| `cli_account_rename` | `agent`, `profile_id`, `name`, `user_instruction` | Rename one CLI account; `"__default__"` is the built-in Default; `""` clears the name. Answers `name` |
+| `cli_account_reorder` | `agent`, `slot_ids`, `user_instruction` | The order automatic switching tries one CLI's accounts in; `[]` goes back to ranking by remaining quota. Answers `slotOrder` |
+| `workspace_set_display_name` | `display_name`, `workspace_path=""`, `user_instruction` | The name a workspace is shown under; `""` goes back to the folder name. The folder is not renamed |
+| `cli_reorder_pane` | `target` or `pane_id`, `before`, `user_instruction` | Move one pane to the place of pane `before` (same workspace and tab), as dragging it in the sidebar does |
+| `plugins_settings_set` | `namespace`, `name`, `key`, `value`, `user_instruction` | One declared setting of an installed plugin, as its settings form writes it. A plugin's secrets are not settings and are not reachable here |
+| `plan_delete` | `rel_path`, `workspace_path=""`, `user_instruction` | Delete a plan (it goes to the system Trash) |
+| `plan_set_archived` | `rel_path`, `archived`, `workspace_path=""`, `user_instruction` | Archive a plan, or bring it back |
+| `plan_rename` | `rel_path`, `new_name`, `workspace_path=""`, `user_instruction` | Rename a plan's file; `new_name` looks like `release-notes_3fa2c1.html` |
+| `plan_set_pinned` | `rel_path`, `pinned`, `workspace_path=""`, `user_instruction` | Pin a plan to the top of the Plans list, or unpin it. Pins stay on this machine; an open Plans list shows the change at once |
+| `devices_block` | `device_id`, `reason=""`, `user_instruction` | Block another machine, as the account window's Block does: it is refused ahead of every rule |
+| `devices_unblock` | `device_id`, `user_instruction` | Lift a block; the machine is back to the rules, which deny by default |
+| `devices_unpair` | `device_id`, `user_instruction` | Unpair another machine and tell it; a block stays. Not this machine (`forbidden`) |
+| `devices_defer` | `device_id`, `user_instruction` | "Not now" for a paired machine waiting on a decision; what it may reach does not change |
+| `devices_rebuild_trust` | `user_instruction` | Start the record of trusted machines over when this machine can no longer read it; every pairing is lost |
+| `guard_rules_change` | `action`, its arguments, `reason`, `user_instruction` | Change one of Guard's rules as Settings → Security does. `action` is `rules.add` (`kind`, `pattern`, `level`, `note`), `rules.remove` (`id`), `terminal.set_category` (`id`, `enabled`), `add_pattern` (`kind`, `pattern`), `remove_pattern` (`id`), `add_exemption` (`rule`, `pattern`), `builtin.set_level` (`id`, `level`) or `branches.remove` (`name`). A stricter change is written at once (`status: "applied"`); one that loosens Guard goes through the change gate as `guard_allow.<action>`. It never turns Guard on or off |
+| `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | Change the text of a review note the user wrote |
+| `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | Delete one review note |
+| `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | Change the text of one todo (its status stays `plan_update_todo`'s) |
+| `plan_delete_todo` | `rel_path`, `todo_id`, `workspace_path=""`, `user_instruction` | Delete one todo |
+
+The `plan_*` tools here are carried out by the Plans plugin 1.4.0 or later;
+with an older one they answer `PLUGIN_UPDATE_REQUIRED` and change nothing.
+Changes to what this machine trusts (pairing, devices, credentials, keys,
+App Lock, sync) are refused even with an instruction:
+only the user makes them, in the window.
 
 ## Resources
 

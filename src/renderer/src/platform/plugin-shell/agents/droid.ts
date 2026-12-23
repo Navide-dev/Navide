@@ -31,6 +31,35 @@ export const SPEC = {
   // in one workspace would be indistinguishable. The kickoff marker is what
   // separates them, exactly as it does for the other markered vendors.
   needsSessionMarker: true,
+  // The approval box Droid draws before a command or edit runs (droid
+  // 0.204.0, read from the binary's strings — not yet seen on a signed-in
+  // screen):
+  //   Command to approve · low risk          (or "Edit <file>" / "Create <file>")
+  //   ↳ echo navide-probe > navide-probe.txt
+  //   ╭──────────────────────────────────────────╮
+  //   │  Yes, allow                              │
+  //   │  Yes, and always allow <autonomy level>  │   (only when it can raise it)
+  //   │  No, cancel                              │
+  //   ╰──────────────────────────────────────────╯
+  //   ↑↓ navigate · Enter select · Esc cancel · Alt/Option+E to inspect …
+  // No numbers and no cursor glyph (the selected row is only bold), and the
+  // menu takes no character keys. Anchored on the options inside the box's
+  // "│" sides, its "╰─╯" bottom and the help line right under it: prose
+  // quoting the options, or what is left once the box closed, has neither.
+  awaitingInput: {
+    pattern: /│ Yes, allow(?: all)?\b.{0,600}?│ No, cancel(?: all)?\b.{0,200}?╰─+╯ ↑↓ navigate · Enter select · Esc cancel/,
+  },
+  // "Yes, and always allow …" raises the session's autonomy level and "Always
+  // allow <tool>" / "Always allow all … tools" keep an MCP tool allowed; "Yes,
+  // allow" lets this one through and "No, cancel" refuses.
+  optionScopes: (options) =>
+    options.map((o) =>
+      /^(?:Yes, and always allow|Always allow)\b/.test(o)
+        ? 'permanent'
+        : /^(?:Yes, allow(?: all)?|No, cancel(?: all)?)$/.test(o)
+          ? 'once'
+          : null,
+    ),
   //
   // verifiedTurnText stays unset: the reader carries turn text, but it has not
   // been validated against a real authenticated session yet — the same bar the

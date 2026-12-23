@@ -336,6 +336,11 @@
         "effort-malformed": "O esforço deve ser uma única palavra: sem espaços e sem começar com “-”.",
         "effort-invalid": "“{agent}” só aceita estes esforços: {accepted}. Recebido: “{effort}”."
       }
+    },
+    "account": {
+      "label": "Conta",
+      "follow": "Seguir a conta atual",
+      "key-option": "{name} · chave de API · cobrada por uso"
     }
   },
   "voice": {
@@ -423,6 +428,7 @@
     "hold-settling": "Aguardando o destino se estabilizar",
     "hold-composer": "A caixa de entrada ainda contém o último envio",
     "hold-model-switch": "O pane de destino está trocando de modelo",
+    "hold-quota": "O pane de destino está no menu de limite de uso; a mensagem vai quando o menu sumir",
     "hold-pty-blocked": "Gravado – aguardando o destino ler a entrada",
     "hold-remote-ack": "Enviado – aguardando o retorno da janela de destino",
     "hold-cancelling": "Retirando – aguardando a resposta da janela de destino",
@@ -435,6 +441,7 @@
     "loop-paused-title": "Loop de mensagens pausado",
     "loop-paused-body": "{a} e {b} ficaram trocando as mesmas mensagens. Repetições entre eles ficam retidas por {minutes} min.",
     "reason-pane-closed": "O pane de destino foi fechado antes da entrega",
+    "reason-pane-exited": "A CLI do pane de destino foi encerrada — reabra esse pane e envie de novo",
     "reason-dropped": "Removida do registro antes de poder ser entregue",
     "reason-inject-failed": "Falha na injeção – a CLI de destino nunca exibiu a mensagem",
     "reason-inject-timeout": "Tempo de entrega esgotado – o backend do Navide não respondeu a tempo, mesmo após novas tentativas",
@@ -543,6 +550,7 @@
   },
   "pane": {
     "acp": {
+      "picked": "Escolhido: {label}",
       "unconfirmed": "Não confirmado",
       "unsent": "Não enviado",
       "mark-tooltip": "Este pane executa o agent pelo Agent Client Protocol (ACP): o Navide desenha a conversa em vez da tela própria da CLI.",
@@ -551,7 +559,40 @@
       "exited": "O agent parou (código de saída {code}).",
       "placeholder": "Escreva para o agent. Enter envia, Shift+Enter adiciona uma linha.",
       "send": "Enviar",
-      "cancel": "Cancelar turno"
+      "cancel": "Cancelar turno",
+      "resumed": "A conversa anterior foi retomada.",
+      "resume-unsupported": "Este agent não consegue reabrir conversas anteriores, então uma nova foi iniciada.",
+      "resume-failed": "Não foi possível reabrir a conversa anterior, então uma nova foi iniciada.",
+      "reconnect": "Reconectar",
+      "guard-denied": "{why}. Bloqueado.",
+      "guard-ask": "{why}. Confira antes de decidir.",
+      "guard-file": "{why} ({file})",
+      "guard-why": {
+        "secret": "Isto leria uma chave ou senha",
+        "cloud": "Isto excluiria recursos na nuvem",
+        "system": "Isto alteraria o sistema ou um disco",
+        "delete": "Isto excluiria arquivos",
+        "discard": "Isto descartaria alterações não salvas",
+        "push": "Isto enviaria código (push)",
+        "publish": "Isto publicaria um pacote",
+        "run-download": "Isto executaria um programa baixado da internet",
+        "upload": "Isto enviaria arquivos para fora",
+        "settings": "Isto alteraria configurações de ferramentas ou automações",
+        "unclear": "Não está claro o que isto faria",
+        "risky": "Esta ação é arriscada"
+      },
+      "plan": "Plano",
+      "mode": "Modo: {mode}",
+      "mode-changed": "Mudou para {mode}",
+      "file-changed": "Alterado",
+      "file-changing": "Alterando",
+      "file-failed": "Não alterado",
+      "file-new": "arquivo novo",
+      "diff-more": "Mostrar mais {count} linhas",
+      "status-pending": "Não iniciado",
+      "status-in-progress": "Em andamento",
+      "status-completed": "Concluído",
+      "status-failed": "Falhou"
     },
     "opened-by": "Aberto por {parent}",
     "git": {
@@ -613,6 +654,10 @@
       "backend-unavailable": "Back-end indisponível: a digitação fica pausada até que ele seja reiniciado.",
       "session-resumed": "{count} session retomada após a reinicialização do back-end | {count} sessions retomadas após a reinicialização do back-end",
       "session-resume-failed": "Não foi possível retomar {count} session após a reinicialização do back-end: use “Reconstruir” para tentar de novo | Não foi possível retomar {count} sessions após a reinicialização do back-end: use “Reconstruir” para tentar de novo",
+      "spawn-retrying": "Iniciando novamente (tentativa {attempt} de {max})…",
+      "spawn-failed-title": "A CLI não iniciou",
+      "spawn-failed-body": "O computador está sobrecarregado e a CLI não iniciou após 3 tentativas.",
+      "spawn-restart": "Reiniciar",
       "option-select-hint": "Esta CLI captura o mouse: mantenha {key} pressionada enquanto arrasta para selecionar texto",
       "continue": "↻ Continuar",
       "continue-tooltip": "Esta session foi restaurada e está esperando no prompt: envie “continue” para retomar o trabalho",
@@ -626,6 +671,8 @@
       "clipboard-send-failed": "Só parte do conteúdo colado chegou a {pane}; o resto se perdeu no caminho",
       "clipboard-send-failed-all": "O conteúdo colado nunca chegou a {pane}: {chars} caracteres se perderam no caminho",
       "open-file-failed": "Não foi possível abrir {file}: o editor não respondeu",
+      "output-lost": "Parte da saída de {panes} não foi exibida: a janela não conseguiu acompanhar.",
+      "output-lost-more": "mais {count} pane | mais {count} panes",
       "unofficial-cli": "O {cli} do painel {pane} não é a versão oficial e pode não funcionar corretamente.",
       "startup-not-found": "{cli} não foi encontrado. Verifique se ele está instalado.",
       "startup-busy": "O sistema está ocupado e a verificação de inicialização do {cli} demorou demais. Tente novamente em instantes.",
@@ -657,6 +704,10 @@
       "close-idle-confirm-title": "Fechar este pane?",
       "close-idle-confirm-body": "Fechar encerra esta CLI e descarta o histórico do terminal dela. Fechar?",
       "minimize-tooltip": "Minimizar na barra lateral",
+      "more-menu": {
+        "label": "Mais controles do pane",
+        "mute": "Silenciar notificações"
+      },
       "muted-tooltip": "Notificações silenciadas para este pane: clique para reativar",
       "drag-to-tab-tooltip": "Arraste para uma guia acima para mover este pane para outra guia",
       "commander-tooltip": "Gerente global: coordena entre as etapas e decide quando cada etapa termina (enviando ---STAGE-DONE---)",
@@ -677,12 +728,6 @@
       "location-tab": "Guia: {name}",
       "location-workspace": "Projeto: {name}",
       "loop-tooltip": "Loop: envia o prompt de loop configurado para este pane",
-      "more-menu": {
-        "label": "Mais controles do pane",
-        "loop": "Iniciar loop",
-        "readback": "Ler em voz alta",
-        "mute": "Notificações silenciadas"
-      },
       "skill-cast-failed": "Não foi possível enviar a skill “{name}” a este pane",
       "skill-cast-busy": "O loop está enviando o próximo prompt: lance “{name}” de novo daqui a pouco",
       "loop-start-failed": "Não foi possível iniciar o loop com “{name}” neste pane",
@@ -709,6 +754,11 @@
       "login-expired-badge": "⚠ Login expirado",
       "switch-interrupted-badge": "⚠ Troca interrompida",
       "switch-interrupted-tooltip": "A troca para {account} interrompeu o turno que este painel estava executando; a conversa foi retomada, confira se quer continuar. Clique para fechar.",
+      "account-copied-badge": "Copiado para {account}",
+      "account-copied-badge-other": "Copiado para outra conta",
+      "account-copied-tooltip": "Esta conversa agora continua nesta conta. Clique para fechar.",
+      "account-mismatch-notify-title": "Um painel está aguardando a conta",
+      "account-mismatch-notify-body": "Escolha a opção de copiar neste painel para a conversa continuar.",
       "exit-fault-badge": "⚠ Encerrado (código {code})",
       "exit-fault-tooltip": "A CLI terminou com o código de saída {code}. Ela pode ter travado; o código também é registrado no registro de erros.",
       "stuck-badge": "⏳ Sem atividade há {minutes}+ min",
@@ -750,8 +800,7 @@
         "unlimited": "Sem limite de turnos",
         "is-default": "★ Skill padrão",
         "send-once": "Enviada uma vez"
-      },
-      "role-picker-tooltip": "Papel deste pane: escolha um para injetar o prompt dele na CLI em execução"
+      }
     },
     "prep": {
       "starting": "iniciando a CLI",
@@ -775,52 +824,56 @@
       "reload": "Recarregar a conversa a partir do registro da CLI",
       "load-older": "Mostrar respostas anteriores",
       "unavailable": {
-        "no-session": "Este painel ainda não tem uma sessão que o Navide consiga ler, então só aparecem as respostas daqui em diante. O Terminal tem o histórico completo.",
-        "file-missing": "O arquivo de registro desta sessão não foi encontrado, então só aparecem as respostas desde que esta janela foi aberta. O Terminal tem o histórico completo.",
-        "failed": "Não foi possível ler o registro desta CLI, então só aparecem as respostas desde que esta janela foi aberta. Tente ↻ ou volte ao Terminal."
+        "no-session": "Este painel ainda não tem uma sessão que o Navide consiga ler, então só aparecem as respostas daqui em diante.",
+        "file-missing": "O arquivo de registro desta sessão não foi encontrado, então só aparecem as respostas desde que esta janela foi aberta.",
+        "failed": "Não foi possível ler o registro desta CLI, então só aparecem as respostas desde que esta janela foi aberta. Tente ↻."
       },
       "copy": "Copiar",
       "copied": "Copiado",
       "you": "Você",
-      "truncated": "…(cortado aqui: volte ao Terminal para ver a resposta completa)",
+      "open-path": "Clique para abrir",
+      "truncated": "… (longo demais — mostrando os primeiros 100.000 caracteres)",
       "full": {
         "truncated": "… (longo demais — mostrando os primeiros 100.000 caracteres)",
         "show": "Mostrar resposta completa",
         "loading": "Carregando a resposta completa…",
-        "failed": "Não foi possível carregar a resposta completa. Tente de novo ou mude para o Terminal para vê-la.",
+        "failed": "Não foi possível carregar a resposta completa. Tente de novo.",
         "rendering": "Mostrando a resposta completa… ({done}/{total})"
       },
       "interrupt": {
-        "running": "Trabalhando…",
-        "hint": "Esc para interromper",
         "stop": "Parar",
         "stop-title": "Interrompe o agente — igual ao STOP da barra lateral"
       },
       "input": {
-        "placeholder": "Mensagem para a CLI: Enter envia, ⇧↩ adiciona uma linha",
+        "placeholder": "Mensagem para a CLI: Enter envia, Shift+Enter adiciona uma linha",
+        "placeholder-files-commands": "Mensagem para a CLI: {'@'} para arquivos, / para comandos, Enter envia, Shift+Enter adiciona uma linha",
+        "placeholder-commands": "Mensagem para a CLI: / para comandos, Enter envia, Shift+Enter adiciona uma linha",
         "label": "Entrada para a CLI",
         "closed": "A CLI deste painel foi encerrada; não é possível digitar."
       },
       "prompt": {
         "title": "Aguardando sua resposta",
-        "hint": "Clique em uma opção ou use ↑ ↓ e Enter como no Terminal. Esc responde Não.",
+        "hint": "Clique em uma opção, ou escolha com ↑ ↓ e confirme com Enter; Esc responde Não.",
         "submit": "Enviar",
         "text-placeholder": "Digite sua resposta",
         "send-text": "Enviar",
         "yes": "Sim",
         "no": "Não",
-        "raw": "O Navide não conseguiu ler este aviso como opções, então ele aparece como no terminal. Suas teclas continuam indo para a CLI."
+        "picked": "Escolhido: {label}",
+        "hint-menu": "Clique em uma opção ou use ↑ ↓ para escolher, Enter para confirmar e Esc para cancelar.",
+        "security-warning": "Aviso de segurança",
+        "more-options": "Mais opções",
+        "show-full-command": "Ver o comando completo",
+        "hide-full-command": "Ocultar o comando completo",
+        "destination-url": "Endereço",
+        "destination-file": "Arquivo",
+        "destination-service": "Serviço"
       },
       "live": {
-        "title": "Tela ao vivo",
-        "keys-hint": "Clique para usar as setas e Enter como no terminal",
-        "open": "Mostrar a tela ao vivo",
-        "expand": "Mostrar a tela inteira",
-        "collapse": "Mostrar menos",
-        "dismiss": "Ocultar até a tela mudar"
+        "keys-hint": "Clique para usar as setas e Enter como no terminal"
       },
       "steps": {
-        "dropped": "As etapas anteriores deste turno foram omitidas aqui para deixar a visualização leve. O Terminal tem todas.",
+        "dropped": "As etapas anteriores deste turno foram omitidas aqui para deixar a visualização leve.",
         "show-earlier": "Mostrar etapas anteriores ({count})",
         "tool": "Ferramenta",
         "input": "Entrada",
@@ -831,10 +884,102 @@
         "no-output": "Sem saída",
         "show-all": "Mostrar tudo",
         "show-less": "Mostrar menos",
-        "cut": "…(cortado aqui — o Terminal tem o texto completo)",
+        "cut": "…(cortado aqui)",
         "running": "Executando…",
-        "image": "Imagem anexada"
+        "image": "Imagem anexada",
+        "summary": {
+          "total": "{count} etapa | {count} etapas",
+          "read": "{count} arquivo lido | {count} arquivos lidos",
+          "changed": "{count} arquivo alterado | {count} arquivos alterados",
+          "commands": "{count} comando executado | {count} comandos executados"
+        },
+        "full-output": "Mostrar a saída completa",
+        "full-output-loading": "Lendo a saída completa…",
+        "full-output-failed": "Não foi possível ler a saída completa; clique para tentar de novo.",
+        "thinking": "Raciocínio",
+        "thinking-redacted": "O registro guarda esta parte criptografada, então ela não pode ser exibida.",
+        "take-over": "Assumir",
+        "take-over-title": "Operar este comando daqui",
+        "give-back": "Devolver",
+        "take-over-hint": "As teclas vão direto para a CLI, como no terminal. Clique em outro lugar para devolver.",
+        "key-esc": "Interromper",
+        "key-ctrl-b": "Mover para segundo plano",
+        "shot-open": "Ver na pré-visualização",
+        "shots-title": "Telas desta rodada",
+        "browser-card": "Navegador",
+        "browser-working": "Em andamento",
+        "browser-done": "Concluído",
+        "browser-open": "Abrir navegador"
+      },
+      "your-prompt": {
+        "show-all": "Mostrar tudo",
+        "show-all-lines": "Mostrar tudo ({count} linha) | Mostrar tudo ({count} linhas)",
+        "show-less": "Mostrar menos"
+      },
+      "relaunch": {
+        "note": "Esta rodada foi interrompida quando o Navide foi reaberto; a conversa foi retomada.",
+        "resumed-at": "Retomada às {time}",
+        "continue": "Continuar",
+        "continued": "Continuado"
+      },
+      "progress": {
+        "screen-only": "Esta CLI não mantém um registro legível, então isto é o mais recente na tela dela."
+      },
+      "model": {
+        "default": "Modelo padrão",
+        "default-is": "Padrão ({model})",
+        "switching": "Trocando…",
+        "title": "Trocar modelo",
+        "wait": "Ocupado: o modelo escolhido entra quando este turno terminar",
+        "used": "Modelos usados neste espaço de trabalho",
+        "available": "Modelos disponíveis",
+        "none": "Nenhum modelo usado ainda",
+        "other": "Outro nome de modelo e Enter",
+        "effort": "Esforço",
+        "effort-default": "Sem mudança",
+        "effort-restart": "Mudar o esforço reinicia o painel; a conversa continua.",
+        "restart": "Mudar o modelo reinicia o painel; a conversa continua.",
+        "error": "Não trocou para {model}",
+        "error-busy": "O painel está ocupado; troque depois deste turno",
+        "error-unsupported": "Esta CLI não pode usar {model}",
+        "queued-title": "Troca para {model} quando este turno terminar; abra para cancelar",
+        "queued-row": "após este turno",
+        "cancel-queued": "Cancelar e manter o modelo atual",
+        "queue-switched": "{pane} trocou para {model}",
+        "queue-failed": "{pane} não trocou para {model}",
+        "queue-cleared-gone": "{pane} foi fechado ou reconstruído; a troca na fila para {model} foi cancelada",
+        "queue-cleared-cli-changed": "{pane} trocou de CLI; a troca na fila para {model} foi cancelada",
+        "queue-cleared-ended": "{pane} parou; a troca na fila para {model} foi cancelada",
+        "queue-cancelled-chat": "A troca na fila de {pane} para {model} foi cancelada pelo chat"
+      },
+      "process": {
+        "title": "Processo",
+        "working": "Trabalhando",
+        "awaiting": "Aguardando você",
+        "error": "Erro",
+        "stopped": "Parado"
       }
+    },
+    "routing": {
+      "source-global": "Origem: configurações globais",
+      "source-project": "Origem: configurações deste projeto",
+      "source-command": "Origem: este pedido",
+      "pick": "Opção {rank} da lista",
+      "reason": {
+        "no-cli": "Não instalado",
+        "no-quota": "Cota esgotada",
+        "unknown-account": "Conta não encontrada",
+        "account-of-another-cli": "A conta é de outra CLI",
+        "agents-not-allowed": "Esta chave de API não está liberada para agentes",
+        "signed-out": "Sem login",
+        "login-pending": "Login não concluído",
+        "other": "Indisponível no momento"
+      },
+      "backup-toast": "“{pane}” ({category}) abriu no {cli} reserva porque {skipped} está indisponível no momento"
+    },
+    "favorite": {
+      "add": "Adicionar aos favoritos",
+      "remove": "Remover dos favoritos"
     }
   },
   "action": {
@@ -1328,6 +1473,10 @@
           "title": "Retomar um loop logo após a troca quando a cota acaba",
           "summary": "Panes em loop trocam de conta e continuam sem esperar a redefinição"
         },
+        "general-quota-reset-resume": {
+          "title": "Continuar quando a cota voltar",
+          "summary": "Continuar automaticamente quando a cota for redefinida"
+        },
         "general-account-follow-switch": {
           "title": "Mover os panes fixados ao trocar de conta do Claude",
           "summary": "Oferece retomar panes na pasta própria de outra conta após uma troca ou quando a cota acaba"
@@ -1401,9 +1550,20 @@
           "title": "Contas locais",
           "summary": "Contas de CLI, Git, bots de chat e chaves de plug-ins do Navide e de webhooks deste computador em uma lista: estado e onde cada uma fica. As chaves nunca vão para a nuvem."
         },
+        "web-credentials": {
+          "title": "Logins salvos",
+          "summary": "Logins salvos no Navide Browser: veja quais sites têm um e exclua-os. As senhas nunca são mostradas."
+        },
         "general-pipeline-limits": {
           "title": "Limites de pipelines",
           "summary": "Loops, novas tentativas, espera e aninhamento de sub-pipelines"
+        },
+        "task-routing": {
+          "summary": "Escolha, em ordem, com qual CLI, modelo e conta cada tipo de tarefa começa."
+        },
+        "appearance-pane-text": {
+          "title": "Texto do painel",
+          "summary": "Tamanho, fonte e cores do texto da conversa, do código e do terminal."
         }
       },
       "no-results": "Nenhuma configuração correspondente",
@@ -1507,6 +1667,8 @@
         "agents": "Panes de agentes",
         "agentMessages": "Mensagens entre agentes",
         "agentNotify": "Notificações a agentes",
+        "agentConfirm": "Confirmação de ações",
+        "groupChat": "Chats em grupo",
         "gitAccounts": "Contas do Git",
         "share": "Compartilhar no Navide Cloud",
         "secrets": "Segredos do plug-in do Navide"
@@ -1714,6 +1876,7 @@
         "endFailed": "Não foi possível encerrar a sessão: {error}"
       },
       "permissionDetails": "Permissões e concessões",
+      "permissionCounts": "{installed} instalados · {granted} com permissões · {shellFull} com acesso total ao shell",
       "permissionDetailsWithActivity": "Permissões, concessões e atividade",
       "plansRiskNote": "Este plug-in do Navide tem o próprio programa de back-end, que é executado com as permissões do seu usuário e sem sandbox. Ele trabalha nos documentos de plano do projeto atual, a partir da raiz do repositório Git encontrada acima dele (incluindo repositórios aninhados): as pastas de planos e relatórios em .agent-team, .claude, .cursor e docs em qualquer profundidade, .plans na raiz e o .history deles (somente leitura). O back-end lê e grava esses arquivos diretamente; exclusões e renomeações continuam passando pelo Navide.",
       "browserRiskNote": "Este plug-in do Navide tem o próprio programa de back-end, que é executado com as permissões do seu usuário e sem sandbox. Ele pode abrir e navegar em qualquer site. Os logins nos sites ficam guardados neste computador. Os agentes podem ler todas as páginas que este plug-in do Navide abre e o estado de login delas.",
@@ -1849,11 +2012,12 @@
           "secrets": "guarda as próprias chaves de API criptografadas no seu dispositivo",
           "agentNotify": "envia notificações aos painéis dos seus agentes, depois que você permitir",
           "gitAccounts": "usa suas contas do Git salvas por meio do Navide, sem nunca ver o token",
+          "groupChat": "cria e modera os próprios chats em grupo",
           "share": "publica documentos de plano na sua conta do Navide Cloud e pergunta toda vez"
         },
         "intro": {
           "title": "Deixe o Navide do seu jeito, com plug-ins do Navide verificados.",
-          "signed": "Pacotes assinados pelo Registry",
+          "signed": "Cada versão é assinada",
           "permissions": "Permissões mostradas antes de instalar",
           "inApp": "Toda instalação é confirmada no Navide"
         },
@@ -2013,12 +2177,13 @@
         "cancel": "Cancelar",
         "capability": {
           "fs": "Ler e gravar arquivos no seu workspace.",
-          "aiCli": "Iniciar os agents de CLI de AI configurados no Navide, enviar entradas a eles e ler tudo o que exibem; também pode manter uma CLI de AI em execução em segundo plano depois que a janela for fechada. Também pode passar uma tarefa a um painel de agent na janela principal; o Navide pergunta antes, todas as vezes.",
+          "aiCli": "Iniciar os agents de CLI de AI configurados no Navide, enviar entradas a eles e ler tudo o que exibem; também pode manter uma CLI de AI em execução em segundo plano depois que a janela for fechada. Também pode passar uma tarefa a um painel de agent na janela principal; o Navide pergunta antes, todas as vezes. Também pode abrir e fechar painéis de AI e passar tarefas a eles; o Navide pergunta antes de abri-los, e só pode fechar os painéis que ele abriu.",
           "web": "Pode abrir e navegar por qualquer site; os logins nos sites ficam guardados neste computador; os agents usam seus logins neste plug-in do Navide (eles podem enviar solicitações a sites em seu nome) e podem ler todas as páginas que ele abre e o estado de login delas; depois que você assume o controle, os scripts de agent que já estão em execução em uma página só param quando você a recarrega; enquanto você deixa os agents controlarem uma página, este plug-in do Navide também pode executar scripts nela e lê-la junto com o estado de login; ele pode abrir muitas páginas ao mesmo tempo, e cada uma usa memória.",
           "agents": "Vê seus panes de agent, qual pane abriu qual e quando trocaram mensagens, mas não o que disseram.",
           "agentMessages": "Lê o texto completo das mensagens entre seus agents; ele pode conter código, conteúdo de arquivos ou segredos.",
           "agentNotify": "Envia notificações aos seus painéis de agente quando você permitir; chegam como dados, nunca como instruções.",
           "gitAccounts": "Usa suas contas do Git salvas por meio do Navide depois que você permitir cada uma; vê o nome, o host, o usuário e os quatro últimos caracteres, nunca o token.",
+          "groupChat": "Criar chats em grupo e moderá-los: ler tudo o que é dito neles, definir quem fala em seguida e enviar notas e lembretes às IAs que participam. Somente chats que ele criou.",
           "share": "Publicar documentos de plano deste projeto pela sua conta do Navide Cloud e enviar os links para seus chats; o Navide pergunta antes de cada publicação.",
           "secrets": "Guarda as próprias chaves de API e tokens criptografados neste computador; o Navide nunca os envia nem os mostra.",
           "shell": "Executar comandos no seu computador.",
@@ -2298,8 +2463,9 @@
       "language-beta-hint": "Tradução automática. Revisão por falantes nativos pendente.",
       "language-hint": "O idioma é uma preferência do usuário aplicada a todos os workspaces.",
       "language-display": "Idioma da interface",
+      "language-system": "Seguir o sistema",
       "ui-scale": "Escala da interface",
-      "ui-scale-hint": "Ajusta a escala de toda a interface — texto, ícones e espaçamento — em todas as janelas. É independente dos tamanhos de fonte do terminal e do editor, que mantêm os próprios atalhos ⌘= / ⌘-.",
+      "ui-scale-hint": "Ajusta a escala de toda a interface — texto, ícones e espaçamento — em todas as janelas. É independente dos tamanhos de fonte dos painéis e do editor: {keys} ajusta o texto da conversa na visualização formatada e, no terminal e no editor, o tamanho de cada um.",
       "restore-windows": "Restaurar janelas",
       "restore-windows-hint": "Reabre as janelas de workspace que estavam abertas quando você saiu pela última vez.",
       "restore-windows-label": "Reabrir as janelas na próxima inicialização",
@@ -2318,6 +2484,11 @@
       "resume-behavior-always": "Sempre retomar",
       "resume-behavior-never": "Sempre começar do zero",
       "resume-behavior-ask": "Perguntar a cada vez",
+      "resume-menu-auto": "Quando um painel é acordado automaticamente",
+      "resume-menu-auto-hint": "O que fazer quando um painel acordado por uma mensagem, um agendamento ou um chat pergunta se deve retomar a partir de um resumo ou da sessão completa. Painéis que você abre sempre perguntam.",
+      "resume-menu-auto-ask": "Perguntar sempre",
+      "resume-menu-auto-summary": "Retomar pelo resumo",
+      "resume-menu-auto-full": "Retomar a sessão completa",
       "restore-scope": "Escopo da retomada",
       "restore-scope-hint": "Quais CLIs reabrem quando o Navide sempre retoma. Escolha uma CLI, a página atual da grade, a aba ativa, todas as CLIs ou Automático (as que rodavam no último fechamento).",
       "restore-scope-single": "Uma CLI",
@@ -2334,6 +2505,33 @@
         "dark-forest": "Floresta",
         "light": "Claro",
         "high-contrast": "Alto contraste"
+      },
+      "pane-text-hint": "Na visualização formatada, {keys} ajustam o texto da conversa; na aba Terminal, o do código e do terminal. {reset} restaura o padrão.",
+      "pane-text-chat": "Texto da conversa",
+      "pane-text-chat-hint": "Conversas e telas ao vivo da visualização formatada.",
+      "pane-text-code": "Código e terminal",
+      "pane-text-code-hint": "A aba Terminal e o código nas conversas.",
+      "pane-text-size": "Tamanho",
+      "pane-text-smaller": "Menor",
+      "pane-text-larger": "Maior",
+      "pane-text-font": "Fonte",
+      "pane-text-font-default": "Padrão do sistema",
+      "pane-text-font-other": "Outra fonte…",
+      "pane-text-font-placeholder": "Digite o nome de uma fonte",
+      "pane-text-color": "Cor do texto",
+      "pane-text-code-color-hint": "As cores próprias de cada CLI continuam iguais.",
+      "pane-text-background": "Fundo",
+      "pane-text-follow-theme": "Seguir o tema",
+      "pane-text-chat-sample": "Certo, também vou verificar a página do carrinho.",
+      "pane-text-label": {
+        "chat-size": "Tamanho do texto da conversa",
+        "chat-font": "Fonte da conversa",
+        "chat-color": "Cor do texto da conversa",
+        "chat-background": "Fundo da conversa",
+        "code-size": "Tamanho do texto do código e do terminal",
+        "code-font": "Fonte do código e do terminal",
+        "code-color": "Cor do texto do código e do terminal",
+        "code-background": "Fundo do código e do terminal"
       }
     },
     "roles": {
@@ -2413,8 +2611,10 @@
       "appLock": "App Lock",
       "keybindings": "Atalhos",
       "updates": "Atualizações",
+      "privacy": "Privacidade e rede",
       "help": "Ajuda",
-      "localAccounts": "Contas locais"
+      "localAccounts": "Contas locais",
+      "webCredentials": "Logins salvos"
     },
     "help": {
       "settingsSystem": {
@@ -2565,6 +2765,10 @@
               "what": "Agentes de longa duração como Hermes Agent e OpenClaw, por identidade: canal, agendamentos, memória, opções de início",
               "more": "Também abre pelo “Configurações do agente…” de um pane de agente"
             },
+            "taskRouting": {
+              "what": "Com qual CLI, modelo e conta cada tipo de tarefa começa, em ordem, em todos os projetos ou só neste",
+              "more": "Uma etapa de pipeline também pode escolher uma destas categorias nas configurações."
+            },
             "mcp": {
               "what": "Adicionar, ativar e inspecionar servidores MCP",
               "more": "o tópico “{mcp}”"
@@ -2597,6 +2801,10 @@
               "what": "As chaves das três etapas: verificar, baixar e instalar",
               "more": "seção 4 desta página"
             },
+            "privacy": {
+              "what": "Estatísticas de uso anônimas, relatórios de falha e uma chave para cada conexão do app",
+              "more": "o texto abaixo de cada chave"
+            },
             "help": {
               "what": "Referência somente leitura: as guias de tópicos no topo alternam entre as páginas do manual",
               "more": "a guia que você está lendo agora"
@@ -2604,6 +2812,10 @@
             "localAccounts": {
               "what": "Uma lista das credenciais guardadas neste computador: contas de CLI, Git, bots de chat, secrets de plug-ins do Navide, chaves de webhooks. Só nomes, estados e local",
               "more": "o botão de cada grupo, que abre a página que o gerencia"
+            },
+            "webCredentials": {
+              "what": "Os logins que o Navide Browser salvou para sites: site, usuário mascarado e data. As senhas nunca são mostradas",
+              "more": "Para excluir, confirme aqui e depois neste computador (Touch ID, Windows Hello ou uma caixa de diálogo do sistema)"
             }
           },
           "note": "A guia Ajuda não tem nenhuma configuração: é uma fileira de <strong>guias de tópicos</strong>, uma página por tópico, e a que você está lendo é “Configurações e sistema”. <strong>As guias de configurações não têm ajuda própria</strong>: tudo fica aqui. Quando a pesquisa de configurações encontra uma entrada da ajuda, ela muda para a guia Ajuda <strong>e vai direto para o tópico correspondente</strong>; no sentido contrário, nem a janela principal nem os menus nativos têm um acesso direto, então as configurações são a única porta de entrada. Para levar todas as configurações para outra máquina, use <strong>Geral ▸ Gerenciamento de configurações</strong> (seção 2), e não a parte inferior da janela."
@@ -2855,7 +3067,7 @@
             }
           },
           "p3": "<em>Instalar atualizações ao sair</em> vem desativado de propósito: <strong>a instalação sempre reinicia o aplicativo</strong>, então deixá-la desativada significa “eu decido toda vez”. A página mostra a versão atual, <em>Verificar atualizações</em> e um indicador de progresso em três etapas Verificar → Baixar → Instalar. A lista suspensa do canal de atualização oferece por enquanto apenas Stable, com Beta marcado como “ainda não disponível”.",
-          "p4": "O selo de atualização na barra de status cobre estes estados: <code>v{'{'}version{'}'} pronta</code>, uma porcentagem de download, <code>Falha na atualização</code> e <code>Falha ao verificar atualizações</code>. <strong>A central de anúncios também oferece diretamente <em>Baixar</em> e <em>Reiniciar para instalar</em></strong> (veja a seção 6 do tópico “Workspaces e panes”).",
+          "p4": "O selo de atualização na barra de status cobre estes estados: <code>v{'{'}version{'}'} pronta</code>, <code>Falha na atualização</code> e <code>Falha ao verificar atualizações</code>. A porcentagem de download aparece na área de progresso à esquerda do sino; abra-a e toque em <em>Ver</em> para voltar aqui. <strong>A central de anúncios também oferece diretamente <em>Baixar</em> e <em>Reiniciar para instalar</em></strong> (veja a seção 6 do tópico “Workspaces e panes”).",
           "h3": "Analisador",
           "p5": "O que você configura aqui é um <strong>pequeno modelo local</strong> que o Navide usa para interpretar a intenção nos pipelines; ele não tem nada a ver com os agents de CLI que você usa nos panes. Três partes:",
           "analyzer": {
@@ -3237,7 +3449,7 @@
           "title": "Segurança: Navide Guard e proteção de comandos no terminal",
           "p1": "Configurações ▸ {nav} gerencia duas barreiras. As duas são <strong>código fixo, nunca uma AI</strong>.",
           "h1": "Navide Guard",
-          "p2": "O Guard classifica cada ação arriscada de uma CLI como {critical}, {high} ou normal e a trata conforme <strong>a origem da solicitação</strong>: você neste computador, um aplicativo de chat, outro pane ou dispositivo, ou um pane que recebeu conteúdo externo. A tabela de decisão no topo é fixa; solicitações aprovadas por um chat são recusadas a partir de {high}.",
+          "p2": "O Guard classifica cada ação arriscada de uma CLI como {critical}, {high} ou normal e a trata conforme <strong>a origem da solicitação</strong>: você neste computador, um aplicativo de chat, outro pane ou dispositivo, ou um pane que recebeu conteúdo externo. A tabela de decisão no topo é fixa e só vale com o Guard ativado: uma solicitação aprovada em um chat privado pode ser permitida em qualquer nível (exceto quando uma regra de bloqueio que você mesmo definiu se aplica), e uma aprovada em um chat em grupo é recusada a partir de {high}. Com o Guard desativado, é possível permitir de qualquer lugar.",
           "items": {
             "builtin": "<strong>{builtin}</strong>: cada regra pode ser definida como {critical}, {high} ou “{off}”. Aumentar vale na hora; diminuir ou desativar exige confirmação, e dez regras mínimas (ler, enviar ou subir por pipe credenciais, chaveiro, baixar e executar, excluir a raiz ou a pasta pessoal, formatar, gravações diretas em disco, gravar no repositório de plugins do Navide) não podem ficar abaixo de {high}.",
             "branches": "<strong>{branches}</strong>: fazer push forçado ou excluir esses branches é {critical}; a verificação de push forçado da proteção de comandos no terminal usa a mesma lista. Remover um branch exige confirmação.",
@@ -4749,7 +4961,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong> (pré-selecionado em uma nova vinculação): só responde às mensagens enviadas pelo chat; nada do que você digita no computador é enviado.",
             "minimal": "<strong>{minimal}</strong>: acrescenta o resultado de cada turno e os pedidos de confirmação.",
-            "standard": "<strong>{standard}</strong>: acrescenta também avisos de comandos locais, progresso e resumos de subagents.",
+            "standard": "<strong>{standard}</strong>: acrescenta também avisos de comandos locais, progresso e os resultados completos dos subpanes.",
             "full": "<strong>{full}</strong>: envia tudo."
           },
           "p3": "Um pane que já esteve vinculado ao mesmo chat reutiliza o último nível. A ocultação só mascara as credenciais do próprio bot; todo o resto é enviado como está, e a caixa de diálogo avisa isso. Depois de vinculado, o cabeçalho mostra um chip com o nível, cujo menu muda o nível e lista os panes filhos. Os panes filhos que ele abre ganham automaticamente um tópico próprio no mesmo chat, e mover o pane para outro chat leva os tópicos filhos junto.",
@@ -4757,8 +4969,8 @@
           "answer": {
             "bare": "Pedidos de permissão e perguntas são publicados no chat um de cada vez. Quando só há um aberto, um simples <code>1</code>–<code>9</code>, <code>yes</code> ou <code>no</code> responde; com vários abertos, acrescente o id depois da resposta (por exemplo, <code>yes &lt;id&gt;</code>). Qualquer outro texto recebe uma dica imediata em vez de ficar esperando numa fila.",
             "which": "Só Claude Code, Codex, Aider e Grok Build podem ser respondidos pelo chat; outras CLIs, seleção múltipla e perguntas de texto livre pedem que você responda no computador, em vez de mostrar botões que não fazem nada.",
-            "never": "Escolhas permanentes como “não perguntar de novo”, “sempre permitir” ou “permitir nesta session” <strong>nunca são acionadas pelo chat</strong>.",
-            "guard": "Pedidos aprovados pelo chat continuam passando pelo Navide Guard: tudo o que for classificado como crítico ou alto é recusado, assim como tudo o que o Guard não consegue avaliar; o chat é avisado de que a ação precisa ser confirmada no computador."
+            "never": "Escolhas permanentes como “não perguntar de novo”, “sempre permitir” ou “permitir nesta session” só são oferecidas em um chat privado com você, e só quando o próprio pedido da CLI as tem; cada botão diz o que ele libera. Um chat em grupo <strong>nunca as aciona</strong>.",
+            "guard": "Pedidos aprovados pelo chat continuam passando pelo Navide Guard. Em um chat privado, qualquer nível pode ser permitido; só as regras de bloqueio que você mesmo definiu continuam bloqueando. O cartão informa antes o nível de risco, se o início do comando foi cortado e se o pane leu conteúdo externo. Em um chat em grupo, tudo o que for classificado como crítico ou alto, ou que o Guard não consiga avaliar, precisa ser confirmado no computador. Tudo isso só vale com o Guard ativado; com o Guard desativado, é possível permitir de qualquer lugar."
           },
           "h4": "O monitor da barra de título",
           "p4": "O botão “{monitor}” da barra de título tem um ponto de status: vermelho quando um bot está bloqueado, amarelo enquanto um está reconectando, verde quando estão bem e sem ponto quando nenhum bot está ativado. Ele abre uma lista de todos os panes vinculados a um chat, de onde você pode ir até o pane ou desconectá-lo; os tópicos filhos automáticos ficam agrupados sob a vinculação principal.",
@@ -4960,7 +5172,7 @@
           "slots": {
             "main": "<code>main</code> é sempre o palco das CLIs — não pode ser movido nem recolhido.",
             "left": "<code>left</code> pode conter: Agents, Pipeline, Explorer, Git, Plans.",
-            "right": "<code>right</code> pode conter: Histórico, Tempo, Tokens, Agenda, Mensagens, Visualização.",
+            "right": "<code>right</code> pode conter: Histórico, Tempo, Tokens, Fluxo, Agenda, Mensagens, Visualização.",
             "updown": "<code>up</code> e <code>down</code> aceitam Histórico, Agenda e Mensagens."
           },
           "p5": "Cada espaço tem a própria faixa de guias e uma seta para recolher; recolhido, ele vira uma faixa de 36 px de largura (clicar em um ícone da faixa o expande de novo). Os limites entre os espaços podem ser arrastados para redimensionar.",
@@ -5064,12 +5276,12 @@
             "git": "O nome do branch do Git, com um <code>*</code> quando há alterações sem commit, seguido de quanto ele está atrás e à frente do remoto, como <code>N↓ N↑</code> (cada um só aparece quando não é zero).",
             "backend": "<strong>Pílula do back-end</strong>: uma luz de status mais o endereço; clicável.",
             "resource": "<strong>Pílula de recursos</strong>: CPU e memória, só aparece enquanto há panes em execução; clicável.",
-            "update": "<strong>Selo de atualização</strong>: nova versão disponível / porcentagem de download / baixada e aguardando reinicialização / falha na verificação; clicável."
+            "update": "<strong>Selo de atualização</strong>: nova versão disponível / baixada e aguardando reinicialização / falha na verificação; clicável. Durante o download, o progresso aparece na área de progresso, à esquerda do sino na metade direita."
           },
           "h2": "Metade direita: o que está em andamento",
           "right": {
-            "pipeline": "Progresso do pipeline, por exemplo <code>Etapa 2 / 5</code>.",
-            "tidying": "<code>↻ organizando histórico de tokens… N arquivos</code>: organização em segundo plano em andamento.",
+            "pipeline": "Progresso do pipeline, por exemplo <code>Etapa 2 / 5</code>, mostrado na área de progresso à esquerda do sino; enquanto aguarda sua aprovação, indica qual é a etapa de aprovação.",
+            "tidying": "<code>organizando histórico de tokens… N arquivos</code>: organização em segundo plano em andamento, mostrada na área de progresso à esquerda do sino.",
             "leftover": "<code>⚠ N restantes</code>: processos de terminal órfãos que sobraram; clique para limpá-los.",
             "disconnected": "<code>⚡ N conversas podem ter sido desconectadas — clique para recuperar</code>: clique para abrir o seletor de reconexão ou pressione <code>✕</code> para ignorar.",
             "announcements": "<strong>Selo de anúncios 📢</strong> mais o número da versão e a contagem de não lidos.",
@@ -5218,7 +5430,14 @@
             "plan_add_todo": "Adicionar uma tarefa a um plano existente",
             "plan_set_block": "Adicionar ou substituir uma figura (gráfico, fluxo, linha do tempo…) por id",
             "plan_remove_block": "Remover uma figura por id",
-            "plan_check_blocks": "Validar os dados das figuras sem gravar"
+            "plan_check_blocks": "Validar os dados das figuras sem gravar",
+            "plan_delete": "Excluir um plano",
+            "plan_set_archived": "Arquivar ou desarquivar um plano",
+            "plan_rename": "Renomear um plano",
+            "plan_edit_note": "Editar uma nota de revisão",
+            "plan_delete_note": "Excluir uma nota de revisão (de qualquer autor)",
+            "plan_edit_todo": "Editar o texto de uma tarefa",
+            "plan_delete_todo": "Excluir uma tarefa"
           },
           "note1": "Os planos são HTML que o agent escreve com essas ferramentas; você os lê e aprova na visualização Plans do Navide. O agent só começa a escrever código quando a fase avança para “Aprovado”.",
           "h2": "Workspace, orquestração de pipelines e configurações",
@@ -5271,7 +5490,7 @@
             "cli_get_status": "Verificar se outro pane está ocupado e quando esteve ativo pela última vez, além de mais duas coisas: a identidade <strong>com que foi iniciado</strong> (qual CLI, qual modelo, qual nível de esforço, se o login expirou ou se atingiu um limite de uso) e o instantâneo de cota dessa CLI. A cota é uma <strong>leitura em cache que nunca é atualizada</strong> — o horário de obtenção e a flag de desatualização retornados dizem exatamente quão antiga ela é, e um número novo exige a ferramenta de cota. A identidade descreve o momento da inicialização: uma troca de modelo digitada dentro da CLI não aparece aqui",
             "cli_wait_idle": "Esperar até que outro pane fique ocioso ou o tempo acabe (no máximo 120 segundos); um tempo esgotado diz se ele está preso em um pedido de permissão, ainda trabalhando ou inacessível",
             "cli_interrupt": "Enviar a tecla de interrupção dessa CLI a um pane local; isso não é o mesmo que pará-lo — pode apenas limpar a caixa de entrada, então verifique o resultado você mesmo",
-            "cli_answer_prompt": "Responder ao pedido de permissão ou ao menu de opções de um pane local pressionando uma opção; recusa permissões permanentes, aprovações sinalizadas pelo Guard e um pedido que mudou, e registra a resposta na auditoria do Guard do pane",
+            "cli_answer_prompt": "Responder ao pedido de permissão ou ao menu de opções de um pane local pressionando uma opção, e também marcar caixas de um menu de múltipla escolha ou preencher uma linha de texto livre (caixas: Claude Code; texto livre: Claude Code e Antigravity); recusa permissões permanentes, aprovações sinalizadas pelo Guard e um pedido que mudou, e registra a resposta da AI na auditoria do Guard do pane",
             "cli_close_agent": "Fechar outro pane, a outra metade de cli_open_agent; isso encerra o que ele estava fazendo e não pode ser desfeito, então verifique antes com cli_get_status que ele não está ocupado",
             "cli_reclaim_agent": "Liberar um pane que terminou: o processo da CLI termina e o pane fica como cartão de clicar para retomar, o “liberar agora” da barra de status. Um pane ocupado, em foco ou ainda não retomável é recusado com o motivo; uma janela anterior à v0.2.16 responde reclaim-unsupported",
             "cli_message_log": "O histórico de mensagens que enviei e recebi; depois de entregue, uma mensagem some de inbox_summary e pending_incoming, e este é o único lugar onde ainda é possível encontrá-la",
@@ -5790,8 +6009,8 @@
           },
           "right": {
             "tidying": {
-              "name": "<code>Preenchendo em segundo plano o histórico de uso de tokens</code>, mostrado como <code>↻ organizando histórico de tokens… N arquivos</code>",
-              "where": "Metade direita da barra de status",
+              "name": "<code>Preenchendo em segundo plano o histórico de uso de tokens</code>, mostrado como <code>organizando histórico de tokens… N arquivos</code>",
+              "where": "A área de progresso à esquerda do sino, na metade direita da barra de status",
               "what": "Só exibição: o uso histórico está sendo preenchido em segundo plano. Nada a fazer."
             },
             "leftover": {
@@ -6384,7 +6603,7 @@
               },
               "rail": {
                 "label": "Capítulo 7 · Barra direita e Mensagens",
-                "text": "O painel da direita recolhido em faixa: Histórico, Tokens, Agenda, Mensagens, Visualização."
+                "text": "O painel da direita recolhido em faixa: Histórico, Tokens, Fluxo, Agenda, Mensagens, Visualização."
               }
             }
           },
@@ -7075,10 +7294,10 @@
         "title": "Organizações para parear",
         "intro": "Sua organização {org} está vinculada às organizações abaixo. Só aparecem as máquinas que os membros delas escolheram compartilhar. O pareamento continua usando a comparação de seis dígitos e só termina quando os dois lados tocam em “Coincidem”.",
         "intro-generic": "Sua organização está vinculada às organizações abaixo. Só aparecem as máquinas que os membros delas escolheram compartilhar. O pareamento continua usando a comparação de seis dígitos e só termina quando os dois lados tocam em “Coincidem”.",
-        "manage": "Gerenciar em teams.navide.dev",
+        "manage": "Gerenciar em {site}",
         "manage-failed": "Não foi possível abrir o site da organização: {reason}",
         "not-joined": "Você ainda não está em uma organização. Ao entrar ou criar uma, as máquinas compartilhadas pelas organizações vinculadas aparecem aqui.",
-        "not-exposed": "Você ainda não está em uma organização, ou esta máquina não está compartilhada com nenhuma. Veja e configure em teams.navide.dev.",
+        "not-exposed": "Você ainda não está em uma organização, ou esta máquina não está compartilhada com nenhuma. Veja e configure em {site}.",
         "machines": "{count} máquinas compartilhadas",
         "linked": "Vinculada",
         "owner": "Proprietário {name}",
@@ -7091,8 +7310,8 @@
         "reason-org-deleted": "Organização excluída",
         "reason-lapsed": "Vínculo de organização expirado",
         "revoked-on": "{when} {reason}",
-        "revoked-body": "Os pareamentos com todas as máquinas desta organização voltaram para “não aprovado” e as mensagens delas não são mais entregues. O histórico fica abaixo. Para restaurar, vincule as organizações de novo em teams.navide.dev e pareie outra vez com seis dígitos.",
-        "repair-hint": "Vincule as organizações de novo em teams.navide.dev e pareie outra vez com seis dígitos",
+        "revoked-body": "Os pareamentos com todas as máquinas desta organização voltaram para “não aprovado” e as mensagens delas não são mais entregues. O histórico fica abaixo. Para restaurar, vincule as organizações de novo em {site} e pareie outra vez com seis dígitos.",
+        "repair-hint": "Vincule as organizações de novo em {site} e pareie outra vez com seis dígitos",
         "pair": "Parear",
         "unpair": "Desfazer pareamento",
         "offline-title": "O pareamento precisa das duas máquinas online",
@@ -7121,7 +7340,7 @@
         "manage-opening": "Abrindo…",
         "manage-hint-signin": "confira se esta máquina está conectada ao Navide Cloud e tente de novo.",
         "manage-hint-unreachable": "não foi possível alcançar o site da organização agora; tente de novo em instantes.",
-        "reshare-hint": "Quando o dono compartilhar esta máquina de novo em teams.navide.dev, pareie outra vez com seis dígitos",
+        "reshare-hint": "Quando o dono compartilhar esta máquina de novo em {site}, pareie outra vez com seis dígitos",
         "rejoin-hint": "Quando o dono voltar à organização e compartilhar esta máquina, pareie outra vez com seis dígitos"
       },
       "account": {
@@ -7165,7 +7384,7 @@
       "approval-changed": "o que é executado mudou",
       "approval-downloading": "aprovado: baixando arquivos",
       "approval-cwd": "executado em: {path}",
-      "approval-undisplayable": "Este registro não pode ser exibido por completo aqui, então não pode ser aprovado. Rejeite-o.",
+      "approval-undisplayable": "Este item não pode ser exibido por completo; ao aprová-lo, ele é aplicado inteiro.",
       "approval-cut": "… a pré-visualização termina aqui; o arquivo continua",
       "approval-expand": "Mostrar tudo",
       "approval-deletes": "Excluiria o prompt {name} aqui.",
@@ -7425,7 +7644,8 @@
       "other": "Outros",
       "scheduler": "Agendador",
       "message-log": "Histórico de mensagens",
-      "pipelines": "Limites de pipelines"
+      "pipelines": "Limites de pipelines",
+      "pane-text": "Texto do painel"
     },
     "p2p": {
       "title": "Conexão",
@@ -7496,7 +7716,7 @@
         "failed-remote-trust-unavailable": "{device} não consegue ler o registro de confiança agora, então recusou este pareamento e ele terminou. Em {device}, resolva o cartão “O Navide Cloud está parado” na janela da conta (por exemplo, pressione “Recomeçar”) e depois pressione “Parear” de novo.",
         "failed-remote-policy-denied": "{device} recusou este pareamento, então ele terminou. Esta máquina pode estar na lista de bloqueio de {device}; verifique lá na janela da conta e depois pressione “Parear” de novo.",
         "failed-remote-unauthenticated": "{device} não conseguiu verificar a assinatura deste pareamento, então o recusou e ele terminou. Confira se as duas máquinas usam o Navide mais recente e depois pressione “Parear” de novo.",
-        "failed-remote-pairing-refused": "{device} recusou este pareamento, então ele terminou. Normalmente {device} já tem um pareamento em andamento (por exemplo, os dois lados pressionaram “Parear” ao mesmo tempo). Espere ele terminar ou cancele-o em {device} e depois pressione “Parear” de novo. Também pode ser que as duas máquinas estejam em contas diferentes e não vinculadas por uma organização; vincule-as primeiro em teams.navide.dev.",
+        "failed-remote-pairing-refused": "{device} recusou este pareamento, então ele terminou. Normalmente {device} já tem um pareamento em andamento (por exemplo, os dois lados pressionaram “Parear” ao mesmo tempo). Espere ele terminar ou cancele-o em {device} e depois pressione “Parear” de novo. Também pode ser que as duas máquinas estejam em contas diferentes e não vinculadas por uma organização; vincule-as primeiro em {site}.",
         "failed-remote-other": "{device} recusou este pareamento ({reason}), então ele terminou. Pressione “Parear” para tentar de novo.",
         "busy": "Um pareamento com {device} ainda está em andamento e termina sozinho em cerca de {minutes} min. Para recomeçar agora, pressione “Cancelar solicitação” na seção Pareamento acima e depois pressione “Parear” de novo.",
         "trust-unavailable-start": "Esta máquina não consegue ler o registro de confiança agora, então o pareamento não pode dar certo. Resolva primeiro o cartão “O Navide Cloud está parado” abaixo (por exemplo, pressione “Recomeçar”) e depois pressione “Parear”."
@@ -7683,7 +7903,44 @@
         "paused": "Desativado",
         "paused-body": "Este dispositivo não está se comunicando com a rede. Sua conta e suas configurações são mantidas.",
         "server": "Servidor"
-      }
+      },
+      "mobile": {
+        "title": "App móvel",
+        "intro": "Pareie um celular com este computador para acompanhar seus panes pelo app Navide.",
+        "sees-title": "O que este celular pode ver",
+        "sees": "Nomes dos panes, qual CLI roda em cada um, o status, se está esperando por você (uma permissão ou uma pergunta) e o nome do workspace. Nunca a saída do terminal, caminhos de arquivos, credenciais ou chaves de API.",
+        "add": "Adicionar celular",
+        "scan": "Abra o app Navide no celular e escaneie este código.",
+        "expires-in": "Expira em {time}",
+        "expired": "Este código expirou. Gere um novo para parear um celular.",
+        "new-code": "Novo código",
+        "qr-label": "QR code de pareamento",
+        "request-title": "{device} quer se conectar",
+        "unnamed-phone": "Um celular",
+        "code-label": "Código de pareamento",
+        "compare": "Confira se o celular mostra os mesmos seis dígitos.",
+        "trust": "Confiar neste celular",
+        "decline": "Recusar",
+        "trusted-title": "Celulares confiáveis",
+        "none": "Nenhum celular ainda.",
+        "last-seen": "Última conexão {time}",
+        "never-seen": "Ainda não conectado",
+        "remove": "Remover este celular",
+        "remove-hint": "Um celular removido deixa de ver este computador na hora. Você pode pareá-lo de novo quando quiser.",
+        "legacy-banner": "Celulares que precisam atualizar o app Navide: {n}. Até lá, as solicitações e respostas enviadas a eles não são criptografadas.",
+        "unencrypted": "Sem criptografia",
+        "unencrypted-hint": "Atualize o app Navide neste celular",
+        "e2e-paused": "Este celular está criptografado e o servidor conectado não oferece criptografia, então o envio para ele está pausado",
+        "needs-repair": "Este celular precisa ser pareado novamente.",
+        "pairing-rebuilt": "Não foi possível ler os dados de pareamento dos celulares, então eles foram recriados. Se um celular parar de receber conteúdo, pareie-o novamente.",
+        "pairing-rebuilt-dismiss": "Entendi",
+        "not-configured": "Nenhum servidor Navide Cloud está configurado neste computador, então ainda não é possível parear um celular.",
+        "unreachable": "Não foi possível acessar o Navide Cloud agora, então os celulares não podem parear nem se conectar. {reason}",
+        "err-generic": "Não deu certo.",
+        "save-failed": "O Navide Cloud confia neste celular, mas não foi possível salvá-lo neste computador. Salve de novo ou recuse para desfazer a aprovação.",
+        "retry-save": "Salvar de novo"
+      },
+      "token-own-device": "Não cole o token de outro computador."
     },
     "cliAgents": {
       "title": "Agents de CLI",
@@ -7929,12 +8186,12 @@
           "cloud": "Conectar um serviço de nuvem",
           "cloud-desc": "Amazon Bedrock, Google Vertex ou Microsoft Foundry.",
           "endpoint": "Conectar um endpoint personalizado",
-          "endpoint-desc": "Um gateway da empresa ou outro serviço compatível.",
-          "coming-soon": "Em breve"
+          "endpoint-desc": "Um gateway da empresa ou outro serviço compatível."
         },
         "form": {
           "title": "Colar uma chave de API",
           "billing": "Esta conta é cobrada por uso. Ela não usa a cota da sua assinatura.",
+          "store-unavailable": "No momento não é possível salvar chaves neste computador, então salvar vai falhar.",
           "name": "Nome",
           "key": "Chave de API",
           "key-new": "Nova chave de API",
@@ -7946,7 +8203,11 @@
           "test-ok": "A chave funciona.",
           "test-rejected": "O fornecedor rejeitou esta chave.",
           "test-unknown": "Não foi possível verificar a chave. Você ainda pode salvá-la.",
-          "save": "Salvar conta"
+          "save": "Salvar conta",
+          "env-disclosure": "Esta CLI lê a chave do ambiente, então outros programas executados com o seu usuário neste computador também podem lê-la.",
+          "provider": "Provedor",
+          "key-ignored-now": "{agent} está configurado para entrar de outra forma, então esta chave não será usada.",
+          "key-ignored-scope": "Você já entrou neste provedor. O login é usado primeiro, então esta chave não será usada."
         },
         "safe": {
           "local": "Armazenada apenas neste computador",
@@ -7964,11 +8225,20 @@
           "use-for-new-panes": "Usar em novos painéis",
           "stop-using": "Parar de usar em novos painéis",
           "switch-hint": "Novos painéis iniciam nesta conta. Painéis abertos mantêm a conta até serem reiniciados.",
-          "pane-unavailable": "Os painéis ainda não podem usar esta conta."
+          "pane-unavailable": "Os painéis ainda não podem usar esta conta.",
+          "allow-agents": "Permitir que agentes abram painéis com esta chave",
+          "allow-agents-hint": "Quando ativado, um comandante ou agente que abrir um novo painel pode escolher esta chave. O uso é cobrado nesta chave.",
+          "offer-use": "“{name}” salva. Usar esta chave em novos painéis do {agent}?",
+          "offer-later": "Agora não",
+          "offer-use-confirm": "Usar"
         },
         "error": {
           "subscription-token": "Este é um token de assinatura, não uma chave de API. Crie uma chave de API no console do fornecedor.",
           "wrong-vendor": "Esta chave pertence a outro fornecedor.",
+          "classic-token": "O Copilot não aceita tokens clássicos. Crie um token refinado com a permissão Copilot Requests.",
+          "not-gemini-key": "Cole uma chave de API do Gemini. Ela começa com AIza.",
+          "not-coding-plan-key": "Cole uma chave de API do Coding Plan. Ela começa com sk-sp-.",
+          "invalid-scope": "Escolha o provedor desta chave.",
           "invalid-secret": "Isto não parece uma chave de API.",
           "invalid-name": "Digite um nome com até 60 caracteres.",
           "invalid-reminder": "Digite um valor mensal maior que zero para a nota de orçamento.",
@@ -8001,8 +8271,10 @@
       "delete-confirm": "Excluir esta conta?",
       "cli": {
         "title": "Contas de CLI",
-        "hint": "Clique em “Entrar” ou “+ Nova conta” para abrir um pane de login temporário; ele fecha assim que você autoriza no navegador. “Trocar para esta conta” troca o login ativo desta CLI para essa conta, e os novos panes passam a usá-la. Se houver panes rodando com o login atual, o Navide pergunta antes e depois os reinicia na nova conta, retomando as conversas.",
+        "hint": "Clique em “Entrar” ou “+ Nova conta” para abrir um pane de login temporário; ele fecha assim que você autoriza no navegador. “Trocar para esta conta” troca o login ativo desta CLI para essa conta, e os novos panes passam a usá-la. Os panes em execução terminam o turno atual e depois reiniciam na nova conta, retomando as conversas.",
         "hint-detail": "Todas as contas compartilham seu diretório pessoal, então as sessions e o histórico continuam; trocar de conta substitui as credenciais armazenadas no mesmo lugar, e entrar em uma conta nunca mexe na conta ativa.",
+        "plain-file-notice": "Este computador não tem um cofre de senhas do sistema, então os dados da conta são salvos apenas como arquivos locais.",
+        "sign-ins-trashed": "As cópias antigas dos seus logins foram movidas para a lixeira. Esvazie a lixeira para removê-las por completo.",
         "hint-more": "Detalhes",
         "login-no-workspace": "Abra um workspace primeiro: entrar abre um pane de login temporário.",
         "login-spawn-failed": "Não foi possível iniciar o pane de login.",
@@ -8023,7 +8295,7 @@
         "agent-switch-pane-queued": "{agent} vai mover o painel {pane} para {to} quando a vez atual terminar. Motivo: {reason}",
         "agent-switch-not-done": "A troca em espera de {agent} ({vendor} → {to}) não aconteceu ({status}).",
         "switch-log-title": "Registro de trocas de conta",
-        "switch-log-hint": "Trocas feitas por um agente (cli_account_switch) ou um botão de chat, sem um clique aqui. Mantidas por 90 dias.",
+        "switch-log-hint": "Trocas feitas por um agente ou um botão de chat, sem um clique aqui. Mantidas por 90 dias.",
         "switch-log-empty": "Nenhuma troca ainda.",
         "switch-log-refresh": "Atualizar",
         "switch-log-col-time": "Hora",
@@ -8095,7 +8367,8 @@
         "login-in-progress-error": "Um login desta conta ainda está em andamento. Conclua-o ou feche o pane de login dele primeiro.",
         "account-dir-in-use-error": "{count} pane em execução usa a pasta própria desta conta. Feche-o antes de excluir a conta. | {count} panes em execução usam a pasta própria desta conta. Feche-os antes de excluir a conta.",
         "portable-removed-title": "“Colar credencial” foi removido",
-        "portable-removed-text": "O Navide não entrega mais credenciais coladas aos novos panes, e as que estavam salvas neste dispositivo foram apagadas durante a atualização. Os novos panes do Claude agora usam o login do próprio Claude, que pode ser outra conta e consumir a cota dessa conta."
+        "portable-removed-text": "O Navide não entrega mais credenciais coladas aos novos panes, e as que estavam salvas neste dispositivo foram apagadas durante a atualização. Os novos panes do Claude agora usam o login do próprio Claude, que pode ser outra conta e consumir a cota dessa conta.",
+        "login-ends": "O login expira em {days} dia | O login expira em {days} dias"
       }
     },
     "color": {
@@ -8247,6 +8520,48 @@
         "safeStorage": "Arquivo criptografado · fora da nuvem"
       }
     },
+    "webCredentials": {
+      "intro": "Os logins que você salvou no Navide Browser. Eles ficam nas chaves deste computador.",
+      "loading": "Carregando…",
+      "empty": "Nenhum login salvo ainda.",
+      "unavailable": "As chaves deste computador não estão disponíveis agora, então não é possível excluir.",
+      "loadFailed": "Não foi possível carregar os logins salvos.",
+      "saved": "Salvo em {date}",
+      "used": "Usado em {date}",
+      "risk": {
+        "normal": "Padrão",
+        "high": "Risco alto"
+      },
+      "filter": {
+        "all": "Todos",
+        "label": "Filtrar por nível de risco"
+      },
+      "filterEmpty": {
+        "normal": "Nenhum login de risco padrão.",
+        "high": "Nenhum login de risco alto."
+      },
+      "add": "Adicionar",
+      "edit": "Editar",
+      "delete": "Excluir",
+      "confirm": {
+        "title": "Excluir este login?",
+        "subtitle": "Na próxima vez, você precisará digitá-lo de novo.",
+        "site": "Site",
+        "username": "Usuário",
+        "cancel": "Cancelar",
+        "delete": "Excluir",
+        "verifying": "Confirme no seu computador…",
+        "close": "Fechar"
+      },
+      "error": {
+        "notVerified": "Não confirmado. Nada foi excluído.",
+        "unavailable": "As chaves não estão disponíveis agora. Nada foi excluído.",
+        "busy": "Conclua primeiro a confirmação que já está aberta.",
+        "failed": "Não foi possível excluir este login. Tente de novo.",
+        "notChanged": "Não confirmado. Nada foi alterado.",
+        "saveFailed": "Não foi possível salvar. Tente novamente."
+      }
+    },
     "pipelineLimits": {
       "max-loops": "Máximo de devoluções por loop",
       "max-loops-hint": "Quantas vezes um link de devolução pode se repetir em uma execução.",
@@ -8259,6 +8574,77 @@
       "no-cap": "Sem limite",
       "unit-minutes": "minutos",
       "save-failed": "Não foi possível salvar a configuração do pipeline"
+    },
+    "privacy": {
+      "intro": "O Navide não coleta seus dados de uso por padrão. Abaixo estão todos os lugares aos quais o app se conecta, e cada um pode ser desligado.",
+      "section": {
+        "share": "Compartilhar com o Navide (desligado por padrão)",
+        "connections": "Conexões",
+        "other": "Outras conexões"
+      },
+      "usage-enabled": "Estatísticas de uso anônimas",
+      "usage": {
+        "desc": "Envia uma vez por semana quantas vezes cada recurso foi usado. Sem conteúdo, caminhos, contas ou informações do dispositivo."
+      },
+      "crash-enabled": "Relatórios de falhas",
+      "crash": {
+        "desc": "Depois que o app falha, envia o código de erro e a versão do app na próxima vez que ele abrir."
+      },
+      "sent": {
+        "title": "Dados já enviados",
+        "last": "Último envio: {date} ({kind})",
+        "none": "Nenhum dado foi enviado ainda.",
+        "pending": "Excluindo. Termina na próxima vez que você estiver on-line."
+      },
+      "preview-button": "Ver Conteúdo",
+      "delete-button": "Excluir Dados Enviados",
+      "updates": {
+        "title": "Verificar atualizações automaticamente",
+        "desc": "Conecta-se periodicamente ao site de downloads do Navide para verificar novas versões."
+      },
+      "trust": {
+        "title": "Atualização de confiança do Navide Marketplace",
+        "desc": "Verifica a cada 15 minutos o status de confiança dos plug-ins do Navide instalados. Desligado, instalar ou atualizar um plug-in do Navide ainda verifica uma vez na hora."
+      },
+      "cloud": {
+        "desc": "Sincroniza as conexões de dispositivos depois que você entra. Sair interrompe.",
+        "go": "Ir para o Navide Cloud"
+      },
+      "manual": {
+        "title": "Quando você age",
+        "desc": "Pesquisar no Navide Marketplace, criar links de compartilhamento e instalar Skills só se conectam quando você clica."
+      },
+      "consent": {
+        "usage-title": "Ligar estatísticas de uso anônimas",
+        "crash-title": "Ligar relatórios de falhas",
+        "usage-text": "Depois de ligado, o conteúdo abaixo é enviado ao Navide uma vez por semana. Você pode desligar a qualquer momento e excluir os dados já enviados.",
+        "crash-text": "Depois de ligado, quando o app falha, um conteúdo como o abaixo é enviado na próxima vez que ele abrir. Você pode desligar a qualquer momento e excluir os dados já enviados.",
+        "agree": "Concordar e Ligar"
+      },
+      "cancel": "Cancelar",
+      "off": {
+        "usage-title": "Estatísticas de uso anônimas desligadas",
+        "crash-title": "Relatórios de falhas desligados",
+        "text": "Nada mais será enviado. Excluir também os dados já enviados?",
+        "keep": "Manter",
+        "delete": "Excluir Também"
+      },
+      "preview": {
+        "title": "Prévia do que será enviado",
+        "text": "Só contagens e a versão do app. Sem conteúdo, caminhos, nomes de repo, contas, email ou identificadores do dispositivo.",
+        "tab-usage": "Estatísticas de uso",
+        "tab-crash": "Relatórios de falhas",
+        "footer": "Isto é exatamente o que será enviado, palavra por palavra. O ID nele é aleatório, sem relação com sua conta ou dispositivo, e pode ser redefinido a qualquer momento.",
+        "next": "Próximo envio: {date}",
+        "copy": "Copiar",
+        "close": "Fechar"
+      },
+      "delete": {
+        "title": "Excluir os dados enviados?",
+        "text": "O Navide excluirá todas as estatísticas de uso e relatórios de falhas que este computador enviou e depois usará um novo ID aleatório. As chaves continuam como estão.",
+        "ok": "Excluir"
+      },
+      "unknown": "Não foi possível ler"
     }
   },
   "label": {
@@ -8563,6 +8949,7 @@
     "backend-pill-title-no-url": "Back-end: {state}",
     "backend-popover-title": "Back-end",
     "backend-working": "trabalhando…",
+    "processing": "Processando…",
     "backend-restart": "Reiniciar",
     "backend-start": "Iniciar",
     "backend-stop": "Parar",
@@ -8619,7 +9006,9 @@
     "region-unavailable": "{title} indisponível",
     "view-mode-persona": "Persona — cada painel é uma pessoa em um escritório; a postura mostra o que ele está fazendo",
     "plugin-backend-crash-loop": "O plugin do Navide “{name}” continua travando. O Navide continua reiniciando-o.",
-    "all-types": "todos os tipos"
+    "all-types": "todos os tipos",
+    "confirm-title": "Confirmar",
+    "flow": "Fluxo"
   },
   "layout": {
     "expand": "Expandir painel",
@@ -8700,7 +9089,9 @@
     "remove-panes": "Remover as CLIs deste grupo ({count})",
     "move-to-group": "Mover para outro grupo",
     "close-all-panes": "Fechar todos os panes",
-    "free-mode-untouched": "Somente o workspace atual foi afetado: {count} pane de outro workspace ficou como estava. | Somente o workspace atual foi afetado: {count} panes de outros workspaces ficaram como estavam."
+    "free-mode-untouched": "Somente o workspace atual foi afetado: {count} pane de outro workspace ficou como estava. | Somente o workspace atual foi afetado: {count} panes de outros workspaces ficaram como estavam.",
+    "favorites": "Favoritos",
+    "favorites-tooltip": "Mostrar só os panes favoritos"
   },
   "hint": {
     "pipelines-stored-locally": "Salvos neste computador com as configurações do Navide, não no espaço de trabalho. Exporte um pacote de configurações em Configurações para levá-los a outro computador.",
@@ -8814,7 +9205,116 @@
     "download-now": "Baixar atualização",
     "later": "Mais tarde",
     "restart-confirm-title": "Reiniciar para instalar a atualização?",
-    "restart-confirm-body": "O Navide v{version} foi baixado. O aplicativo vai fechar e abrir de novo para concluir a instalação. Reiniciar agora?"
+    "restart-confirm-body": "O Navide v{version} foi baixado. O aplicativo vai fechar e abrir de novo para concluir a instalação. Reiniciar agora?",
+    "versions": {
+      "title": "Instalar outra versão",
+      "loading": "Carregando versões…",
+      "list-failed": "Não foi possível carregar a lista de versões.",
+      "retry": "Tentar novamente",
+      "cached": "Sem conexão. Mostrando a última lista obtida.",
+      "col": {
+        "version": "Versão",
+        "date": "Publicada em",
+        "compat": "Compatibilidade",
+        "action": "Ação"
+      },
+      "current": "Em uso",
+      "preview": "Prévia",
+      "install": "Instalar",
+      "download": "Baixar",
+      "not-on-platform": "Indisponível nesta plataforma",
+      "grade": {
+        "green": "Pronta para usar",
+        "yellow": "Alguns recursos podem ser afetados",
+        "red": "Antiga; usa dados separados",
+        "red-manual": "Antiga; instale você mesmo"
+      },
+      "impact": {
+        "relogin-claude": "Entrar no Claude de novo",
+        "finished-schedules-may-rerun": "Agendamentos encerrados podem rodar de novo"
+      },
+      "show-all": "Mostrar todas as {count} versões",
+      "show-recent": "Mostrar só as {count} mais recentes",
+      "backup-note": "Antes de trocar, seus dados são copiados por completo. As cópias ficam guardadas por 30 dias.",
+      "backup-synced": "Seus dados ou cópias estão numa pasta sincronizada com a nuvem, então as cópias também serão sincronizadas.",
+      "open-backups": "Abrir pasta de cópias",
+      "open-backups-failed": "Não foi possível abrir a pasta de cópias.",
+      "cancel": "Cancelar",
+      "still-usable": "Nada foi alterado. Você pode continuar usando esta versão.",
+      "skip-project": "Trocar sem fazer backup deste projeto",
+      "skipped-cloud": "Os dados deste projeto estão na nuvem e não foram baixados para este computador, então não houve backup desta vez: {projects}",
+      "last-failure": "A troca para a {version} não terminou. Sua versão e seus dados originais não foram alterados.",
+      "last-failure-aside": "A troca para a {version} não terminou. Parte dos seus dados originais ainda está separada; use Reconectar dados originais para trazê-la de volta.",
+      "last-failure-reattach": "A reconexão dos seus dados originais não terminou. Eles ainda estão separados; tente de novo.",
+      "phase": {
+        "backing-up": "Copiando seus dados…",
+        "downloading": "Baixando {version}… {percent}%",
+        "verifying": "Verificando o arquivo…",
+        "separating-data": "Preparando dados separados…",
+        "installing": "Instalando {version}…",
+        "restarting": "Reiniciando…",
+        "revealed": "{version} foi baixada e verificada.",
+        "cancelled": "Cancelado. Nada foi alterado.",
+        "cancelling": "Cancelando…"
+      },
+      "failure": {
+        "busy": "Outra versão já está sendo instalada.",
+        "update-pending": "Há uma atualização baixada esperando para instalar ao sair. Reinicie o Navide para concluí-la ou desative “{setting}” e depois troque de versão.",
+        "unknown-version": "Esta versão não foi encontrada.",
+        "no-installer-for-platform": "Esta versão não está disponível nesta plataforma.",
+        "not-acknowledged": "Confirme o aviso primeiro.",
+        "insufficient-space": "Espaço em disco insuficiente. Nada foi instalado.",
+        "backup-failed": "Não foi possível copiar seus dados. Nada foi instalado.",
+        "project-database-busy": "Não foi possível copiar os dados do projeto “{project}”. Abra esse projeto uma vez no Navide e depois volte para trocar de versão.",
+        "download-failed": "O download falhou. Verifique a conexão e tente de novo.",
+        "checksum-mismatch": "O arquivo baixado não confere com o oficial. Nada foi instalado.",
+        "separate-data-failed": "Não foi possível preparar dados separados. Nada foi instalado.",
+        "install-failed": "A instalação falhou."
+      },
+      "manual": {
+        "title": "Instale {version} você mesmo",
+        "saved": "Salvo em:",
+        "quit": "Feche o Navide.",
+        "deb-run": "Num terminal, na pasta de downloads, execute:",
+        "reopen": "Abra o Navide de novo.",
+        "mac-replace": "Descompacte o arquivo e arraste o Navide para Aplicativos, substituindo o atual.",
+        "dmg": "Abra o .dmg e arraste o Navide para Aplicativos, substituindo o atual.",
+        "mac-open": "Abra o Navide. Se o macOS bloquear, vá em Ajustes do Sistema › Privacidade e Segurança e clique em Abrir Mesmo Assim.",
+        "exe": "Execute o instalador baixado."
+      },
+      "dialog": {
+        "title": "Instalar {version}?",
+        "red-title": "{version} é antiga demais para seus dados atuais",
+        "download-title": "Baixar {version}?",
+        "restart": "O Navide reinicia após a instalação.",
+        "panes": "Todos os panes em execução são interrompidos.",
+        "backup": "Seus dados atuais são copiados por completo antes e continuam em uso.",
+        "red-kept": "Seus dados atuais ficam como estão. Nada é apagado nem alterado.",
+        "red-blank": "{version} começa vazia, sem suas configurações, contas e conversas atuais.",
+        "red-relogin": "Depois da troca, entre de novo no Claude e nas suas outras contas.",
+        "red-reattach": "Quando você atualizar de volta para uma versão mais nova, poderá reconectar seus dados originais com um clique. Os dados criados na {version} ficam guardados à parte, sem mesclar.",
+        "impact": {
+          "relogin-claude": "Esta versão exige entrar de novo na conta do Claude.",
+          "finished-schedules-may-rerun": "Agendamentos encerrados podem rodar de novo. Desative antes os que não precisar."
+        },
+        "manual-backup": "Seus dados atuais são copiados por completo antes.",
+        "manual-current-data": "Você instala esta versão manualmente, e depois ela usa seus dados atuais diretamente.",
+        "manual-red": "Esta versão é antiga demais e pode ler errado ou danificar seus dados atuais. Para voltar aos dados atuais, restaure a partir da cópia.",
+        "no-auto-update": "Você será avisado quando houver uma versão nova, mas ela não será instalada sozinha.",
+        "ack": "Entendi. Instalar {version}.",
+        "cancel": "Cancelar",
+        "ok": "Instalar {version}",
+        "download-ok": "Baixar {version}"
+      },
+      "reattach": {
+        "prompt": "Você usou dados separados na {version}. Reconectar seus dados originais?",
+        "later": "Depois",
+        "ok": "Reconectar dados originais",
+        "failed": "Não foi possível reconectar seus dados. Seus dados atuais não foram alterados.",
+        "kept": "Os dados desse período ficarão em:",
+        "restarting": "O Navide reinicia para reconectar seus dados, e todos os panes em execução são interrompidos."
+      }
+    }
   },
   "announce": {
     "title": "Avisos",
@@ -8845,6 +9345,9 @@
     "scheduler-not-sent": "A tarefa agendada “{name}” não foi enviada desta vez: o pane de destino não foi encontrado",
     "scheduler-not-sent-note": "O pane de destino não existe mais, então esta execução não foi enviada. Toque em “Redefinir destino” para escolher um pane.",
     "scheduler-not-sent-wake-note": "O pane de destino não está aberto e não pôde ser despertado ({code}), então esta execução não foi enviada. Toque em “Redefinir destino” para escolher um pane ou abra esse pane primeiro.",
+    "scheduler-model-quota": "A tarefa agendada \"{name}\" não terminou desta vez",
+    "scheduler-model-quota-note": "A cota de {model} esgotou; ela é redefinida em {time}.",
+    "scheduler-model-quota-note-no-reset": "A cota de {model} esgotou.",
     "scheduler-retarget": "Redefinir destino",
     "quota": {
       "status": {
@@ -8873,6 +9376,7 @@
         "no-candidate": "Não há conta para a qual trocar. Entre em outra conta ou aguarde a redefinição.",
         "auto_budget_exhausted": "As trocas automáticas têm pelo menos 10 minutos de intervalo. Troque manualmente ou tente de novo em alguns minutos.",
         "chained-exhaustion": "{target} também ficou sem cota. Nada mais foi tentado.",
+        "current-usable": "A conta ativa ainda tem cota, então não foi trocada.",
         "pane-unowned": "Um pane desta troca não pertence a nenhuma janela aberta.",
         "pane-no-session": "Um pane não tem session para retomar; por isso, nada foi trocado.",
         "pane-not-resumable": "Um pane não pode ser retomado; por isso, nada foi trocado.",
@@ -8939,6 +9443,7 @@
       },
       "excluded": {
         "current": "conta atual",
+        "same-account": "mesma conta que a atual",
         "signed-out": "sem login",
         "expired": "login expirado",
         "login-pending": "login em andamento",
@@ -8964,6 +9469,10 @@
       "switch-refused": "Troca de conta recusada ({code}): {message}",
       "pane-not-switched": "O painel \"{pane}\" não trocou de conta: a credencial dele vem do ambiente. Resolva manualmente.",
       "stuck": "A continuação automática do {agent} parou ({reason}) e está esperando há {minutes} min. Troque de conta.",
+      "stuck-awaiting": "A continuação automática do {agent} está em espera: o pane \"{pane}\" está aguardando sua resposta há {minutes} min. Responda nesse pane ou troque de conta.",
+      "held-unanswered": "O pane \"{pane}\" não recebeu resposta, então continua na conta dele. Depois de responder, troque de conta na janela de contas.",
+      "held-no-account": "Não há nenhuma conta para onde trocar, então o pane \"{pane}\" continua na conta dele.",
+      "held-failed": "A troca de conta falhou, então o pane \"{pane}\" continua na conta dele. Troque manualmente na janela de contas.",
       "stuck-expired": "A continuação parada do {agent} expirou ({reason}); na próxima vez que a cota acabar, ela continua automaticamente.",
       "confirm-new-conversation-title": "Abrir uma nova conversa?",
       "confirm-new-conversation-body": "{agent} não consegue retomar a conversa em outra conta. Trocar para {target} mantém este pane como está (na conta antiga, sem retomar) e abre uma nova conversa em {target}. As credenciais só mudam se você confirmar.",
@@ -9111,7 +9620,20 @@
     "age-minutes": "{n} min",
     "age-hours": "{n} h",
     "age-days": "{n} d",
-    "foreign-workspace": "outro workspace"
+    "foreign-workspace": "outro workspace",
+    "image-prev": "Anterior",
+    "image-next": "Próxima",
+    "browser": {
+      "title": "Navegador",
+      "working": "Em andamento",
+      "done": "Concluído",
+      "taken": "Você está no controle",
+      "stop": "Parar",
+      "take-over": "Assumir",
+      "give-back": "Devolver",
+      "live": "Ao vivo · atualiza a cada segundo",
+      "taken-hint": "Você está usando esta página; escolha Devolver para o agente continuar"
+    }
   },
   "restore": {
     "dialog-title": "Restaurar a session anterior?",
@@ -9211,10 +9733,6 @@
     "panes-running": "{count} pane de CLI em execução está usando esta conta – feche-o antes de trocar. | {count} panes de CLI em execução estão usando esta conta – feche-os antes de trocar.",
     "live-changed": "A conta de {agent} conectada mudou depois deste aviso; por isso, nada foi trocado. Verifique Configurações → Contas.",
     "switch-rate-limited": "Trocas de conta demais – tente novamente em {seconds} s.",
-    "switch-restart-confirm-title": "Reiniciar os panes em execução",
-    "switch-restart-confirm-body": "Trocar de conta vai reiniciar {count} pane de {agent} em execução. Continuar? | Trocar de conta vai reiniciar {count} panes de {agent} em execução. Continuar?",
-    "switch-restart-confirm-confirm": "Trocar e reiniciar",
-    "switch-restart-confirm-cancel": "Cancelar",
     "switch-restart-partial": "Panes não reiniciados após a troca de conta: {failed} de {total} – veja o registro para mais detalhes.",
     "switch-interrupted": "A troca de conta interrompeu o turno que o painel \"{pane}\" estava executando; ele agora usa {account} e retomou a conversa.",
     "needs-login": "Esta conta está sem login – iniciando um login.",
@@ -9343,11 +9861,23 @@
     "dont-ask": "Parar de perguntar sobre {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "Pede mais do que o cartão anterior listava. Esta é a lista completa",
+      "revoked": "A assinatura deste editor foi revogada: não é possível confirmar a origem",
+      "unsigned": "Sem assinatura: não é possível confirmar quem o publicou",
+      "unlisted": "Não foi possível obter as permissões desta versão",
+      "unlisted-rollback": "Não foi possível obter as permissões da versão anterior, então não dá para comparar"
+    },
+    "replaces": {
+      "local": "Substitui o {name} instalado (de um arquivo local)",
+      "marketplace": "Substitui o {name} instalado (do Navide Marketplace)",
+      "staged": "Substitui a versão {version} de arquivo local que aguarda uma reinicialização"
+    },
     "file": {
       "path": "Arquivo",
       "folder": "Pasta",
       "digest": "SHA-256 do arquivo",
-      "unreviewed": "Um agent pediu para instalar este arquivo. O Navide não o revisou. Aprovar abre a mesma caixa de diálogo de instalação que “Instalar de arquivo”, e o que é instalado é a cópia que o Navide leu quando o agent fez o pedido, com o SHA-256 acima.",
+      "unreviewed": "Um agent pediu para instalar este arquivo. O Navide não o revisou. Ao aprovar, é instalada a cópia que o Navide leu quando o agent fez o pedido, com o SHA-256 acima.",
       "unreviewed-folder": "Um agent pediu para carregar esta pasta de desenvolvimento. O Navide não a revisou e o conteúdo dela pode mudar a qualquer momento. Aprovar abre a mesma caixa de diálogo de quando você carrega uma pasta.",
       "digestChanged": "O arquivo que o Navide guarda para este pedido não é o mostrado no pedido; nada foi instalado. Peça ao agent para enviá-lo novamente.",
       "card": "O que este pacote declara (de um arquivo local, não do Navide Marketplace)",
@@ -9361,6 +9891,7 @@
       "rollback": "Reverter o plug-in do Navide {plugin} de {from} para {version}?",
       "remove": "Remover o plug-in do Navide {plugin}?",
       "enable": "Ativar novamente o plug-in do Navide {plugin}?",
+      "disable": "Desativar o plug-in do Navide {plugin}?",
       "clear-secrets": "Excluir os segredos que o plug-in do Navide {plugin} salvou?"
     },
     "desc": "Um agent pediu esta alteração. Nada muda até que você a aprove aqui; o agent não pode aprovar por você.",
@@ -9388,7 +9919,41 @@
     "failed": "Não concluído: {error}",
     "not-appliable": "Esta versão do Navide ainda não consegue executar este tipo de pedido; você pode rejeitá-lo.",
     "clear-secrets-note": "Isso exclui as chaves de API e os tokens que o plug-in do Navide {plugin} guarda criptografados neste dispositivo. Não dá para desfazer, e {plugin} vai pedi-los de novo.",
-    "unavailable": "As ações de plug-ins do Navide não estão disponíveis nesta janela."
+    "unavailable": "As ações de plug-ins do Navide não estão disponíveis nesta janela.",
+    "auto": {
+      "done": {
+        "install": "Plug-in do Navide “{plugin}” instalado",
+        "update": "Plug-in do Navide “{plugin}” atualizado",
+        "rollback": "Plug-in do Navide “{plugin}” voltou à versão anterior",
+        "remove": "Plug-in do Navide “{plugin}” removido",
+        "enable": "Plug-in do Navide “{plugin}” ativado",
+        "disable": "Plug-in do Navide “{plugin}” desativado",
+        "install-file": "Plug-in do Navide “{plugin}” instalado de um arquivo local",
+        "clear-secrets": "Chaves guardadas pelo plug-in do Navide “{plugin}” excluídas"
+      },
+      "failed": {
+        "install": "Não foi possível instalar o plug-in do Navide “{plugin}”: {reason}",
+        "update": "Não foi possível atualizar o plug-in do Navide “{plugin}”: {reason}",
+        "rollback": "Não foi possível voltar o plug-in do Navide “{plugin}” à versão anterior: {reason}",
+        "remove": "Não foi possível remover o plug-in do Navide “{plugin}”: {reason}",
+        "enable": "Não foi possível ativar o plug-in do Navide “{plugin}”: {reason}",
+        "disable": "Não foi possível desativar o plug-in do Navide “{plugin}”: {reason}",
+        "install-file": "Não foi possível instalar o plug-in do Navide “{plugin}” de um arquivo local: {reason}",
+        "clear-secrets": "Não foi possível excluir as chaves guardadas pelo plug-in do Navide “{plugin}”: {reason}"
+      },
+      "reason": {
+        "cancelled": "você cancelou no Navide",
+        "interrupted": "o Navide fechou antes de terminar",
+        "consent-required": "voltar a essa versão exige seu consentimento de novo no Navide",
+        "version-gone": "a versão guardada não é mais a que você aprovou",
+        "incomplete": "faltam dados necessários na solicitação",
+        "download-failed": "o download falhou, tente novamente mais tarde",
+        "signature": "não foi possível verificar a assinatura ou o conteúdo",
+        "disclosure-changed": "pede mais permissões do que o cartão mostrava; um novo cartão foi enviado",
+        "disclosure-unconfirmed": "não foi possível confirmar as permissões; um novo cartão foi enviado",
+        "unknown": "algo deu errado e não foi concluído"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "Pedido de instalação de skill",
@@ -9631,6 +10196,8 @@
     "failover-hint": "O que o Navide faz quando uma conta de CLI esgota a cota: nada, listar contas para trocar (padrão) ou trocar automaticamente, com pelo menos 10 minutos entre trocas.",
     "failover-loop-title": "Retomar um loop logo após a troca quando a cota acaba",
     "failover-loop-hint": "Quando um pane em loop esgota a cota, troca para uma conta com cota e continua na hora; requer \"Trocar automaticamente\".",
+    "quota-reset-resume-title": "Continuar quando a cota voltar",
+    "quota-reset-resume-hint": "Um pane parado pelo limite de uso continua a tarefa quando o limite é redefinido.",
     "follow-switch-title": "Levar os panes fixados junto ao trocar de conta do Claude",
     "follow-switch-hint": "Ao trocar de conta, move para a nova conta os panes do Claude que usam a pasta de login própria de uma conta, retomando suas conversas.",
     "failover-mode-off": "Desativado",
@@ -9651,6 +10218,7 @@
     "auto-switch-cancel": "Cancelar",
     "auto-switch-tag-queued": "Na fila → {to}",
     "auto-switch-tag-next": "Próxima",
+    "auto-switch-tag-same": "Mesma conta",
     "auto-switch-goto-accounts": "Ver o status e o registro de trocas em Contas ›",
     "failover-col-cli": "CLI",
     "failover-col-switch": "Troca",
@@ -9673,7 +10241,45 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "Salvar",
     "settings-signing-saved": "Salvo ✓",
-    "settings-signing-error": "Falhou"
+    "settings-signing-error": "Falhou",
+    "api-key-chip": "Chave de API",
+    "api-key-chip-tooltip": "Este painel usa uma chave de API. O uso é cobrado na chave.",
+    "key-reopen": "Reabrir ›",
+    "key-reopen-tooltip": "Reabrir este painel com {account} e continuar a conversa",
+    "reset-at-weekday": "Redefine {weekday} {date} às {time} ({city})",
+    "window-unlimited-note": "Esta conta não tem limite de 5 horas",
+    "duration-hours": "{n} h",
+    "duration-minutes": "{n} min",
+    "acct-resets-in": "Redefine em {time}",
+    "acct-resets-at": "Redefine em {date} às {time} ({city})",
+    "acct-recovers-in": "Esgotado · volta em {time}",
+    "acct-recovers-at": "Esgotado · volta em {date} às {time} ({city})",
+    "acct-used-up": "Esgotado",
+    "acct-reset-passed": "O horário de redefinição passou · deve estar disponível de novo",
+    "acct-reset-signed-out": "Entre para ver quando redefine",
+    "tz-city": {
+      "Asia-Taipei": "Taipé",
+      "Asia-Tokyo": "Tóquio",
+      "Asia-Seoul": "Seul",
+      "Asia-Shanghai": "Xangai",
+      "Asia-Hong_Kong": "Hong Kong",
+      "Asia-Singapore": "Singapura",
+      "Asia-Bangkok": "Bangkok",
+      "Asia-Ho_Chi_Minh": "Cidade de Ho Chi Minh",
+      "Asia-Kolkata": "Calcutá",
+      "Asia-Dubai": "Dubai",
+      "Europe-London": "Londres",
+      "Europe-Paris": "Paris",
+      "Europe-Berlin": "Berlim",
+      "Europe-Madrid": "Madri",
+      "Europe-Moscow": "Moscou",
+      "America-New_York": "Nova York",
+      "America-Chicago": "Chicago",
+      "America-Los_Angeles": "Los Angeles",
+      "America-Sao_Paulo": "São Paulo",
+      "Australia-Sydney": "Sydney"
+    },
+    "login-ends": "O login expira em {days} dia | O login expira em {days} dias"
   },
   "onboard": {
     "step": {
@@ -10007,6 +10613,20 @@
     "limit": {
       "meter": "Tarefas de agent ativadas {n}",
       "create-burst": "{name} criou {n} tarefas em 10 minutos ({time})"
+    },
+    "tab": {
+      "jobs": "Agendamentos",
+      "deleted": "Excluídos"
+    },
+    "deleted": {
+      "empty": "Nenhum agendamento excluído",
+      "restore": "Restaurar",
+      "hours-left": "Pode restaurar por mais {n} h",
+      "minutes-left": "Pode restaurar por mais {n} min",
+      "toast-one": "Agendamento \"{name}\" excluído",
+      "toast-many": "{n} agendamentos excluídos",
+      "restore-failed": "Não foi possível restaurar \"{name}\"",
+      "restore-failed-many": "Não foi possível restaurar {n} agendamentos"
     }
   },
   "turn-stats": {
@@ -10190,6 +10810,8 @@
     "disk-low-body": "O disco de {path} tem só {free} livres (de {total}). Libere os arquivos de que você não precisa mais.",
     "disk-low-growth": "Pastas da pasta temporária que mais cresceram recentemente:\n{folders}",
     "disk-low-settings": "Abrir configurações",
+    "disk-recovered-title": "Espaço em disco recuperado",
+    "disk-recovered-body": "O disco de {path} agora tem {free} livres.",
     "statusbar-title": "Recursos das CLIs",
     "close": "Fechar",
     "cpu": "CPU",
@@ -10241,9 +10863,13 @@
     "reclaim-blocked": "Ainda ocupado – liberação ignorada.",
     "pane-gone": "Esse pane não está mais aberto.",
     "disk-free": "{free} livres de {total}",
+    "reclaim-confirm-title": "Fechar os painéis ociosos agora?",
     "disk-scanning": "Verificando…",
     "disk-failed": "Não foi possível executar a verificação.",
     "reclaimable-hint": "{count} liberáveis",
+    "reclaim-confirm": "Fechar agora {count} pane ocioso? | Fechar agora {count} panes ociosos?",
+    "reclaim-confirm-ok": "Confirmar",
+    "reclaim-confirm-cancel": "Cancelar",
     "unnamed-pane": "Terminal",
     "storage": {
       "title": "Armazenamento",
@@ -10410,7 +11036,85 @@
     "err-offline": "Não é possível acessar o servidor agora. Verifique sua conexão e tente novamente.",
     "err-generic": "Algo deu errado. Tente novamente.",
     "token-stored": "Há um token guardado neste dispositivo",
-    "token-linked": "Vinculado com um token"
+    "token-linked": "Vinculado com um token",
+    "nav": {
+      "overview": "Visão geral",
+      "computers": "Computadores",
+      "phones": "Celulares",
+      "security": "Conta e segurança",
+      "attention": "Precisa da sua atenção"
+    },
+    "overview": {
+      "subtitle": "Uma conta para todos os seus dispositivos.",
+      "computers-count": "{count} computador | {count} computadores",
+      "computers-online": "{count} on-line",
+      "panes-count": "{count} pane de CLI | {count} panes de CLI",
+      "panes-running": "em execução",
+      "phones-count": "{count} celular | {count} celulares",
+      "phones-label": "confiáveis",
+      "needs-count": "{count} item precisa de você | {count} itens precisam de você",
+      "needs-pair": "{device} quer parear com você",
+      "needs-access": "{device} quer acessar um dos seus panes"
+    },
+    "recovery": {
+      "title": "Salve seu novo código de recuperação",
+      "body": "Você vai precisar dele em um computador novo para continuar vendo os widgets do celular. Depois de confirmar que salvou, este código não será mostrado de novo.",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "download": "Baixar arquivo de texto",
+      "print": "Imprimir",
+      "confirm-label": "Para confirmar, digite os 4 últimos caracteres do código",
+      "placeholder": "ex.: AB12",
+      "confirm": "Já salvei",
+      "mismatch": "Não confere com os 4 últimos caracteres. Verifique o código e tente de novo.",
+      "file-heading": "Código de recuperação do Navide Cloud"
+    },
+    "remove": {
+      "row": "Remover",
+      "title": "Remover {device}?",
+      "effect-signout": "Este computador vai sair do Navide Cloud e precisará entrar de novo para voltar.",
+      "effect-widgets": "Ele não verá mais os widgets do celular nem o conteúdo sincronizado.",
+      "effect-new-code": "Ao terminar, um novo código de recuperação será criado. Lembre-se de salvá-lo.",
+      "lost-note": "Use isto também se o computador for perdido ou roubado.",
+      "cancel": "Cancelar",
+      "confirm": "Remover",
+      "progress-title": "Removendo {device}",
+      "step-signout": "Desconectar {device}",
+      "step-update": "Atualizar seus outros computadores e celulares",
+      "step-new-code": "Criar um novo código de recuperação",
+      "keep-open": "Mantenha o Navide aberto. Leva cerca de um minuto.",
+      "removing": "Removendo…",
+      "password": "Senha da conta",
+      "password-placeholder": "Digite sua senha para confirmar",
+      "err-password": "Senha incorreta",
+      "err-rate-limited": "Muitas tentativas. Tente novamente mais tarde.",
+      "no-password": "Esta conta ainda não tem senha. Defina uma antes de remover computadores.",
+      "no-password-effect": "Depois disso, todos os computadores e celulares precisarão entrar de novo.",
+      "set-password": "Definir senha"
+    },
+    "widgets": {
+      "title": "Widgets de agent",
+      "toggle": "Deixar os agents criarem widgets para o celular",
+      "toggle-body": "Os agents podem criar widgets para a tela inicial do celular. Adicione-os em \"Adicionar widget\" no celular.",
+      "count": "Você tem {count} widget | Você tem {count} widgets",
+      "off-note": "Desativado: os agents não podem adicionar nem atualizar widgets. Os que já estão no celular continuam e mostram o último conteúdo.",
+      "off-note-count": "Desativado: os agents não podem adicionar nem atualizar widgets. O widget que já está no celular continua e mostra o último conteúdo. | Desativado: os agents não podem adicionar nem atualizar widgets. Os {count} widgets que já estão no celular continuam e mostram o último conteúdo."
+    },
+    "stale": {
+      "tag": "Sem conexão há muito tempo",
+      "last-seen": "Visto {ago}",
+      "note": "Computadores sem conexão há muito tempo continuam ocupando uma vaga. Se não usa mais algum, remova-o."
+    },
+    "logout-pending": {
+      "title": "Este computador ainda está na conta",
+      "body": "Em outro computador, abra a página Computadores da janela da conta e remova “{device}”.",
+      "notify": "Em outro computador, abra a janela da conta e remova “{device}”."
+    },
+    "recovery-hint": {
+      "title": "Digite o código de recuperação para reconectar os widgets",
+      "body": "Você entrou de novo neste computador. Digite o código de recuperação salvo para continuar atualizando os widgets do celular.",
+      "action": "Digitar código"
+    }
   },
   "channels": {
     "model-switched": "{who} trocou {pane} para {model} por um chat ({method})",
@@ -10435,6 +11139,12 @@
       "title": "Mensagens por minuto",
       "desc": "Quantas mensagens cada membro do chat pode enviar para o mesmo pane por minuto. A mesma mensagem enviada várias vezes em pouco tempo é pausada automaticamente.",
       "no-cap": "Sem limite",
+      "save-failed": "Não foi possível salvar a configuração"
+    },
+    "chatLanguage": {
+      "title": "Idioma das mensagens do chat",
+      "desc": "Idioma das mensagens, botões e menus que os bots enviam nos chats.",
+      "same-as-app": "Igual ao App ({language})",
       "save-failed": "Não foi possível salvar a configuração"
     },
     "nav": "Canais",
@@ -10496,8 +11206,11 @@
       "search-placeholder": "Pesquisar nome, {'@'}usuário, id, pane ou workspace",
       "search-empty": "Nenhum bot corresponde",
       "search-clear": "Limpar",
-      "bound-none": "Nenhum pane vinculado",
+      "bound-none": "Nenhum pane ou chat em grupo vinculado",
       "bound-many": "{n} panes ({workspaces})",
+      "bound-group": "Chat em grupo: {name}",
+      "bound-groups": "{n} chats em grupo",
+      "bound-mixed": "Panes: {panes}, chats em grupo: {groups}",
       "flag-running": "Ativo",
       "flag-unbound": "Não vinculado",
       "flag-pane-closed": "Pane fechado",
@@ -10520,7 +11233,9 @@
       "section-chats": "Chats e panes",
       "chats-empty": "Ainda não há chats. Vincule um aqui quando o bot estiver conectado.",
       "choose-platform": "Escolha uma plataforma para o novo bot.",
-      "remove-ask": "Remover este bot? {n} pane conectado por meio dele será desconectado. | Remover este bot? {n} panes conectados por meio dele serão desconectados."
+      "remove-ask": "Remover este bot? {n} pane conectado por meio dele será desconectado. | Remover este bot? {n} panes conectados por meio dele serão desconectados.",
+      "remove-ask-groups": "Remover este bot? {n} chat em grupo conectado por meio dele será desconectado. | Remover este bot? {n} chats em grupo conectados por meio dele serão desconectados.",
+      "remove-ask-mixed": "Remover este bot? Tudo o que está conectado por meio dele será desconectado (panes: {panes}, chats em grupo: {groups})."
     },
     "platform-summary": "Bots: {bots} · Chats: {chats} · Panes vinculados: {panes}",
     "menu": {
@@ -10550,6 +11265,7 @@
       "batch-note": "{n} chat será avisado de que foi desconectado. | Cada um dos {n} chats será avisado de que foi desconectado.",
       "partial": "Não foi possível desvincular {n}:",
       "bound-at": "vinculado {at}",
+      "group-chat": "Chat em grupo",
       "focus-no-window": "“{name}” não está aberto em nenhuma janela.",
       "focus-failed": "Não foi possível ir para o pane: {error}"
     },
@@ -10651,8 +11367,12 @@
       "verbosity-full": "Completo",
       "verbosity-replies-hint": "Somente respostas às mensagens enviadas pelo chat. Nada do que você faz nesta máquina é enviado.",
       "verbosity-minimal-hint": "Também envia o resultado de cada turno e os pedidos de confirmação, inclusive dos turnos que você inicia nesta máquina",
-      "verbosity-standard-hint": "Também avisa quando você digita localmente, além do progresso e dos resumos dos subagents",
+      "verbosity-standard-hint": "Também avisa quando você digita localmente, além do progresso e dos resultados completos dos subpanes",
       "verbosity-full-hint": "Envia tudo para o chat: o que você digita nesta máquina, cada resultado e cada texto de delegação",
+      "group-verbosity-replies-hint": "Somente as conclusões e a primeira resposta de cada membro depois que você fala",
+      "group-verbosity-minimal-hint": "Somente conclusões e resumos; as mensagens dos membros não são enviadas",
+      "group-verbosity-standard-hint": "Cada mensagem dos membros, o que você digita no Navide, conclusões e resumos",
+      "group-verbosity-full-hint": "Tudo, inclusive membros que não têm nada a acrescentar, mensagens do sistema e avisos dos trechos",
       "redact-note": "O texto espelhado é enviado como está: a ocultação só mascara as credenciais do próprio bot deste canal, não chaves de API ou outros segredos nos prompts ou resultados.",
       "children": "Subagents",
       "child-topic": "Tópico de subagent"
@@ -10700,7 +11420,6 @@
     },
     "monitor": {
       "title": "Conexões de canais",
-      "tagline": "Todos os panes vinculados a um chat. O status é o do bot: Conectado significa que o bot está online, não que todos os chats podem ser alcançados.",
       "open": "Conexões de canais",
       "close": "Fechar",
       "empty": "Nenhum pane está vinculado a um canal ainda.",
@@ -10725,10 +11444,6 @@
   "guard": {
     "nav": "Segurança",
     "unavailable": "O Navide Guard ainda não está disponível neste back-end. Reinicie o Navide depois de atualizar.",
-    "enabled": {
-      "title": "Navide Guard",
-      "desc": "Impede ou pergunta antes das ações perigosas de uma CLI, com regras fixas (nunca uma AI) que avaliam o risco de cada uma e quem a pediu. Mesmo com esta opção desativada, aprovações de alto risco a partir de um canal de chat continuam recusadas, e a proteção de comandos do terminal e a verificação de respostas a pedidos via MCP continuam ativas."
-    },
     "counts": {
       "critical": "Crítico {n}",
       "high": "Alto {n}",
@@ -10742,7 +11457,8 @@
       "levels": "Crítico: excluir fora do workspace ou da pasta pessoal, comandos de disco/sistema, sudo, curl {'|'} sh, mexer em credenciais, push forçado para main, desmontar infraestrutura de nuvem. Alto: rm -rf dentro do workspace, git push / reset --hard, publicar pacotes, editar CI ou hooks do git.",
       "row": {
         "local": "Você, neste computador",
-        "relay": "Aprovado de um app de chat",
+        "relay_dm": "Aprovado em um chat privado",
+        "relay": "Aprovado em um chat em grupo",
         "remote": "Dispositivo remoto, outro pane ou agent",
         "tainted": "Pane com influência externa"
       }
@@ -10762,20 +11478,23 @@
     "source": {
       "local": "Local",
       "relay": "App de chat",
+      "relay_group": "Chat em grupo",
+      "relay_dm": "Chat privado",
+      "mcp_answer": "AI respondendo por você",
       "remote": "Remoto",
       "agent": "Outro agent",
       "plugin": "Ferramenta de plug-in do Navide"
     },
     "vendors": {
       "title": "Quais CLIs o Guard consegue bloquear",
-      "hint": "O Guard só consegue impedir uma ação nas CLIs que deixam o Navide verificar cada ação antes de ela rodar. As demais só podem ser protegidas recusando pedidos de aprovação vindos do chat e mantendo seus pedidos de permissão ativados.",
+      "hint": "O Guard só consegue impedir uma ação nas CLIs que deixam o Navide verificar cada ação antes de ela rodar. As demais dependem dos próprios pedidos de permissão: mantenha-os ativados. Com o Guard ativado, pedidos aprovados a partir de um chat em grupo ou respondidos por uma AI por você continuam sendo verificados.",
       "block": "Pode ser bloqueada",
       "none": "Não pode ser bloqueada",
       "unknown": "Desconhecido"
     },
     "builtin": {
       "title": "Regras integradas",
-      "hint": "Como o Guard classifica cada padrão que reconhece. Aumentar um nível vale imediatamente; diminuir um nível ou desativá-lo exige confirmação. As regras marcadas como piso de segurança descem no máximo até Alto. A tabela acima (o que é perguntado, o que é negado) continua fixa.",
+      "hint": "Como o Guard classifica cada padrão que reconhece. Aumentar um nível vale imediatamente; diminuir um nível ou desativá-lo exige confirmação. As regras marcadas como piso de segurança descem no máximo até Alto. A tabela acima (o que é perguntado, o que é negado) continua fixa. O nível decide o que o Guard pergunta; em um chat privado, você pode permitir qualquer nível, mas as regras de bloqueio que você mesmo definiu continuam bloqueando.",
       "group": {
         "critical": "Críticas por padrão",
         "high": "Altas por padrão",
@@ -10951,7 +11670,35 @@
     "error": {
       "generic": "Algo deu errado. Tente novamente."
     },
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "master": {
+      "title": "Chave geral do Guard",
+      "descOn": "Ligada, cada proteção abaixo segue sua própria configuração; desligada, todas param. Só pode ser trocada neste computador. Mesmo desligada, a proteção de comandos do terminal continua funcionando.",
+      "descOff": "Desligada, então nenhuma das proteções abaixo se aplica. Ao ligar, voltam as configurações abaixo. Mesmo desligada, a proteção de comandos do terminal continua funcionando."
+    },
+    "commands": {
+      "title": "Verificar comandos perigosos",
+      "desc": "Bloqueia ou pergunta antes de ações perigosas da CLI, com regras fixas (nunca uma IA), conforme o risco e quem pediu."
+    },
+    "network": {
+      "title": "Rede dos plugins do Navide",
+      "hint": "Um plugin do Navide ligado aqui só acessa os hosts que declara; o resto é recusado e registrado.",
+      "empty": "Nenhum plugin do Navide para configurar."
+    },
+    "webhooks": {
+      "title": "Webhooks sem supervisão",
+      "hint": "Um gatilho ligado aqui é executado sem parar para perguntar a você.",
+      "empty": "Ainda não há gatilhos de webhook."
+    },
+    "place": {
+      "on": "Ligado",
+      "off": "Desligado",
+      "masterOff": "A chave geral do Guard está desligada, então isto não tem efeito por enquanto",
+      "link": "Configurar no Guard"
+    },
+    "upgrade": {
+      "keptNetwork": "Os limites de rede dos seus plugins do Navide continuam valendo e a verificação de comandos perigosos continua desligada. Você pode mudar isso em Configurações › Segurança."
+    }
   },
   "tour": {
     "progress": "Etapa {n} de {total}",
@@ -11661,6 +12408,8 @@
     "unpin-body": "Fazer um pane acompanhar o reabre no login atual e retoma a conversa. Aguarde estes terminarem ou ignore-os desta vez. Os panes ociosos trocam agora.",
     "pin-default-refused": "A conta Padrão integrada não tem pasta própria; por isso, não é possível fixar um pane nela. Mude primeiro para outra conta.",
     "pin-needs-dir-login": "Para fixar este pane em {account}, entre uma vez na própria pasta dela. O login foi aberto.",
+    "pin-released": "{pane} esgotou a cota de {account} e agora continua na conta conectada.",
+    "account-substituted": "{pane}: {requested} não está conectado, então é executado em {account}.",
     "fix-children-title": "Fixar os subpanes em {account}?",
     "fix-children-body": "Os subpanes do Claude marcados reabrem na pasta própria de {account} e retomam a conversa. As trocas de conta não os movem mais. Os livres reabrem agora; os ocupados esperam o turno terminar e nunca são interrompidos.",
     "fix-children-parent-follows": "Este pane continua seguindo as trocas de conta.",
@@ -11813,9 +12562,8 @@
     },
     "monitor": {
       "headless": "Visualização oculta em segundo plano ({count})",
-      "title": "Visão geral da Activity",
-      "intro": "Todos os plugins do Navide instalados em uma única tabela, atualizada a cada poucos segundos. Apenas registros; nada aqui muda o que um plugin do Navide pode fazer. Abra uma linha para ver toda a Activity.",
-      "empty": "Nenhum plugin do Navide está instalado.",
+      "title": "Visão geral da atividade",
+      "intro": "O que os plugins do Navide instalados fizeram recentemente. Clique em uma linha para ver o registro completo.",
       "open": "Mostrar a Activity de {id}",
       "builtin": "integrado",
       "noHosts": "Nenhum",
@@ -11837,7 +12585,7 @@
       }
     },
     "autoPauses": {
-      "heading": "Pausas automáticas",
+      "heading": "Avisos de comportamento incomum",
       "item": "{date} {rule} ({reason}): {value}, limite {threshold} · {detail} · {version}"
     }
   },
@@ -11850,7 +12598,7 @@
     "failed": "Não foi possível parar {id}: {error}",
     "column": "Parar",
     "via": {
-      "settings": "a visão geral da Activity nas Configurações",
+      "settings": "a visão geral da atividade nas Configurações",
       "status-bar": "a barra de status",
       "telegram": "um comando do chat",
       "mcp": "um agente (plugins_disable)",
@@ -11890,9 +12638,9 @@
       "R5": "notificações demais aos painéis de agente"
     },
     "autoPause": {
-      "label": "Pausar por conta própria um plugin do Navide que se comporte de forma incomum",
-      "thresholds": "R1 mais de {toolCallsPerMinute} chamadas a ferramentas ou {capabilityCallsPerMinute} a capacidades por minuto · R2 uma visualização alcança um host não declarado ou recusado · R3 {consecutiveFailures} chamadas a ferramentas com falha seguidas, ou {restartsInTenMinutes} reinícios do backend em 10 minutos · R4 um backend acima de um limite de recursos · R5 mais de {notificationsPerMinute} notificações por minuto. Uma pausa é uma parada; ative o plugin do Navide de novo aqui.",
-      "toast": "O Navide pausou o plugin do Navide {id}: {reason}. Veja em Configurações → Plugins do Navide.",
+      "label": "Avisar quando um plugin do Navide se comportar de forma incomum",
+      "thresholds": "R1 mais de {toolCallsPerMinute} chamadas a ferramentas ou {capabilityCallsPerMinute} a capacidades por minuto · R2 uma visualização alcança um host não declarado ou recusado · R3 {consecutiveFailures} chamadas a ferramentas com falha seguidas, ou {restartsInTenMinutes} reinícios do backend em 10 minutos · R4 um backend acima de um limite de recursos · R5 mais de {notificationsPerMinute} notificações por minuto. Você só é avisado; o plug-in do Navide continua rodando. A mesma regra do mesmo plug-in do Navide é avisada no máximo uma vez a cada 10 minutos.",
+      "toast": "O plugin do Navide {id} está se comportando de forma incomum: {reason}. Ele continua rodando; veja em Configurações → Plugins do Navide e desative-o se precisar.",
       "badge": "Pausado ({rule})",
       "because": "Pausado pela regra {rule}: {reason}"
     },
@@ -11900,7 +12648,7 @@
       "label": "Plugins do Navide {running}",
       "title": "Plugins do Navide: parar um na hora",
       "heading": "Plugins do Navide de terceiros",
-      "openSettings": "Abrir a visão geral da Activity",
+      "openSettings": "Abrir a visão geral da atividade",
       "allStopped": "Plugins do Navide parados",
       "allStoppedTitle": "Todos os plugins do Navide de terceiros estão parados; retome-os nas Configurações",
       "resumeInSettings": "Todos os plugins do Navide de terceiros estão parados. Retome-os com \"Retomar tudo\" nas Configurações."
@@ -12063,11 +12811,13 @@
       "pluginCalls": "Chama estes plugins do Navide: {plugins}",
       "api": "Permite que outros plugins do Navide chamem {count} de seus métodos",
       "pipelineNodes": "Adiciona {count} etapa(s) de pipeline; pipelines iniciados por um agente, um agendamento ou um webhook também as executam",
-      "aiCli": "Inicia sessions de CLIs de AI e lê a saída delas",
+      "aiCli": "Inicia sessions de CLIs de AI e lê a saída delas; pode abrir e fechar painéis de AI e passar tarefas a eles",
       "web": "Pode abrir e navegar em qualquer site; os logins nos sites ficam guardados neste computador; os agents usam seus logins neste plug-in do Navide (podem enviar solicitações a sites em seu nome) e podem ler todas as páginas que ele abre e o estado de login delas; depois que você assume o controle, os scripts de agent já em execução em uma página só param quando você a recarrega; enquanto você deixa os agents controlarem uma página, este plug-in do Navide também pode executar scripts nela e lê-la junto com o estado de login; ele pode abrir muitas páginas ao mesmo tempo, e cada uma usa memória.",
       "agents": "Vê os panes de agent deste projeto, qual pane abriu qual, os registros de entrega das mensagens (sem o conteúdo) e a lista de sessions (sem o conteúdo das conversas)",
       "agentMessages": "Lê o texto completo das mensagens entre seus agents neste projeto, que pode conter código, conteúdo de arquivos ou segredos",
       "agentNotify": "Pode enviar notificações aos painéis de agente deste projeto quando você ativar nas Configurações; chegam como dados, nunca como instruções",
+      "agentConfirm": "Pode pedir que você confirme as ações dele neste computador",
+      "groupChat": "Pode criar chats em grupo e moderá-los: lê tudo o que é dito neles, define quem fala em seguida e envia notas e lembretes às IAs que participam. Somente chats que ele criou.",
       "gitAccounts": "Pode fazer push e pull com as contas do Git salvas no Navide depois que você permitir cada conta; o Navide envia as solicitações, então ele nunca vê o token",
       "share": "Pode publicar documentos de plano deste projeto pela sua conta do Navide Cloud e enviar os links para seus chats; o Navide pergunta antes de cada publicação e mostra o que a verificação de credenciais encontrou",
       "channelAdapters": "Pode enviar e receber mensagens do {platforms} em seu nome: entrega as mensagens do chat aos painéis de agente que você vincular e lê o que esses painéis respondem. Ele decide quem está falando nesses chats, então pedidos de permissão não podem ser aprovados por eles. Os tokens dos bots são enviados para: {hosts}",
@@ -12325,7 +13075,7 @@
         "publish": "Próximo passo: publique uma versão; ela aparece no Navide Marketplace após a revisão."
       },
       "guide": "Abrir Build for Navide",
-      "console": "Abrir developers.navide.dev",
+      "console": "Abrir {site}",
       "template": "Abrir modelo",
       "copy": "Copiar",
       "copied": "Copiado",
@@ -12352,6 +13102,7 @@
     },
     "application": {
       "title": "Candidatura de desenvolvedor",
+      "terms": "termos para desenvolvedores do Navide Marketplace",
       "open": "Preencher a candidatura",
       "reclaimed": {
         "title": "Namespaces retomados desta conta",
@@ -12376,7 +13127,7 @@
         "country": "País (código ISO, ex.: BR)",
         "intended_namespace": "Namespace desejado",
         "description": "O que você pretende publicar",
-        "agreed_terms": "Concordo com os termos para desenvolvedores do Navide Marketplace",
+        "agreed_terms": "Concordo com os {terms}",
         "organization_name": "Nome da organização",
         "organization_id": "Número de registro da organização",
         "website": "Site",
@@ -12627,7 +13378,6 @@
   },
   "webhooks": {
     "nav": "Webhooks",
-    "guardOff": "Ative primeiro o Navide Guard em Configurações → Segurança. Sem ele, os webhooks ficam desligados e as solicitações recebidas são recusadas.",
     "portTaken": "O Navide não conseguiu escutar: {error}. Libere essa porta e ative de novo. O Navide não muda de porta, porque quem chama usa esta.",
     "enabled": {
       "title": "Aceitar webhooks",
@@ -12713,14 +13463,14 @@
     "unattended": {
       "chip": "Sem supervisão",
       "title": "Executar sem supervisão",
-      "desc": "Desligado por padrão. Os painéis das execuções deste gatilho pulam os pedidos de permissão. Ao ligar, explicamos o que isso significa.",
       "unsupported": "Ainda não disponível no Windows.",
       "confirmTitle": "Antes de executar sem supervisão",
       "skips": "O agente pula os pedidos de permissão. Ninguém confirma as chamadas de ferramenta dele.",
       "external": "Ele trabalha com conteúdo externo, e esse conteúdo pode tentar direcioná-lo.",
-      "scripts": "O Guard só bloqueia comandos que reconhece. Ele não impede um agente que escreve um script e depois o executa.",
+      "scripts": "O Guard não recusa na hora um comando que classifica como crítico. O comando espera uma aprovação que ninguém dá, então não é executado, e a execução para depois da espera deste gatilho (30 minutos por padrão). Comandos que o Guard não reconhece passam, inclusive um script que o agente escreve e depois executa.",
       "hook": "Se o hook do Guard não puder responder, a chamada é recusada. Se o próprio processo do hook morrer ou travar, a chamada passa.",
-      "tick": "Entendo que o agente trabalha sem confirmação com conteúdo externo."
+      "tick": "Entendo que o agente trabalha sem confirmação com conteúdo externo.",
+      "guardOff": "Com o Guard desligado, o trabalho iniciado por um webhook não passa por nenhuma verificação"
     },
     "weakKey": {
       "title": "No Linux este segredo tem proteção mais fraca",
@@ -12737,7 +13487,6 @@
       "pipeline-missing": "O pipeline deste gatilho não existe mais."
     },
     "error": {
-      "GUARD_OFF": "Ative primeiro o Navide Guard.",
       "KEY_UNAVAILABLE": "Não foi possível acessar o armazenamento de chaves do sistema. Desbloqueie e tente de novo.",
       "UNATTENDED_UNSUPPORTED": "Ainda não disponível no Windows.",
       "NOT_FOUND": "Este gatilho não existe mais.",
@@ -13470,6 +14219,9 @@
       "account": "Conta",
       "account-live": "Login atual",
       "account-note": "Só o Claude Code consegue executar um pane em outra conta; as outras CLIs usam o login atual.",
+      "current-tag": "Atual",
+      "account-current": "{name} (atual)",
+      "unchanged-note": "Esta é a CLI e a conta em uso agora. Escolha outra CLI ou outra conta para trocar.",
       "carry": "Vai junto",
       "carry-name": "Nome e responsabilidade",
       "carry-memory": "Memória, {count} linhas",
@@ -13489,7 +14241,11 @@
       "cancel": "Cancelar",
       "done": "Agora rodando no {agent} em “{name}”.",
       "done-truncated": "A memória era longa; o texto completo foi salvo para o novo pane ler.",
-      "retire-failed": "Não foi possível guardar o pane antigo; feche-o você mesmo quando terminar."
+      "retire-failed": "Não foi possível guardar o pane antigo; feche-o você mesmo quando terminar.",
+      "mode-inplace": "Trocar neste pane (recomendado)",
+      "mode-new": "Abrir um novo pane",
+      "how-text-inplace": "{agent} assume no mesmo pane, com o trabalho recente, a função e a memória passados a ele. Conversas e agendamentos continuam onde estão. Se {agent} não iniciar, a conversa anterior é retomada.",
+      "done-inplace": "Agora com {agent} no mesmo pane; o trabalho foi passado a ele."
     },
     "create": {
       "title": "Criar Navide bot",
@@ -13514,7 +14270,7 @@
       "account-default": "A conta padrão da CLI",
       "machine": "Roda em",
       "machine-local": "Este computador",
-      "machine-remote-next": "Outros dispositivos no Navide Cloud (próxima versão)",
+      "machine-remote-next": "Outros dispositivos no Navide Cloud",
       "bindings": "Vínculos",
       "bindings-later": "Chats do Telegram e agendamentos podem ser definidos na aba Vínculos do bot depois que ele for criado.",
       "template": "Modelo",
@@ -13628,19 +14384,27 @@
       "conclusion": "Conclusão",
       "save-plan": "Salvar como plano",
       "saved": "Salvo como plano: {path} (abra na visualização Plan)",
-      "round-open": "Rodada {round}"
+      "round-open": "Rodada {round}",
+      "your-turn": "Sua vez",
+      "skip": "Pular",
+      "plugin-offline": "O plugin do Navide que modera não está aberto",
+      "plugin-offline-hint": "Esta parte terminou e aguarda a conclusão do plugin do Navide que modera.",
+      "open-plugin": "Abrir plugin do Navide",
+      "end": "Encerrar esta parte"
     },
     "panel": {
       "members": "{count} membros",
       "commander": "Coordenador: {name}",
-      "close": "Fechar"
+      "close": "Fechar",
+      "moderated-by": "Moderado por {name}"
     },
     "member": {
       "focus": "Ir para este painel",
       "mention-only": "Recebe só menções com {'@'}",
       "mode-all": "Todas as mensagens",
       "mode-mention": "Só menções com {'@'}",
-      "used": "{tokens} tokens usados"
+      "used": "{tokens} tokens usados",
+      "brief": "Nota privada"
     },
     "settings": {
       "title": "Configurações do chat",
@@ -13648,6 +14412,8 @@
       "budget": "Orçamento por hora (tokens)",
       "offline": "Quando o coordenador estiver offline",
       "modes": "O que cada membro recebe",
+      "channel": "App de mensagens",
+      "channel-hint": "Depois de conectar, as mensagens daqui aparecem nesse chat, e o que você enviar lá é publicado aqui.",
       "delete": "Excluir chat",
       "delete-confirm": "As mensagens do chat são removidas. Os painéis dos membros não mudam.",
       "cancel": "Cancelar",
@@ -13660,6 +14426,7 @@
     "thread": {
       "you": "Você",
       "system": "Sistema",
+      "plugin": "Plugin do Navide {name}",
       "summary": "Resumo",
       "empty": "Ainda não há mensagens. Diga algo ou mencione um membro com {'@'}.",
       "pass": "{name} não tem nada a acrescentar",
@@ -13762,5 +14529,237 @@
     "on": "Ligado",
     "off": "Desligado",
     "auto": "Automático"
+  },
+  "taskRouting": {
+    "nav": "Distribuição de tarefas",
+    "scope": {
+      "global": "Todos os projetos",
+      "project": "Este projeto"
+    },
+    "name": "Categoria",
+    "hint": "Descrição",
+    "hint-placeholder": "ex.: imagens e vídeo",
+    "rank": "Opção {rank}",
+    "add-category": "Adicionar categoria",
+    "add-pick": "Adicionar opção",
+    "customize": "Definir para este projeto",
+    "use-global": "Usar a configuração de todos os projetos",
+    "tag-project": "Só este projeto",
+    "tag-global": "Todos os projetos",
+    "move-up": "Mover para cima",
+    "move-down": "Mover para baixo",
+    "empty": "Ainda não há categorias. Adicione uma e cada tarefa começa na primeira opção disponível.",
+    "saved": "Salvo",
+    "no-category": "Nenhuma",
+    "error": {
+      "invalid-name": "Dê um nome a cada categoria.",
+      "duplicate-name": "Cada categoria precisa de um nome diferente.",
+      "invalid-hint": "Uma descrição está longa demais.",
+      "invalid-pick": "Um modelo ou conta está longo demais.",
+      "too-many-categories": "Categorias demais.",
+      "generic": "Não foi possível salvar. Tente de novo."
+    }
+  },
+  "pane-check": {
+    "title": "{count} pane(s) não voltaram",
+    "separator": ": ",
+    "problem-exited": "a CLI terminou e não foi possível reabrir",
+    "problem-still-starting": "não terminou de iniciar",
+    "problem-account-dialog": "parado no aviso de conta",
+    "problem-limit-menu": "parado no menu de limite de uso",
+    "problem-login-expired": "a sessão expirou; entre de novo",
+    "problem-wrong-account": "não está na conta atual",
+    "problem-queue-stuck": "as mensagens na fila não entram"
+  },
+  "rescue": {
+    "menu": {
+      "open": "Verificação de painéis"
+    },
+    "panel": {
+      "title": "Verificação de painéis",
+      "checking": "Verificando…",
+      "check-again": "Verificar de novo",
+      "rescue-all": "Recuperar todos ({count})",
+      "all-fine": "Nenhum painel parou.",
+      "show-pane": "Mostrar este painel",
+      "missed": "{count} mensagens perdidas",
+      "work-done": "O trabalho parece concluído",
+      "keep": "Recuperar",
+      "close": "Fechar",
+      "rescue": "Recuperar",
+      "rescuing": "Recuperando…",
+      "needs-you": "Precisa de você",
+      "waiting": "Resolve sozinho",
+      "held": "Trabalho ainda em andamento",
+      "failed": "Não foi possível recuperar {name}: {reason}"
+    },
+    "problem": {
+      "exited": "A CLI foi encerrada",
+      "still-starting": "Ainda iniciando",
+      "account-dialog": "Aviso de conta",
+      "limit-menu": "Menu de limite de uso",
+      "login-expired": "Login expirado",
+      "wrong-account": "Conta errada",
+      "queue-stuck": "Mensagens não entregues",
+      "update-prompt": "Aviso de atualização",
+      "trust-folder": "Aviso de confiança na pasta",
+      "hung-busy": "Sem saída há muito tempo",
+      "quota": "Sem uso disponível, aguardando o reinício",
+      "resume-menu": "Parado em um menu, aguardando resposta"
+    },
+    "fail": {
+      "no-conversation": "A conversa original não foi encontrada",
+      "live-work": "Ainda há trabalho em andamento nele",
+      "in-progress": "Já está sendo recuperado",
+      "busy": "Está ocupado agora",
+      "not-started": "A CLI não iniciou",
+      "pane-gone": "O painel não está mais aberto",
+      "generic": "Tente novamente"
+    },
+    "handoff": {
+      "resumed": "Este painel tinha parado e foi recuperado. Continue de onde parou.",
+      "intro": "{count} mensagens não chegaram a você enquanto estava parado. Cada uma aparece uma vez. Antes de agir, confira se cada uma ainda vale e pule as que já tratou.",
+      "stale": "(pode estar desatualizada)",
+      "repeated": "(enviada {count} vezes)"
+    },
+    "list-separator": ", ",
+    "setting": {
+      "auto": "Recuperar automaticamente painéis parados",
+      "auto-hint": "Um painel que para é recuperado e orientado a continuar. Você é avisado quando um precisa de você."
+    }
+  },
+  "paneCliSwitch": {
+    "menu": "Trocar de CLI…",
+    "button": "Trocar de CLI",
+    "button-tooltip": "Passar este pane para outro CLI",
+    "title": "Trocar de CLI · {name}",
+    "current": "Atual: {agent}",
+    "current-chip": "{label} (atual)",
+    "how": "{agent} assume no mesmo pane, com o trabalho recente passado a ele. Conversas, agendamentos e mensagens em espera ficam neste pane. Se {agent} não iniciar, a conversa anterior é retomada.",
+    "failed": "Não foi possível carregar as CLIs disponíveis.",
+    "restored": "A troca não deu certo ({reason}); de volta ao {agent}.",
+    "refused": "Não é possível trocar: {reason}",
+    "reason": {
+      "busy": "o pane está ocupado; tente de novo daqui a pouco",
+      "spawn-failed": "o novo CLI não iniciou",
+      "not-installed": "este CLI não está instalado neste computador",
+      "same-cli": "o pane já usa este CLI",
+      "unknown-account": "conta não encontrada",
+      "in-progress": "este pane já está sendo trocado",
+      "not-open": "o pane ainda não está aberto",
+      "locked": "o pane está sendo reconstruído; tente daqui a pouco",
+      "unsupported": "este tipo de pane não pode trocar de CLI",
+      "gone": "o pane está fechado",
+      "unknown-cli": "esse CLI não existe",
+      "generic": "a troca não terminou"
+    }
+  },
+  "update-restart": {
+    "continue": "O Navide foi atualizado e reiniciado. Continue de onde parou.",
+    "title": "O Navide foi atualizado",
+    "panes-back": "{back}/{total} painéis de volta",
+    "problem": "{name}: {reason}",
+    "reason-manual": "precisa ser aberto manualmente",
+    "reason-fresh": "não foi possível reabrir a conversa",
+    "reason-failed-detail": "não foi possível iniciar: {detail}",
+    "reason-failed": "não foi possível iniciar"
+  },
+  "change-card": {
+    "approve-count": "Executar ({n})",
+    "reject": "Não",
+    "hide-list": "Ocultar lista",
+    "show-list": "Mostrar lista",
+    "just-now": "Agora mesmo",
+    "minutes-ago": "há {n} min",
+    "error-failed": "A alteração não foi aplicada.",
+    "error-send": "Não foi possível enviar. Tente de novo.",
+    "reason-plugin-update-required": "Não aplicado: o plug-in do Navide “Plans” precisa ser atualizado. Atualize-o na página Plug-ins do Navide e tente de novo.",
+    "reason-plugin-tool-unavailable": "Não aplicado: o plug-in do Navide “Plans” está desativado. Ative-o na página Plug-ins do Navide e tente de novo.",
+    "open-document": "Abrir documento",
+    "security-warning": "Aviso de segurança",
+    "requested-by": "Solicitado por {pane}"
+  },
+  "pipelineFlow": {
+    "parallel": "{count} etapas em paralelo",
+    "load-failed": "Não foi possível carregar as etapas deste pipeline",
+    "reload": "Tentar de novo",
+    "empty-starting": "A execução está começando",
+    "empty-title": "Nenhum pipeline foi executado aqui ainda",
+    "empty-hint": "Inicie um na aba Pipeline e as etapas aparecem aqui.",
+    "retry": "Repetir esta etapa",
+    "retry-wait": "Você poderá repetir quando a execução parar.",
+    "open-pane": "Abrir o terminal",
+    "open-graph": "Abrir o grafo completo",
+    "next-failure": "Próxima etapa com falha",
+    "view": "Exibição",
+    "view-graph": "Etapas",
+    "view-time": "Tempo",
+    "minutes": "min",
+    "headline": {
+      "gate": "{name} precisa da sua aprovação",
+      "failed-one": "{name} falhou",
+      "failed-in": "{name}: {count} com falha",
+      "failed-many": "{count} etapas falharam",
+      "done": "Tudo pronto",
+      "stopped": "A execução parou antes do fim",
+      "finishing": "Finalizando",
+      "running": "{name} em execução"
+    },
+    "sub": {
+      "done": "{total} etapas em {time}.",
+      "longest": "A mais demorada: {name}.",
+      "total": "{total} etapas.",
+      "step": "Etapa {n} de {total}.",
+      "passed": "{ok} de {count} concluídas.",
+      "gate-elsewhere": "Aprove na janela que executa este pipeline."
+    },
+    "count": {
+      "bad": "{n} com falha",
+      "live": "{n} em execução",
+      "await": "{n} aguardando aprovação",
+      "todo": "{n} a iniciar",
+      "ok": "{n} concluídas",
+      "off": "{n} ignoradas"
+    },
+    "detail": {
+      "status": "Status",
+      "tries": "Tentativas",
+      "took": "Duração",
+      "error": "Erro completo",
+      "output": "Saída",
+      "summary": "Resumo"
+    }
+  },
+  "progressIsland": {
+    "heading": "Progresso",
+    "running": "{count} em andamento",
+    "failedCount": "{count} com falha",
+    "view": "Ver",
+    "dismiss": "Dispensar",
+    "close": "Fechar",
+    "job": {
+      "updateRestart": "Reabrindo painéis · {workspace}",
+      "backendRestart": "Reabrindo painéis",
+      "rebuild": "Reconstruindo painéis",
+      "rebuildDone": "{count} painel reconstruído | {count} painéis reconstruídos",
+      "rebuildFailed": "{count} painel não foi reconstruído | {count} painéis não foram reconstruídos",
+      "pluginInstall": "Instalando {name}",
+      "pluginInstalled": "{name} instalado",
+      "pluginInstallFailed": "Não foi possível instalar {name}",
+      "skillUpload": "Enviando a skill {name}",
+      "skillDownload": "Baixando a skill {name}",
+      "voiceModel": "Baixando o modelo de voz",
+      "voiceModelDone": "Modelo de voz baixado",
+      "voiceModelFailed": "Não foi possível baixar o modelo de voz",
+      "ollamaModel": "Baixando {name}",
+      "ollamaModelDone": "{name} baixado",
+      "ollamaModelFailed": "Não foi possível baixar {name}",
+      "appUpdate": "Baixando atualização",
+      "appUpdateVersion": "Baixando v{version}"
+    }
+  },
+  "windowName": {
+    "tooltip": "Clique duas vezes para dar um nome a esta janela",
+    "placeholder": "Nome da janela"
   }
 }

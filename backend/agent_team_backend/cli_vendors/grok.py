@@ -60,6 +60,7 @@ from .. import osplat
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import PROJECT_SCOPE, USER_SCOPE, MemorySource
 from ._declared import declared
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import AccountSwitchSpec, Dep, PlatformInstall, McpServerConfig, McpValue, McpWiring, SkillsWiring, VendorSpec
 from ..usage_common import _num, _snapshot, _window
 from .. import rich_images
@@ -959,6 +960,8 @@ SPEC = VendorSpec(
     # one file per account, so it is swapped whole); the CLI reads it at
     # startup, so affected panes restart and resume (``grok -r <id>``). Layout
     # from the installed CLI; no two-account round-trip on record yet.
+    # The 1.0.34 binary reports "You are using XAI_API_KEY." when it is set.
+    api_key=ApiKeyDelivery(method=API_KEY_ENV, env_vars=("XAI_API_KEY",)),
     account_switch=AccountSwitchSpec(
         auth_scope="grok",
         method="restart",

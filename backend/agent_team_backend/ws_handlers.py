@@ -30,7 +30,9 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from pydantic import ValidationError
 
 from . import (
+    account_homes,
     agent_messaging,
+    claude_session_owner,
     claude_switch_dirs,
     confirm_token,
     device_trust,
@@ -42,7 +44,9 @@ from . import (
     osplat,
     pane_config_fingerprint,
     pane_policy,
+    pane_succession,
     pipeline_liveness,
+    pipeline_notices,
     quota_failover,
     remote_roster,
     server_link,
@@ -69,6 +73,7 @@ from .plan_index import resolve_plan_root
 from .stages_store import GraphNonLinearError, StoreNotFound, StoreRefused
 from .plan_provisioning import SPEC_FILENAME, TEMPLATE_FILENAME, ensure_plan_assets
 from .profiles_store import HomeOwnerError
+from .profiles_store import KEY_ONLY_AGENT_KEYS
 from .profiles_store import SUPPORTED_AGENT_KEYS as PROFILE_AGENT_KEYS
 from .skills_events import notify_skills_changed
 from .skills_store import (
@@ -210,6 +215,19 @@ def _valid_plans_handoff(value: object) -> bool:
     )
 
 
+#: A Plans agent method name, as the Host registers what the running Plans
+#: package offers agents (plans_agent_methods).
+_PLANS_METHOD_RE = re.compile(r"^plans\.[a-z][a-z0-9_]{0,63}$")
+
+
+def _valid_plans_agent_methods(value: object) -> bool:
+    return (
+        isinstance(value, list)
+        and len(value) <= 128
+        and all(isinstance(item, str) and _PLANS_METHOD_RE.fullmatch(item) for item in value)
+    )
+
+
 @handler("host.register")
 async def host_register(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """Authenticate Electron's private Host WebSocket session."""
@@ -223,10 +241,12 @@ async def host_register(session: "Session", msg_id: str, msg_type: str, payload:
             "features" in payload
             and (
                 not isinstance(payload["features"], dict)
-                or set(payload["features"]) - {"plans_backend_v2", "disabled_plugins", "plans_handoff"}
+                or set(payload["features"]) - {
+                    "plans_backend_v2", "disabled_plugins", "plans_handoff", "plans_agent_methods"}
                 or not isinstance(payload["features"].get("plans_backend_v2", False), bool)
                 or not _valid_disabled_plugins(payload["features"].get("disabled_plugins", []))
                 or not _valid_plans_handoff(payload["features"].get("plans_handoff", []))
+                or not _valid_plans_agent_methods(payload["features"].get("plans_agent_methods", []))
             )
         )
     ):
@@ -234,6 +254,7 @@ async def host_register(session: "Session", msg_id: str, msg_type: str, payload:
         session.plans_backend_v2 = False
         session.disabled_plugins = frozenset()
         session.plans_handoff = frozenset()
+        session.plans_agent_methods = None
         await session.send_json(
             make_error(msg_id, msg_type, "UNAUTHORIZED", "Host session authentication failed")
         )
@@ -245,6 +266,8 @@ async def host_register(session: "Session", msg_id: str, msg_type: str, payload:
     session.disabled_plugins = frozenset(features.get("disabled_plugins", []) if isinstance(features, dict) else [])
     app.note_host_disabled_plugins(session.disabled_plugins)
     session.plans_handoff = frozenset(features.get("plans_handoff", []) if isinstance(features, dict) else [])
+    methods = features.get("plans_agent_methods") if isinstance(features, dict) else None
+    session.plans_agent_methods = frozenset(methods) if isinstance(methods, list) else None
     # A built-in plugin turned on or off changes tools/list: tell the panes
     # whose CLI acts on tools/list_changed (no one else is told anything).
     from .mcp_server import tools_list_changed
@@ -311,8 +334,24 @@ async def diagnostics_record(session: "Session", msg_id: str, msg_type: str, pay
         error_ledger.record, "renderer", payload["level"], payload["code"], payload["message"],
         pane_id=pane_id if isinstance(pane_id, str) else "",
         workspace=workspace if isinstance(workspace, str) else "",
+        # Every window records its own entries (each its own reclaim.sweep-off):
+        # without the window, two windows read as one entry written twice.
+        window=getattr(session, "window_id", "") or "",
     )
     await session.send_json(make_response(msg_id, msg_type, {"recorded": entry is not None}))
+    from .channels import get_manager as _channels_manager
+    from .channels.manager import APP_ERROR_CODES
+
+    manager = _channels_manager()
+    if payload["level"] == "error" and payload["code"] in APP_ERROR_CODES and manager is not None:
+        try:
+            report_key, locale, pane = payload.get("reportKey"), payload.get("locale"), payload.get("paneId")
+            await manager.notify_app_error(payload["code"], payload["message"],
+                                           report_key=report_key if isinstance(report_key, str) else "",
+                                           locale=locale if isinstance(locale, str) else "",
+                                           **({"pane_id": pane} if isinstance(pane, str) and pane else {}))
+        except Exception as exc:  # noqa: BLE001 — the entry is recorded; only the chat notice is lost
+            log.warning("diagnostics: the chat notice for %s failed: %s", payload["code"], exc)
 
 
 @handler("agent.capability.result")
@@ -2640,6 +2679,11 @@ def _profile_account_view() -> dict:
                     rows[sid] = app.credential_vault.identity(agent_key, sid)
             account_dirs[agent_key] = dirs
         identities[agent_key] = rows
+        for p in doc["profiles"]:
+            # A newly added account takes the email it signed in with as its name.
+            email = (rows.get(p["id"]) or {}).get("email") if p.get("nameFromEmail") else None
+            if p.get("agentKey") == agent_key and isinstance(email, str) and email:
+                app.cli_profiles_store.adopt_email_name(p["id"], email)
         dupes = {
             sid: {"email": labels[key], "slotIds": ids}
             for key, ids in groups.items()
@@ -2662,6 +2706,13 @@ def _profile_pin_for_spawn(agent_key: str, payload_profile_id: object) -> str:
     Default (real home), else the managed profile id."""
     from . import app
 
+    if agent_key in KEY_ONLY_AGENT_KEYS:
+        # Its accounts are API keys only, and a key reaches a pane only when
+        # named for it: the pin is what the pane was opened on, or "". Never
+        # the key chosen for new panes, which a restore would then pin to a
+        # pane an agent opened without one (allowAgents is checked only for
+        # a key an agent names).
+        return str(payload_profile_id or "")
     if agent_key not in PROFILE_AGENT_KEYS:
         return ""
     pin = str(payload_profile_id or "")
@@ -2698,12 +2749,14 @@ _ACCOUNT_DIR_UNSHARED_NOTIFIED: set[str] = set()
 
 
 def _claude_account_dir_check(
-    vault: Any, slot: str, command: Any, workspace_path: str
+    vault: Any, slot: str, command: Any, workspace_path: str, *, adopt_owner: bool = True
 ) -> tuple[Any, str, list[str]]:
     """For a claude pane about to run on account dir ``slot``:
     ``(command, resume_fallback_id, unshared entries)``. The command changes
     only when it resumes a session that config dir cannot see (see
-    ``claude.resume_fallback_command``). Blocking (directory scans)."""
+    ``claude.resume_fallback_command``). A resume it can see is carried over
+    to the account first, while ``adopt_owner`` (see
+    ``claude_session_owner``). Blocking (directory scans)."""
     from .cli_vendors.claude import resume_fallback_command
 
     directory = vault.account_dir_path(slot)
@@ -2713,7 +2766,21 @@ def _claude_account_dir_check(
         config_projects=directory / "projects",
         real_projects=vault._real_home / ".claude" / "projects",
     )
+    if adopt_owner and not fallback_id:
+        claude_session_owner.adopt_for_resume(
+            command, projects_root=directory / "projects", identity=vault.account_dir_identity(slot)
+        )
     return command, fallback_id, vault.account_dir_unshared(slot)
+
+
+def _claude_home_adopt(vault: Any, command: Any) -> str:
+    """``_claude_account_dir_check``'s carry-over for a pane on the home login
+    (``~/.claude``). Blocking."""
+    return claude_session_owner.adopt_for_resume(
+        command,
+        projects_root=vault._real_home / ".claude" / "projects",
+        identity=vault.live_account("claude"),
+    )
 
 
 def _account_dir_for_spawn(
@@ -2751,6 +2818,61 @@ def _account_dir_for_spawn(
         return ""
     vault.prepare_account_dir(slot)
     return slot
+
+
+def _active_slot(agent_key: str) -> str:
+    from . import app
+
+    active = app.cli_profiles_store.get_default_profile(agent_key)
+    return str(active["id"]) if active else DEFAULT_SLOT_ID
+
+
+def _codex_account_for_spawn(
+    payload_profile_id: object, pane_key: str, *, login: bool, in_real_home: bool,
+) -> tuple[str, Path | None, bool]:
+    """``(slot, auth.json to link, fixed)`` for a codex pane once every
+    account has its own CODEX_HOME (account_homes). The auth path is None
+    for an API key account (its key goes into the pane by itself). A resume
+    of a session kept in the real ~/.codex can only run on the login there,
+    the active account's (the real auth.json links to it). Blocking."""
+    from . import api_key_accounts, app
+
+    vault = app.credential_vault
+    if login:
+        slot, fixed = _active_slot("codex"), False
+    else:
+        slot, fixed = account_homes.spawn_slot(
+            vault, app.cli_profiles_store, "codex", payload_profile_id, pane_key,
+        )
+    if in_real_home and slot != _active_slot("codex"):
+        app.log.warning(
+            "codex session lives in ~/.codex; it resumes on the active login, not account %s", slot,
+        )
+        slot, fixed = _active_slot("codex"), False
+    if api_key_accounts.is_api_key(app.cli_profiles_store.get(slot)):
+        return slot, None, fixed
+    return slot, vault.prepare_account_home("codex", slot) / "auth.json", fixed
+
+
+def _kimi_account_for_spawn(
+    payload_profile_id: object, resume_id: str, *, login: bool,
+) -> tuple[dict[str, str], list[str], str, bool]:
+    """``(env_set, env_remove, slot, fixed)`` for a kimi pane once every
+    account has its own KIMI_CODE_HOME (account_homes). An API key account
+    runs on the real home (its key arrives in the environment). Blocking."""
+    from . import api_key_accounts, app
+
+    vault = app.credential_vault
+    if login:
+        slot, fixed = _active_slot("kimi"), False
+    else:
+        slot, fixed = account_homes.spawn_slot(
+            vault, app.cli_profiles_store, "kimi", payload_profile_id, resume_id or "",
+        )
+    if api_key_accounts.is_api_key(app.cli_profiles_store.get(slot)):
+        return {}, [], slot, fixed
+    env_set, env_remove = vault.account_home_spawn_env("kimi", slot)
+    return env_set, env_remove, slot, fixed
 
 
 def _claude_spawn_slot(payload_profile_id: object, *, login: bool = False) -> tuple[str, bool]:
@@ -2808,6 +2930,7 @@ async def _broadcast_profiles_changed(
     forced: bool | None = None,
     hot_switched_panes: list[dict[str, Any]] | None = None,
     unattended: bool = False,
+    harvested_default_agents: list[str] | None = None,
 ) -> None:
     """Every window's account cache depends on this event, so it must not die
     with the requester: a client that hangs up right after its response gets
@@ -2815,9 +2938,15 @@ async def _broadcast_profiles_changed(
     work runs in its own task; the caller still sees the cancellation."""
     task = asyncio.create_task(_send_profiles_changed(
         reason, harvested_profile_ids, agent_key, forced, hot_switched_panes, unattended,
+        harvested_default_agents,
     ))
     _PROFILE_BROADCASTS.add(task)
     task.add_done_callback(_PROFILE_BROADCASTS.discard)
+    if reason in ("login-harvest", "live_credentials"):
+        # A new sign-in: a reminder that its login is about to end clears now.
+        from . import claude_login_expiry
+
+        claude_login_expiry.recheck()
     await asyncio.shield(task)
 
 
@@ -2828,6 +2957,7 @@ async def _send_profiles_changed(
     forced: bool | None,
     hot_switched_panes: list[dict[str, Any]] | None,
     unattended: bool,
+    harvested_default_agents: list[str] | None = None,
 ) -> None:
     from . import app
 
@@ -2853,6 +2983,10 @@ async def _send_profiles_changed(
         # login — the initiating window uses this to close the login pane
         # and toast the signed-in identity.
         payload["harvestedProfileIds"] = harvested_profile_ids
+    if harvested_default_agents:
+        # Every CLI's built-in Default has the same id: which CLIs' Default
+        # it was, so a window tells two of them apart.
+        payload["harvestedDefaultAgents"] = harvested_default_agents
     if agent_key is not None:
         # set_default: which agent switched accounts and whether the request
         # forced past the quiescence gate — every window uses this to restart
@@ -2877,8 +3011,9 @@ async def _send_profiles_changed(
 async def cli_profiles_list(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import app
 
-    doc = app.cli_profiles_store.list()
     view = await asyncio.to_thread(_profile_account_view)
+    # Read after the view: it may have named a new account after its email.
+    doc = app.cli_profiles_store.list()
     await session.send_json(
         make_response(
             msg_id,
@@ -2893,6 +3028,16 @@ async def cli_profiles_list(session: "Session", msg_id: str, msg_type: str, payl
                 "paneDefaults": doc["paneDefaults"],
                 "slotOrder": doc["slotOrder"],
                 "supported_agents": list(PROFILE_AGENT_KEYS),
+                # CLIs with no sign-in accounts that take API key accounts:
+                # listed with their keys only.
+                "api_key_only_agents": list(KEY_ONLY_AGENT_KEYS),
+                # Linux with no Secret Service: saved sign-ins are kept in
+                # owner-only files, and the Accounts pane says so.
+                "sign_ins_in_plain_file": app.credential_vault.slot_secrets_in_plain_file(),
+                # Per CLI that takes API key accounts: how the key reaches a
+                # pane, whether it works here, and whether other programs
+                # can read it.
+                "api_key_agents": api_key_accounts.delivery_view(),
                 # Per vendor: hot/restart/manual, the credential pool, the
                 # provider scopes a new profile may bind to, resume ability.
                 # loginCommand rides along from the vendor spec: the window
@@ -2902,6 +3047,11 @@ async def cli_profiles_list(session: "Session", msg_id: str, msg_type: str, payl
                     key: {**cap, "loginCommand": bool(cli_vendor(key) and cli_vendor(key).login_command_args)}
                     for key, cap in quota_failover.capabilities().items()
                 },
+                # Per CLI: the built-in Default signs in in its own slot
+                # (true) or on the live login after a switch (false).
+                "default_sign_in_isolated": await asyncio.to_thread(
+                    lambda: {key: _default_sign_in_isolated(key) for key in PROFILE_AGENT_KEYS}
+                ),
             },
         )
     )
@@ -2915,6 +3065,24 @@ async def cli_profiles_portable_removal_notice(session: "Session", msg_id: str, 
 
     show = await asyncio.to_thread(
         portable_credentials_cleanup.take_notice, app.database, now=int(time.time()))
+    await session.send_json(make_response(msg_id, msg_type, {"show": show}))
+
+
+@handler("cli_profiles.sign_in_trash_notice")
+async def cli_profiles_sign_in_trash_notice(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """``{"show": true}`` exactly once after the startup move of sign-in copies
+    into the OS secret store sent old files to the Trash. Waits briefly for
+    that move; one still running answers false and the notice waits for the
+    next launch."""
+    from . import app, credential_vault as vault_module
+
+    try:
+        await asyncio.wait_for(app.slot_migration_finished.wait(), timeout=20)
+    except asyncio.TimeoutError:
+        await session.send_json(make_response(msg_id, msg_type, {"show": False}))
+        return
+    show = await asyncio.to_thread(
+        vault_module.take_slot_trash_notice, app.database, now=int(time.time()))
     await session.send_json(make_response(msg_id, msg_type, {"show": show}))
 
 
@@ -3014,28 +3182,34 @@ async def cli_profiles_reorder(session: "Session", msg_id: str, msg_type: str, p
     await _broadcast_profiles_changed("reorder")
 
 
-@handler("cli_profiles.delete")
-async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+class ProfileDeleteRefused(Exception):
+    """An account delete that did not happen: ``code`` and ``message`` are what
+    cli_profiles.delete answers with, ``details`` its error details."""
+
+    def __init__(self, code: str, message: str, details: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.details = details
+
+
+async def delete_cli_profile(profile_id: str, agent_key: str = "") -> dict:
+    """Delete one CLI account, or clear the built-in Default's login
+    (``profile_id`` empty or ``__default__``, which needs ``agent_key``), and
+    tell every window. Answers the store's document; raises
+    :class:`ProfileDeleteRefused` when it is not done (cli_profiles.delete,
+    cli_account_delete)."""
     from . import app
 
-    raw_id = payload.get("id")
-    profile_id = str(raw_id) if raw_id else ""
     if not profile_id or profile_id == "__default__":
-        agent_key = str(payload.get("agent_key") or payload.get("agentKey") or "")
         if not agent_key:
-            await session.send_json(
-                make_error(msg_id, msg_type, "BAD_REQUEST", "missing agent_key for default clear")
-            )
-            return
+            raise ProfileDeleteRefused("BAD_REQUEST", "missing agent_key for default clear")
         if _running_login_terminals(agent_key, "__default__"):
-            await session.send_json(
-                make_error(
-                    msg_id, msg_type, "LOGIN_IN_PROGRESS",
-                    f"a {agent_key} sign-in for this account is still running; "
-                    "finish or close its pane first",
-                )
+            raise ProfileDeleteRefused(
+                "LOGIN_IN_PROGRESS",
+                f"a {agent_key} sign-in for this account is still running; "
+                "finish or close its pane first",
             )
-            return
         async with app.credential_vault.switch_lock(agent_key):
             active_id = app.cli_profiles_store.list()["defaults"].get(agent_key)
             single = getattr(app.credential_vault, "claude_single_login", None)
@@ -3052,42 +3226,25 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
                     app.credential_vault.delete_slot_secrets, agent_key, "__default__"
                 )
         await _broadcast_profiles_changed("delete")
-        doc = app.cli_profiles_store.list()
-        await session.send_json(
-            make_response(
-                msg_id,
-                msg_type,
-                {"profiles": doc["profiles"], "defaults": doc["defaults"]},
-            )
-        )
-        return
+        return app.cli_profiles_store.list()
 
     profile = app.cli_profiles_store.get(profile_id)
     if profile is None:
-        await session.send_json(
-            make_error(
-                msg_id, msg_type, "BAD_REQUEST", f"profile not found: {profile_id}"
-            )
-        )
-        return
+        raise ProfileDeleteRefused("BAD_REQUEST", f"profile not found: {profile_id}")
     if profile.get("authKind") == "api-key":
         # Archiving the slot would leave the key behind in the .deleted copy.
-        await session.send_json(
-            make_error(msg_id, msg_type, "API_KEY_ACCOUNT", "an API key account is deleted with cli_profiles.api_key_delete")
+        raise ProfileDeleteRefused(
+            "API_KEY_ACCOUNT", "an API key account is deleted with cli_profiles.api_key_delete"
         )
-        return
     agent_key = str(profile.get("agentKey") or "")
     if _running_login_terminals(agent_key, profile_id):
         # Deleting the login home under a running login CLI breaks it; the
         # user finishes or closes the pane first (no auto-kill).
-        await session.send_json(
-            make_error(
-                msg_id, msg_type, "LOGIN_IN_PROGRESS",
-                f"a {agent_key} sign-in for this account is still running; "
-                "finish or close its pane first",
-            )
+        raise ProfileDeleteRefused(
+            "LOGIN_IN_PROGRESS",
+            f"a {agent_key} sign-in for this account is still running; "
+            "finish or close its pane first",
         )
-        return
     # Serialize with account switches: the active check must see the latest
     # persisted default, and the secret cleanup must not interleave with a
     # credential swap on the same agent.
@@ -3096,27 +3253,27 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
             # The active account's credentials ARE the live state; deleting it
             # would orphan them (the next switch would capture into a slot
             # nobody can select any more).
-            await session.send_json(
-                make_error(
-                    msg_id, msg_type, "PROFILE_ACTIVE",
-                    f"this {agent_key} account is currently active; "
-                    "switch to another account before deleting it",
-                )
+            raise ProfileDeleteRefused(
+                "PROFILE_ACTIVE",
+                f"this {agent_key} account is currently active; "
+                "switch to another account before deleting it",
             )
-            return
         # A pane running on the account's own config dir would lose that dir
         # when the slot is archived below and drop to "Login expired".
         dir_panes = _running_account_dir_terminals(profile_id)
         if dir_panes:
-            await session.send_json(
-                make_error(
-                    msg_id, msg_type, "ACCOUNT_DIR_IN_USE",
-                    f"{len(dir_panes)} running {agent_key} pane(s) use this "
-                    "account's own config dir; close them before deleting it",
-                    {"count": len(dir_panes), "agent_key": agent_key},
-                )
+            raise ProfileDeleteRefused(
+                "ACCOUNT_DIR_IN_USE",
+                f"{len(dir_panes)} running {agent_key} pane(s) use this "
+                "account's own config dir; close them before deleting it",
+                {"count": len(dir_panes), "agent_key": agent_key},
             )
-            return
+        single = getattr(app.credential_vault, "account_home_single_login", None)
+        homes = callable(single) and await vault_to_thread(single, agent_key)
+        # codex / kimi with a config home per account: deleting never waits
+        # for a pane (as before account homes). A pane still on this account
+        # follows the active account once it is gone (below).
+        home_panes = _running_profile_terminals(agent_key, profile_id) if homes else []
         owns_home = getattr(app.credential_vault, "claude_owns_home", None)
         if agent_key == "claude" and callable(owns_home) and await vault_to_thread(
             owns_home, profile_id
@@ -3126,15 +3283,12 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
             # account; the store refuses the delete until it moved.
             home_panes = _running_home_terminals(profile_id)
             if home_panes:
-                await session.send_json(
-                    make_error(
-                        msg_id, msg_type, "HOME_LOGIN_IN_USE",
-                        f"{len(home_panes)} running claude pane(s) use this account's "
-                        "login in ~/.claude; close them before deleting it",
-                        {"count": len(home_panes), "agent_key": agent_key},
-                    )
+                raise ProfileDeleteRefused(
+                    "HOME_LOGIN_IN_USE",
+                    f"{len(home_panes)} running claude pane(s) use this account's "
+                    "login in ~/.claude; close them before deleting it",
+                    {"count": len(home_panes), "agent_key": agent_key},
                 )
-                return
             from .claude_login_migration import release_claude_home
 
             try:
@@ -3145,14 +3299,11 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
                 app.log.warning(
                     "moving ~/.claude away from claude/%s failed: %s", profile_id, type(err).__name__
                 )
-                await session.send_json(
-                    make_error(
-                        msg_id, msg_type, "HOME_OWNER_MOVE_FAILED",
-                        "this account's login in ~/.claude could not be handed to "
-                        "Default; the account was not deleted",
-                    )
-                )
-                return
+                raise ProfileDeleteRefused(
+                    "HOME_OWNER_MOVE_FAILED",
+                    "this account's login in ~/.claude could not be handed to "
+                    "Default; the account was not deleted",
+                ) from err
         # Remove secrets the archived slot dir cannot carry (claude's slot
         # Keychain item + oauth-account.json) and any leftover login home,
         # BEFORE the store renames the slot dir away. Cleanup failures must
@@ -3168,16 +3319,28 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
         try:
             doc = app.cli_profiles_store.delete(profile_id)
         except KeyError as err:
-            await session.send_json(
-                make_error(msg_id, msg_type, "BAD_REQUEST", _profile_error(err))
-            )
-            return
+            raise ProfileDeleteRefused("BAD_REQUEST", _profile_error(err)) from err
         except HomeOwnerError as err:
-            await session.send_json(
-                make_error(msg_id, msg_type, "HOME_OWNER", _profile_error(err))
+            raise ProfileDeleteRefused("HOME_OWNER", _profile_error(err)) from err
+        if home_panes:
+            await vault_to_thread(
+                _follow_active_after_delete, agent_key, profile_id, home_panes
             )
-            return
     await _broadcast_profiles_changed("delete")
+    return doc
+
+
+@handler("cli_profiles.delete")
+async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    raw_id = payload.get("id")
+    try:
+        doc = await delete_cli_profile(
+            str(raw_id) if raw_id else "",
+            str(payload.get("agent_key") or payload.get("agentKey") or ""),
+        )
+    except ProfileDeleteRefused as err:
+        await session.send_json(make_error(msg_id, msg_type, err.code, err.message, err.details))
+        return
     await session.send_json(
         make_response(
             msg_id,
@@ -3206,6 +3369,71 @@ def _running_home_terminals(profile_id: str) -> list[str]:
     return running
 
 
+def _follow_active_after_delete(agent_key: str, profile_id: str, terminal_ids: list[str]) -> None:
+    """Panes still running on a deleted codex / kimi account follow the
+    active account: where its home was, a link to the active account's home
+    (the pane keeps its CODEX_HOME link or KIMI_CODE_HOME), and the panes
+    are filed under the active account again. Never raises."""
+    from . import app
+
+    vault, store = app.credential_vault, app.cli_profiles_store
+    try:
+        vault.redirect_account_home(
+            agent_key, profile_id, vault.active_account_home(agent_key, store)
+        )
+    except Exception as err:  # noqa: BLE001 — the delete itself is done
+        app.log.warning(
+            "linking the deleted %s account's home to the active one failed: %s",
+            agent_key, type(err).__name__,
+        )
+    active = str(store.list()["defaults"].get(agent_key) or DEFAULT_SLOT_ID)
+    for tid, owner in list(app._PTY_OWNERS.items()):
+        if tid not in terminal_ids:
+            continue
+        lookup = getattr(getattr(owner, "terminals", None), "get", None)
+        term = lookup(tid) if callable(lookup) else None
+        if term is None:
+            continue
+        term.metadata["profile_id"] = active
+        if term.metadata.get("credential_source") == "account-dir":
+            term.metadata["credential_source"] = "vault"
+
+
+def _running_profile_terminals(agent_key: str, profile_id: str) -> list[str]:
+    """Terminal ids of the live regular ``agent_key`` panes filed under
+    ``profile_id`` (the account the spawn put them on)."""
+    from . import app
+
+    running: list[str] = []
+    for tid, owner in list(app._PTY_OWNERS.items()):
+        lookup = getattr(getattr(owner, "terminals", None), "get", None)
+        term = lookup(tid) if callable(lookup) else None
+        if term is None or getattr(term, "closed", False) or term.agent_key != agent_key:
+            continue
+        metadata = getattr(term, "metadata", {}) or {}
+        if not metadata.get("login_profile_id") and metadata.get("profile_id") == profile_id:
+            running.append(tid)
+    return running
+
+
+def _running_api_key_terminals(profile_id: str) -> list[str]:
+    """Terminal ids of the live panes running by themselves on ``profile_id``'s
+    API key (``api_key_accounts.PANE_KEY_METADATA_KEY``)."""
+    from . import api_key_accounts, app
+
+    running: list[str] = []
+    for tid, owner in list(app._PTY_OWNERS.items()):
+        lookup = getattr(getattr(owner, "terminals", None), "get", None)
+        term = lookup(tid) if callable(lookup) else None
+        if (
+            term is not None
+            and not getattr(term, "closed", False)
+            and getattr(term, "metadata", {}).get(api_key_accounts.PANE_KEY_METADATA_KEY) == profile_id
+        ):
+            running.append(tid)
+    return running
+
+
 def _running_account_dir_terminals(profile_id: str) -> list[str]:
     """Terminal ids of the live panes running on ``profile_id``'s own claude
     config dir (``ACCOUNT_DIR_METADATA_KEY``)."""
@@ -3222,6 +3450,29 @@ def _running_account_dir_terminals(profile_id: str) -> list[str]:
         ):
             running.append(tid)
     return running
+
+
+def _default_sign_in_isolated(agent_key: str) -> bool:
+    """Whether a sign-in on the built-in Default can run in its own slot
+    without touching the login the active account runs on. Not for a CLI
+    whose sign-in replaces the live credential, nor one with provider scopes
+    (the Default has none). Claude with one login per account: the
+    Default's own dir, the real ``~/.claude`` when it owns that (the
+    credential watcher then follows no change there). Before that layout,
+    not while the Default owns ``~/.claude``: the watcher would follow its
+    sign-in and make the Default active. Blocking (reads the profiles store
+    and a marker file) — thread it."""
+    from . import app
+
+    vault = app.credential_vault
+    isolated = getattr(vault, "_login_isolated", None)
+    if not callable(isolated) or not isolated(agent_key):
+        return False
+    if len(quota_failover.capability(agent_key).get("scopes") or ()) > 0:
+        return False
+    if agent_key == "claude":
+        return vault.claude_single_login() or not vault.claude_owns_home(DEFAULT_SLOT_ID)
+    return True
 
 
 def _live_login_pending(agent_key: str) -> bool:
@@ -3397,15 +3648,43 @@ def _slot_login_reason(agent_key: str, slot_id: str) -> str | None:
     (long-lived token) carries nothing to judge, so it counts as usable.
     Blocking reads (Keychain) — thread it."""
     from . import app
-    from .credential_vault import _claude_credential_is_wiped
+    from .credential_vault import CredentialScopeError, _claude_credential_is_wiped
+    from .profiles_store import declared_scopes, profile_scope
     from .usage_service import claude_token_expired, parse_claude_credentials
 
-    try:
-        creds = app.credential_vault.read_slot(agent_key, slot_id)
-    except Exception:  # noqa: BLE001 — a read failure must not invent a logout
-        return None
-    if creds.secret is None:
-        return "signed-out"
+    vault = app.credential_vault
+    # A vendor declaring several provider scopes keeps one entry per scope and
+    # its slot cannot be read unscoped. A named account reads its own scope;
+    # the built-in default (or an account bound to none) is signed in when any
+    # one scope holds a credential.
+    scope = None
+    if slot_id != DEFAULT_SLOT_ID:
+        try:
+            profile = next(
+                (p for p in app.cli_profiles_store.list().get("profiles") or [] if p.get("id") == slot_id),
+                None,
+            )
+        except Exception:  # noqa: BLE001 — unattributed: judged on every scope
+            profile = None
+        scope = profile_scope(profile, agent_key)
+    scopes: tuple[str | None, ...] = (
+        (scope,) if scope is not None else declared_scopes(agent_key) or (None,)
+    )
+    unread = False
+    for s in scopes:
+        try:
+            creds = vault.read_slot(agent_key, slot_id, **({"scope": s} if s is not None else {}))
+        except CredentialScopeError:
+            # Refused before any read: it tells nothing about a login and
+            # must not pass as signed in.
+            return "signed-out"
+        except Exception:  # noqa: BLE001 — a read failure must not invent a logout
+            unread = True
+            continue
+        if creds.secret is not None:
+            break
+    else:
+        return None if unread else "signed-out"
     if agent_key != "claude":
         return None
     # A wiped blob parses as "no OAuth block to judge", which the expiry check
@@ -3478,6 +3757,70 @@ async def cli_profiles_switch_interrupted(
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "told": told}))
 
 
+#: Longest pane-recovery notice passed on to the chats (Telegram caps a message at 4096).
+PANE_RECOVERY_NOTICE_MAX = 3500
+
+
+@handler("panes.recovery_failed")
+async def panes_recovery_failed(
+    session: "Session", msg_id: str, msg_type: str, payload: dict
+) -> None:
+    """A main window could not bring some panes back after an account switch,
+    a restore or a backend restart (plan 0-2-55_72703f G4): pass its notice,
+    which names the panes and what is wrong, to the workspace's bound chats.
+    The window shows its own notice."""
+    from . import app
+    from .channels import get_manager
+
+    # A plugin or editor session cannot make the chats speak.
+    if not app.is_main_window(session):
+        await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only a Navide main window may do this"))
+        return
+    text = str(payload.get("text") or "").strip()[:PANE_RECOVERY_NOTICE_MAX]
+    if not text:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "text is required"))
+        return
+    told = 0
+    manager = get_manager()
+    if manager is not None:
+        try:
+            told = await manager.notify_panes_not_recovered(text, str(payload.get("workspace_path") or ""))
+        except Exception:  # noqa: BLE001 — a notice never fails the caller
+            app.log.exception("pane recovery: chat notice failed")
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "told": told}))
+
+
+@handler("cli_profiles.switch_resumed")
+async def cli_profiles_switch_resumed(
+    session: "Session", msg_id: str, msg_type: str, payload: dict
+) -> None:
+    """A window restarted a pane the usage limit had stopped onto another
+    account, and told it to carry on: tell the pane that opened it. ``pane_id``
+    is the restarted pane, ``previous_pane_id`` the id it had before ("" when
+    unchanged); ``profile_id`` the account it now runs on."""
+    from . import app, switch_resume_notice
+    from .account_switch_verify import _account_label
+
+    pane_id = str(payload.get("pane_id") or "")
+    if not pane_id:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "pane_id is required"))
+        return
+    agent_key = str(payload.get("agent_key") or "claude")
+    profile_id = str(payload.get("profile_id") or DEFAULT_SLOT_ID)
+    told = ""
+    try:
+        told = await switch_resume_notice.notify_opener(
+            pane_id=pane_id, previous_pane_id=str(payload.get("previous_pane_id") or ""),
+            pane_name=str(payload.get("pane_name") or "")[:80],
+            account=switch_resume_notice.prompt_safe_account(
+                _account_label(app, agent_key, profile_id), profile_id,
+            ),
+        )
+    except Exception:  # noqa: BLE001 — a notice never fails the caller
+        app.log.exception("account switch: resumed-pane opener notice failed")
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "told": told}))
+
+
 @handler("cli_profiles.set_pane_default")
 async def cli_profiles_set_pane_default(
     session: "Session", msg_id: str, msg_type: str, payload: dict
@@ -3486,12 +3829,16 @@ async def cli_profiles_set_pane_default(
     Nothing is swapped and no running pane changes account — that is what
     ``set_default`` (the live-credential switch) is for. Only an account that
     signed in inside its config dir can be chosen; ``profile_id`` null/""
-    clears the choice so new panes follow the live credential again."""
-    from . import app
+    clears the choice so new panes follow the live credential again.
+
+    A CLI that can give one pane its own API key (its environment or its own
+    config dir) accepts its API key accounts here too."""
+    from . import api_key_accounts, app
 
     agent_key = str(payload.get("agent_key") or "")
     profile_id = str(payload.get("profile_id") or "")
-    if agent_key != "claude":
+    delivery = api_key_accounts.delivery(agent_key)
+    if agent_key != "claude" and not (delivery is not None and delivery.per_pane):
         await session.send_json(make_error(
             msg_id, msg_type, "BAD_REQUEST",
             f"per-account config dirs are claude-only, not {agent_key!r}",
@@ -3504,7 +3851,13 @@ async def cli_profiles_set_pane_default(
                 msg_id, msg_type, "NOT_FOUND", f"profile not found: {profile_id}",
             ))
             return
-        if not await vault_to_thread(app.credential_vault.account_dir_signed_in, profile_id):
+        if agent_key != "claude" and not api_key_accounts.is_api_key(profile):
+            await session.send_json(make_error(
+                msg_id, msg_type, "BAD_REQUEST",
+                f"only an API key account can be chosen for new {agent_key} panes",
+            ))
+            return
+        if agent_key == "claude" and not await vault_to_thread(app.credential_vault.account_dir_signed_in, profile_id):
             await session.send_json(make_error(
                 msg_id, msg_type, "ACCOUNT_DIR_SIGNED_OUT",
                 "this account has not signed in inside its own config dir yet",
@@ -3549,7 +3902,9 @@ def _record_switch_back(agent_key: str, failure: str) -> None:
                  detail=f"{detail}; {failure}" if failure else detail)
 
 
-async def _audit_manual_switch(agent_key: str, from_id: str | None, to_id: str | None) -> None:
+async def _audit_manual_switch(
+    agent_key: str, from_id: str | None, to_id: str | None, *, needs_login: bool = False,
+) -> None:
     """The account switch log row of a switch made in the window itself (the
     account menu, Settings). A switch an agent or a chat asked for reaches this
     handler too, through the window, but its route already wrote a row that is
@@ -3567,6 +3922,30 @@ async def _audit_manual_switch(agent_key: str, from_id: str | None, to_id: str |
         return
     try:
         if await asyncio.to_thread(log_.has_open_request, agent_key, to_slot):
+            # A queued request is the one this switch carries out: settle it
+            # here, where the switch landed, rather than only on the window's
+            # report, which can be lost under load. A later report for the
+            # same row just writes its own outcome over this one.
+            from .account_switch_verify import _account_label
+            from .mcp_server.server import settle_account_switch
+
+            rows = await asyncio.to_thread(log_.queued_requests, agent_key, to_slot)
+            if rows:
+                # The requester hears the switch landed now, with the names
+                # the window's own report would carry. That report, when it
+                # comes, is about the panes' restart, not the switch.
+                from_slot = from_id or DEFAULT_SLOT_ID
+                names = {
+                    "from": _account_label(app, agent_key, from_slot),
+                    "to": _account_label(app, agent_key, to_slot),
+                }
+            for row_id in rows:
+                await settle_account_switch({
+                    # As the window would report it: switched, but the account
+                    # switched to has to be signed in again.
+                    "request_id": str(row_id), "status": "switched-signed-out" if needs_login else "switched",
+                    "from_profile_id": from_slot, **names,
+                })
             return
         row = await asyncio.to_thread(
             log_.record_request, source="manual-ui", requester="ui", agent_key=agent_key,
@@ -3732,7 +4111,7 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
         # overwrites, or captures into a slot, a login it did not name.
         # A config-dir agent has no live login to restore over: its "switch
         # back" is the plain switch.
-        moves_credentials = agent_key not in quota_failover.CONFIG_DIR_SWITCH_AGENTS
+        moves_credentials = not quota_failover.config_dir_switch(agent_key)
         restore_live = bool(payload.get("restore_live")) and moves_credentials
         prompt_live: str | None = None
         prompt_kw: dict[str, Any] = {}
@@ -3868,8 +4247,21 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
             # Nothing to harvest, capture or restore: the target's login is
             # already where its panes will run.
             login_reason = None if await vault_to_thread(
-                claude_switch_dirs.signed_in, app.credential_vault, profile_id or DEFAULT_SLOT_ID,
+                account_homes.signed_in, app.credential_vault, agent_key, profile_id or DEFAULT_SLOT_ID,
             ) else "signed-out"
+            try:
+                # codex / kimi outside Navide follow the switch: the real
+                # home's login link now names the new active account.
+                if agent_key in ("codex", "kimi"):
+                    await vault_to_thread(
+                        account_homes.point_real_home, app.credential_vault, app.cli_profiles_store,
+                        agent_key, profile_id or DEFAULT_SLOT_ID, current_id or DEFAULT_SLOT_ID,
+                    )
+            except Exception as err:  # noqa: BLE001 — nothing switched
+                await session.send_json(
+                    make_error(msg_id, msg_type, "PROFILE_SWAP_FAILED", _profile_error(err))
+                )
+                return
         else:
             # A started, unharvested sign-in for the target must land in its slot
             # BEFORE restore() — restoring the still-empty slot would sign the
@@ -4040,51 +4432,66 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
                 "warning": warning,
             })
         )
-    # The user switched by hand: any automatic proposal still pending for this
-    # agent is withdrawn and the failover epoch moves, so a stale proposal
-    # cannot commit against the account the user just chose. Publish this
-    # before profiles.changed so windows recognize a manual restart.
-    try:
-        await app.quota_failover.on_manual_switch(agent_key, profile_id)
-    except Exception:  # noqa: BLE001 — the switch itself succeeded and was answered
-        app.log.exception("quota_failover: manual switch hook failed")
-    await _audit_manual_switch(agent_key, current_id, profile_id)
-    # `forced` is what makes every window restart its panes of this agent. A
-    # hot-swap agent's panes must never be restarted, so the flag stays False
-    # for them even when the caller passed force=true.
-    await _broadcast_profiles_changed(
-        "set_default",
-        agent_key=agent_key,
-        forced=agent_key not in HOT_SWAP_AGENTS and bool(payload.get("force")),
-        hot_switched_panes=hot_switched_panes,
-        unattended=bool(payload.get("unattended")),
-    )
-    # Read-only post-switch check (account_switch_verify): tell the user when
-    # the restored login turns out unable to sign in. Skipped when the reply
-    # already asked for a sign-in or the live login was adopted as-is.
-    if (agent_key == "claude" and agent_key not in quota_failover.CONFIG_DIR_SWITCH_AGENTS
-            and login_reason is None and not adopted):
-        _start_switch_login_check(agent_key, profile_id or DEFAULT_SLOT_ID)
-    # The usage badges read the active account's credentials — force the poller
-    # to re-fetch now so the badge reflects the switch immediately.
-    from .usage_service import service
-
-    if agent_key == "claude":
-        # A Claude read boots a whole CLI, so "immediately" is tens of seconds
-        # away. Announce the new active account and mark it as being read, or
-        # the badge sits on the outgoing account's numbers with no sign why.
-        # An account that has to sign in first gets the pointer but not the
-        # promise: "reading its quota" next to a login pane is a contradiction.
+    # Everything after the answer runs in its own task: a caller that hangs
+    # up right after the response (a one-shot WS client, a window reloading)
+    # gets this handler cancelled at its next await, and the forced broadcast
+    # below is what makes every window restart its panes. Lost, the panes
+    # stay on the outgoing account with nothing on screen (0.2.55 VM #30).
+    async def _after_switch() -> None:
+        # The user switched by hand: any automatic proposal still pending for this
+        # agent is withdrawn and the failover epoch moves, so a stale proposal
+        # cannot commit against the account the user just chose. Publish this
+        # before profiles.changed so windows recognize a manual restart.
         try:
-            await service.announce_claude_switch(profile_id, reading=login_reason is None)
-        except Exception:  # noqa: BLE001
-            # The switch itself already succeeded and was answered. Letting this
-            # escape would send a second, contradictory frame for a message the
-            # caller has resolved; the worst real cost is a badge that waits for
-            # the next poll, which is where it was before this announcement.
-            app.log.exception("usage: failed to announce the claude account switch")
-    else:
-        service.request_refresh()
+            await app.quota_failover.on_manual_switch(agent_key, profile_id)
+        except Exception:  # noqa: BLE001 — the switch itself succeeded and was answered
+            app.log.exception("quota_failover: manual switch hook failed")
+        await _audit_manual_switch(agent_key, current_id, profile_id, needs_login=login_reason is not None)
+        # `forced` is what makes every window restart its panes of this agent. A
+        # hot-swap agent's panes must never be restarted, so the flag stays False
+        # for them even when the caller passed force=true.
+        await _broadcast_profiles_changed(
+            "set_default",
+            agent_key=agent_key,
+            forced=agent_key not in HOT_SWAP_AGENTS and bool(payload.get("force")),
+            hot_switched_panes=hot_switched_panes,
+            unattended=bool(payload.get("unattended")),
+        )
+        # Read-only post-switch check (account_switch_verify): tell the user when
+        # the restored login turns out unable to sign in. Skipped when the reply
+        # already asked for a sign-in or the live login was adopted as-is.
+        if (agent_key == "claude" and agent_key not in quota_failover.CONFIG_DIR_SWITCH_AGENTS
+                and login_reason is None and not adopted):
+            _start_switch_login_check(agent_key, profile_id or DEFAULT_SLOT_ID)
+        # The usage badges read the active account's credentials — force the poller
+        # to re-fetch now so the badge reflects the switch immediately.
+        from .usage_service import service
+
+        if agent_key == "claude":
+            # A Claude read boots a whole CLI, so "immediately" is tens of seconds
+            # away. Announce the new active account and mark it as being read, or
+            # the badge sits on the outgoing account's numbers with no sign why.
+            # An account that has to sign in first gets the pointer but not the
+            # promise: "reading its quota" next to a login pane is a contradiction.
+            try:
+                await service.announce_claude_switch(profile_id, reading=login_reason is None)
+            except Exception:  # noqa: BLE001
+                # The switch itself already succeeded and was answered. Letting this
+                # escape would send a second, contradictory frame for a message the
+                # caller has resolved; the worst real cost is a badge that waits for
+                # the next poll, which is where it was before this announcement.
+                app.log.exception("usage: failed to announce the claude account switch")
+        else:
+            service.request_refresh()
+
+    async def _after_switch_logged() -> None:
+        # Nobody may be left to hear a failure: the answer went out already.
+        try:
+            await _after_switch()
+        except Exception:  # noqa: BLE001 — logged; the switch itself succeeded
+            app.log.exception("cli_profiles.set_default: the steps after the switch failed")
+
+    await _outlive_requester(_after_switch_logged())
 
 
 # ── Quota failover (quota_failover.*) ────────────────────────────────────────
@@ -4268,6 +4675,18 @@ async def quota_failover_cancel(session: "Session", msg_id: str, msg_type: str, 
     tx_id = str(payload.get("transaction_id") or "")
     await _failover_call(
         session, msg_id, msg_type, lambda: app.quota_failover.cancel(tx_id),
+        shape=lambda tx: {"transaction": tx.to_dict()},
+    )
+
+
+@handler("quota_failover.cancel_confirmation")
+async def quota_failover_cancel_confirmation(session: "Session", msg_id: str, msg_type: str,
+                                             payload: dict) -> None:
+    from . import app
+
+    tx_id = str(payload.get("transaction_id") or "")
+    await _failover_call(
+        session, msg_id, msg_type, lambda: app.quota_failover.cancel_confirmation(tx_id),
         shape=lambda tx: {"transaction": tx.to_dict()},
     )
 
@@ -4853,6 +5272,30 @@ async def plugins_agent_requests_list(session: "Session", msg_id: str, msg_type:
     await session.send_json(make_response(msg_id, msg_type, {"requests": requests, "applyingInLiveWindow": in_live_window}))
 
 
+@handler("plugins.agent_request.claim")
+async def plugins_agent_request_claim(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """A main window takes an approved ``auto`` plugin request to carry out.
+
+    The user already approved it (their own instruction to an agent, or a
+    press in a chat, on a card that listed the package's permissions), so no
+    confirmation is asked here and the window installs it with no dialog;
+    it reports with plugins.agent_request.finish.
+    """
+    from . import app
+    from .skills_approvals import SkillApprovalError, registry
+
+    if not app.is_main_window(session):
+        await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only a Navide main window may carry out plugin requests"))
+        return
+    approval_id = str(payload.get("approval_id") or "")
+    try:
+        approval = registry.claim_auto(approval_id, session.window_id, set(app.live_main_window_ids()))
+    except SkillApprovalError as err:
+        await session.send_json(make_error(msg_id, msg_type, err.code, str(err), {"approval_id": approval_id}))
+        return
+    await session.send_json(make_response(msg_id, msg_type, {"approval": approval}))
+
+
 @handler("plugins.agent_request.finish")
 async def plugins_agent_request_finish(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """The window carried out an approved plugin request: applying -> completed | failed.
@@ -4869,7 +5312,11 @@ async def plugins_agent_request_finish(session: "Session", msg_id: str, msg_type
     approval_id = str(payload.get("approval_id") or "")
     status = payload.get("status")
     error = payload.get("error")
-    if status not in {"completed", "failed"} or (error is not None and not isinstance(error, str)):
+    # What the verified package discloses, for an `auto` request (optional).
+    disclosure = payload.get("disclosure")
+    if status not in {"completed", "failed"} or (error is not None and not isinstance(error, str)) or (
+        disclosure is not None and not isinstance(disclosure, dict)
+    ):
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "status must be completed or failed"))
         return
     if not await _confirmed(
@@ -4885,6 +5332,14 @@ async def plugins_agent_request_finish(session: "Session", msg_id: str, msg_type
         await session.send_json(make_error(msg_id, msg_type, err.code, str(err), {"approval_id": approval_id}))
         return
     late = approval.get("finished_late") is True
+    from . import gate_bridge
+    from .skills_approvals import PLUGIN_AREA
+
+    try:
+        await gate_bridge.finished(PLUGIN_AREA, approval_id, approval["status"], approval["error"], disclosure,
+                                   recovered=registry.awaits_late_finish(approval_id), late=late)
+    except Exception as err:  # noqa: BLE001 — the request is finished; only telling the chat failed
+        log.warning("plugins.agent_request.finish: telling the change gate failed: %s", err)
     _audit_user_decision(
         approval, f"finish-late-{status}" if late else f"finish-{status}",
         "" if status == "completed" else ("INTERRUPTED" if error == "interrupted" else "ACTION_FAILED"),
@@ -5513,48 +5968,44 @@ async def workspace_set_recent_limit(session: "Session", msg_id: str, msg_type: 
     )
 
 
+async def change_recent_workspace(op: str, path: str, answer: Any = None) -> list[dict[str, Any]]:
+    """Pin, unpin or remove one recent workspace (op: "pin", "unpin" or
+    "remove"), as the window's recent list and the MCP tools both do: await
+    ``answer(recent)`` if given, then tell every window. Returns the list."""
+    from . import app
+
+    store = app.recent_workspaces_store
+    await run_in_db_thread({"pin": store.pin, "unpin": store.unpin, "remove": store.remove}[op], path)
+    recent = store.list()
+    if answer is not None:
+        await answer(recent)
+    await app.broadcast(
+        make_event("workspace.recent_changed", {"recent": recent, "reason": op})
+    )
+    return recent
+
+
 @handler("workspace.pin")
 @outlives_requester
 async def workspace_pin(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from . import app
-
-    await run_in_db_thread(app.recent_workspaces_store.pin, payload["path"])
-    recent = app.recent_workspaces_store.list()
-    await session.send_json(
-        make_response(msg_id, msg_type, {"recent": recent})
-    )
-    await app.broadcast(
-        make_event("workspace.recent_changed", {"recent": recent, "reason": "pin"})
+    await change_recent_workspace(
+        "pin", payload["path"], lambda recent: session.send_json(make_response(msg_id, msg_type, {"recent": recent}))
     )
 
 
 @handler("workspace.unpin")
 @outlives_requester
 async def workspace_unpin(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from . import app
-
-    await run_in_db_thread(app.recent_workspaces_store.unpin, payload["path"])
-    recent = app.recent_workspaces_store.list()
-    await session.send_json(
-        make_response(msg_id, msg_type, {"recent": recent})
-    )
-    await app.broadcast(
-        make_event("workspace.recent_changed", {"recent": recent, "reason": "unpin"})
+    await change_recent_workspace(
+        "unpin", payload["path"], lambda recent: session.send_json(make_response(msg_id, msg_type, {"recent": recent}))
     )
 
 
 @handler("workspace.remove")
 @outlives_requester
 async def workspace_remove(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from . import app
-
-    await run_in_db_thread(app.recent_workspaces_store.remove, payload["path"])
-    recent = app.recent_workspaces_store.list()
-    await session.send_json(
-        make_response(msg_id, msg_type, {"recent": recent})
-    )
-    await app.broadcast(
-        make_event("workspace.recent_changed", {"recent": recent, "reason": "remove"})
+    await change_recent_workspace(
+        "remove", payload["path"], lambda recent: session.send_json(make_response(msg_id, msg_type, {"recent": recent}))
     )
 
 
@@ -5646,10 +6097,17 @@ async def ui_settings_set(session: "Session", msg_id: str, msg_type: str, payloa
             }))
         if ("claude" in push_delivery.disabled_agents()) != claude_was_off:
             await _reinstall_claude_hooks()
-    from . import acp_switch
+    from . import acp_switch, prompt_skills
 
     if acp_switch.SETTING_KEY in delta:
         acp_switch.apply_settings(delta)
+    if prompt_skills.LANGUAGE_KEY in delta:
+        # Chats set to "Same as App" follow it: reword the bots' "/" menus now.
+        from . import channels
+
+        manager = channels.get_manager()
+        if manager is not None:
+            await manager.refresh_language()
     if delta:
         # Other windows (EditorWindow, roles/stages) hold their own ws
         # connections — broadcast the merged delta so their caches
@@ -5720,6 +6178,14 @@ async def p2p_link_set_paused(
     await session.send_json(make_response(msg_id, msg_type, {"status": status}))
 
 
+def _logout_pending_value(device_name: str, revoked: bool) -> dict[str, str] | None:
+    """What LOGOUT_PENDING_SETTING becomes after a sign-out: set only when this
+    machine was linked and the server did not confirm the sign-out."""
+    if revoked or not device_name:
+        return None
+    return {"deviceName": device_name, "at": datetime.now(timezone.utc).isoformat()}
+
+
 @handler("p2p.link.configure")
 @outlives_requester
 async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
@@ -5747,7 +6213,19 @@ async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, pay
     # An install upgrading from the configurable era still carries the address
     # its user typed. Nothing reads it any more, so drop it rather than leave a
     # value that looks like it is in effect.
-    delta = await run_in_db_thread(app.ui_settings_store.set, {server_link.SERVER_URL_SETTING: None})
+    settings: dict[str, Any] = {server_link.SERVER_URL_SETTING: None}
+    revoked: bool | None = None
+    if token == "":
+        # Clearing is a sign-out: revoke on the server first, as
+        # p2p.account.logout does, or the token stays valid there.
+        device_name = server_link.link_device_name()
+        revoked = await server_link.logout_on_server()
+        if not revoked:
+            log.info("cleared the navide-server token locally only: the server did not confirm the sign-out")
+        settings[server_link.LOGOUT_PENDING_SETTING] = _logout_pending_value(device_name, revoked)
+    elif token:
+        settings[server_link.LOGOUT_PENDING_SETTING] = None  # signed in again
+    delta = await run_in_db_thread(app.ui_settings_store.set, settings)
     if token is not None:
         try:
             await vault_to_thread(server_link.replace_access_token, token)
@@ -5757,10 +6235,14 @@ async def p2p_link_configure(session: "Session", msg_id: str, msg_type: str, pay
             )
             return
 
-    await server_link.reconfigure()
-    await session.send_json(
-        make_response(msg_id, msg_type, {"status": await server_link.status()})
+    # A pasted account-wide token is swapped for this device's own on connect.
+    await server_link.reconfigure(
+        rotate_pasted_token=bool(token) and not token.startswith(server_link.DEVICE_TOKEN_PREFIX)
     )
+    reply: dict[str, Any] = {"status": await server_link.status()}
+    if revoked is not None:
+        reply["revoked"] = revoked
+    await session.send_json(make_response(msg_id, msg_type, reply))
     if delta:
         await app.broadcast(make_event("ui.settings_changed", {"settings": delta}))
 
@@ -5830,6 +6312,7 @@ async def _account_call(
             # any stale user-entered one is cleared on the way past.
             server_link.SERVER_URL_SETTING: None,
             server_link.ACCOUNT_EMAIL_SETTING: str(result.get("email") or email).strip(),
+            server_link.LOGOUT_PENDING_SETTING: None,
         }
     )
     try:
@@ -5988,6 +6471,7 @@ async def p2p_account_logout(session: "Session", msg_id: str, msg_type: str, pay
 
     # Revoke the token on the server first, while the link can still carry the
     # request; offline that is skipped and the local token is erased anyway.
+    device_name = server_link.link_device_name()
     revoked = await server_link.logout_on_server()
     # N1b: this token is never used again here, so its member pin goes too;
     # otherwise every sign-out and sign-in adds an entry to the trust record.
@@ -6006,10 +6490,19 @@ async def p2p_account_logout(session: "Session", msg_id: str, msg_type: str, pay
             "(offline, or a server without auth.logout), so this device's token may "
             "stay valid there until it is revoked from another device"
         )
-    delta = await run_in_db_thread(app.ui_settings_store.set, {server_link.ACCOUNT_EMAIL_SETTING: None})
+    delta = await run_in_db_thread(
+        app.ui_settings_store.set,
+        {
+            server_link.ACCOUNT_EMAIL_SETTING: None,
+            # The sign-in form says which computer still has to be removed.
+            server_link.LOGOUT_PENDING_SETTING: _logout_pending_value(device_name, revoked),
+        },
+    )
     await server_link.reconfigure()
     await session.send_json(
-        make_response(msg_id, msg_type, {"status": await server_link.status()})
+        make_response(
+            msg_id, msg_type, {"status": await server_link.status(), "revoked": revoked}
+        )
     )
     if delta:
         await app.broadcast(make_event("ui.settings_changed", {"settings": delta}))
@@ -6147,6 +6640,13 @@ async def p2p_access_requests_approve(
     key = str(payload.get("key") or "")
     if not await _confirmed(session, msg_id, msg_type, payload, subject=key):
         return
+    await approve_access_request(session, msg_id, msg_type, key)
+
+
+async def approve_access_request(session: "Session", msg_id: str, msg_type: str, key: str) -> None:
+    """Write the allow rule for one knock and answer ``session``: the window's
+    approve once its confirmation checked out, or the user's Allow on the
+    knock's confirmation card (remote_consent)."""
     request = next((r for r in server_link.access_requests() if r["key"] == key), None)
     if request is None:
         await session.send_json(
@@ -6197,6 +6697,9 @@ async def p2p_access_requests_approve(
         return
     server_link.forget_access_request(key)
     await _announce_requests()
+    from . import remote_consent
+
+    await remote_consent.knock_settled(key, "completed")
     await session.send_json(make_response(msg_id, msg_type, await _policy_payload()))
 
 
@@ -6206,9 +6709,13 @@ async def p2p_access_requests_dismiss(
 ) -> None:
     """Clear a knock without granting anything. The sender is told nothing —
     dismissing is not a decision about them, it is one about this list."""
-    forgotten = server_link.forget_access_request(str(payload.get("key") or ""))
+    key = str(payload.get("key") or "")
+    forgotten = server_link.forget_access_request(key)
     if forgotten:
         await _announce_requests()
+    from . import remote_consent
+
+    await remote_consent.knock_settled(key, "rejected")
     await session.send_json(make_response(msg_id, msg_type, {"forgotten": forgotten}))
 
 
@@ -6348,6 +6855,9 @@ async def p2p_pair_confirm(session: "Session", msg_id: str, msg_type: str, paylo
         return
     if not await _confirmed(session, msg_id, msg_type, payload, device_id=device_id):
         return
+    from . import remote_consent
+
+    await remote_consent.pairing_settled(device_id, "completed" if payload.get("accept") else "rejected")
     reply = await server_link.confirm_pairing(device_id, accept=bool(payload.get("accept")))
     if reply is None:
         await session.send_json(
@@ -6367,6 +6877,175 @@ async def p2p_pair_confirm(session: "Session", msg_id: str, msg_type: str, paylo
         return
     await _announce_trust_notices()
     await session.send_json(make_response(msg_id, msg_type, reply.get("payload") or {}))
+
+
+# ---- mobile pairing ----------------------------------------------------------
+#
+# The "Mobile App" section of the account window. Trust, reject and remove change
+# who can see this machine, so each carries a window confirmation bound to the
+# request or phone it names, exactly like p2p.pair.confirm.
+
+
+async def _send_mobile_reply(
+    session: "Session",
+    msg_id: str,
+    msg_type: str,
+    reply: dict | None,
+    fallback: str,
+) -> None:
+    """One link reply as this handler's answer, in the p2p handlers' error style."""
+    if reply is None:
+        await session.send_json(
+            make_error(msg_id, msg_type, "P2P_NOT_CONFIGURED", "no navide-server is configured")
+        )
+        return
+    if not reply.get("ok"):
+        error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+        await session.send_json(
+            make_error(
+                msg_id,
+                msg_type,
+                str(error.get("code") or "P2P_MOBILE_FAILED"),
+                str(error.get("message") or fallback),
+            )
+        )
+        return
+    await session.send_json(make_response(msg_id, msg_type, reply.get("payload") or {}))
+
+
+@handler("p2p.mobile.state")
+async def p2p_mobile_state(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """The live QR offer, phones waiting for an answer, and trusted phones.
+
+    Trusted phones come from this machine's own list, so the section still shows
+    them while the link is down; ``lastSeenAt`` is filled in only when the server
+    answered, and ``reachable`` says whether it did.
+    """
+    from . import mobile_e2e_state, mobile_pairing
+
+    offer = mobile_pairing.active_offer()
+    requests = [r.to_dict() for r in mobile_pairing.pending_requests()]
+    phones = await asyncio.to_thread(mobile_pairing.load_trusted)
+    # No phone, no live code and nobody waiting: nothing to look up, so the
+    # server is not asked and no link trouble is shown to someone who never
+    # started pairing.
+    idle = not phones and offer is None and not requests
+    if idle:
+        reply = {"ok": True, "payload": {}} if server_link.configured() else None
+    else:
+        reply = await server_link.list_mobile_devices()
+    seen: dict[str, Any] = {}
+    reachable = bool(reply and reply.get("ok"))
+    link_error = ""
+    if reachable and phones:
+        # The listing may have just recorded a phone's E2E key: read again.
+        phones = await asyncio.to_thread(mobile_pairing.load_trusted)
+    if reachable:
+        body = reply.get("payload") if isinstance(reply.get("payload"), dict) else {}
+        for row in body.get("devices") or []:
+            if isinstance(row, dict) and row.get("phoneId"):
+                seen[str(row["phoneId"])] = row.get("lastSeenAt")
+    elif reply is not None:
+        error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+        link_error = str(error.get("message") or "")
+    await session.send_json(
+        make_response(
+            msg_id,
+            msg_type,
+            {
+                "configured": reply is not None,
+                "reachable": reachable,
+                "linkError": link_error,
+                "offer": {"expiresAt": offer.expires_at} if offer else None,
+                "requests": requests,
+                "e2eAvailable": reachable and server_link.mobile_e2e_available(),
+                # The list was unreadable and rebuilt: phones may need pairing again.
+                "trustRebuilt": await asyncio.to_thread(mobile_pairing.trust_rebuilt),
+                "phones": [
+                    {
+                        "phoneId": p.get("phoneId"),
+                        "deviceName": p.get("deviceName") or "",
+                        "pairedAt": p.get("pairedAt"),
+                        "lastSeenAt": seen.get(str(p.get("phoneId"))),
+                        "encrypted": p.get("e2ePinned") is True,
+                        # Encrypted, and this server cannot carry it: nothing is sent to it.
+                        "paused": p.get("e2ePinned") is True and not server_link.mobile_e2e_available(),
+                        # Encrypted, but its stored key is not usable: nothing is sent
+                        # to it until it registers a good key again (re-pairing does).
+                        "needsRepair": p.get("e2ePinned") is True and mobile_e2e_state.phone_enc_key(p) is None,
+                    }
+                    for p in phones
+                ],
+            },
+        )
+    )
+
+
+@handler("p2p.mobile.rebuilt.dismiss")
+async def p2p_mobile_rebuilt_dismiss(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """The user read the notice that the paired-phone list was rebuilt."""
+    from . import mobile_pairing
+
+    await asyncio.to_thread(mobile_pairing.dismiss_trust_rebuilt)
+    await session.send_json(make_response(msg_id, msg_type, {}))
+
+
+@handler("p2p.mobile.offer")
+async def p2p_mobile_offer(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """Show a QR code. It grants nothing by itself: a phone that scans it still
+    waits for somebody here to compare six digits and press "Trust this phone".
+
+    It still needs a window confirmation, like ``p2p.pair.start``: the reply
+    carries the one-time code, and an agent that could mint one could hand it
+    to a phone of somebody else's choosing and leave a request on screen that
+    looks like the user's own.
+    """
+    if not await _confirmed(session, msg_id, msg_type, payload):
+        return
+    reply = await server_link.create_mobile_offer()
+    await _send_mobile_reply(session, msg_id, msg_type, reply, "the QR code could not be created")
+
+
+@handler("p2p.mobile.trust")
+async def p2p_mobile_trust(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    request_id = str(payload.get("requestId") or "").strip()
+    if not request_id:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "requestId is required"))
+        return
+    from . import mobile_pairing
+
+    # Bound to the key behind the card as well as its id, so a confirmation
+    # minted for the phone on screen cannot approve a different key.
+    request = mobile_pairing.get_request(request_id)
+    subject = mobile_pairing.phone_key_hash(request.phone_key) if request else ""
+    if not await _confirmed(session, msg_id, msg_type, payload, device_id=request_id, subject=subject):
+        return
+    reply = await server_link.approve_mobile_pair(request_id)
+    await _send_mobile_reply(session, msg_id, msg_type, reply, "that phone could not be trusted")
+
+
+@handler("p2p.mobile.reject")
+async def p2p_mobile_reject(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    request_id = str(payload.get("requestId") or "").strip()
+    if not request_id:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "requestId is required"))
+        return
+    if not await _confirmed(session, msg_id, msg_type, payload, device_id=request_id):
+        return
+    reply = await server_link.reject_mobile_pair(request_id)
+    await _send_mobile_reply(session, msg_id, msg_type, reply, "that phone request could not be declined")
+
+
+@handler("p2p.mobile.remove")
+async def p2p_mobile_remove(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    phone_id = str(payload.get("phoneId") or "").strip()
+    if not phone_id:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "phoneId is required"))
+        return
+    if not await _confirmed(session, msg_id, msg_type, payload, device_id=phone_id):
+        return
+    reply = await server_link.revoke_mobile_device(phone_id)
+    await _send_mobile_reply(session, msg_id, msg_type, reply, "that phone could not be removed")
 
 
 @handler("p2p.trust.device.defer")
@@ -6394,6 +7073,12 @@ async def p2p_trust_device_defer(
         return
     if not await _confirmed(session, msg_id, msg_type, payload, device_id=device_id):
         return
+    await defer_device(session, msg_id, msg_type, device_id)
+
+
+async def defer_device(session: "Session", msg_id: str, msg_type: str, device_id: str) -> None:
+    """The defer, once confirmed: the window's button, or the user's Allow on
+    the confirmation card (mcp_server/device_tools)."""
     deferred = await asyncio.to_thread(trust_store.defer_device, device_id)
     if deferred:
         await _announce_trust_notices()
@@ -6429,6 +7114,12 @@ async def p2p_trust_device_unpair(
         return
     if not await _confirmed(session, msg_id, msg_type, payload, device_id=device_id):
         return
+    await unpair_device(session, msg_id, msg_type, device_id)
+
+
+async def unpair_device(session: "Session", msg_id: str, msg_type: str, device_id: str) -> None:
+    """The unpair, once confirmed: the window's button, or the user's Allow on
+    the confirmation card (mcp_server/device_tools)."""
     # Never this machine. The device list hides the button on its own row, and
     # that was the only thing enforcing it — anything that can reach this socket
     # could hand over this machine's own id. There is no pairing with yourself
@@ -6462,6 +7153,61 @@ async def p2p_trust_device_unpair(
     await session.send_json(make_response(msg_id, msg_type, {"removed": removed}))
 
 
+@handler("p2p.account.device.remove")
+@outlives_requester
+async def p2p_account_device_remove(
+    session: "Session", msg_id: str, msg_type: str, payload: dict
+) -> None:
+    """Remove another computer from the account, with the account password.
+
+    The server checks the password and that the caller is a computer. The
+    password is used for this one request and never stored or logged.
+    """
+    device_id = str(payload.get("deviceId") or "").strip()
+    password = payload.get("password")
+    if not device_id or not isinstance(password, str):
+        await session.send_json(
+            make_error(msg_id, msg_type, "BAD_REQUEST", "deviceId and password are required")
+        )
+        return
+    # Another computer only: this one signs out instead.
+    local = server_link.local_device_id()
+    if local and device_id == local:
+        await session.send_json(
+            make_error(msg_id, msg_type, "FORBIDDEN", "this machine cannot remove itself here")
+        )
+        return
+    # A window's act, like unpairing: MCP and plugins share this socket.
+    if not await _confirmed(session, msg_id, msg_type, payload, device_id=device_id):
+        return
+    try:
+        reply = await server_link.remove_device(device_id, password)
+    except Exception as err:  # noqa: BLE001 - offline, or the answer never came
+        await session.send_json(
+            make_error(msg_id, msg_type, "LINK_OFFLINE", str(err) or "server unreachable")
+        )
+        return
+    if not reply.get("ok"):
+        error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+        details = error.get("details") if isinstance(error.get("details"), dict) else {}
+        # The server's own code (AUTH_REJECTED, RATE_LIMITED, FORBIDDEN,
+        # NOT_FOUND) and its reason (no_password): the dialog tells them apart.
+        extra = {k: details[k] for k in ("reason", "retryAfterMs") if k in details}
+        await session.send_json(
+            make_error(
+                msg_id,
+                msg_type,
+                str(error.get("code") or "SERVER_ERROR"),
+                str(error.get("message") or ""),
+                extra,
+            )
+        )
+        return
+    # The pin of a paired computer goes through p2p.trust.device.unpair, which
+    # the window sends next: changing trust here would skip its confirmation.
+    await session.send_json(make_response(msg_id, msg_type, {"deviceId": device_id, "removed": True}))
+
+
 @handler("p2p.trust.rebuild")
 @outlives_requester
 async def p2p_trust_rebuild(
@@ -6479,12 +7225,19 @@ async def p2p_trust_rebuild(
 
     So it needs a confirmation token, which is minted in the renderer and
     nowhere else: an MCP tool, a plugin, or anything else holding this socket
-    cannot perform it, however convincing its argument. And it refuses when the
+    cannot perform it, however convincing its argument. (devices_rebuild_trust
+    only asks the user, on the confirmation card; their Allow is the choice.) And it refuses when the
     store is healthy — a rebuild costs every pairing on this machine, and a
     caller that asks for one against a readable store has misunderstood it.
     """
     if not await _confirmed(session, msg_id, msg_type, payload):
         return
+    await rebuild_trust(session, msg_id, msg_type)
+
+
+async def rebuild_trust(session: "Session", msg_id: str, msg_type: str) -> None:
+    """The rebuild, once confirmed: the window's button, or the user's Allow on
+    the confirmation card (mcp_server/device_tools)."""
     try:
         result = await asyncio.to_thread(trust_store.rebuild_locked_store)
     except trust_store.TrustStoreNotLocked as err:
@@ -6542,6 +7295,14 @@ async def p2p_trust_block(session: "Session", msg_id: str, msg_type: str, payloa
         session, msg_id, msg_type, payload, device_id=device_id, subject=member_id
     ):
         return
+    await block_device(session, msg_id, msg_type, payload)
+
+
+async def block_device(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """The block, once confirmed: the window's button, or the user's Allow on
+    the confirmation card (mcp_server/device_tools)."""
+    device_id = str(payload.get("deviceId") or "").strip()
+    member_id = str(payload.get("memberId") or "").strip()
     entry = {
         "deviceId": device_id,
         "memberId": member_id,
@@ -6619,6 +7380,12 @@ async def p2p_trust_unblock(session: "Session", msg_id: str, msg_type: str, payl
         session, msg_id, msg_type, payload, device_id=device_id, subject=member_id
     ):
         return
+    await unblock_device(session, msg_id, msg_type, device_id, member_id)
+
+
+async def unblock_device(session: "Session", msg_id: str, msg_type: str, device_id: str, member_id: str) -> None:
+    """The unblock, once confirmed: the window's button, or the user's Allow on
+    the confirmation card (mcp_server/device_tools)."""
 
     def drop_block(policy: dict) -> None:
         policy["blocked"] = [
@@ -7362,7 +8129,8 @@ async def share_preview(session: "Session", msg_id: str, msg_type: str, payload:
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "path must be a non-empty string"))
         return
     try:
-        result = await asyncio.to_thread(share_links.preview, path, kind, _ttl_of(payload))
+        result = await asyncio.to_thread(share_links.preview, path, kind, _ttl_of(payload),
+                                         with_text=payload.get("withText") is True)
     except share_links.ShareRefused as err:
         await session.send_json(make_error(msg_id, msg_type, "SHARE_REFUSED", str(err), {"reason": err.code}))
         return
@@ -8419,9 +9187,12 @@ async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: 
     # A pane's recent turns read back from its CLI's own log, for the rich
     # output view (contract: pane_id; before = the start of the page already
     # shown, absent for the newest; full: true + index and/or started_at and
-    # prompt = one turn's reply whole; errors are ok:false + error code).
+    # prompt = one turn's reply whole, or with offset its segment from there
+    # and its total length; with tool_id too, that call's output instead of
+    # the reply; errors are ok:false + error code).
     before = payload.get("before")
     index = payload.get("index")
+    offset = payload.get("offset")
     result = await app.scan_session_history(
         pane_id=str(payload.get("pane_id") or ""),
         before=before if isinstance(before, int) and not isinstance(before, bool) else None,
@@ -8430,6 +9201,26 @@ async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: 
         index=index if isinstance(index, int) and not isinstance(index, bool) else None,
         started_at=str(payload.get("started_at") or ""),
         prompt=str(payload.get("prompt") or ""),
+        record=payload.get("record") is True,
+        offset=offset if isinstance(offset, int) and not isinstance(offset, bool) else None,
+        workspace_path=str(payload.get("workspace_path") or ""),
+        tool_id=str(payload.get("tool_id") or ""),
+    )
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
+@handler("rich.record")
+async def rich_record(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import app
+
+    # A turn of a pane whose CLI keeps no log Navide reads, as the window saw
+    # it (contract: pane_id, workspace_path; kind "prompt" = a prompt Navide
+    # sent, "reply" = the screen text the turn added; text).
+    result = await app.record_rich_turn(
+        pane_id=str(payload.get("pane_id") or ""),
+        workspace_path=str(payload.get("workspace_path") or ""),
+        kind=str(payload.get("kind") or ""),
+        text=payload.get("text") if isinstance(payload.get("text"), str) else "",
     )
     await session.send_json(make_response(msg_id, msg_type, result))
 
@@ -8523,14 +9314,37 @@ async def tokens_quota_exhausted(session: "Session", msg_id: str, msg_type: str,
         return
     profile_id = app.pane_account_history.profile_at(pane_id, at)
     updated: list[str] = []
-    if at is not None and profile_id != UNKNOWN_PROFILE_ID:
+    window_kind = str(payload.get("window_kind") or "")
+    model_scope = str(payload.get("model_scope") or "")
+    # A pane resumed onto a new account repaints the previous account's limit
+    # message; the failover already declines to believe it, and the stamp must
+    # not land on the new account either (12-14: two accounts sharing a reset).
+    # Nor on an account the pane's running process is not on, nor right after
+    # a switch or the pane's own restart, when a resume repaints old text
+    # (12-14 11:29:50 / 18:25:50).
+    fresh = (at is not None and profile_id != UNKNOWN_PROFILE_ID
+             and not app.quota_failover.cli_text_repaint(agent_key, profile_id, pane_id=pane_id, at=at))
+    if fresh:
         updated = await asyncio.to_thread(
             app.quota_ledger.mark_exhausted, agent_key, profile_id, at, resets_at,
-            window_kind=str(payload.get("window_kind") or "") or None,
-            model_scope=str(payload.get("model_scope") or "") or None,
+            window_kind=window_kind or None,
+            model_scope=model_scope or None,
             reset_precision=str(payload.get("reset_precision") or "unknown"),
         )
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "updated": updated}))
+    # One model's quota ran out (a "-model" window naming that model): a scheduled
+    # run that went to this pane just before is told as failed, naming the model.
+    model = re.sub(r"\s+only$", "", model_scope.strip(), flags=re.IGNORECASE)
+    if fresh and at is not None and window_kind.split(":", 1)[0].endswith("-model") and model \
+            and model.casefold() != "all":
+        from .scheduler import get_service as scheduler_service
+
+        reset_iso = (datetime.fromtimestamp(resets_at, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+                     if resets_at is not None else "")
+        try:
+            await scheduler_service().note_model_quota(pane_id, model, reset_iso, int(at * 1000))
+        except Exception as err:  # noqa: BLE001 — the stamp above stands either way
+            log.warning("scheduler: model quota note for %s failed: %s", pane_id, err)
     for window_kind in updated:
         await app.broadcast(make_event("tokens.quota_cycles_changed", {
             "agent_key": agent_key, "profile_id": profile_id, "window_kind": window_kind,
@@ -9361,8 +10175,12 @@ async def terminal_create(session: "Session", msg_id: str, msg_type: str, payloa
             "attribution_started": False,
             "cleanup_task": None,
             "codex_home_id": "",
+            "started_at": time.monotonic(),
+            "steps": [],
         }
         session._terminal_create_transactions[key] = transaction
+        heartbeat = asyncio.create_task(_create_heartbeat(session, pane_id, generation))
+        failure = ""
         try:
             # agent_key "remote" without a target is refused there too: it is
             # no local CLI and must never fall through to a plain spawn.
@@ -9377,9 +10195,11 @@ async def terminal_create(session: "Session", msg_id: str, msg_type: str, payloa
                     session, msg_id, msg_type, payload, transaction, generation
                 )
         except asyncio.CancelledError:
+            failure = "task-cancelled"
             await _rollback_terminal_create(session, transaction)
             raise
         except _TerminalCreateCancelled:
+            failure = "CREATE_CANCELLED"
             await _rollback_terminal_create(session, transaction)
             if not session.dead:
                 await session.send_json(
@@ -9392,6 +10212,7 @@ async def terminal_create(session: "Session", msg_id: str, msg_type: str, payloa
                     )
                 )
         except _TerminalCreateReapTimeout as err:
+            failure = "CREATE_REAP_TIMEOUT"
             # Its own code, not CREATE_CANCELLED: nobody cancelled this, and a
             # retry is the right response — the previous CLI has to be gone
             # first, and saying "cancelled" would hide that from the user.
@@ -9412,19 +10233,69 @@ async def terminal_create(session: "Session", msg_id: str, msg_type: str, payloa
                     )
                 )
         except quota_failover.FailoverRefused as err:
+            failure = f"{err.code}: {err}"
             await _rollback_terminal_create(session, transaction)
             session._terminal_create_transactions.pop(key, None)
             if not session.dead:
                 await session.send_json(make_error(msg_id, msg_type, err.code, str(err), err.details))
         except webhook_service.LaunchRefused as err:
+            failure = f"WEBHOOK_LAUNCH_REFUSED: {err}"
             await _rollback_terminal_create(session, transaction)
             session._terminal_create_transactions.pop(key, None)
             if not session.dead:
                 await session.send_json(make_error(msg_id, msg_type, "WEBHOOK_LAUNCH_REFUSED", str(err)))
-        except BaseException:
+        except BaseException as err:
+            failure = f"{type(err).__name__}: {err}"[:300]
             await _rollback_terminal_create(session, transaction)
             session._terminal_create_transactions.pop(key, None)
             raise
+        finally:
+            heartbeat.cancel()
+            _log_terminal_create(transaction, failure)
+
+
+#: How often a terminal.create still running tells the window so. The window
+#: fails a create after TERMINAL_CREATE_TIMEOUT_MS (30s) without progress; the
+#: named steps alone left gaps longer than that on a loaded host (the login
+#: lock, a dozen thread hops, the reap of the previous CLI), so a create that
+#: was moving was failed as "request terminal.create timeout". This beat is
+#: sent from the event loop, so a loop that is truly stuck still stops it, and
+#: the window's TERMINAL_CREATE_MAX_MS ceiling still bounds a create that
+#: never finishes.
+_CREATE_HEARTBEAT_S = 10.0
+
+
+async def _create_heartbeat(session: "Session", pane_id: str, generation: str) -> None:
+    while True:
+        await asyncio.sleep(_CREATE_HEARTBEAT_S)
+        await _create_progress(session, pane_id, generation, "working")
+
+
+def _log_terminal_create(transaction: dict[str, Any], failure: str) -> None:
+    """One diagnostics line per terminal.create: how long each step took and
+    how it ended, so a failed spawn can be traced from backend.log alone."""
+    started = float(transaction.get("started_at") or time.monotonic())
+    total = time.monotonic() - started
+    steps = " ".join(f"{name}+{at:.1f}s" for name, at in transaction.get("steps") or [])
+    if transaction.get("committed"):
+        outcome = "ok"
+    elif transaction.get("cancelled"):
+        outcome = "cancelled"
+    elif failure:
+        outcome = "failed"
+    else:
+        outcome = "refused"
+    level = logging.INFO if outcome == "ok" else logging.WARNING
+    log.log(
+        level,
+        "terminal.create: pane=%s gen=%s outcome=%s total=%.1fs steps=[%s]%s",
+        str(transaction.get("pane_id") or "")[:8],
+        str(transaction.get("generation") or "")[:8],
+        outcome,
+        total,
+        steps,
+        f" reason={failure}" if failure else "",
+    )
 
 
 class _TerminalCreateCancelled(Exception):
@@ -9711,6 +10582,11 @@ async def _create_progress(session: "Session", pane_id: str, generation: str, st
     host (a login-shell PATH refresh, an 8s CLI probe, a reap, a ConPTY spawn,
     each slow under a pinned CPU) is not failed while it is making progress.
     Best effort: a window that is gone has nothing to extend."""
+    transactions = getattr(session, "_terminal_create_transactions", None) or {}
+    transaction = transactions.get((pane_id, generation))
+    if transaction is not None and step != "working":
+        started = float(transaction.get("started_at") or time.monotonic())
+        transaction.setdefault("steps", []).append((step, time.monotonic() - started))
     try:
         await session.send_json(make_event("terminal.create.progress", {
             "pane_id": pane_id, "create_generation": generation, "step": step,
@@ -9754,7 +10630,7 @@ async def _terminal_create_impl(
     for key in ("quota_transaction_id", "quota_original_pane_id", "credential_epoch",
                 "credential_store_verified", "credential_store_id", "credential_store_error",
                 "credential_launch_term_id", "guard_pane_token",
-                ACCOUNT_DIR_METADATA_KEY, "account_dir_login",
+                ACCOUNT_DIR_METADATA_KEY, "account_dir_login", "api_key_profile_id",
                 pane_config_fingerprint.METADATA_KEY):
         metadata.pop(key, None)
     agent_key = payload.get("agent_key") or ""
@@ -9847,11 +10723,14 @@ async def _terminal_create_impl(
     stores = getattr(app.credential_vault, "stores", None)
     managed_path = stores is not None and stores.enabled(agent_key)
     if login_profile_id:
-        profile = app.cli_profiles_store.get(login_profile_id)
+        # The built-in Default has no store record; its sign-in runs in its
+        # own slot like any other account's, leaving the active one alone.
+        is_default_slot = login_profile_id == DEFAULT_SLOT_ID
+        profile = None if is_default_slot else app.cli_profiles_store.get(login_profile_id)
         if (
             agent_key not in PROFILE_AGENT_KEYS
-            or profile is None
-            or profile.get("agentKey") != agent_key
+            or (not is_default_slot and (profile is None or profile.get("agentKey") != agent_key))
+            or (is_default_slot and not await vault_to_thread(_default_sign_in_isolated, agent_key))
         ):
             await session.send_json(
                 make_error(
@@ -9944,6 +10823,14 @@ async def _terminal_create_impl(
     account_dir_slot = ""
     account_dir_fixed = False
     resume_fallback_id = ""
+    # The account the window asked for and the one the pane really runs on:
+    # _claude_spawn_slot puts a pane whose pin has no signed-in dir on the
+    # active account, and the window must learn that (pane.account_resolved).
+    requested_account = str(metadata.get("profile_id") or "")
+    # Kept for the failover: a pane that asked for no account follows the
+    # active one when reopened (quota_failover._spawn_request).
+    metadata["requested_profile_id"] = requested_account
+    resolved_account = ""
     account_dir_unshared: list[str] = []
     if agent_key == "claude" and not login_profile_id and not payload.get("account_dir_login"):
         # Scheme A (plan fb667e): one login per account, in its own dir. The
@@ -9961,6 +10848,7 @@ async def _terminal_create_impl(
         env.update(dir_set)
         env_remove = list(env_remove or []) + dir_remove
         metadata["profile_id"] = claude_slot
+        resolved_account = "" if is_login else claude_slot
         if not claude_home:
             account_dir_slot = claude_slot
             metadata[ACCOUNT_DIR_METADATA_KEY] = claude_slot
@@ -9968,6 +10856,7 @@ async def _terminal_create_impl(
                 functools.partial(
                     _claude_account_dir_check, vault, claude_slot, payload.get("command"),
                     str(metadata.get("workspace_path") or payload.get("cwd") or ""),
+                    adopt_owner=not payload.get("keep_session_owner"),
                 )
             )
             if resume_fallback_id:
@@ -9976,6 +10865,8 @@ async def _terminal_create_impl(
                     "starting a new conversation with a handoff prompt",
                     resume_fallback_id, claude_slot,
                 )
+        elif not is_login and not payload.get("keep_session_owner"):
+            await vault_to_thread(_claude_home_adopt, vault, payload.get("command"))
     elif agent_key == "claude" and not login_profile_id:
         account_dir_login = True
         try:
@@ -10016,6 +10907,7 @@ async def _terminal_create_impl(
                         account_dir_slot,
                         payload.get("command"),
                         str(metadata.get("workspace_path") or payload.get("cwd") or ""),
+                        adopt_owner=not payload.get("keep_session_owner"),
                     )
                 )
                 if resume_fallback_id:
@@ -10062,6 +10954,20 @@ async def _terminal_create_impl(
             "label": dep.label if dep else agent_key,
             "pane_id": str(payload.get("pane_id") or ""),
         }))
+    if agent_key == "kimi" and not login_profile_id and await vault_to_thread(
+        account_homes.config_dir_switch, app.credential_vault, "kimi"
+    ):
+        # One config home per kimi account: KIMI_CODE_HOME names the home of
+        # the account this pane runs on.
+        kimi_set, kimi_remove, kimi_slot, account_dir_fixed = await vault_to_thread(functools.partial(
+            _kimi_account_for_spawn, metadata.get("profile_id"),
+            app._resume_id_for_agent("kimi", payload.get("command")), login=is_login,
+        ))
+        env.update(kimi_set)
+        env_remove = list(env_remove or []) + kimi_remove
+        metadata["profile_id"] = kimi_slot
+        if not is_login:
+            resolved_account = kimi_slot
     if agent_key == "codex" and not login_profile_id:
         from . import codex_session_hooks, hook_auth
         # Compatibility: `codex resume <id>` only works inside the home
@@ -10096,11 +11002,29 @@ async def _terminal_create_impl(
             if resume_id
             else None
         )
+        # One config home per codex account: the pane's auth.json links to
+        # the login of the account it runs on, not to the shared one.
+        account_auth: Path | None = None
+        codex_account_slot = ""
+        if await vault_to_thread(account_homes.config_dir_switch, app.credential_vault, "codex"):
+            in_real_home = session_home is not None and session_home == app.codex_home_manager.real_home
+            codex_account_slot, account_auth, account_dir_fixed = await vault_to_thread(functools.partial(
+                _codex_account_for_spawn, metadata.get("profile_id"),
+                "" if in_real_home else (
+                    session_home.name if session_home is not None
+                    else str(metadata.get("session_home_id") or payload["pane_id"])
+                ),
+                login=is_login, in_real_home=in_real_home,
+            ))
+            metadata["profile_id"] = codex_account_slot
+            if not is_login:
+                resolved_account = codex_account_slot
         if session_home is None:
             home_id = str(metadata.get("session_home_id") or payload["pane_id"])
             codex_home = await asyncio.to_thread(
                 app.codex_home_manager.prepare,
                 home_id,
+                **({"auth_source": account_auth} if account_auth is not None else {}),
             )
             env["CODEX_HOME"] = str(codex_home)
             metadata["session_home_id"] = home_id
@@ -10108,8 +11032,38 @@ async def _terminal_create_impl(
         elif session_home != app.codex_home_manager.real_home:
             env["CODEX_HOME"] = str(session_home)
             metadata["session_home_id"] = session_home.name
+            if account_auth is not None:
+                # A switch restart resumes in the same home on another account.
+                await asyncio.to_thread(app.codex_home_manager.link_pane_auth, session_home, account_auth)
         # else: session lives in the real ~/.codex — resume with the
         # default env so codex can find it.
+        if env.get("CODEX_HOME") and not is_login:
+            # An API key account chosen for this pane goes into its own
+            # CODEX_HOME only; any other pane keeps the shared login.
+            from . import api_key_accounts
+
+            pane_home = Path(env["CODEX_HOME"])
+            try:
+                key_slot = await vault_to_thread(functools.partial(
+                    api_key_accounts.pane_key_for_spawn, "codex", metadata.get("profile_id"), pane_home,
+                    resuming=bool(resume_id),
+                ))
+                if not key_slot and codex_account_slot and account_auth is None:
+                    # The active account is an API key account: a pane that
+                    # follows it runs on that key by itself.
+                    key_slot = codex_account_slot
+                if await vault_to_thread(api_key_accounts.apply_pane_key, "codex", pane_home, key_slot):
+                    await asyncio.to_thread(app.codex_home_manager.relink_shared, pane_home, account_auth)
+            except api_key_accounts.ApiKeyError as err:
+                await session.send_json(make_error(
+                    msg_id, msg_type, "API_KEY_UNAVAILABLE", err.message,
+                    {"agent_key": agent_key, "profile_id": str(metadata.get("profile_id") or "")},
+                ))
+                await _reclaim_codex_home(str(transaction.get("codex_home_id") or ""))
+                return
+            if key_slot:
+                metadata["profile_id"] = key_slot
+                metadata[api_key_accounts.PANE_KEY_METADATA_KEY] = key_slot
         if env.get("CODEX_HOME"):
             await _watch_codex_home_sessions(Path(env["CODEX_HOME"]))
         if not is_login:
@@ -10127,6 +11081,25 @@ async def _terminal_create_impl(
                 # wire() leaves the hooks out once Codex has shown its trust
                 # screen: a webhook pane would then run with no Guard at all.
                 raise webhook_service.LaunchRefused("codex has not trusted Navide's hooks, so no Guard would run")
+    if not login_profile_id and not is_login:
+        # A CLI that takes its API key from the environment gets it here, in
+        # this pane's environment only.
+        from . import api_key_accounts
+
+        try:
+            key_env = await vault_to_thread(api_key_accounts.pane_env, agent_key, metadata.get("profile_id"))
+            key_env.update(await vault_to_thread(
+                api_key_accounts.prepare_key_home, agent_key, metadata.get("profile_id"), str(payload.get("pane_id") or ""),
+            ))
+            if key_env:
+                env.update(key_env)
+                metadata[api_key_accounts.PANE_KEY_METADATA_KEY] = str(metadata.get("profile_id"))
+        except api_key_accounts.ApiKeyError as err:
+            await session.send_json(make_error(
+                msg_id, msg_type, "API_KEY_UNAVAILABLE", err.message,
+                {"agent_key": agent_key, "profile_id": str(metadata.get("profile_id") or "")},
+            ))
+            return
     from . import guard_hooks
 
     if agent_key in guard_hooks.PANE_TOKEN_VENDORS or (
@@ -10167,6 +11140,7 @@ async def _terminal_create_impl(
         # Navide's own MCP endpoint first — it is core, not a plugin, and a
         # pane that misses it loses every navide tool. env is mutated in place
         # for the CLIs that take their wiring through a variable.
+        from . import api_key_accounts
         from .mcp_server import wiring as mcp_server_wiring
 
         payload["command"] = await asyncio.to_thread(
@@ -10178,6 +11152,7 @@ async def _terminal_create_impl(
             env,
             str(payload.get("cwd") or ""),
             warnings=wiring_warnings,
+            api_key_pane=bool(metadata.get(api_key_accounts.PANE_KEY_METADATA_KEY)),
         )
         payload["command"] = await asyncio.to_thread(
             app.plugin_wiring.apply_spawn_wiring,
@@ -10203,6 +11178,11 @@ async def _terminal_create_impl(
         from .skills import skills_wiring
 
         wiring_warnings.extend(skills_wiring.take_spawn_warnings(str(payload.get("pane_id") or "")))
+        # A key pane of a CLI that reads its key from config: merged into the
+        # document the wiring above wrote. Other panes are left untouched.
+        key_warning = await asyncio.to_thread(api_key_accounts.apply_pane_config, agent_key, metadata, env)
+        if key_warning:
+            wiring_warnings.append(key_warning)
         # What this pane loaded, so a later MCP or skills change can name it
         # stale (terminal.config_status). Read-only; the command is untouched.
         if agent_key:
@@ -10243,6 +11223,14 @@ async def _terminal_create_impl(
             payload["command"],
             config_dir=Path(config_dir) if config_dir else Path.home() / ".claude",
             cwd=str(payload.get("cwd") or ""),
+        )
+        # Last, once every flag is on: Claude Code 2.1.347 will not start when
+        # a value with a space (Application Support) is followed by an option.
+        from . import claude_spaced_args
+        from .applog import app_data_dir
+
+        payload["command"] = await asyncio.to_thread(
+            claude_spaced_args.rewrite, payload["command"], data_dir=app_data_dir(), home=Path.home()
         )
     # Skills wiring mirrors ~/.codex/hooks.json into the per-pane CODEX_HOME,
     # and codex keys hook trust by that path — without this every spawn stops
@@ -10385,6 +11373,7 @@ async def _terminal_create_impl(
         # Claim immediately. A CLI can die while attribution registration is
         # still running; its terminal.exit must still reach this renderer.
         app._PTY_OWNERS[term.id] = session
+        await _create_progress(session, str(payload["pane_id"]), generation, "spawned")
         return term
 
     # The account this launch is pinned to, resolved ONCE (under the switch
@@ -10428,6 +11417,7 @@ async def _terminal_create_impl(
                 "respawn, the previous session was already closed — start the "
                 "pane again"
             ) from None
+        await _create_progress(session, str(payload["pane_id"]), generation, "lock")
         launch = None
         try:
             if managed_path and is_login and _running_regular_terminals(agent_key):
@@ -10793,6 +11783,13 @@ async def _terminal_create_impl(
     navide_dirs = _skills_wiring.handed_dirs(agent_key, term.command)
     if navide_dirs:
         response_payload["navide_dirs"] = navide_dirs
+    if resolved_account:
+        await session.send_json(make_event("pane.account_resolved", {
+            "pane_id": term.pane_id,
+            "agent_key": agent_key,
+            "profile_id": resolved_account,
+            "requested_profile_id": requested_account,
+        }))
     await session.send_json(make_response(msg_id, msg_type, response_payload))
     if session.dead or transaction["cancelled"]:
         raise _TerminalCreateCancelled
@@ -10826,6 +11823,11 @@ async def terminal_create_cancel(
                 "pane_id": pane_id,
                 "create_generation": generation,
                 "cancelled": cancelled,
+                # Committed before the cancel arrived: the PTY is live and this
+                # window is its owner. Named so a window that gave up on the
+                # create can put it down instead of leaving it running unseen.
+                **({"terminal_session_id": transaction["term_id"]}
+                   if transaction and transaction.get("committed") and transaction.get("term_id") else {}),
             },
         )
     )
@@ -10916,6 +11918,22 @@ def _inject_chunk_applied(session_id: str, inject_id: str, seq: int) -> bool:
     return (session_id, inject_id, seq) in _APPLIED_INJECT_CHUNKS
 
 
+#: (terminal session, inject_id) -> the text of that injection so far, so a
+#: receipt split across chunks is still recognised (user_commands.injected).
+_INJECTION_TEXT: dict[tuple[str, str], str] = {}
+_INJECTION_TEXT_MAX = 256
+_INJECTION_TEXT_CHARS = 65536
+
+
+def _injection_text(session_id: str, inject_id: str, data: str) -> str:
+    key = (session_id, inject_id)
+    text = (_INJECTION_TEXT.pop(key, "") + data)[-_INJECTION_TEXT_CHARS:]
+    _INJECTION_TEXT[key] = text
+    while len(_INJECTION_TEXT) > _INJECTION_TEXT_MAX:
+        del _INJECTION_TEXT[next(iter(_INJECTION_TEXT))]
+    return text
+
+
 def _remember_inject_chunk(session_id: str, inject_id: str, seq: int) -> None:
     _APPLIED_INJECT_CHUNKS[(session_id, inject_id, seq)] = None
     while len(_APPLIED_INJECT_CHUNKS) > _APPLIED_INJECT_MAX:
@@ -10970,12 +11988,33 @@ async def terminal_input(session: "Session", msg_id: str, msg_type: str, payload
     pending = session.terminals.write(session_id, payload["data"])
     if tag is not None:
         _remember_inject_chunk(session_id, *tag)
+    # Words written here that are not a main window's own keyboard (an
+    # injection, a paste, another session's write) are not the user's: no
+    # instruction the pane holds vouches any more. Keys and terminal reports
+    # alone (Enter, Ctrl-U, focus, mouse) put no words in front of the agent.
+    # A main window's tagged injection keeps a receipt it is typing in.
+    if payload["data"] and not (payload.get("human") is True and app.is_main_window(session)):
+        from . import user_commands
+
+        written_to = session.terminals.get(session_id)
+        if written_to is not None and written_to.pane_id and not user_commands.carries_no_words(payload["data"]):
+            if tag is not None and app.is_main_window(session):
+                user_commands.injected(written_to.pane_id, _injection_text(session_id, tag[0], payload["data"]),
+                                       tag[0])
+            else:
+                user_commands.forget_local(written_to.pane_id)
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "pending": pending}))
     # A keyboard frame (the renderer flags only those: not mouse/focus reports,
     # not paste or programmatic injection) is a human dev-time heartbeat for
     # the pane behind the PTY. human_input never raises.
     if payload.get("human") is True and payload["data"]:
         term = session.terminals.get(payload["terminal_session_id"])
+        if term is not None and term.pane_id and app.is_main_window(session):
+            # Only a main window's own keyboard: a line the user submits there
+            # is their instruction to this pane (user_commands, "local").
+            from . import user_commands
+
+            user_commands.note_typed(term.pane_id, payload["data"])
         if term is not None:
             workspace_path = str(term.metadata.get("workspace_path") or term.cwd)
             if await run_in_db_thread(app.dev_time_store.human_input, workspace_path, term.pane_id):
@@ -11293,10 +12332,25 @@ async def pane_reclaim_probe(session: "Session", msg_id: str, msg_type: str, pay
     an automatic reclaim (reclaim_guard)."""
     from . import reclaim_guard
 
+    former = payload.get("former_pane_ids")
     result = await asyncio.to_thread(
         reclaim_guard.probe_pane, str(payload.get("pane_id") or ""), session.terminals,
+        former_pane_ids=[x for x in former if isinstance(x, str)] if isinstance(former, list) else [],
     )
     await session.send_json(make_response(msg_id, msg_type, result))
+
+
+@handler("pane_rescue.record")
+async def pane_rescue_record(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """One rescue the window ran (plan_c798c5): kept, and told to the pane's
+    commander and chats when the window's own watch ran it (pane_rescue)."""
+    from . import app, pane_rescue
+
+    if not app.is_main_window(session):
+        await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only a Navide main window may record a rescue"))
+        return
+    row = await pane_rescue.record(payload if isinstance(payload, dict) else {})
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "at": row["at"]}))
 
 
 @handler("terminal.kill")
@@ -11610,6 +12664,20 @@ async def terminal_reattach(session: "Session", msg_id: str, msg_type: str, payl
         if BYPASS_DROPPED_METADATA_KEY in metadata:
             bypass_dropped[tid] = metadata[BYPASS_DROPPED_METADATA_KEY]
     response_payload["bypass_dropped"] = bypass_dropped
+    # How long each survivor has been silent, so the reloaded window's idle
+    # reclaim can date the pane instead of reading it as never touched.
+    # Relative milliseconds: the clock is monotonic, the window's is wall time.
+    # The age differs by platform across a sleep: time.monotonic() does not
+    # count sleep on macOS or Linux, while Windows' QPC does. A pane silent
+    # through a sleep therefore reads younger on macOS and Linux, which only
+    # delays its reclaim, never brings it forward.
+    last_output_at = session.terminals._last_output_at  # noqa: SLF001
+    now = time.monotonic()
+    response_payload["output_idle_ms"] = {
+        tid: int((now - last_output_at[tid]) * 1000)
+        for tid in alive
+        if tid in last_output_at
+    }
     await session.send_json(
         make_response(
             msg_id,
@@ -11767,6 +12835,8 @@ async def project_peek(session: "Session", msg_id: str, msg_type: str, payload: 
         peek_payload["plan_spec_available"] = app.plan_spec_exists(
             project.workspace_path
         )
+        # Stored as "running" but driven by no window: the app was closed mid-run.
+        peek_payload["interrupted"] = pipeline_liveness.is_interrupted(project)
         await session.send_json(
             make_response(msg_id, msg_type, peek_payload)
         )
@@ -11862,6 +12932,20 @@ async def project_set_pane_muted(session: "Session", msg_id: str, msg_type: str,
     is_muted = bool(payload.get("is_muted", False))
     if ws_raw and pane_id:
         await run_in_db_thread(app.project_store.set_pane_muted, ws_raw, pane_id=pane_id, is_muted=is_muted)
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
+
+
+@handler("project.set_pane_favorite")
+async def project_set_pane_favorite(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """Per-pane favorite heart: the pane shows in its workspace's favorites
+    view; persisted so a restart keeps the heart."""
+    from . import app
+
+    ws_raw = payload.get("workspace_path", "") or ""
+    pane_id = payload.get("pane_id", "") or ""
+    is_favorite = bool(payload.get("is_favorite", False))
+    if ws_raw and pane_id:
+        await run_in_db_thread(app.project_store.set_pane_favorite, ws_raw, pane_id=pane_id, is_favorite=is_favorite)
     await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
 
 
@@ -11963,6 +13047,11 @@ async def project_set_ui_state(session: "Session", msg_id: str, msg_type: str, p
             ws_raw, full_history, context="set_ui_state"
         )
     spawn_history = full_history[-100:] if full_history is not None else None
+    if payload.get("spawn_history_merge_only") is True:
+        # A partial snapshot (one entry from a window that does not view this
+        # workspace): upsert it into the full store but leave the project.json
+        # mirror alone, which a partial list would otherwise replace.
+        spawn_history = None
 
     # Offload the blocking read-modify-write (json.dumps + write_text +
     # os.replace) to a worker thread: during cold-start restore storms the
@@ -12084,6 +13173,44 @@ async def _outlive_requester(work: Awaitable[Any]) -> Any:
     return await asyncio.shield(task)
 
 
+async def set_workspace_display_name(ws_raw: str, display_name: str, *, exclude: Any = None) -> Any:
+    """Persist a workspace alias and tell every window (project.set_display_name,
+    workspace_set_display_name). The project, or None when it was not written."""
+    from . import app
+
+    # Same reason as set_ui_state: the read-modify-write plus save is
+    # blocking, and the store's save lock serializes offloaded callers.
+    def _persist():
+        proj = app.project_store.set_display_name(ws_raw, display_name)
+        if proj is not None:
+            app.recent_workspaces_store.set_name(ws_raw, display_name)
+        return proj
+
+    project = await asyncio.to_thread(_persist)
+    if project is None:
+        return None
+    # Peer windows adopt the new name live (sidebar, title bar).
+    await app.broadcast(
+        make_event(
+            "project.ui_state_changed",
+            {
+                "workspace_path": project.workspace_path,
+                "display_name": display_name,
+            },
+        ),
+        exclude=exclude,
+    )
+    # And the Welcome recent list re-reads the mirror.
+    recent = await asyncio.to_thread(app.recent_workspaces_store.list)
+    await app.broadcast(
+        make_event(
+            "workspace.recent_changed",
+            {"recent": recent, "reason": "display_name"},
+        )
+    )
+    return project
+
+
 @handler("project.set_display_name")
 async def project_set_display_name(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """Persist a user-set display name for the workspace itself.
@@ -12109,8 +13236,6 @@ async def project_set_display_name(session: "Session", msg_id: str, msg_type: st
     therefore reports whether the name was really persisted: there is no path
     that answers a rename with a success the user did not get.
     """
-    from . import app
-
     ws_raw = payload.get("workspace_path", "") or ""
     display_name = (payload.get("display_name", "") or "").strip()
     if not ws_raw.strip():
@@ -12121,42 +13246,9 @@ async def project_set_display_name(session: "Session", msg_id: str, msg_type: st
         )
         return
 
-    # Same reason as set_ui_state: the read-modify-write plus save is
-    # blocking, and the store's save lock serializes offloaded callers.
-    def _persist():
-        proj = app.project_store.set_display_name(ws_raw, display_name)
-        if proj is not None:
-            app.recent_workspaces_store.set_name(ws_raw, display_name)
-        return proj
-
-    async def _persist_and_announce() -> Any:
-        project = await asyncio.to_thread(_persist)
-        if project is None:
-            return None
-        # Peer windows adopt the new name live (sidebar, title bar).
-        await app.broadcast(
-            make_event(
-                "project.ui_state_changed",
-                {
-                    "workspace_path": project.workspace_path,
-                    "display_name": display_name,
-                },
-            ),
-            exclude=session,
-        )
-        # And the Welcome recent list re-reads the mirror.
-        recent = await asyncio.to_thread(app.recent_workspaces_store.list)
-        await app.broadcast(
-            make_event(
-                "workspace.recent_changed",
-                {"recent": recent, "reason": "display_name"},
-            )
-        )
-        return project
-
     # A rename that was written reaches the other windows even when the
     # requester hangs up while it is being written.
-    project = await _outlive_requester(_persist_and_announce())
+    project = await _outlive_requester(set_workspace_display_name(ws_raw, display_name, exclude=session))
     if project is None:
         await session.send_json(
             make_response(
@@ -12194,6 +13286,12 @@ async def project_rename_pane(session: "Session", msg_id: str, msg_type: str, pa
         project = await run_in_db_thread(app.project_store.rename_pane,
             ws_raw, pane_id=pane_id, custom_name=custom_name
         )
+        # Renamed back to the name of a pane closed moments ago: this pane takes it over.
+        if project is not None and custom_name and not payload.get("initial"):
+            try:
+                await pane_succession.take_over_by_rename(ws_raw, pane_id, custom_name)
+            except Exception:  # noqa: BLE001 — the rename stands either way
+                log.exception("project.rename_pane: succession check failed")
         # Patch the full store (spawn-history.json) at the source too: the
         # renderer's debounced snapshot merge also carries the rename, but it
         # can be lost on quit and never runs in detached windows.
@@ -12814,6 +13912,7 @@ async def pipeline_resume(session: "Session", msg_id: str, msg_type: str, payloa
     resp = app._project_payload(project)
     resp["resume_index"] = resume_index
     await session.send_json(make_response(msg_id, msg_type, resp))
+    await _broadcast_node_states(project)
 
 
 def _token_run_id(log_file_name: str, project_id: str) -> str:
@@ -12891,6 +13990,7 @@ async def pipeline_start(session: "Session", msg_id: str, msg_type: str, payload
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
+    await _broadcast_node_states(project)
 
 
 @handler("pipeline.stage_spawn")
@@ -13076,7 +14176,24 @@ async def pipeline_slot_kickoff(session: "Session", msg_id: str, msg_type: str, 
     )
 
 
+async def _broadcast_node_states(project: Any) -> None:
+    """Tell every window the run's state and its nodes'. Sent when a run
+    starts and ends too: the engine reports its node states before the project
+    changes state, so without it a window would show a fresh run as over and a
+    finished one as live."""
+    from . import app
+
+    await app.broadcast(make_event("pipeline.node_states_changed", {
+        "workspace_path": project.workspace_path,
+        "pipeline_id": getattr(project, "pipeline_id", ""),
+        "state": getattr(project, "state", ""),
+        "nodes": getattr(project, "node_states", {}),
+        "gate": getattr(project, "node_gate", {}),
+    }))
+
+
 @handler("pipeline.complete")
+@outlives_requester
 async def pipeline_complete(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import app
 
@@ -13086,12 +14203,15 @@ async def pipeline_complete(session: "Session", msg_id: str, msg_type: str, payl
     asyncio.create_task(
         app.broadcast_tokens_changed(project.workspace_path)
     )
+    asyncio.create_task(pipeline_notices.ended(project.workspace_path, project.pipeline_id, "completed"))
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
+    await _broadcast_node_states(project)
 
 
 @handler("pipeline.abort")
+@outlives_requester
 async def pipeline_abort(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import app
 
@@ -13117,12 +14237,18 @@ async def pipeline_abort(session: "Session", msg_id: str, msg_type: str, payload
     asyncio.create_task(
         app.broadcast_tokens_changed(project.workspace_path)
     )
+    if payload.get("chat_notice") is not False:  # a stalled run's pause has its own notice
+        asyncio.create_task(pipeline_notices.ended(
+            project.workspace_path, project.pipeline_id, "failed" if reason == "failed" else "aborted",
+        ))
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
+    await _broadcast_node_states(project)
 
 
 @handler("pipeline.reset")
+@outlives_requester
 async def pipeline_reset(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """The backend leg of pipeline_reset: the renderer kills the panes, this
     returns the stored run to idle so it stops answering pipeline_status and
@@ -13140,6 +14266,8 @@ async def pipeline_reset(session: "Session", msg_id: str, msg_type: str, payload
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project) if project is not None else {"project": None})
     )
+    if project is not None:
+        await _broadcast_node_states(project)
 
 
 @handler("pipeline.start_refused")
@@ -13190,13 +14318,7 @@ async def pipeline_node_states(session: "Session", msg_id: str, msg_type: str, p
     )
     dropped = sorted({str(n) for n in [*nodes, *(outputs or {})]} - known) if known is not None else []
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, **({"dropped": dropped} if dropped else {})}))
-    await app.broadcast(make_event("pipeline.node_states_changed", {
-        "workspace_path": project.workspace_path,
-        "pipeline_id": project.pipeline_id,
-        "state": project.state,
-        "nodes": project.node_states,
-        "gate": project.node_gate,
-    }))
+    await _broadcast_node_states(project)
     plugin_host_events.on_pipeline_node_states(
         project.workspace_path, project.pipeline_id, before_statuses, project.node_states
     )
@@ -13297,9 +14419,11 @@ async def manual_pane_spawn(session: "Session", msg_id: str, msg_type: str, payl
     closed_lineage: set[str] = set()
     if session_id:
         known = await run_in_db_thread(app.project_store.load_or_create, payload["workspace_path"])
+        # A closed pane another pane took over passes its jobs to that pane, not
+        # to whoever reopens its old session.
         closed_lineage = {p.pane_id for p in known.panes
                           if p.origin != "pipeline" and p.spawn_status == "removed"
-                          and p.session_id == session_id}
+                          and p.session_id == session_id and not p.succeeded_by}
     project = await run_in_db_thread(app.project_store.record_manual_pane_spawn,
         payload["workspace_path"],
         pane_id=payload["pane_id"],
@@ -13319,6 +14443,7 @@ async def manual_pane_spawn(session: "Session", msg_id: str, msg_type: str, payl
         launch_id=launch_id.current(),
         opened_by=str(payload.get("opened_by") or ""),
         remote=remote_target,
+        routing=payload.get("routing") if isinstance(payload.get("routing"), dict) else None,
     )
     await run_in_db_thread(app.pane_account_history.pin, str(payload["pane_id"]), _account_pin_for_history(manual_pin))
     await session.send_json(
@@ -13335,13 +14460,18 @@ async def manual_pane_spawn(session: "Session", msg_id: str, msg_type: str, payl
                                    str(payload.get("task") or ""))
         except Exception:  # noqa: BLE001 — the spawn is recorded either way
             log.exception("manual_pane.spawn: commander dispatch not recorded")
-    if previous_session_id:
+    # A pane put in place of another on purpose (see rebind_after_rebuild). It moves jobs
+    # across conversations, so only a Navide main window may claim it; anyone else's spawn
+    # is still recorded, as an ordinary one.
+    succession = payload.get("succession") is True and app.is_main_window(session)
+    if previous_pane_id and (previous_session_id or succession):
         from . import scheduler
 
         try:
             await scheduler.get_service().rebind_after_rebuild(
                 previous_pane_id, str(payload["pane_id"]),
                 previous_session_id, str(payload.get("session_id") or ""),
+                succession=succession,
             )
         except Exception:  # noqa: BLE001 — the spawn is recorded either way
             log.exception("manual_pane.spawn: scheduler rebind failed")
@@ -13365,14 +14495,42 @@ async def manual_pane_unspawn(session: "Session", msg_id: str, msg_type: str, pa
     # actually removed: the session fallback can retire a record filed under a
     # drifted id, and that pane's PTY has to go down too. The requested id is
     # always swept, matching record or not.
+    #
+    # The fallback is for a record filed under an id this pane used to have.
+    # A pane still on screen (registered, under its current id) is another
+    # pane, even when it resumes the same session: its record is never a
+    # fallback match and its PTYs are never swept. Without this, closing a pane
+    # whose own record was already gone retired the other pane's record and
+    # killed its CLI — the caller's own, when it came from cli_close_agent.
     pane_id = payload["pane_id"]
+    own_ids = {pane_id, *agent_messaging.former_ids(pane_id)}
+    live_pane_ids = {
+        entry.pane_id for entry in agent_messaging.list_panes() if entry.pane_id not in own_ids
+    }
+    # A live "<name>-續" pane in this workspace takes the closing pane over
+    # (pane_succession): asked while the closing pane is still registered.
+    closing = agent_messaging._PANES.get(pane_id)
+    successor = pane_succession.find_successor(pane_id, payload["workspace_path"])
     project, removed_pane_ids = await run_in_db_thread(app.project_store.record_manual_pane_unspawn,
         payload["workspace_path"],
         pane_id=pane_id,
         session_id=payload.get("session_id", "") or "",
+        live_pane_ids=live_pane_ids,
+        successor=successor.pane_id if successor is not None else "",
     )
+    succeeded = successor is not None and any(
+        p.pane_id in removed_pane_ids and p.succeeded_by == successor.pane_id for p in project.panes)
+    handed: dict[str, Any] = {}
+    if succeeded:
+        sessions = {p.pane_id: p.session_id for p in project.panes}
+        handed = await pane_succession.hand_over(
+            payload["workspace_path"], pane_id, successor.pane_id,
+            from_name=closing.name if closing is not None else "", to_name=successor.name,
+            from_session_id=sessions.get(pane_id, ""), to_session_id=sessions.get(successor.pane_id, ""),
+        )
     for swept_id in dict.fromkeys([pane_id, *removed_pane_ids]):
-        await _sweep_pane_ptys(session, swept_id)
+        if swept_id == pane_id or swept_id not in live_pane_ids:
+            await _sweep_pane_ptys(session, swept_id)
     # A Codex pane's home is named after its pane id, or after the id a
     # restored pane kept using (session_home_id). Its PTY is down by now.
     for home_id in dict.fromkeys([
@@ -13382,9 +14540,14 @@ async def manual_pane_unspawn(session: "Session", msg_id: str, msg_type: str, pa
           if p.pane_id in removed_pane_ids and p.session_home_id),
     ]):
         await _reclaim_codex_home(str(home_id))
-    await session.send_json(
-        make_response(msg_id, msg_type, app._project_payload(project))
-    )
+    answer = app._project_payload(project)
+    if succeeded:
+        # The window moves the queue and gives the successor the closed pane's name.
+        # binding_moved false (the successor drives another chat): the window parks the
+        # closed pane's binding as for any close.
+        answer = {**answer, "successor": {"pane_id": successor.pane_id, "name": successor.name,
+                                          "binding_moved": bool(handed.get("binding"))}}
+    await session.send_json(make_response(msg_id, msg_type, answer))
 
 
 @handler("pipeline.slot_unspawn_by_pane")
@@ -13912,7 +15075,18 @@ async def agent_msg_register(session: "Session", msg_id: str, msg_type: str, pay
     # answered as the pane it is actually attached to.
     former_pane_ids = [str(x) for x in (payload.get("former_pane_ids") or [])]
     aliased = agent_messaging.add_aliases(pane_id, former_pane_ids, workspace_path)
+    activity: dict[str, Any] | None = None
+    background_tasks: list[dict[str, Any]] = []
     if aliased:
+        from . import app
+
+        # A pane rebuilt around a CLI mid-turn: keep what the old id knew, so
+        # it does not read idle until that CLI's next event.
+        agent_messaging.adopt_status(pane_id, aliased)
+        await app.release_replaced_panes(pane_id, aliased)
+        if app.adopt_pane_activity(pane_id, aliased):
+            activity = app.pane_activity_clock(pane_id)
+            background_tasks = app.pane_background_tasks(pane_id)
         await _commander_follow_rebuild(pane_id, aliased)
         from .mcp_server import wiring as mcp_server_wiring
 
@@ -13940,7 +15114,12 @@ async def agent_msg_register(session: "Session", msg_id: str, msg_type: str, pay
                 {"pane_id": pane_id, "kind": state.kind, "ready": True},
             )
         )
-    await session.send_json(make_response(msg_id, msg_type, entry.to_dict()))
+    body = entry.to_dict()
+    if activity is not None:
+        body["activity"] = activity
+    if background_tasks:
+        body["background_tasks"] = background_tasks
+    await session.send_json(make_response(msg_id, msg_type, body))
 
 
 @handler("agent_msg.unregister")
@@ -13949,9 +15128,13 @@ async def agent_msg_unregister(session: "Session", msg_id: str, msg_type: str, p
     removed = bool(pane_id) and agent_messaging.unregister(pane_id, owner=session)
     if removed:
         # The pane is gone for good (a detach keeps the entry, see unregister),
-        # so drop its cached activity instead of leaking one entry per pane.
-        from . import app
-        app.forget_pane_activity(pane_id)
+        # so drop its cached activity instead of leaking one entry per pane —
+        # unless a replacement around the same CLI is about to register with
+        # this id as its former one (`replaced_by`): adopt_pane_activity moves
+        # it there, so the turn and the background tasks are not lost.
+        if not payload.get("replaced_by"):
+            from . import app
+            app.forget_pane_activity(pane_id)
         server_link.roster_changed()
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "removed": removed}))
 
@@ -14018,8 +15201,14 @@ async def agent_msg_set_busy(session: "Session", msg_id: str, msg_type: str, pay
     # older build looks like; an empty string would blank the last one we had.
     raw_status = payload.get("status")
     display_status = None if raw_status is None else str(raw_status)
+    # Absent on an older window, like `status`. Anything but the two known
+    # words reads as "waiting on neither".
+    raw_kind = payload.get("awaiting_kind")
+    awaiting_kind = (
+        None if raw_kind is None else (raw_kind if raw_kind in ("permission", "question") else "")
+    )
     changed = bool(pane_id) and agent_messaging.set_busy(
-        pane_id, bool(payload.get("busy")), display_status
+        pane_id, bool(payload.get("busy")), display_status, awaiting_kind
     )
     if changed:
         server_link.roster_changed()
@@ -14298,7 +15487,8 @@ async def plugins_auto_paused(session: "Session", msg_id: str, msg_type: str, pa
         plugin_id=payload["plugin_id"], plugin_version=payload["plugin_version"], rule=payload["rule"],
         value=payload["value"], threshold=payload["threshold"], detail=payload["detail"],
     )
-    await plugin_cmds.notify_auto_paused(payload["plugin_id"], payload["rule"])
+    await plugin_cmds.notify_auto_paused(payload["plugin_id"], payload["rule"], payload["value"], payload["threshold"],
+                                         payload["detail"])
     await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
 
 
@@ -14513,7 +15703,16 @@ async def agent_msg_route(session: "Session", msg_id: str, msg_type: str, payloa
         f"message from {agent_messaging.readable_sender(from_pane_id, from_display)}",
         msg_key,
     )
-    asyncio.create_task(app.broadcast(make_event("agent_msg.deliver", deliver_payload)))
+    # Another pane's words are going in: "local" no longer vouches (user_commands).
+    from . import user_commands
+
+    user_commands.forget_local(result.pane.pane_id)
+    if payload.get("open_target") is True and not result.pane.realized:
+        # An MSG block naming one reclaimed pane: open it the way cli_send does,
+        # once the window holds the message (it moves to the opened pane).
+        asyncio.create_task(_deliver_then_open(deliver_payload, result.pane))
+    else:
+        asyncio.create_task(app.broadcast(make_event("agent_msg.deliver", deliver_payload)))
     await session.send_json(
         make_response(
             msg_id,
@@ -14528,6 +15727,22 @@ async def agent_msg_route(session: "Session", msg_id: str, msg_type: str, payloa
             },
         )
     )
+
+
+async def _deliver_then_open(deliver_payload: dict[str, Any], pane: Any) -> None:
+    """agent_msg.route's deliver, then the open of its placeholder target. In this
+    order, so the message is on the placeholder's queue before the window rebuilds it.
+    An open that does not take leaves the message parked there, as cli_send does."""
+    from . import app
+    from .mcp_server import server as mcp_server
+
+    await app.broadcast(make_event("agent_msg.deliver", deliver_payload))
+    opened = await mcp_server._open_placeholder(pane, throttle=True)
+    if not opened["ok"]:
+        log.warning(
+            "agent_msg.route: open of %s did not take (%s); message parked",
+            pane.qualified_name, opened["reason"],
+        )
 
 
 @handler("agent_msg.hook_drain_result")
@@ -14578,6 +15793,14 @@ async def agent_msg_push(
             make_error(msg_id, msg_type, "BAD_REQUEST", "agent_msg.push needs pane_id and text")
         )
         return
+    # Whatever is pushed is not the user typing: what the pane held no longer
+    # vouches, but for a receipt this envelope itself carries (a main window's).
+    from . import app as _app, user_commands
+
+    if _app.is_main_window(session):
+        user_commands.injected(pane_id, text, f"push:{payload.get('push_id') or time.monotonic_ns()}")
+    else:
+        user_commands.forget_local(pane_id)
     push_id = str(payload.get("push_id") or "")
     key = (pane_id, push_id)
     pushed = _PUSHES.get(key) if push_id else None
@@ -14642,6 +15865,12 @@ async def _push_and_announce(pane_id: str, text: str) -> tuple[str, bool, str]:
         # keep calling the pane idle and start typing the next queued message
         # into a pane already working on this one.
         app._record_pane_activity(pane_id, "agent_active", "")
+        # A message typed into a pane is marked in its output log before the
+        # write (terminal.log_sent); a pushed one never touches the PTY, so the
+        # log would otherwise show no sign it reached the pane.
+        terminals = app.get_terminals()
+        for sid in terminals.live_session_ids_for_pane(pane_id):
+            terminals.log_sent(sid, f"push:{state.kind if state else ''}", text)
         await app.broadcast(make_event("agent.activity", {
             "vendor": state.agent_key if state else "",
             "event_type": "agent_active",
@@ -15000,6 +16229,13 @@ def _scheduler_id(payload: dict) -> str | None:
     return job_id if isinstance(job_id, str) and job_id.strip() else None
 
 
+async def _scheduler_main_only(session: "Session", msg_id: str, msg_type: str) -> bool:
+    """Changing jobs is the user's, from a main window: no other session may."""
+    from . import change_gate_ws
+
+    return await change_gate_ws._main_only(session, msg_id, msg_type)
+
+
 async def _scheduler_bad_request(session: "Session", msg_id: str, msg_type: str, message: str) -> None:
     await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", message))
 
@@ -15027,6 +16263,9 @@ async def scheduler_settings_set(session: "Session", msg_id: str, msg_type: str,
     """Change any of the run counts: ``settings`` holds the keys that change."""
     from . import scheduler
 
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
+
     try:
         result = await scheduler.get_service().set_settings(payload.get("settings"))
     except scheduler.JobInvalid as err:
@@ -15040,6 +16279,9 @@ async def scheduler_upsert(session: "Session", msg_id: str, msg_type: str, paylo
     """Create (no id) or update (with id) a job; the definition is validated
     by the same function the MCP tool uses."""
     from . import scheduler
+
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
 
     job = payload.get("job")
     if not isinstance(job, dict):
@@ -15061,11 +16303,15 @@ async def scheduler_upsert(session: "Session", msg_id: str, msg_type: str, paylo
 async def scheduler_remove(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import scheduler
 
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
+
     job_id = _scheduler_id(payload)
     if job_id is None:
         await _scheduler_bad_request(session, msg_id, msg_type, "scheduler.remove needs an id")
         return
-    result = await scheduler.get_service().remove(job_id)
+    # Kept a day in the trash, as an agent's delete is: one wrong click undone.
+    result = await scheduler.get_service().remove(job_id, trash=True)
     await session.send_json(make_response(msg_id, msg_type, result))
     if result.get("ok"):
         await scheduler.broadcast_changed(exclude=session)
@@ -15074,6 +16320,9 @@ async def scheduler_remove(session: "Session", msg_id: str, msg_type: str, paylo
 @handler("scheduler.set_enabled")
 async def scheduler_set_enabled(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import scheduler
+
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
 
     job_id = _scheduler_id(payload)
     enabled = payload.get("enabled")
@@ -15094,6 +16343,9 @@ async def scheduler_adopt(session: "Session", msg_id: str, msg_type: str, payloa
     tool: it is how the user takes over a job no agent may change any more."""
     from . import scheduler
 
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
+
     job_id = _scheduler_id(payload)
     if job_id is None:
         await _scheduler_bad_request(session, msg_id, msg_type, "scheduler.adopt needs an id")
@@ -15109,6 +16361,9 @@ async def scheduler_run_now(session: "Session", msg_id: str, msg_type: str, payl
     """Start one run and answer at once; the run's own start and end reach
     every window (this one included) as scheduler.changed."""
     from . import scheduler
+
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
 
     job_id = _scheduler_id(payload)
     if job_id is None:
@@ -15357,11 +16612,56 @@ for _name, _settings_handler in settings_changes.HANDLERS.items():
     handler(_name)(_settings_handler)
 
 
+# ── Shared change gate (change_gate.request.*, scheduler.trash.*) ──────────
+# Main windows only: confirming an agent's change, and restoring a deleted job.
+from . import change_gate_ws  # noqa: E402
+
+for _name, _gate_handler in change_gate_ws.HANDLERS.items():
+    handler(_name)(_gate_handler)
+
+
+# ── Agent widgets (agent_widgets.*) ────────────────────────────────────────
+from . import agent_widgets_ws  # noqa: E402
+
+for _name, _widgets_handler in agent_widgets_ws.HANDLERS.items():
+    handler(_name)(_widgets_handler)
+
+
 # ── Commanders (commander.*) ───────────────────────────────────────────────
 from . import commander_ws  # noqa: E402
 
 for _name, _commander_handler in commander_ws.HANDLERS.items():
     handler(_name)(_commander_handler)
+
+# In-place CLI switch from the pane menu and the commander page (0.2.55).
+from . import pane_cli_switch_ws  # noqa: E402
+
+for _name, _switch_handler in pane_cli_switch_ws.HANDLERS.items():
+    handler(_name)(_switch_handler)
+
+# The model chip under a Formatted pane's input box (0.2.56).
+from . import pane_model_ws  # noqa: E402
+
+for _name, _model_handler in pane_model_ws.HANDLERS.items():
+    handler(_name)(_model_handler)
+
+# Anonymous usage statistics and crash reports, with consent (telemetry.*).
+from . import telemetry  # noqa: E402
+
+for _name, _telemetry_handler in telemetry.HANDLERS.items():
+    handler(_name)(_telemetry_handler)
+
+# main's answer to the Marketplace trust refresh switch (settings registry).
+from . import marketplace_trust_refresh  # noqa: E402
+
+handler(marketplace_trust_refresh.RESULT_TYPE)(marketplace_trust_refresh.handle_result)
+
+
+# ── Task routing (task_routing.*) ──────────────────────────────────────────
+from . import task_routing_ws  # noqa: E402
+
+for _name, _task_routing_handler in task_routing_ws.HANDLERS.items():
+    handler(_name)(_task_routing_handler)
 
 
 # ── Group chats (group_chat.*) ─────────────────────────────────────────────
@@ -15423,6 +16723,26 @@ from .channels import proxy as channels_proxy  # noqa: E402
 
 handler(channels_proxy.RESULT_TYPE)(channels_proxy.handle_result)
 
+# Restart to update from the main bot's direct chats (channels/app_update.py): the Host's updater
+# state, its answer to an install request, and an install that did not go through.
+from .channels import app_update as channels_app_update  # noqa: E402
+
+handler(channels_app_update.STATE_TYPE)(channels_app_update.handle_state)
+handler(channels_app_update.RESULT_TYPE)(channels_app_update.handle_result)
+handler(channels_app_update.UPDATER_RESULT_TYPE)(channels_app_update.handle_result)
+handler(channels_app_update.ABANDONED_TYPE)(channels_app_update.handle_abandoned)
+handler(channels_app_update.OUTCOME_TYPE)(channels_app_update.handle_outcome)
+
+# Lock now from a paired phone (app_lock_host.py): the Host's answer to a lock request.
+from . import app_lock_host  # noqa: E402
+
+handler(app_lock_host.RESULT_TYPE)(app_lock_host.handle_result)
+
+# A paired phone's read-only rows (host_settings_state.py): the Host's answer.
+from . import host_settings_state  # noqa: E402
+
+handler(host_settings_state.RESULT_TYPE)(host_settings_state.handle_result)
+
 # Chat platforms a Navide plugin provides (channels/plugin_bridge.py): the Host's
 # announcements, inbound messages, status and answers. Host session only.
 from .channels import plugin_bridge as channels_plugin_bridge  # noqa: E402
@@ -15457,3 +16777,19 @@ from . import arena  # noqa: E402
 
 for _arena_type, _arena_fn in arena.MESSAGE_HANDLERS.items():
     handler(_arena_type)(_arena_fn)
+
+# ── Plugin AI CLI panes (plugins.ai_cli.*) ──
+# Host-only: aiCli.openAgents / aiCli.closeAgent after the Host's own checks
+# and the user's confirmation; logic in plugin_ai_cli_panes.
+from . import plugin_ai_cli_panes  # noqa: E402
+
+for _ai_cli_pane_type, _ai_cli_pane_fn in plugin_ai_cli_panes.HANDLERS.items():
+    handler(_ai_cli_pane_type)(_ai_cli_pane_fn)
+
+# ── Plugin group chats (groupChat.public, plugins.group_chat.presence) ──
+# Host-only: the plugin id and workspace come from the Host binding; logic in
+# group_chat_host_api.
+from . import group_chat_host_api  # noqa: E402
+
+for _group_chat_api_type, _group_chat_api_fn in group_chat_host_api.HANDLERS.items():
+    handler(_group_chat_api_type)(_group_chat_api_fn)

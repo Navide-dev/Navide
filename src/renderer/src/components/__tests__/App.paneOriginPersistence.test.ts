@@ -40,7 +40,7 @@ describe('pane close persists for every non-pipeline origin', () => {
   })
 
   it('mirrors the rebuild spawn gate, which already persisted mcp panes', () => {
-    // The two rebuild paths re-register the pane under its new id using
+    // The two rebuild paths and the in-place CLI switch re-register the pane under its new id using
     // `!== 'pipeline'`. Recording on rebuild but refusing to clear on close is
     // the asymmetry that resurrected panes.
     const rebuildGates = appSource
@@ -48,7 +48,7 @@ describe('pane close persists for every non-pipeline origin', () => {
       .slice(0, -1)
       .map((chunk) => chunk.slice(-200))
       .filter((gate) => /snap\.origin/.test(gate))
-    expect(rebuildGates.length).toBe(2)
+    expect(rebuildGates.length).toBe(3)
     for (const gate of rebuildGates) {
       expect(gate).toContain("snap.origin !== 'pipeline'")
     }

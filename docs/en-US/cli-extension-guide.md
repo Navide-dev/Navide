@@ -254,8 +254,35 @@ of it: `cli_vendors/<key>.py` is not touched, and a CLI absent from
 | Turn end | `stopReason` → `turn_complete` with the reply text, recorded and broadcast as `agent.activity` like a log reader's (source `""`, so no hook/log pairing applies). |
 | Permissions | Every `session/request_permission` is asked in the pane (the main window); Guard is not consulted. Navide launches the adapter bare (no bypass flag, no `_meta` options), so the session's permission mode is the adapter's: an explicit mode, else the resumed transcript's, else the user's `permissions.defaultMode`, and with no `defaultMode` set **`auto`** whenever the mode catalog offers it (0.102.0 `resolveInitialPermissionMode`, "like an interactive Claude Code session"). In `auto` most tool calls never reach `canUseTool`, so the pane shows no request; `skipDangerousModePermissionPrompt` plays no part. To see requests, set `"permissions": {"defaultMode": "default"}` in the account's Claude settings (or `disableAutoMode: "disable"`). Verified on the Linux VM 2026-11-10 (B10 step 6): no `defaultMode`, a Bash `touch` ran with no request. |
 | Not wired (0.2.42 or later) | MCP back to Navide (`session/new` sends `mcpServers: []`), Guard on permission requests, roles (none is injected), restore after a restart (no manual-pane record is written), account switching, Agent History tokens. |
+| CLI switch (0.2.56) | `cli_set_cli`, chat `/cli` and the pane menu switch an ACP pane to a terminal pane of another CLI. The handoff's turns come from the pane's own ACP record (`acp_handoff.py`: each prompt, its reply text and its tool calls' titles, inputs and file locations, never tool output), through one hook line in `cli_handoff.gather` (pinned by `test_acp_tui_unchanged.py`); every other pane's handoff is unchanged. If the new CLI does not start, the old one comes back as a terminal pane of the same CLI, not as an ACP pane. |
 | Hooks | Claude Code under the adapter runs the user's own hooks (0.102.0 passes `settingSources: ["user", "project", "local"]`; a PreToolUse hook in `~/.claude/settings.json` fired on the Linux VM, 2026-11-10). Navide's hooks (Guard, turn and permission-hold events) do **not** run: a terminal pane gets them through `--settings <runtime/claude/settings.json>` (`claude_hooks.wire_spawn`), and `acp.create` starts `claude-agent-acp` without it. Planned for 0.2.42 with the MCP connection back (candidate: `_meta.claudeCode.options.extraArgs`). |
 | Unverified | Windows (npm `.cmd` shim, non-ASCII user paths) has never run a real adapter. |
+
+### ACP panes: CLIs that speak ACP natively — added 2026-12-09 (experimental)
+
+Same switch, entry point and pane as the Claude Code ACP pane above; off by
+default. These CLIs need no adapter: `AcpLaunch.cli_dep` names the CLI's own
+install dependency (its terminal declaration's `install_dep`), which
+`acp.create` resolves on PATH like a terminal pane does and reports as
+`ACP_ADAPTER_MISSING` (details `dep_id` = the CLI's id) when missing. The ACP
+switch never adds that dependency to or removes it from the install wizard. A
+CLI's terminal declaration in `cli_vendors/` is not touched. Sign-in is the
+CLI's own (each answers `initialize` with its `authMethods`); Navide performs
+none. Windows has not run a real one.
+
+Gemini CLI has no terminal declaration in Navide: it is an ACP-only CLI. Its
+install entry (`acp_vendors.GEMINI_CLI`, `npm install -g @google/gemini-cli`)
+is the launch's `adapter`, so the install wizard lists it only while the switch
+is on. In the window, `lib/acpOnlyAgents.ts` holds its spec; App.vue's
+`paneAgentSpec` falls back to it only for an ACP spawn (`display: 'acp'`) with
+the switch on, so no terminal path (spawn, `ui.pane.setCli`, settings, the CLI
+list) ever resolves it.
+
+| CLI | Launch | Verified | Source |
+|---|---|---|---|
+| OpenCode (`opencode`) | `opencode acp` | 1.15.12: protocol 1, `loadSession`, `sessionCapabilities.resume` | opencode.ai/docs/cli/acp, ACP registry `opencode` |
+| GitHub Copilot CLI (`copilot`) | `copilot --acp` (stdio is the default; `--acp` since 0.0.397, session load since 0.0.410) | 1.0.81: protocol 1, `loadSession`, no `session/resume` | docs.github.com copilot-cli-reference/acp-server (public preview), ACP registry `github-copilot-cli` |
+| Gemini CLI (`gemini`, ACP-only) | `gemini --acp` (since 0.34.0; `--experimental-acp` is deprecated) | 0.49.0: protocol 1, `loadSession`, no `session/resume` | google-gemini/gemini-cli docs/cli/acp-mode.md, ACP registry `gemini` |
 
 ### Kiro CLI (`kiro`, AWS) — added 2026-11-12
 
@@ -278,6 +305,7 @@ launch, install detection, navide MCP, a turn-end hook.
 | Instruction files | `~/.kiro/steering/*.md`, `.kiro/steering/*.md`, and `AGENTS.md` at the workspace root (also read from `~/.kiro/steering/`). |
 | Model / effort (0.2.49) | `--model <MODEL>` and `--effort <LEVEL>` on `chat`, levels `low` `medium` `high` `xhigh` `max` (kiro.dev/docs/reference/cli-commands, /docs/models/effort, read 2026-11-25). What an unknown model id or a level the model lacks does is unverified. |
 | Guard (0.2.49) | **Not verified on a real install; fails open for now.** POSIX only: `hooks/navide.json` also holds a `PreToolUse` hook (no matcher: every tool) posting to `/hooks/kiro/pretooluse` with the pane token. Kiro reads no JSON decision from it (stdout on exit 0 goes into the agent's context) and exit 2 blocks with stderr handed to the agent (/docs/reference/exit-codes), so the hook exits 2 with the backend's body on stderr only when the backend answers, and 0 otherwise: no backend, curl failing, empty answer. `guard_hooks` maps the V3 tool ids `execute_bash`, `execute_pwsh`, `fs_write`, `fs_append`, `str_replace`, `delete_file`, `read_file` (/docs/tools) onto the neutral names; their input fields are undocumented (`command` and `path` are assumed), so anything else passes through and is graded normal. An ask is answered as a deny, as for codex. Never fail-closed (the hook sends no `guard_fail_closed` header). Not in `guard.engine.HOOK_SUPPORT` yet, so Settings → Security shows no blockability for it. |
+| Awaiting input (0.2.57) | `awaitingInput` matches the tool approval as the docs describe it (rows Allow, Always allow, Deny, Always deny under a `❯` cursor, the always rows optional, counted only as the last thing on screen or above a key-hint footer), and V3's first-launch `Trust this workspace?` with both of its choices, `Trust, continue` and `Don't trust, exit`. From the docs, `chat --help` and the signed-out login select (3.10.2), **not verified on a signed-in pane**. Answering it from a chat is not wired. |
 | Not wired | Reader, resume (`--resume-id <ID>` exists, the session SQLite is undocumented), usage (`/usage`), extensions inventory. Busy/idle detection, bracketed paste and the bare-line reply protocol are unverified. |
 | Unverified | Whether `KIRO_HOME` covers `hooks/` (the docs list settings, sign-ins, sessions, agents, MCP, not hooks); whether Kiro rewrites its SQLite or credential files by atomic rename, which would replace a link in the pane's home with a pane-local file. Both are on the live acceptance list in plan `kiro-cli-kiroween_58d93a`. |
 
@@ -301,6 +329,7 @@ was installed, so nothing here is a live recording.
 | Sign-in | `devin auth login` / `/login`; credential location undocumented. No `login_command_args`, no account switching, no usage. |
 | Instruction files | User: `~/.config/devin/AGENTS.md` (`%APPDATA%\devin\AGENTS.md` on Windows), `~/.devin/global_rules.md`, `~/.devin/rules/*.md`, `~/.claude/CLAUDE.md`. Project: `AGENTS.md`, `AGENTS.local.md`, `AGENT.md`, `CLAUDE.md`, `.windsurfrules`, `.devin/rules/*.md`, `.devin/global_rules.md`, plus `.windsurf/` and `.cursor/rules`. All always-on, loaded together. `native_memory` maps the Devin-specific ones and the standard files; the Windows user path is not covered (rows are home-relative). |
 | Config | `~/.config/devin/config.json` (`%APPDATA%\devin\config.json`), project `.devin/config.json` / `config.local.json`. No relocation variable documented, so no `home_env_vars`; `data_dirs` declares that user config directory only (session and credential locations are undocumented). |
+| Awaiting input (0.2.57) | `awaitingInput` matches the tool approval: options `Yes, allow once`, `Yes, always allow …`, `No, deny` (binary strings), number keys answer (docs), rows shaped `❭ 1 …` like the signed-out login picker (3000.17.16); only the numbered row under the cursor counts, as `❭ 1 Yes,` or `❯ 1. Yes`. **Not verified on a signed-in pane.** Answering it from a chat is not wired. |
 | Not wired | Reader, resume, model flag (`--model` documented, not checked against an invalid value), MCP, skills, plugins/hooks inventory, usage, account switching. Busy/idle detection, paste protocol and the bare-line reply protocol are unverified. |
 
 ### OpenClaw (`openclaw`) and Hermes Agent (`hermes`) — added 2026-11-07
@@ -328,6 +357,7 @@ refusal of model flags on `--continue`; see the Log and Not wired rows.
 | Log | `<state>/agents/<agentId>/agent/openclaw-agent.sqlite`, table `transcript_events`, read-only through `session_id`, `seq`, `event_json`, `message_role` only. zstd-compressed rows are skipped (Python 3.12). The column holds the UUID `sessionId` and the header event names no key, so the key comes from the same store's `session_windows` (`session_id` → `session_key`, earlier windows included), else `session_nodes` (`current_session_id`); a build without them falls back to the column or header. A session none of them names reaches no pane, is logged once and is looked up again on the next pass. A store missing a column is logged once and gives no signal. | One SQLite store, `<home>/state.db`, read-only. Used columns: `sessions` id/title/parent_session_id/cwd/token counters/last_activity_at, `messages` id/session_id/role/content/tool_calls/timestamp/finish_reason. A store missing any of them is logged once and gives no signal. |
 | Turn end | An assistant `message` whose `stopReason` is set and is not `toolUse`. Measured only on the stub. | An assistant row whose `finish_reason` is set and is not `tool_calls`. Measured only on a local OpenAI-compatible stub; real providers with tools or an interrupt are unverified. |
 | Tokens | An assistant message's `usage` (input / output / cacheRead / cacheWrite) when the row carries it. | Growth of the per-session counters in `sessions` (no per-call rows); cache folded into input. Whether Hermes's `input_tokens` already contains the cache part is unverified. |
+| Awaiting input (0.2.57) | `awaitingInput` matches the TUI plugin approval (`plugin approval: <title>`, rows `Allow once` / `Always allow` / `Deny`, cursor `→`), read from the 2026.12.10 npm build. Only a row under the cursor counts, with the `plugin approval:` header before it or its description beside it: the answered log line `plugin approval: allowed once` and a reply naming the choices do not. | `awaitingInput` matches the dangerous-command approval of both interfaces (classic `❯ 1. Allow once` … `4. Deny`, TUI `▸ 1. Allow once` … `4. Deny`): a row under the cursor together with the panel's hint line or `Dangerous Command` title, so a reply quoting the rows does not count. Read from the source (2026-12-13); the classic panel also seen on a v1.0.3 pane against a local stand-in model. English strings only. |
 | Background process | None with `--local`. The agent works in `~/.openclaw/workspace`, not the pane's cwd. | The first chat starts `hermes gateway run --idle-exit` (ppid 1); it outlived 12.5 idle minutes. Hermes's own; Navide neither starts nor stops it. |
 
 ### Goose (`goose`, AAIF) — added 2026-10-21

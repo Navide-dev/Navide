@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { answerPluginAgentAction, parsePluginAgentActionRequest, type PluginAgentActionDeps } from './pluginAgentAction'
+import { agentInitiatorFor, answerPluginAgentAction, parsePluginAgentActionRequest, type PluginAgentActionDeps } from './pluginAgentAction'
+import { isAuthenticatedInitiator } from './pluginCapabilityBroker'
 
 const requester = { paneId: 'p-41', paneName: 'dev', workspace: '/Users/me/project', callerKind: 'pane' as const }
 const request = { request_id: 'pa:1', action: 'disable', plugin_id: 'nerdtechnic.devmap', requester }
@@ -258,5 +259,198 @@ describe('plugins_disable clear_secrets', () => {
   it('never reaches the Host as an action: the backend files a request for the user instead', () => {
     expect(parsePluginAgentActionRequest({ ...request, clear_secrets: true })).toBeNull()
     expect(parsePluginAgentActionRequest({ ...request, action: 'enable', clear_secrets: true })).toBeNull()
+  })
+})
+
+describe('plugins_settings_set: one declared setting (0.2.58)', () => {
+  const setting = { ...request, action: 'setting', key: 'autosave', value: true }
+
+  function settingDeps(overrides: Partial<PluginAgentActionDeps> = {}) {
+    const values: Record<string, boolean | string | number> = { autosave: false }
+    const d = deps({
+      readSetting: vi.fn(async (_id: string, key: string) => values[key]),
+      writeSetting: vi.fn(async (_id: string, key: string, value: unknown) => {
+        if (typeof value !== 'boolean') return false
+        values[key] = value
+        return true
+      }),
+      ...overrides,
+    })
+    return { d, values }
+  }
+
+  it('accepts exactly request_id, action, plugin_id, requester, key and value', () => {
+    expect(parsePluginAgentActionRequest(setting)).toEqual({
+      action: 'setting', pluginId: 'nerdtechnic.devmap', requester, key: 'autosave', value: true,
+    })
+    const { value: _value, ...noValue } = setting
+    for (const bad of [
+      noValue,
+      { ...setting, extra: 1 },
+      { ...setting, version: '1.0.0' },
+      { ...setting, key: '' },
+      { ...setting, value: { nested: true } },
+      { ...setting, value: null },
+    ]) {
+      expect(parsePluginAgentActionRequest(bad)).toBeNull()
+    }
+  })
+
+  it('writes through writeSetting and answers the value it had before', async () => {
+    const { d, values } = settingDeps()
+    await expect(answerPluginAgentAction(setting, d)).resolves.toEqual({
+      ok: true, setting: true, pluginId: 'nerdtechnic.devmap', key: 'autosave', before: false, value: true,
+    })
+    // Written on the agent's behalf: the requester goes with it, so the
+    // storage write is attributed to that pane, not to the user.
+    expect(d.writeSetting).toHaveBeenCalledWith('nerdtechnic.devmap', 'autosave', true, requester)
+    expect(values.autosave).toBe(true)
+    expect(d.setDisabled).not.toHaveBeenCalled()
+    expect(d.notify).not.toHaveBeenCalled()
+  })
+
+  it('answers NOT_INSTALLED for a setting the package does not declare', async () => {
+    const { d } = settingDeps()
+    await expect(answerPluginAgentAction({ ...setting, key: 'nope' }, d)).resolves.toMatchObject({
+      ok: false, error_code: 'NOT_INSTALLED',
+    })
+    expect(d.writeSetting).not.toHaveBeenCalled()
+  })
+
+  it('answers BAD_REQUEST for a value the declaration does not allow', async () => {
+    const { d, values } = settingDeps()
+    await expect(answerPluginAgentAction({ ...setting, value: 'loud' }, d)).resolves.toMatchObject({
+      ok: false, error_code: 'BAD_REQUEST',
+    })
+    expect(values.autosave).toBe(false)
+  })
+
+  it('works for a bundled Navide plugin too', async () => {
+    const { d } = settingDeps()
+    await expect(answerPluginAgentAction({ ...setting, plugin_id: 'navide.plans' }, d)).resolves.toMatchObject({
+      ok: true, setting: true, pluginId: 'navide.plans',
+    })
+    expect(d.writeSetting).toHaveBeenCalledWith('navide.plans', 'autosave', true, requester)
+  })
+
+  it('attributes the write to the pane that asked, or to an outside client', () => {
+    const pane = agentInitiatorFor(requester)
+    expect(isAuthenticatedInitiator(pane)).toBe(true)
+    expect(pane).toMatchObject({
+      kind: 'agent', source: 'mcp', pane: 'dev',
+      caller: { kind: 'pane', paneId: 'p-41', workspace: '/Users/me/project', verifiedTo: 'pane' },
+    })
+    const outside = agentInitiatorFor({ paneId: null, paneName: null, workspace: null, callerKind: 'external' })
+    expect(isAuthenticatedInitiator(outside)).toBe(true)
+    expect(outside).toMatchObject({
+      kind: 'agent', caller: { kind: 'external', paneId: null, workspace: null, verifiedTo: 'caller-kind' },
+    })
+    expect(outside).not.toHaveProperty('pane')
+  })
+})
+
+describe('settingInfo: the names on a setting change card (0.2.58)', () => {
+  const info = { ...request, action: 'settingInfo', key: 'endpoint' }
+
+  it('accepts exactly request_id, action, plugin_id, requester and key', () => {
+    expect(parsePluginAgentActionRequest(info)).toEqual({
+      action: 'settingInfo', pluginId: 'nerdtechnic.devmap', requester, key: 'endpoint',
+    })
+    const { key: _key, ...noKey } = info
+    for (const bad of [noKey, { ...info, key: '' }, { ...info, value: 'x' }]) {
+      expect(parsePluginAgentActionRequest(bad)).toBeNull()
+    }
+  })
+
+  it('answers the names and type only, never the current value, for any package', async () => {
+    const current = ['current', 'value', String(Date.now())].join('-')
+    const d = deps({
+      readSetting: vi.fn(async () => current),
+      describeSetting: vi.fn(() => ({
+        pluginName: 'Plans', settingTitle: 'Endpoint', type: 'string' as const, publisher: 'navide', nameShared: false,
+      })),
+    })
+    const answer = await answerPluginAgentAction({ ...info, plugin_id: 'navide.plans' }, d)
+    expect(answer).toEqual({
+      ok: true, settingInfo: true, pluginName: 'Plans', settingTitle: 'Endpoint', type: 'string',
+      publisher: 'navide', nameShared: false,
+    })
+    expect(JSON.stringify(answer)).not.toContain(current)
+    expect(d.readSetting).not.toHaveBeenCalled()
+  })
+
+  it('answers NOT_INSTALLED for a setting the package does not declare', async () => {
+    const d = deps({ describeSetting: () => null })
+    await expect(answerPluginAgentAction(info, d)).resolves.toMatchObject({ ok: false, error_code: 'NOT_INSTALLED' })
+  })
+})
+
+describe('plan_set_pinned: one plan pin of the Plans list (0.2.58)', () => {
+  const pin = {
+    request_id: 'pa:2', action: 'planPin', plugin_id: 'navide.plans', requester,
+    workspace_path: '/Users/me/project', rel_path: '.agent-team/plans/a_123abc.html', pinned: true,
+  }
+
+  it('accepts exactly request_id, action, plugin_id, requester, workspace_path, rel_path and pinned', () => {
+    expect(parsePluginAgentActionRequest(pin)).toEqual({
+      action: 'planPin', pluginId: 'navide.plans', requester,
+      workspacePath: '/Users/me/project', relPath: '.agent-team/plans/a_123abc.html', pinned: true,
+    })
+    const { pinned: _pinned, ...noPinned } = pin
+    for (const bad of [
+      noPinned,
+      { ...pin, extra: 1 },
+      { ...pin, key: 'plans.pinned' },
+      { ...pin, plugin_id: 'nerdtechnic.devmap' },
+      { ...pin, workspace_path: '' },
+      { ...pin, rel_path: '' },
+      { ...pin, rel_path: 7 },
+      { ...pin, pinned: 'true' },
+    ]) {
+      expect(parsePluginAgentActionRequest(bad)).toBeNull()
+    }
+  })
+
+  it('writes through setPlanPinned, answers the pins before and after, and tells nobody', async () => {
+    const setPlanPinned = vi.fn(async () => ({ before: ['x.html'], after: ['x.html', '.agent-team/plans/a_123abc.html'] }))
+    const d = deps({ setPlanPinned })
+    await expect(answerPluginAgentAction(pin, d)).resolves.toEqual({
+      ok: true, planPin: true, relPath: '.agent-team/plans/a_123abc.html', pinned: true,
+      before: ['x.html'], after: ['x.html', '.agent-team/plans/a_123abc.html'],
+    })
+    expect(setPlanPinned).toHaveBeenCalledWith('/Users/me/project', '.agent-team/plans/a_123abc.html', true)
+    expect(d.notify).not.toHaveBeenCalled()
+    expect(d.setDisabled).not.toHaveBeenCalled()
+  })
+
+  it('passes an unpin through as pinned=false', async () => {
+    const setPlanPinned = vi.fn(async () => ({ before: ['.agent-team/plans/a_123abc.html'], after: [] }))
+    await expect(answerPluginAgentAction({ ...pin, pinned: false }, deps({ setPlanPinned }))).resolves.toMatchObject({
+      ok: true, planPin: true, pinned: false, after: [],
+    })
+    expect(setPlanPinned).toHaveBeenCalledWith('/Users/me/project', '.agent-team/plans/a_123abc.html', false)
+  })
+
+  it('answers ACTION_FAILED when Plans storage is unavailable or the write fails', async () => {
+    const unavailable = { ok: false, error: 'Plans storage is unavailable', error_code: 'ACTION_FAILED' }
+    await expect(answerPluginAgentAction(pin, deps())).resolves.toEqual(unavailable)
+    await expect(answerPluginAgentAction(pin, deps({ setPlanPinned: async () => null }))).resolves.toEqual(unavailable)
+    await expect(answerPluginAgentAction(pin, deps({
+      setPlanPinned: async () => { throw new Error('disk full') },
+    }))).resolves.toEqual({ ok: false, error: 'disk full', error_code: 'ACTION_FAILED' })
+  })
+})
+
+describe('plugins admin actions', () => {
+  it('are dispatched to the admin deps, before the disable/enable/update parser', async () => {
+    const setNetworkStrict = vi.fn(async () => ({ before: false, networkStrict: true }))
+    const d = deps({ admin: { setNetworkStrict } as never })
+    const admin = { request_id: 'pa:30', action: 'networkStrict', plugin_id: 'nerdtechnic.devmap', requester, args: { strict: true } }
+    await expect(answerPluginAgentAction(admin, d)).resolves.toEqual({
+      ok: true, admin: true, action: 'networkStrict', pluginId: 'nerdtechnic.devmap', result: { before: false, networkStrict: true },
+    })
+    expect(setNetworkStrict).toHaveBeenCalledWith('nerdtechnic.devmap', true)
+    expect(d.setDisabled).not.toHaveBeenCalled()
+    await expect(answerPluginAgentAction(admin, deps())).resolves.toEqual({ ok: false, error: 'Navide cannot do this now', error_code: 'ACTION_FAILED' })
   })
 })

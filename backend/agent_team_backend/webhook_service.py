@@ -544,7 +544,7 @@ class WebhookService:
     async def pause_for_burst(self, trigger_id: str, bound: int) -> None:
         """The listener saw at least `bound` requests for one trigger within a
         minute: it is turned off until the user turns it back on, and told so
-        in every window and the main bot's direct chats."""
+        in every window and the direct chats of its workspace's panes."""
         from . import app
         from .channels import get_manager
         from .ipc import make_event
@@ -559,7 +559,11 @@ class WebhookService:
             await app.broadcast(make_event("webhook.trigger_paused", notice))
             manager = get_manager()
             if manager is not None:
-                await manager.notify_owner("webhook_burst_paused", name=trigger["name"], count=bound)
+                from .webhook_ws import weak_key
+
+                await manager.notify_webhook_paused(trigger_id=trigger_id, name=trigger["name"], kind=trigger["kind"],
+                                                    count=bound, weak_key=weak_key(trigger),
+                                                    workspace=trigger["workspace"])
         except Exception:  # noqa: BLE001 - the pause stands even when telling fails
             log.exception("webhook: the pause notice failed")
 

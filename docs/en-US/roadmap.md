@@ -234,7 +234,7 @@ Every horizon must address:
 
 ## Measures of progress
 
-Navide does not currently collect product telemetry. Measures should come from local reports, tests, opt-in diagnostics, or explicitly shared issue data unless a future privacy-reviewed telemetry design is adopted.
+By default Navide collects no product telemetry; anonymous usage statistics and crash reports are sent only by users who turn them on (see [Privacy and Data Flows](privacy.md#anonymous-usage-statistics-and-crash-reports)). Measures should come from local reports, tests, those opt-in statistics, or explicitly shared issue data.
 
 Useful measures include:
 

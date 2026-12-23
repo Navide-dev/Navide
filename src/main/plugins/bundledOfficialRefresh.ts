@@ -45,6 +45,10 @@ export interface BundledOfficialRefreshDeps {
   /** Drop the held version. */
   discard(id: string): void
   warn(message: string): void
+  /** Versions already tried this launch that needed approval or failed after
+   *  a download, keyed `id@version`: reported again from here instead of
+   *  downloaded again on every pass. Lives as long as the App runs. */
+  settled?: Map<string, BundledRefreshOutcome>
 }
 
 /** Why the prepared version cannot replace the bundled one unasked, or null
@@ -82,6 +86,10 @@ export function bundledUpdateNeedsApproval(
 export async function refreshBundledOfficialPlugins(deps: BundledOfficialRefreshDeps): Promise<BundledRefreshOutcome[]> {
   if (!deps.marketplaceIsOfficial()) return []
   const outcomes: BundledRefreshOutcome[] = []
+  const settle = (outcome: BundledRefreshOutcome & { to?: string }): void => {
+    deps.settled?.set(`${outcome.id}@${outcome.to}`, outcome)
+    outcomes.push(outcome)
+  }
   for (const bundled of deps.candidates()) {
     const from = bundled.version
     let to: string | null = null
@@ -92,19 +100,24 @@ export async function refreshBundledOfficialPlugins(deps: BundledOfficialRefresh
         outcomes.push({ id: bundled.id, from, result: 'up-to-date' })
         continue
       }
+      const remembered = deps.settled?.get(`${bundled.id}@${to}`)
+      if (remembered) {
+        outcomes.push(remembered)
+        continue
+      }
       const prepared = await deps.prepare(bundled.id, to)
       held = true
       if (!prepared.official) {
         deps.discard(bundled.id)
         held = false
-        outcomes.push({ id: bundled.id, from, to, result: 'failed', reason: 'the Marketplace version is not an official package' })
+        settle({ id: bundled.id, from, to, result: 'failed', reason: 'the Marketplace version is not an official package' })
         continue
       }
       const reason = bundledUpdateNeedsApproval(bundled, prepared, deps.diff)
       if (reason !== null) {
         deps.discard(bundled.id)
         held = false
-        outcomes.push({ id: bundled.id, from, to, result: 'needs-approval', reason })
+        settle({ id: bundled.id, from, to, result: 'needs-approval', reason })
         continue
       }
       held = false
@@ -114,7 +127,11 @@ export async function refreshBundledOfficialPlugins(deps: BundledOfficialRefresh
       if (held) deps.discard(bundled.id)
       const reason = error instanceof Error ? error.message : String(error)
       deps.warn(`[plugins] bundled ${bundled.id} ${from}: Marketplace refresh failed, keeping the bundled copy: ${reason}`)
-      outcomes.push({ id: bundled.id, from, ...(to ? { to } : {}), result: 'failed', reason })
+      const outcome: BundledRefreshOutcome = { id: bundled.id, from, ...(to ? { to } : {}), result: 'failed', reason }
+      // Only a version that was asked for is remembered: an unreachable
+      // Marketplace is asked again on the next pass.
+      if (to) settle(outcome)
+      else outcomes.push(outcome)
     }
   }
   return outcomes

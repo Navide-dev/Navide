@@ -85,16 +85,33 @@ async def limits_set(session: Any, msg_id: str, msg_type: str, payload: dict) ->
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "settings": settings}))
 
 
+def _field(payload: dict, key: str) -> str:
+    value = payload.get(key)
+    return str(value)[:200] if isinstance(value, str) else ""
+
+
 async def stalled_notice(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
     """The window paused a run that kept repeating one step without progress:
-    the main bot's direct chats hear it too."""
-    from .channels import get_manager
+    the chats hear it too (pipeline_notices), with a Continue button."""
+    from . import pipeline_notices
 
-    manager = get_manager()
-    if manager is not None:
-        await manager.notify_owner(
-            "pipeline_stalled", name=str(payload.get("name") or "")[:200], step=str(payload.get("step") or "")[:200],
-        )
+    await pipeline_notices.stalled(_field(payload, "workspace_path"), _field(payload, "name"), _field(payload, "step"))
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
+
+
+async def gate_notice(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """The run is waiting at a gate: the chats get Approve and Send back."""
+    from . import pipeline_notices
+
+    workspace, node_id = _field(payload, "workspace_path"), _field(payload, "node_id")
+    if not workspace or not node_id:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", f"{msg_type} needs workspace_path and node_id"))
+        return
+    prompt = payload.get("prompt")
+    await pipeline_notices.gate(
+        workspace, _field(payload, "name"), _field(payload, "label") or node_id,
+        prompt[:500] if isinstance(prompt, str) else "", node_id,
+    )
     await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
 
 
@@ -102,4 +119,5 @@ HANDLERS = {
     "pipeline.limits.get": limits_get,
     "pipeline.limits.set": limits_set,
     "pipeline.stalled_notice": stalled_notice,
+    "pipeline.gate_notice": gate_notice,
 }

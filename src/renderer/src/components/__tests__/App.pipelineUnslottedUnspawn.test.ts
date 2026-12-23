@@ -30,6 +30,6 @@ describe('onKill for a pipeline pane', () => {
 
   it('falls back to manual_pane.unspawn when there is no slot to unspawn', () => {
     const gate = fn.slice(0, fn.indexOf("'manual_pane.unspawn'"))
-    expect(gate).toMatch(/pane != null && \(pane\.origin !== 'pipeline' \|\| !slotUnspawn\)\) \{\s*await sendQuiet<ProjectPayload>\($/)
+    expect(gate).toMatch(/pane != null && \(pane\.origin !== 'pipeline' \|\| !slotUnspawn\)\) \{\s*const unspawned = await sendQuiet<ProjectPayload[^(]*>\($/)
   })
 })
