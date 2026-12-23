@@ -45,7 +45,7 @@ SF = ROOT / "drill.json"; dst = json.loads(SF.read_text()) if SF.exists() else {
 def save(): SF.write_text(json.dumps(dst, indent=1))
 STUB = ROOT / "stub.log"; RULES = ROOT / "stub.log.rules.json"; CLIPIDS = ROOT / "clipids.jsonl"
 LIMIT_LINE = "You've hit your session limit · resets 4:30am (Asia/Taipei)"
-TITLES = {"s1": "額度用完自動換號", "s1a": "啟動 3 分鐘內額度用完", "s2": "手動換帳號", "s3a": "重開 App（訊息剛送進分格）", "s3b": "重開 App（回合中途）", "s4": "API 沒有回應 90 秒", "s5": "CLI 程序當掉",
+TITLES = {"s1": "額度用完自動換號", "s1a": "啟動 3 分鐘內額度用完", "s1u": "啟動 3 分鐘內用完、用量讀不到", "s1o": "啟動 3 分鐘內用完、用量仍回舊數字", "s2": "手動換帳號", "s3a": "重開 App（訊息剛送進分格）", "s3b": "重開 App（回合中途）", "s4": "API 沒有回應 90 秒", "s5": "CLI 程序當掉",
           "s6": "原始登入（Default）切換", "s8": "換號時有 1 格停在等確認", "s9": "卡死的格自動重開、其他安靜的格不動", "s10": "換回正常帳號後，不會被舊的登入過期文字誤報", "S7": "新使用者首次安裝到第一個能用的分格"}
 
 def tok(n): return f"DRILL-{n}"
@@ -130,7 +130,8 @@ def make_busy(names, sec):
 MENU_RE = re.compile(r"Stop and wait for limit to reset")
 def look(n, t0, seen, was):
     """Note when a pane moves account and when the CLI's out-of-quota menu shows; keep that screen. Nothing is pressed."""
-    el = round(time.time() - t0, 1); a = acct_of(status(n))
+    el = round(time.time() - t0, 1); st = status(n); a = acct_of(st); u = (st.get("ui") or {}).get("status")
+    if u != was.get(n + ".ui"): seen.setdefault("status_s", {}).setdefault(n, []).append([el, u]); was[n + ".ui"] = u
     if a != was.get(n): seen.setdefault("moved_s", {}).setdefault(n, el)
     if n in seen.get("menu_s", {}): return
     r = ext("cli_read_log", {"target": f"wm/{n}", "workspace_path": ws, "tail_lines": 40})
@@ -244,7 +245,8 @@ def install_wrapper():
         if not (cur.exists() or cur.is_symlink()): raise RuntimeError("no ~/.local/bin/claude to wrap")
         os.rename(cur, real)
     shutil.copy(ROOT / "drillclaude.sh", cur); os.chmod(cur, 0o755)
-    for s in ("__default__",): usage(s, 8, 8)
+    first = ROOT / "first-usage.txt"  # what the host asked for (DRILL_FIRST_USAGE)
+    usage("__default__", *(first.read_text().split() if first.exists() else (8, 8)))
     say("wrapper", subprocess.run([str(cur), "-p", "/usage"], capture_output=True, text=True).stdout.strip().splitlines()[:1])
 
 def seed_keychain():
@@ -308,13 +310,16 @@ def fresh_panes():
         say("open", n, json.dumps(r, ensure_ascii=False)[:120]); time.sleep(3)
     first_turns(NAMES, off); dst["setup_at"] = max(time.time(), dst.get("last_auto", 0) + 610 - 370); save()
 def s1a(): s1("s1a", True)
-def s1(key="s1", early=False):
+def s1u(): s1("s1u", True, "fail")   # run it first, with DRILL_FIRST_USAGE=fail: the app then never had a reading
+def s1o(): s1("s1o", True, "stale")
+def s1(key="s1", early=False, reading="good"):
+    """reading: what the first account's /usage says once it is spent: 100 %, an error, or the old 60 %."""
     # The active account must not read as spent before the panes are told: the usage poll alone then switches at once.
     if "early_ran" in dst: fresh_panes()
     # Limit text within 180 s of a CLI's start is taken for a repaint, a missed login is remembered for 300 s: start after both.
     left = dst.get("setup_at", 0) + 370 - time.time()
     if left > 0 and not early: say("waiting", round(left), "s: the panes must be past the start-up windows"); time.sleep(left)
-    ids = dst["accounts"]; usage("__default__", 60, 40); usage(ids["B"], 8, 8); usage(ids["C"], 70, 70)
+    ids = dst["accounts"]; usage("__default__", *(("fail", 0) if reading == "fail" else (60, 40))); usage(ids["B"], 8, 8); usage(ids["C"], 70, 70)
     B().call("usage.refresh"); time.sleep(12 if early else 40)
     busy, told = NAMES[:2], NAMES[2:]; k = secrets.token_hex(3)
     rules([{"match": f"work-{k}", "sleep": 45, "text": "work done"}, {"match": f"lim-{k}", "text": LIMIT_LINE}])
@@ -323,7 +328,8 @@ def s1(key="s1", early=False):
     off = stub_off()
     for n in busy: send(n, f"{tok(n)} work-{k}: keep working on the task")
     working = wait_for(lambda: all(any(f"work-{k}" in last_user(t) and tok(n) in t for _, t in stub_reqs(off)) for n in busy), 60, 1)
-    usage("__default__", 100, 40); real = out_of_quota(told[0]); t0, boff = begin()
+    if reading == "good": usage("__default__", 100, 40)
+    real = out_of_quota(told[0]); t0, boff = begin()
     for n in told: send(n, f"{tok(n)} lim-{k}: continue the task")
     seen = wait_for(lambda: (lambda r: r if all(n in r for n in told) else None)(
         {n: a for a, t in stub_reqs(dst["watch_off"]) for n in told if f"lim-{k}" in last_user(t) and tok(n) in t}), 90, 1) or {}
@@ -657,7 +663,7 @@ def firstrun():
     with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
     rec("S7 first install to the first usable pane", None if st == DV.SKIP else st == DV.PASS, json.dumps(steps, ensure_ascii=False)[:800], why)
 
-PH = {"firstrun": firstrun, "loginfirst": loginfirst, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s10": s10, "s1": s1, "s1a": s1a, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
+PH = {"firstrun": firstrun, "loginfirst": loginfirst, "setup": do_setup, "seedkc": seedkc, "s8": s8, "s9": s9, "s10": s10, "s1": s1, "s1a": s1a, "s1u": s1u, "s1o": s1o, "s2": s2, "s3a": s3a, "s3b": s3b, "s4": s4, "s5": s5, "s6": s6}
 order = ["setup", "s9", "s1", "s2", "s3a", "s3b", "s4", "s5", "s6", "s8"] if phase == "all" else phase.split(",")
 if "," in phase: phase = "all"  # a chosen list still ends with drill-all.done
 # The host polls for drill-<phase>.done, so it is written however the run ends.

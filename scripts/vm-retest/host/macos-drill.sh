@@ -54,6 +54,7 @@ step start; "$HERE/vm.sh" macos start || die "start failed"
 echo "names checked: $MACOS_VM is there once, every other VM too"
 for _ in $(seq 1 60); do "$HERE/gsh.sh" macos true 2>/dev/null && break; sleep 5; done
 "$HERE/gsh.sh" macos 'mkdir -p ~/wh' || die "guest ssh not up"
+[ -z "${DRILL_FIRST_USAGE:-}" ] || "$HERE/gsh.sh" macos "echo '$DRILL_FIRST_USAGE 0' > ~/wh/first-usage.txt"
 "$HERE/gcp.sh" macos put "$GUEST_DIR"/*.* || die "copying the scripts failed"
 
 # The guest must not reach the real login and quota services, nor Navide's own server: since 0.2.60 the app asks for quota through a real Claude

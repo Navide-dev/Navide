@@ -12,6 +12,7 @@ case "${CLAUDE_CONFIG_DIR:-}" in */cli-profiles/claude/*/config-dir) slot="$(bas
 for a in "$@"; do
   if [ "$a" = "/usage" ]; then
     read -r s w < "$W/usage-$slot.txt" 2>/dev/null || { s=8; w=8; }
+    [ "$s" = fail ] && { echo "Error: could not read usage" >&2; exit 1; }
     echo "Current session: ${s:-8}% used · resets 4:30am (Asia/Taipei)"
     echo "Current week (all models): ${w:-8}% used · resets Dec 27 at 9pm (Asia/Taipei)"
     exit 0
