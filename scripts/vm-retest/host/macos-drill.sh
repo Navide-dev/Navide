@@ -54,6 +54,13 @@ step start; "$HERE/vm.sh" macos start || die "start failed"
 echo "names checked: $MACOS_VM is there once, every other VM too"
 for _ in $(seq 1 60); do "$HERE/gsh.sh" macos true 2>/dev/null && break; sleep 5; done
 "$HERE/gsh.sh" macos 'mkdir -p ~/wh' || die "guest ssh not up"
+# The base image is shared: it must still be a machine Navide never ran on. Names and counts only, never contents.
+"$HERE/gsh.sh" macos 'sw_vers -productVersion; bad=0
+  for f in /Applications/Navide.app /Applications/Agent-Team.app ~/.navide ~/.agent-team ~/Library/"Application Support"/{navide,agent-team}; do
+    if [ -e "$f" ]; then echo "left over: $f"; bad=1; fi; done
+  n=$(security dump-keychain 2>/dev/null | grep -icE "navide|agent-team"); echo "keychain entries: $n"
+  if [ "$bad" = 0 ] && [ "$n" = 0 ]; then echo "base: clean"; fi' | tee "$out/base-check.txt"
+grep -qx "base: clean" "$out/base-check.txt" || die "the base image has Navide data left over: see base-check.txt"
 [ -z "${DRILL_FIRST_USAGE:-}" ] || "$HERE/gsh.sh" macos "echo '$DRILL_FIRST_USAGE 0' > ~/wh/first-usage.txt"
 "$HERE/gcp.sh" macos put "$GUEST_DIR"/*.* || die "copying the scripts failed"
 
