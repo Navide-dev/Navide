@@ -70,12 +70,55 @@ def test_every_chat_channel_adapter_is_a_hidden_import():
     assert not missing, f"chat channel adapters missing from hiddenimports: {missing}"
 
 
+def test_every_vendor_module_is_a_hidden_import():
+    # cli_vendors/registry.py imports each declared CLI's module by its key
+    # (importlib.import_module), which the graph walk cannot see. A module
+    # missing here is absent from the packaged app, where the registry then
+    # builds that CLI from its declaration alone: it launches, and its
+    # credentials, install detection and log reader are silently gone. The
+    # registry's own static imports (_declared, base) are traced normally.
+    from agent_team_backend.cli_vendors import _declared
+
+    vendors = Path(_declared.__file__).parent
+    on_disk = {
+        f"agent_team_backend.cli_vendors.{path.stem}"
+        for path in vendors.glob("*.py")
+        if not path.stem.startswith("_") and path.stem not in {"base", "registry"}
+    }
+    assert on_disk, "no vendor modules found"
+    missing = sorted(on_disk - set(_keyword("hiddenimports")))
+    assert not missing, f"vendor modules missing from hiddenimports: {missing}"
+
+
+def test_every_vendor_module_is_a_declared_cli():
+    # The registry imports a module only for a declared key, so a vendor file
+    # with no declaration is never registered, in the packaged app or out of it.
+    from agent_team_backend.cli_vendors import _declared
+
+    vendors = Path(_declared.__file__).parent
+    modules = {path.stem for path in vendors.glob("*.py") if not path.stem.startswith("_")} - {"base", "registry"}
+    assert not modules - set(_declared.declarations()), (
+        f"vendor modules with no declaration in native/navide-cli-runtime/src/vendors: "
+        f"{sorted(modules - set(_declared.declarations()))}"
+    )
+
+
+def test_the_cli_declarations_ship():
+    # cli_vendors/_declared.py reads the declarations JSON when the registry is
+    # imported; without it the packaged backend cannot start, and PyInstaller
+    # would not have said so.
+    from agent_team_backend.cli_vendors import _declared
+
+    path = _declared.FILE.relative_to(BACKEND_ROOT)
+    assert (path.as_posix(), path.parent.as_posix()) in set(_keyword("datas")), (
+        f"{path.as_posix()} is missing from the spec's datas"
+    )
+
+
 def test_every_lazy_log_reader_vendor_is_a_hidden_import():
     # log_readers/__init__.py resolves each migrated reader through a PEP 562
     # __getattr__ that calls importlib.import_module, which the graph walk
-    # cannot see. Today cli_vendors.registry imports every one statically, but
-    # a vendor dropped from the registry would then vanish from the packaged
-    # app while `from log_readers import XLogReader` still works in dev.
+    # cannot see, exactly as the registry's own import by key is.
     from agent_team_backend.log_readers import _MIGRATED_READERS
 
     listed = set(_keyword("hiddenimports"))

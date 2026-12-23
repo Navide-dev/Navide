@@ -1,8 +1,9 @@
-//! Every declared CLI behind one type, for the callers that only have a key
-//! (the wire). Generated from the list `build.rs` makes of `src/vendors/`:
-//! each arm is that vendor's own compiled observer, so looking one up by key
-//! is the only dispatch there is.
-use crate::decl::{Form, Vendor};
+//! Every declared CLI, generated from the lists `build.rs` makes of
+//! `src/vendors/`: `ALL`, every CLI's launch and resume declaration, and the
+//! observed CLIs behind one type, for the callers that only have a key (the
+//! wire). Each observer arm is that vendor's own compiled observer, so
+//! looking one up by key is the only dispatch there is.
+use crate::decl::{Cli, Form, Vendor};
 use crate::observe::{ActivityEvent, Error, Observer, TurnUsage, UsageRead};
 use serde_json::{Map, Value};
 use std::path::Path;
@@ -87,4 +88,21 @@ macro_rules! registry {
     };
 }
 
-each_vendor!(registry);
+each_observed!(registry);
+
+macro_rules! declarations {
+    ($($vendor:ident),* $(,)?) => {
+        /// Every declared CLI, sorted by key.
+        pub static ALL: &[&Cli] = &[$(&crate::vendors::$vendor::CLI),*];
+    };
+}
+
+each_vendor!(declarations);
+
+/// Every declaration, sorted by key, as the checked-in
+/// `cli_declarations.json` holds it (pretty JSON and a final newline).
+pub fn declarations_json() -> String {
+    let mut text = serde_json::to_string_pretty(ALL).expect("declarations are plain data");
+    text.push('\n');
+    text
+}

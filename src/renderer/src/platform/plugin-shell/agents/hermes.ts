@@ -3,6 +3,7 @@
  *  2026-11-10 (plan openclaw-hermes-0-2-40_a50148; backend
  *  cli_vendors/hermes.py has the details). */
 
+import { declared } from './_declared'
 import type { AgentSpec } from './types'
 
 /** Every session name Navide hands Hermes starts with this. */
@@ -10,22 +11,9 @@ const SESSION_PREFIX = 'navide-'
 
 export const SPEC = {
   agentKey: 'hermes',
-  label: 'Hermes Agent',
-  // `hermes chat` is the same interactive chat a bare `hermes` opens (it
-  // honours display.interface too), on Windows as well. The subcommand,
-  // because `--create-if-missing` — what lets Navide name the session — only
-  // exists there (`hermes chat --help`).
-  defaultCommand: 'hermes chat',
-  // `chat --yolo` skips the dangerous-command approval prompt.
-  skipPermissionFlag: '--yolo',
-  // No modelArgs / effortArgs: every pane launches through `--continue`, and
-  // Hermes v0.23.1 refuses `-m` / `--reasoning` on any `--continue` launch,
-  // creation included (exit 2, "creation overrides are unsupported on
-  // resume"). Its `/model` and `/reasoning` slash commands work only when
-  // typed raw into the PTY, which no launch path does yet.
-  // `--continue <name>` resumes the latest session in that name's lineage
-  // (Hermes titles a continuation `<name> #2`).
-  resumeArgs: (id) => `--continue ${id}`,
+  ...declared('hermes'),
+  // Wider than the pattern derived from the declaration: other arguments may
+  // sit between `chat` and the flag, and `-c` is its short form.
   resumeCommandPattern: /^hermes\s+chat\b.*\s(?:--continue|-c)\s+\S+/,
   supportsRebuild: true,
   // A fresh pane names its own session: `--create-if-missing` makes the named
@@ -53,5 +41,4 @@ export const SPEC = {
     pattern: /[❯▸] \d\. (?:Allow|Add to|Always|Deny|No, and)\b.{0,800}?↑\/↓ (?:to select, Enter to confirm|select · Enter confirm)|Dangerous Command.{0,800}?[❯▸] \d\. (?:Allow|Add to|Always|Deny|No, and)\b/,
   },
   hint: 'generalist',
-  kind: 'agent',
 } as const satisfies AgentSpec

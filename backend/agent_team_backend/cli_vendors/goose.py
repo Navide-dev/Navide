@@ -41,13 +41,14 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import sqlite3
 from collections.abc import Iterable
 from pathlib import Path
 
+from ._declared import declared
 from .base import API_KEY_ENV, ApiKeyDelivery
-from .base import Dep, ExtensionsSpec, PlatformInstall, VendorSpec, command_text
+from .base import Dep, ExtensionsSpec, PlatformInstall, VendorSpec
+from .base import PROJECT_SCOPE, USER_SCOPE, MemorySource
 from ..osplat import platform_id as _platform_id
 from ..usage_common import _epoch_to_iso
 from ..log_readers.base import (
@@ -472,16 +473,6 @@ GooseLogReader.pane_cwd_match = _pane_cwd_match
 
 # ---- resume / session ------------------------------------------------------
 
-# `goose session -r --session-id <id>` (also `s` for session, `--resume`).
-_RESUME_RE = re.compile(
-    r"^goose\s+(?:session|s)\s+(?:\S+\s+)*?--session-id[\s=]+([^-\s]\S*)"
-)
-
-
-def _resume_id_from_command(command) -> str:
-    m = _RESUME_RE.match(command_text(command).strip())
-    return m.group(1) if m else ""
-
 
 def _session_exists(workspace_path: str, session_id: str) -> bool:
     return GooseLogReader().has_session(session_id)
@@ -489,7 +480,20 @@ def _session_exists(workspace_path: str, session_id: str) -> bool:
 
 # ---- vendor spec -----------------------------------------------------------
 
+# Instruction files: CONTEXT_FILE_NAMES (default .goosehints, AGENTS.md) in the
+# config dir ($XDG_CONFIG_HOME/goose, or $GOOSE_PATH_ROOT/config) and
+# ~/.agents/AGENTS.md, then per directory from the git root down
+# (crates/goose/src/hints/load_hints.rs, 1.55.0).
+_MEMORY_SOURCES = (
+    MemorySource("goose", USER_SCOPE, (".config", "goose", ".goosehints"), canonical=True),
+    MemorySource("goose", USER_SCOPE, (".config", "goose", "AGENTS.md")),
+    MemorySource("goose", USER_SCOPE, (".agents", "AGENTS.md")),
+    MemorySource("goose", PROJECT_SCOPE, (".goosehints",), canonical=True),
+    MemorySource("goose", PROJECT_SCOPE, ("AGENTS.md",)),
+)
+
 SPEC = VendorSpec(
+    memory_sources=_MEMORY_SOURCES,
     key="goose",
     # An API key account: the provider's variable in the pane's environment,
     # which goose reads before its keyring and secrets.yaml (documented, not
@@ -499,7 +503,6 @@ SPEC = VendorSpec(
         env_vars_by_scope=tuple((scope, (variable,)) for scope, (variable, _) in GOOSE_API_KEY_PROVIDERS.items()),
         scope_env=_goose_key_env,
     ),
-    label="Goose (AAIF)",
     # Plugins live in ~/.agents/plugins and extensions in config.yaml's
     # `extensions:` map (source, 1.55.0); neither layout has been checked
     # against a populated install, so nothing is listed yet.
@@ -512,7 +515,7 @@ SPEC = VendorSpec(
     # The same data dir the reader opens, resolved against the pane's runtime.
     data_dirs=lambda ctx: (ctx.path(_data_dir(dict(ctx.env), ctx.home)),),
     data_dir_env_vars=("GOOSE_PATH_ROOT", "XDG_DATA_HOME", "APPDATA"),
-    resume_id_from_command=_resume_id_from_command,
+    **declared("goose"),
     session_exists=_session_exists,
     make_log_reader=GooseLogReader,
     # No usage/quota surface and no account switching: goose talks to the

@@ -227,6 +227,52 @@ def test_save_and_read_refuse_anything_over_the_size_limit(tmp_path: Path) -> No
         native_memory.read(str(target), home)
 
 
+# ---- the table is assembled from the vendors -------------------------------
+
+def test_every_row_is_declared_on_the_vendor_it_names() -> None:
+    for key, spec in VENDORS.items():
+        for source in spec.memory_sources:
+            assert source.agent == key, f"{key} declares a row for {source.agent}"
+
+
+def test_a_workspace_that_is_a_cli_s_user_directory_lists_the_file_under_the_first_row_that_reaches_it(
+        tmp_path: Path) -> None:
+    """The case where the order of the table shows. `~/.codex` as the
+    workspace: `~/.codex/AGENTS.md` is codex's user row (`.codex/AGENTS.md`) and
+    every project row `AGENTS.md`. `candidates` keeps the scope and the relative
+    path of the first row to reach a path, and codex's rows come before every
+    project `AGENTS.md` row (`native_memory._PRECEDENCE`)."""
+    home = _home(tmp_path)
+    workspace = home / ".codex"
+    target = _write(workspace, ("AGENTS.md",))
+
+    [listed] = [f for f in native_memory.scan(home, workspace) if f.path == str(target)]
+    assert (listed.scope, listed.relative) == (native_memory.USER_SCOPE, ".codex/AGENTS.md")
+    assert {"codex", "antigravity", "kimi"} <= set(listed.readers)
+
+
+def test_a_cli_the_precedence_does_not_name_comes_after_the_named_ones_in_registry_order() -> None:
+    """Every registered CLI has its place without an edit to the precedence:
+    the ones it names first, in its order, then the rest by registry order."""
+    named = [key for key in native_memory._PRECEDENCE if key in VENDORS]
+    rest = [key for key in VENDORS if key not in native_memory._PRECEDENCE]
+    agents = list(dict.fromkeys(source.agent for source in native_memory.MEMORY_SOURCES))
+    assert agents == [key for key in named + rest if VENDORS[key].memory_sources]
+
+
+def test_every_declared_row_is_a_relative_path_of_one_of_the_two_scopes() -> None:
+    """`memory_sources` is the allow-list of files Settings may read and write,
+    and a user-scope row is not checked for containment: the shape is."""
+    for key, spec in VENDORS.items():
+        for source in spec.memory_sources:
+            where = f"{key}: {source}"
+            assert source.scope in (native_memory.USER_SCOPE, native_memory.PROJECT_SCOPE), where
+            assert source.relative, where
+            for part in source.relative:
+                assert part and part != "..", where
+                assert not Path(part).is_absolute() and "/" not in part and "\\" not in part, where
+
+
 # ---- agent coverage -------------------------------------------------------
 
 

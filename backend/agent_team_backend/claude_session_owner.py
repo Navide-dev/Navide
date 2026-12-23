@@ -28,7 +28,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .cli_vendors.claude import _resume_id_from_command, command_text
+from .cli_vendors._declared import resume_id
 
 log = logging.getLogger(__name__)
 
@@ -100,7 +100,7 @@ def adopt_for_resume(command: Any, *, projects_root: Path, identity: dict | None
     for ``identity`` and return the session id; otherwise change nothing and
     return ''. Never raises: a failure leaves the dialog to the fallback.
     Blocking (file I/O)."""
-    session_id = _resume_id_from_command(command_text(command))
+    session_id = resume_id("claude", command)
     if not session_id or not _SESSION_ID_RE.match(session_id) or not identity:
         return ""
     try:

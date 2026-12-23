@@ -13,12 +13,17 @@ These are the CI guardrails of the one-file-per-vendor refactor:
 from __future__ import annotations
 
 import ast
+import copy
+import importlib
 import inspect
+import json
 import re
 import sys
 from pathlib import Path
 
-from agent_team_backend.cli_vendors import registry
+import pytest
+
+from agent_team_backend.cli_vendors import _declared, registry
 from agent_team_backend.cli_vendors.base import VendorSpec
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -29,6 +34,28 @@ FRONTEND_AGENTS_DIR = (
 CLI_AGENTS_HELP = (
     REPO_ROOT / "src" / "renderer" / "src" / "components" / "CliAgentsHelp.vue"
 )
+
+def _frontend_declaration(path: Path, source: str) -> dict | None:
+    """The declaration a frontend spec file takes its launch and resume
+    fields from, by spreading `...declared('<key>')` (`agents/_declared.ts`,
+    which reads `agents/_cli_declarations.ts`: the backend's
+    `cli_declarations.json` as a typed constant, both held to their source by
+    the crate's `tests/checked_in.rs`); None for a file that spreads none (the
+    plain terminal). A spec must spread its own key: another vendor's declaration
+    would launch the wrong program under this vendor's name."""
+    spread = re.search(r"\.\.\.declared\('([a-z]+)'\)", source)
+    if spread is None:
+        return None
+    key = re.search(r"agentKey: '([a-z]+)'", source)
+    assert key and key.group(1) == spread.group(1), (
+        f"{path.name} spreads declared('{spread.group(1)}'), which is not its own agentKey"
+    )
+    from agent_team_backend.cli_vendors import _declared
+
+    entries = [entry for entry in _declared.declarations().values() if entry["key"] == spread.group(1)]
+    assert len(entries) == 1, f"{path.name}: no declaration for {spread.group(1)!r}"
+    return entries[0]
+
 
 EXPECTED_KEYS = {
     "aider", "antigravity", "claude", "codex", "copilot", "cursor", "devin", "kiro",
@@ -49,8 +76,10 @@ NON_VENDOR_AGENT_KEYS = {"terminal"}
 # platform seam from a vendor cannot form a cycle. `rich_images` (the
 # Formatted view's image cache, `from .. import rich_images`) is a leaf too:
 # the standard library plus applog, imported lazily.
+# `_declared` reads the launch and resume part of each CLI's declaration
+# (cli_declarations.json); it imports only `base`.
 ALLOWED_LOCAL_IMPORTS = {
-    "base", "_protocols", "applog", "log_readers.base", "osplat", "rich_images",
+    "base", "_declared", "_protocols", "applog", "log_readers.base", "osplat", "rich_images",
     "skills_store", "usage_common",
 }
 VENDOR_IMPORT_EXEMPTIONS = {"kilo": {"opencode"}}
@@ -65,6 +94,73 @@ def test_registry_matches_expected_vendor_set() -> None:
         assert isinstance(spec, VendorSpec)
         assert spec.key == key
         assert spec.label
+
+
+# The registry order record_main.py recorded. The order reaches callers that
+# iterate VENDORS, so it must stay; it is each declaration's `order.registry`.
+RECORDED_REGISTRY_ORDER = tuple(
+    json.loads((REPO_ROOT / "backend" / "tests" / "cli_declarations_main.json").read_text(encoding="utf-8"))[
+        "registry_order"
+    ]
+)
+
+
+def test_registry_is_discovered_in_the_recorded_order() -> None:
+    # The recorded CLIs keep their relative order; a CLI declared later takes
+    # its own place among them, so only the recorded keys are compared.
+    assert tuple(key for key in registry.VENDORS if key in RECORDED_REGISTRY_ORDER) == RECORDED_REGISTRY_ORDER
+    # Each registered spec that has a module is that module's own SPEC.
+    for key, spec in registry.VENDORS.items():
+        if (VENDORS_DIR / f"{key}.py").exists():
+            module = importlib.import_module(f"agent_team_backend.cli_vendors.{key}")
+            assert spec is module.SPEC, f"{key}: the registry holds its module's SPEC"
+
+
+def test_every_registered_cli_has_its_vendor_module_and_log_reader_module() -> None:
+    """A vendor module deleted by mistake would otherwise leave its CLI
+    registered from its declaration alone. ``log_readers/<key>.py`` is held
+    even where it is the empty placeholder (devin, kiro, mcode)."""
+    missing = [
+        str(path.relative_to(REPO_ROOT))
+        for key in sorted(registry.VENDORS)
+        for path in (VENDORS_DIR / f"{key}.py", VENDORS_DIR.parent / "log_readers" / f"{key}.py")
+        if not path.is_file()
+    ]
+    assert not missing, f"adapter files of registered CLIs are gone: {missing}"
+
+
+def test_a_declared_cli_with_no_module_is_registered_from_its_declaration(monkeypatch) -> None:
+    """A fake CLI declared in no Rust file: the registry, rebuilt from a
+    declarations table that holds it, registers it from the declaration alone
+    and puts it where its ``order.registry`` says."""
+    real = dict(_declared.declarations())
+    fake = copy.deepcopy(real["devin"])
+    fake.update(key="no_such_vendor_module", label="New CLI")
+    fake["order"] = {**fake["order"], "registry": real["devin"]["order"]["registry"] + 1}
+    fake["launch"]["env_defaults"] = [["NO_SUCH_CLI_MODE", "on"]]
+    monkeypatch.setattr(_declared, "declarations", lambda: {**real, fake["key"]: fake})
+    try:
+        importlib.reload(registry)
+        spec = registry.VENDORS["no_such_vendor_module"]
+        assert (spec.key, spec.label) == ("no_such_vendor_module", "New CLI")
+        assert spec.spawn_env_defaults == (("NO_SUCH_CLI_MODE", "on"),)
+        assert spec.install_dep is None and spec.account_switch is None and spec.make_log_reader is None
+        keys = list(registry.VENDORS)
+        assert keys.index("no_such_vendor_module") == keys.index("devin") + 1
+        # The recorded CLIs are all still there, in their order.
+        assert [key for key in keys if key in RECORDED_REGISTRY_ORDER] == list(RECORDED_REGISTRY_ORDER)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(registry)
+
+
+def test_a_vendor_module_that_cannot_be_imported_is_not_mistaken_for_a_missing_one(monkeypatch) -> None:
+    def broken(name: str):
+        raise ModuleNotFoundError("No module named 'yaml'", name="yaml")
+
+    monkeypatch.setattr(importlib, "import_module", broken)
+    with pytest.raises(ModuleNotFoundError, match="yaml"):
+        registry._spec({"key": "claude", "label": "Claude Code"})
 
 
 def test_registry_matches_install_detection_deps() -> None:
@@ -373,11 +469,11 @@ def test_help_panel_sign_in_column_matches_login_command_args() -> None:
             continue
         spec_source = path.read_text(encoding="utf-8")
         key = re.search(r"agentKey: '([a-z]+)'", spec_source)
-        command = re.search(r"defaultCommand: '([^']+)'", spec_source)
-        assert key and command, f"{path.name} declares no agentKey/defaultCommand"
-        # The binary is the first word: a default command may carry a
-        # subcommand (`hermes chat`).
-        bin_to_key[command.group(1).split()[0]] = key.group(1)
+        # The default command is the declared program and its base arguments
+        # (`hermes chat`); the binary is the program.
+        declaration = _frontend_declaration(path, spec_source)
+        assert key and declaration, f"{path.name} declares no agentKey, or spreads no declared(...)"
+        bin_to_key[declaration["launch"]["program"]] = key.group(1)
 
     help_panel = {}
     for binary, sign_in in rows:
@@ -581,13 +677,18 @@ def test_model_capability_matches_the_frontend_agent_spec() -> None:
         keys = set(re.findall(r"agentKey: '([a-z]+)'", source))
         assert len(keys) == 1, f"{path.name} declares agentKeys {sorted(keys)}"
         key = keys.pop()
-        if re.search(r"^\s+modelArgs:", source, re.M):
+        # What `declared(key)` hands the spec, and anything the file still
+        # types by hand on top of it.
+        launch = (_frontend_declaration(path, source) or {"launch": {}})["launch"]
+        if launch.get("model") or re.search(r"^\s+modelArgs:", source, re.M):
             frontend_model.add(key)
-        if re.search(r"^\s+effortArgs:", source, re.M):
+        if launch.get("effort") or re.search(r"^\s+effortArgs:", source, re.M):
             frontend_effort.add(key)
         listed = re.search(r"^\s+knownEfforts: \[([^\]]*)\]", source, re.M)
         if listed:
             frontend_efforts[key] = tuple(re.findall(r"'([^']+)'", listed.group(1)))
+        elif launch.get("efforts"):
+            frontend_efforts[key] = tuple(launch["efforts"])
 
     backend_model = {k for k, s in registry.VENDORS.items() if s.supports_model}
     backend_effort = {k for k, s in registry.VENDORS.items() if s.supports_effort}
@@ -631,8 +732,10 @@ def test_session_resume_capability_matches_the_frontend_agent_spec() -> None:
         assert len(keys) == 1, f"{path.name} declares agentKeys {sorted(keys)}"
         key = keys.pop()
         # resumeArgs takes an id; resumeWithoutId (aider) restores from a file
-        # and has no id to be named.
-        if re.search(r"^\s+resumeArgs:", source, re.M):
+        # and has no id to be named. The spec gets resumeArgs from its
+        # declaration's resume arguments (or still types it by hand).
+        declaration = _frontend_declaration(path, source)
+        if (declaration and declaration["resume"]["args"]) or re.search(r"^\s+resumeArgs:", source, re.M):
             frontend_id_resume.add(key)
 
     backend_id_resume = {

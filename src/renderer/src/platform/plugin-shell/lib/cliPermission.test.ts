@@ -70,10 +70,15 @@ describe('skipPermissionFlagFor', () => {
   })
 
   it('keeps the six flagless vendors flagless', () => {
-    const flagless = CLI_AGENT_SPECS.filter((spec) => !spec.skipPermissionFlag)
-      .map((spec) => spec.agentKey)
-      .sort()
-    expect(flagless).toEqual(['goose', 'grok', 'mcode', 'openclaw', 'opencode', 'pi'])
+    // The vendors main had without a bypass flag, a fixed hand-kept list. A
+    // CLI added later states its own flag (or none) in its spec and is not
+    // added here.
+    const flagless = new Set(
+      CLI_AGENT_SPECS.filter((spec) => !spec.skipPermissionFlag).map((spec) => spec.agentKey),
+    )
+    for (const key of ['goose', 'grok', 'mcode', 'openclaw', 'opencode', 'pi']) {
+      expect(flagless.has(key), key).toBe(true)
+    }
   })
 })
 
