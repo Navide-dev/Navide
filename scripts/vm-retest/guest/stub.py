@@ -5,6 +5,12 @@ import hashlib, json, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT, CMD, LOG = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 BG_IDS = set()  # ids of the background tool calls this stub answered with (rule "bg")
+def limited(h):
+    """stub.log.limited.json {"auth": <fingerprint>, "resets_at": epoch, "type": "five_hour"}: that login is out of quota, and
+    every request it sends is refused the way the real API does it (HTTP 429, rate_limit_error, the unified quota headers)."""
+    try: d = json.load(open(LOG + ".limited.json", encoding="utf-8"))
+    except (OSError, ValueError): return None
+    return d if d.get("auth") and d["auth"] == auth_fp(h) else None
 RULE_IDS = set()  # ids of the tool calls it answered with for rules "ask" and "cmd"
 def sse(w, name, data):
     w.write(f"event: {name}\ndata: {json.dumps(data)}\n\n".encode()); w.flush()
@@ -33,8 +39,17 @@ class H(BaseHTTPRequestHandler):
         os_ = __import__("os"); force = os_.path.exists(LOG + ".force") and has_tools
         if force: os_.remove(LOG + ".force")
         done = "tool_result" in json.dumps(msgs) and not force
+        lim = limited(self.headers)
         with open(LOG, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"at": __import__("time").time(), "auth": auth_fp(self.headers), "tools": has_tools, "done": done, "n": len(msgs), "messages": msgs}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"at": __import__("time").time(), "limited": bool(lim), "auth": auth_fp(self.headers), "tools": has_tools, "done": done, "n": len(msgs), "messages": msgs}, ensure_ascii=False) + "\n")
+        if lim:
+            out = json.dumps({"type": "error", "error": {"type": "rate_limit_error", "message": "This request would exceed your account's rate limit. Please try again later."}, "request_id": "req_drill"}).encode()
+            r, u = str(lim["resets_at"]), "anthropic-ratelimit-unified-"; w5 = "5h" if lim["type"] == "five_hour" else "7d"
+            self.send_response(429)
+            for k, v in {"content-type": "application/json", "content-length": str(len(out)), "request-id": "req_drill", "retry-after": str(max(1, int(lim["resets_at"] - __import__("time").time()))), "x-should-retry": "false",
+                         u + "status": "rejected", u + "reset": r, u + "representative-claim": lim["type"], u + w5 + "-status": "rejected", u + w5 + "-reset": r, u + w5 + "-utilization": "1.0",
+                         u + "overage-status": "rejected", u + "upgrade-paths": "overage", u + "overage-disabled-reason": "org_level_disabled"}.items(): self.send_header(k, v)
+            self.end_headers(); self.wfile.write(out); return
         tool = has_tools and not done and not __import__("os").path.exists(LOG + ".notool")
         rule_text = None; bg = None; askq = None; cmd = None
         # rule "bg": answer with a Bash call that runs in the background; when it finishes Claude starts a turn of its own

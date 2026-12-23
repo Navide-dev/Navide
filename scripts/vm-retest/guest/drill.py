@@ -57,14 +57,38 @@ def send(n, text): r = ext("cli_send", {"to": f"wm/{n}", "text": text, "workspac
 def rules(lst): RULES.write_text(json.dumps(lst, ensure_ascii=False), encoding="utf-8")
 def usage(slot, session, week): (ROOT / f"usage-{slot}.txt").write_text(f"{session} {week}\n")
 def stub_off(): return STUB.stat().st_size if STUB.exists() else 0
-def stub_reqs(off):
-    """(arrival time, request text) of every stub request logged after byte offset off."""
+LIMITED = ROOT / "stub.log.limited.json"
+def out_of_quota(pane, off=0):
+    """From now on the stub refuses, with a real HTTP 429, every request of the login this pane last used. The CLI then prints
+    its own limit text, ends the turn with an error and fires StopFailure; the plain-text rule did none of that."""
+    fp = None
+    for l in STUB.read_text(encoding="utf-8", errors="replace").splitlines():
+        try: d = json.loads(l)
+        except ValueError: continue
+        if d.get("auth") and tok(pane) in json.dumps(d.get("messages", []), ensure_ascii=False): fp = d["auth"]
+    if fp: LIMITED.write_text(json.dumps({"auth": fp, "resets_at": int(time.time()) // 3600 * 3600 + 7200, "type": "five_hour"}))
+    return bool(fp)
+def limit_rows(t0):
+    """{pane: [error, HTTP status, window]} of the limit errors the CLI wrote into its conversations since t0."""
+    out = {}; since = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t0))
+    for f in (HOME / ".claude/projects").glob("*/*.jsonl"):
+        pane = None
+        for l in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = re.search(r"DRILL-([dh]\d+)", l) if pane is None else None; pane = m.group(1) if m else pane
+            if '"isApiErrorMessage":true' not in l: continue
+            try: d = json.loads(l)
+            except ValueError: continue
+            if pane and str(d.get("timestamp", "")) >= since: out.setdefault(pane, []).append([d.get("error"), d.get("apiErrorStatus"), (d.get("quotaLimits") or {}).get("rateLimitType")])
+    return out
+def stub_reqs(off, answered=False):
+    """(arrival time, request text) of every stub request logged after byte offset off; answered: without the refused ones."""
     if not STUB.exists(): return []
     with STUB.open("rb") as f: f.seek(off); raw = f.read().decode("utf-8", "replace")
     out = []
     for l in raw.splitlines():
         try: d = json.loads(l)
         except ValueError: continue
+        if answered and d.get("limited"): continue
         out.append((d.get("at", 0), json.dumps(d.get("messages", []), ensure_ascii=False)))
     return out
 def last_user(text):
@@ -108,7 +132,7 @@ def watch(t0, after, want=None, limit=LIMIT, auto_wait=AUTO_WAIT, names=None, tu
     names = names or NAMES; obs = {n: {"pane": n, "back_s": None, "auto_s": None} for n in names}; probed = {}
     off = dst.get("watch_off", 0)
     while time.time() - t0 < limit + 15:
-        reqs = stub_reqs(off)
+        reqs = stub_reqs(off, True)
         for n in names:
             o = obs[n]
             if o["back_s"] is not None: continue
@@ -175,7 +199,7 @@ def finish(key, t0, panes, boff, precondition=None, note="", fail=None):
            "precondition": precondition, "fail": fail, "note": note, "limit": LIMIT, "t0": t0, "at": time.strftime("%H:%M:%S")}
     with (ROOT / "drill.jsonl").open("a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
     rec(f"{key.upper()} {TITLES[key]}", None if st == DV.SKIP else st == DV.PASS, json.dumps([(p["pane"], p["status"], p.get("back_s")) for p in panes]), why)
-    RULES.unlink(missing_ok=True)
+    RULES.unlink(missing_ok=True); LIMITED.unlink(missing_ok=True)
 
 def begin():
     dst["watch_off"] = stub_off(); save(); return time.time(), blog_off()
@@ -268,7 +292,7 @@ def s1():
     off = stub_off()
     for n in busy: send(n, f"{tok(n)} work-{k}: keep working on the task")
     working = wait_for(lambda: all(any(f"work-{k}" in last_user(t) and tok(n) in t for _, t in stub_reqs(off)) for n in busy), 60, 1)
-    usage("__default__", 100, 40); t0, boff = begin()
+    usage("__default__", 100, 40); real = out_of_quota(told[0]); t0, boff = begin()
     for n in told: send(n, f"{tok(n)} lim-{k}: continue the task")
     seen = wait_for(lambda: (lambda r: r if all(n in r for n in told) else None)(
         {n: a for a, t in stub_reqs(dst["watch_off"]) for n in told if f"lim-{k}" in last_user(t) and tok(n) in t}), 90, 1) or {}
@@ -280,13 +304,14 @@ def s1():
     if len({p["account"] for p in panes}) > 1:
         for p in panes: p["account_ok"] = False
     cont = {}
-    for a, t in stub_reqs(dst["watch_off"]):
+    for a, t in stub_reqs(dst["watch_off"], True):
         for n in NAMES:
             if tok(n) in t and "請從中斷處繼續" in last_user(t): cont.setdefault(n, round(a - t0, 1))
+    rows = limit_rows(t0); say("real limit errors", real, rows); not_real = [n for n in told if not any(r[1] == 429 for r in rows.get(n, []))]
     say("told to go on by the app", cont); left_out = [n for n in told if n not in cont]
     dst["last_switch"] = dst["last_auto"] = time.time(); save()
     usage("__default__", 8, 8)
-    finish("s1", t0, panes, boff, None if seen and working else f"沒有擺好：正在工作={bool(working)}、收到用完={sorted(seen)}",
+    finish("s1", t0, panes, boff, None if seen and working and real and not not_real else f"沒有擺好：正在工作={bool(working)}、收到用完={sorted(seen)}、沒有真的額度錯誤={not_real}",
            note=f"用完當下 {'、'.join(busy)} 正在跑 45 秒的回合，{'、'.join(told)} 收到額度用完；換到任一個可用的備用帳號、四格同一個，就算對；App 自己送出「繼續」的秒數：{cont}",
            fail=f"被額度打斷的格沒有自動接著做：{'、'.join(left_out)}" if left_out else None)
 
