@@ -83,6 +83,11 @@ macro_rules! registry {
             pub fn turns(&mut self, path: &Path, session_id: &str) -> Result<Vec<TurnUsage>, Error> {
                 match self { $(AnyObserver::$vendor(observer) => observer.turns(path, session_id)),* }
             }
+
+            #[cfg(test)]
+            pub(crate) fn remembers(&self) -> bool {
+                match self { $(AnyObserver::$vendor(observer) => observer.remembers()),* }
+            }
         }
     };
 }

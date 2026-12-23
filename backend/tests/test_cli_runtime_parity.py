@@ -11,6 +11,9 @@ scenario is qwen's.
   (``native/navide-cli-runtime/tests/parity/*.json``), written by
   ``backend/tests/record_parity.py``; this test fails when a fixture is not,
   byte for byte, what main's readers produce now.
+* With the ``rustCliRuntime`` switch off, a wrapped reader is main's reader.
+* With it on (and a built ``navide-cli-runtime``), the wrapped reader answers
+  through the Rust process and must match Python result for result.
 """
 
 from __future__ import annotations
@@ -28,10 +31,11 @@ from typing import Any, Callable
 
 import pytest
 
-from agent_team_backend import osplat, rich_images
+from agent_team_backend import cli_runtime, osplat, rich_images
 from agent_team_backend.cli_vendors.registry import vendor as cli_vendor
 from agent_team_backend.log_readers.base import ENTRY_OUTPUT_MAX_CHARS
 from agent_team_backend.log_readers.claude import encode_claude_cwd
+from tests import cli_runtime_build
 from tests.vendors import test_qwen_0_25_fixture as qwen_t
 
 FIXTURES = Path(__file__).resolve().parents[2] / "native" / "navide-cli-runtime" / "tests" / "parity"
@@ -343,3 +347,167 @@ def test_record_parity_fixture(name: str, tmp_path: Path, monkeypatch: pytest.Mo
     target = Path(os.environ[RECORD_DIR_ENV]) / f"{name}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(fixture_text(name, tmp_path, monkeypatch), encoding="utf-8", newline="\n")
+
+
+@pytest.fixture
+def runtime_switch():
+    before = cli_runtime.enabled()
+    yield cli_runtime
+    cli_runtime.apply(before)
+
+
+def _tally(vendor: str) -> dict[str, int]:
+    """The process-wide outcome counts of one CLI now (a copy)."""
+    return dict(cli_runtime.status()["calls"].get(vendor, {}))
+
+
+def _since(before: dict[str, int], vendor: str) -> dict[str, int]:
+    """What was counted for ``vendor`` after ``before`` was taken. A test never
+    resets the global counts: ``tests.cli_runtime_on`` reads them at the end of
+    the session to gate on every fault fallback."""
+    now = _tally(vendor)
+    return {key: now.get(key, 0) - before.get(key, 0) for key in set(now) | set(before)}
+
+
+def test_switch_off_is_mains_reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime_switch) -> None:
+    scenario = _scenarios()["qwen_0_25"]
+    runtime_switch.apply(False)
+    started: list[Any] = []
+    monkeypatch.setattr(cli_runtime, "_Client", lambda exe: started.append(exe))
+    expected = _run(scenario, tmp_path / "py", _python_reader(scenario["vendor"]), monkeypatch)
+    wrapped = _run(scenario, tmp_path / "rt", lambda: cli_runtime.wrap(cli_vendor(scenario["vendor"]).make_log_reader()),
+                   monkeypatch)
+    assert _compared(wrapped).replace("/rt", "/py") == _compared(expected)
+    assert started == []
+
+
+def test_settings_turn_the_switch_on_and_off(runtime_switch) -> None:
+    runtime_switch.apply_settings({})
+    assert not runtime_switch.enabled()
+    runtime_switch.apply_settings({cli_runtime.SETTING_KEY: True})
+    assert runtime_switch.enabled()
+    runtime_switch.apply_settings({cli_runtime.SETTING_KEY: "yes"})
+    assert not runtime_switch.enabled()
+
+
+def test_switch_on_without_a_binary_falls_back_to_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                         runtime_switch) -> None:
+    scenario = _scenarios()["qwen_0_25"]
+    monkeypatch.setenv(cli_runtime.BINARY_ENV, str(tmp_path / "missing"))
+    runtime_switch.apply(True)
+    expected = _run(scenario, tmp_path / "py", _python_reader("qwen"), monkeypatch)
+    wrapped = _run(scenario, tmp_path / "rt", lambda: cli_runtime.wrap(cli_vendor("qwen").make_log_reader()), monkeypatch)
+    assert json.dumps(wrapped).replace("/rt", "/py") == json.dumps(expected)
+
+
+def test_flipping_the_switch_mid_session_changes_no_checkpoint_bag_or_event(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime_switch) -> None:
+    """The two readers share their state: a session read by Rust, then by
+    Python, then by Rust again over the same growing transcript gives exactly
+    the events, checkpoints and seen-keys bag of an all-Python run."""
+    cli_runtime_build.binary()
+    scenario = _scenarios()["qwen_0_25"]
+    vendor = scenario["vendor"]
+    reads = len(scenario["steps"]) + 1  # the steps, then the turns call
+    assert reads >= 4, "enough reads to flip twice"
+    first, second = max(1, reads // 3), max(2, 2 * reads // 3)
+    on = [not first <= n < second for n in range(reads)]  # Rust, Python, Rust
+    runtime_switch.apply(False)
+    expected = json.loads(_compared(_run(scenario, tmp_path / "py", _python_reader(vendor), monkeypatch)))
+
+    answered: list[int] = []
+
+    def flip(n: int) -> None:
+        runtime_switch.apply(on[n])
+        answered.append(cli_runtime.status()["calls"].get(vendor, {}).get("rust", 0))
+
+    before = _tally(vendor)
+    wrapped = _run(scenario, tmp_path / "rt", lambda: cli_runtime.wrap(cli_vendor(vendor).make_log_reader()),
+                   monkeypatch, before_read=flip)
+    got = json.loads(_compared(wrapped).replace("/rt", "/py"))
+    assert _same_json(got, expected)
+    final = _tally(vendor)
+    # Each phase was read by who it should be: Rust answered before and after
+    # the Python phase, and nothing during it.
+    assert answered[first] > answered[0], "Rust read the start of the session"
+    assert answered[second] == answered[first], "Python read the middle of the session"
+    assert final["rust"] > answered[second], "Rust read the end of it"
+    gained = _since(before, vendor)
+    assert gained["fallback"] == gained["unreadable"] == 0
+
+
+def _asking(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, bool]]:
+    """Every call the seam puts to the runtime from now on, as (op, answered)."""
+    asked: list[tuple[str, bool]] = []
+    real_call = cli_runtime._call
+
+    def counting(vendor: str, op: str, **fields: Any):  # noqa: ANN202
+        answer = real_call(vendor, op, **fields)
+        asked.append((op, answer is not None))
+        return answer
+
+    monkeypatch.setattr(cli_runtime, "_call", counting)
+    return asked
+
+
+@pytest.mark.parametrize("name", sorted(_scenarios()))
+def test_switch_on_matches_python(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime_switch,
+                                  pytestconfig: pytest.Config) -> None:
+    """With the switch on a wrapped reader returns what main's returns, and
+    its calls are the runtime's (but those the scenario hands to Python)."""
+    cli_runtime_build.binary()
+    scenario = _scenarios()[name]
+    # The expected run is Python's even when a plugin routes every reader class.
+    runtime_switch.apply(False)
+    expected = _run(scenario, tmp_path / "py", _python_reader(scenario["vendor"]), monkeypatch)
+    runtime_switch.apply(True)
+    before = _tally(scenario["vendor"])
+    asked = _asking(monkeypatch)
+    wrapped = _run(scenario, tmp_path / "rt",
+                   lambda: cli_runtime.wrap(cli_vendor(scenario["vendor"]).make_log_reader()), monkeypatch)
+    assert _same_json(json.loads(_compared(wrapped).replace("/rt", "/py")), json.loads(_compared(expected)))
+    _answered_like_the_scenario_says(scenario, [op for op, answered in asked if answered],
+                                     _since(before, scenario["vendor"]), pytestconfig)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the parity fixtures record Unix paths; the runtime is Unix only")
+@pytest.mark.parametrize("name", sorted(_scenarios()))
+def test_the_runtime_answers_what_each_fixture_records(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                       runtime_switch, pytestconfig: pytest.Config) -> None:
+    """Through the seam, the runtime answers each call as the checked-in
+    fixture records it, through the wire as well as in the crate's own replay
+    (``tests/parity.rs``)."""
+    cli_runtime_build.binary()
+    scenario = _scenarios()[name]
+    recorded = json.loads((FIXTURES / f"{name}.json").read_bytes())
+    runtime_switch.apply(True)
+    before = _tally(scenario["vendor"])
+    asked = _asking(monkeypatch)
+    wrapped = _run(scenario, tmp_path, lambda: cli_runtime.wrap(cli_vendor(scenario["vendor"]).make_log_reader()),
+                   monkeypatch)
+    want = {"steps": [step["expect"] for step in recorded["steps"]], "turns": recorded["turns"]}
+    assert _same_json(json.loads(_compared(wrapped)), want)
+    _answered_like_the_scenario_says(scenario, [op for op, answered in asked if answered],
+                                     _since(before, scenario["vendor"]), pytestconfig)
+
+
+def _answered_like_the_scenario_says(scenario: dict, calls: list[str], counts: dict[str, int],
+                                     pytestconfig: pytest.Config) -> None:
+    # The Rust process answered every routed call but the ones the scenario
+    # names: those were Python's, and no call fell back for a fault.
+    handed_over = scenario.get("python_reads") or []
+    steps = len(scenario["steps"])
+    # qwen's `turns_for_session` calls `parse_activity` on the wrapped reader:
+    # when the turns call is Python's, that nested activity call is the
+    # runtime's, once.
+    nested = ["activity"] if "turns" in handed_over else []
+    assert sorted(calls) == sorted(
+        ["usage"] * (steps - sum(r.startswith("usage@") for r in handed_over))
+        + ["activity"] * (steps - sum(r.startswith("activity@") for r in handed_over))
+        + ["turns"] * ("turns" not in handed_over)
+        + nested)
+    # Under the plugin the reader class is routed as well as the wrapped
+    # instance, so each hand-over meets two routes and is counted by both.
+    routes = 2 if pytestconfig.pluginmanager.has_plugin("tests.cli_runtime_on") else 1
+    assert counts["python"] == len(handed_over) * routes
+    assert counts["fallback"] == counts["unreadable"] == counts["unsupported"] == 0

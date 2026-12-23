@@ -319,6 +319,13 @@ impl<V: Vendor> Observer<V> {
         })
     }
 
+    /// Whether the observer remembers where a walk stopped (what a panic in
+    /// its CLI's request costs).
+    #[cfg(test)]
+    pub(crate) fn remembers(&self) -> bool {
+        !self.memo.resume.is_empty()
+    }
+
     fn named(&self, path: &Path) -> bool {
         self.spec.file_name.is_none_or(|name| path.file_name().and_then(|n| n.to_str()) == Some(name))
     }

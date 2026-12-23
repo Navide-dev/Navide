@@ -13,6 +13,10 @@ build = "build.rs"
 [lib]
 path = "src/lib.rs"
 
+[[bin]]
+name = "navide-cli-runtime"
+path = "src/main.rs"
+
 [dependencies]
 serde = { version = "=1.0.229", features = ["derive"] }
 # preserve_order: records keep their key order (a model map's first entry
@@ -27,3 +31,12 @@ serde_json = { version = "=1.0.150", features = ["preserve_order", "unbounded_de
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.186"
+
+# `wire::answer` catches a panic in one request with `catch_unwind` and keeps
+# serving; that only works with `panic = "unwind"`, the default. Setting
+# `panic = "abort"` here would turn every caught panic into a dead process,
+# and no test runs under the release profile to say so.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

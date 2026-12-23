@@ -6,6 +6,7 @@ pub mod expr;
 pub mod observe;
 pub mod pyjson;
 pub mod time;
+pub mod wire;
 
 mod base64;
 mod blake2b;
