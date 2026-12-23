@@ -304,7 +304,8 @@ def cli_ages(k):
 def fresh_panes():
     """Four new panes on the first account, once the app may switch by itself again (10 min after its last switch)."""
     for n in NAMES: ext("cli_close_agent", {"target": f"wm/{n}", "workspace_path": ws})
-    wait_for(lambda: not any(status(n).get("ok") for n in NAMES), 60, 3); set_default("__default__"); off = stub_off()
+    wait_for(lambda: not any(status(n).get("ok") for n in NAMES), 60, 3); set_default(None)  # None is the first account; its slot name is refused without a word
+    off = stub_off()
     for n in NAMES:
         r = ext("cli_open_agent", {"agent": "claude", "name": n, "task": f"{tok(n)} start: reply with the word ready.", "workspace_path": ws})
         say("open", n, json.dumps(r, ensure_ascii=False)[:120]); time.sleep(3)
