@@ -1,0 +1,73 @@
+name: Windows x64 install smoke
+
+# Installs the published Navide 0.2.59 x64 build on a GitHub-hosted Windows
+# runner and reports whether its window opens there. It builds nothing, uses no
+# secrets and publishes nothing. Runs only when this one branch is pushed.
+on:
+  push:
+    branches:
+      - ci/windows-x64-install-smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-x64-install-smoke
+  cancel-in-progress: false
+
+jobs:
+  install-and-open:
+    name: Install and open (x64)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the two scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/windows-x64-install-smoke/smoke.ps1
+            scripts/vm-retest/guest/quitdlg.ps1
+          sparse-checkout-cone-mode: false
+
+      - name: Parse the scripts without running them
+        shell: powershell
+        run: |
+          $bad = 0
+          foreach ($f in '.github\windows-x64-install-smoke\smoke.ps1', 'scripts\vm-retest\guest\quitdlg.ps1') {
+            $errors = $null
+            [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path, [ref]$null, [ref]$errors)
+            Write-Host "$f parse errors: $($errors.Count)"
+            $errors | ForEach-Object { Write-Host "  line $($_.Extent.StartLineNumber): $($_.Message)" }
+            $bad += $errors.Count
+          }
+          exit $bad
+
+      - name: Download the published installer
+        shell: powershell
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'Navide-0.2.59-win-x64.exe'
+          curl.exe --fail --silent --show-error --proto '=https' --max-time 600 --output $file 'https://dl.navide.dev/releases/v0.2.59/Navide-0.2.59-win-x64.exe'
+          if ($LASTEXITCODE -ne 0) { Write-Host "download failed, curl exit $LASTEXITCODE"; exit 1 }
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          Write-Host "sha256 $hash, $((Get-Item $file).Length) bytes"
+          if ($hash -ne '48f8f91aa2dff2407f5316a8a3b5eb7fc42a308d458b0b99092bdceab2a7aa8b') { Write-Host 'not the published file'; exit 1 }
+
+      - name: Install, open, look at the window
+        shell: powershell
+        timeout-minutes: 20
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github\windows-x64-install-smoke\smoke.ps1 -Setup "$env:RUNNER_TEMP\Navide-0.2.59-win-x64.exe" -Out "$env:RUNNER_TEMP\smoke" -QuitScript scripts\vm-retest\guest\quitdlg.ps1
+          exit $LASTEXITCODE
+
+      - name: Keep the result and the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64-install-smoke
+          if-no-files-found: warn
+          retention-days: 3
+          path: |
+            ${{ runner.temp }}/smoke/result.txt
+            ${{ runner.temp }}/smoke/desktop.png
+            ${{ runner.temp }}/smoke/window.png
