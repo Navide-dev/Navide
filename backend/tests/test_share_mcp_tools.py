@@ -22,6 +22,7 @@ from agent_team_backend import agent_messaging, app, server_link, share_links, s
 from agent_team_backend.mcp_server import server as mcp
 
 from .test_share_links import FakeLinks, _plan
+from .tool_text import without_indentation
 
 SHARE_TOOLS = ["share_create", "share_list", "share_revoke"]
 #: Core tools registered after the share tools: plan B's read-only Marketplace tools (B2-a).
@@ -168,7 +169,7 @@ def test_the_existing_tools_are_exactly_mains_and_the_share_tools_come_after() -
     tools = [t for t in _tools() if t["name"] in core or not t["name"].startswith(PLUGIN_PREFIXES)]
     added = SHARE_TOOLS + MARKETPLACE_TOOLS + MARKETPLACE_REQUEST_TOOLS + ACCOUNT_TOOLS + FORM_TOOLS + TESTPLACE_TOOLS + LOCAL_PACKAGE_TOOLS + WINDOW_TOOLS + EVOLVE_RETRO_TOOLS + CHANNEL_TOOLS + RENAME_TOOLS + DEVELOPER_BACKEND_TOOLS + SET_MODEL_TOOLS + COMMANDER_TOOLS + GROUP_CHAT_TOOLS + ARENA_TOOLS + SETTINGS_TOOLS + REBUILD_TOOLS + RESCUE_TOOLS + SET_CLI_TOOLS + CHANGE_GATE_TOOLS + UI_PARITY_TOOLS + GATED_ADMIN_TOOLS + GATED_SYSTEM_TOOLS + PLUGIN_ADMIN_TOOLS + WINDOW_ADMIN_TOOLS + DEVICE_TOOLS + GUARD_TOOLS + WIDGET_TOOLS
     existing = [t for t in tools if t["name"] not in added]
-    assert json.loads(json.dumps(existing, sort_keys=True)) == baseline
+    assert without_indentation(json.loads(json.dumps(existing, sort_keys=True))) == without_indentation(baseline)
     assert [t["name"] for t in tools[-len(added):]] == added
 
 

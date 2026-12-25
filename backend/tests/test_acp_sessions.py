@@ -1095,7 +1095,16 @@ def _breakaway_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(terminals, "_kill_breakaway", fail)
 
 
-@pytest.mark.filterwarnings("error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning")
+#: An unclosed pipe fails the test. Python 3.13 also reports SQLite connections
+#: other tests left open, whenever the collector reaches them: not these tests'.
+_UNCLOSED_PIPES_FAIL = pytest.mark.filterwarnings(
+    "error::ResourceWarning",
+    "error::pytest.PytestUnraisableExceptionWarning",
+    "ignore:unclosed database:ResourceWarning",
+)
+
+
+@_UNCLOSED_PIPES_FAIL
 async def test_a_failed_start_closes_the_pipes_even_when_ending_its_leftovers_fails(
     service, spawned_procs, fake_jobs, monkeypatch, tmp_path,
 ) -> None:
@@ -1126,7 +1135,7 @@ async def test_a_failed_start_closes_the_pipes_even_when_ending_its_leftovers_fa
                 osplat.process_tree.kill_tree(pid, force=True)
 
 
-@pytest.mark.filterwarnings("error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning")
+@_UNCLOSED_PIPES_FAIL
 async def test_kill_closes_the_pipes_and_forgets_the_session_even_when_a_step_fails(
     service, spawned_procs, monkeypatch, tmp_path,
 ) -> None:

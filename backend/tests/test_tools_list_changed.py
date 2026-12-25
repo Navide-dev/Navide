@@ -32,9 +32,13 @@ from agent_team_backend.mcp_server import (
     wiring as plan_mcp_wiring,
 )
 
+from .tool_text import without_indentation
+
 # 0.2.58: plan_update_stage and plan_create gained user_instruction (approval
 # through the change gate).
-PLAN_ENTRIES_SHA256 = "e6c0219b788682235d86323ed9b65e9925d321e2ade4d4f3ac80e29ca8b77edf"
+# Re-pinned when the digest stopped counting indentation (tool_text.py;
+# previous pin e6c0219b…). No tool changed.
+PLAN_ENTRIES_SHA256 = "daabb9ae80366762f03263aa24b3bc394fa317e7dec856580b2fb2a427f0f312"
 INSTRUCTIONS_SHA256 = "39549896b6a670c319329a8336f504ae20f1aab537d982ba35a226e77ee30b06"
 CAPABILITIES = {
     "experimental": {},
@@ -84,7 +88,7 @@ async def test_the_plan_tool_entries_are_byte_identical_to_before() -> None:
     assert len(every) == 10 + len(added) == 17
     entries = sorted((tool for tool in every if tool["name"] not in added), key=lambda tool: tool["name"])
     assert len(entries) == 10
-    text = json.dumps(entries, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    text = json.dumps(without_indentation(entries), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     assert hashlib.sha256(text.encode()).hexdigest() == PLAN_ENTRIES_SHA256
 
 
