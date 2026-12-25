@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TextIO
@@ -80,10 +81,11 @@ def _stdio_server_pid(transport_cm: Any) -> int | None:
 
 def _stdio_server_process(transport_cm: Any) -> Any:
     """The process object behind a live `stdio_client`, or None (the same
-    private detail `_stdio_server_pid` reads)."""
+    private detail `_stdio_server_pid` reads). Python 3.13 answers `f_locals`
+    with a mapping that is not a dict (PEP 667)."""
     frame = getattr(getattr(transport_cm, "gen", None), "ag_frame", None)
     f_locals = getattr(frame, "f_locals", None)
-    return f_locals.get("process") if isinstance(f_locals, dict) else None
+    return f_locals.get("process") if isinstance(f_locals, Mapping) else None
 
 
 def _exit_code(process: Any) -> int | None:

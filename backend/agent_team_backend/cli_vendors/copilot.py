@@ -100,6 +100,7 @@ import json
 import logging
 import os
 from collections.abc import Iterable
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -1471,7 +1472,7 @@ def _session_has_turns(session_id: str) -> bool:
         return False
     try:
         # Read-only URI so preflight can never write to the CLI's own store.
-        with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
             row = conn.execute(
                 "SELECT 1 FROM turns WHERE session_id = ? LIMIT 1", (session_id,)
             ).fetchone()

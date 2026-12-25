@@ -150,10 +150,12 @@ def test_the_tools_acp_reaches_are_mains_word_for_word(name: str) -> None:
     # until an ACP entry point ships (P5, see acp_mcp's TODO).
     from agent_team_backend.mcp_server import server as mcp
 
+    from .tool_text import without_indentation  # here: this file also runs as a script
+
     [main] = [t for t in json.loads(MCP_BASELINE.read_text(encoding="utf-8")) if t["name"] == name]
     [tool] = [t for t in mcp.server._tool_manager.list_tools() if t.name == name]  # noqa: SLF001
     current = {"name": tool.name, "description": tool.description, "parameters": tool.parameters}
-    assert json.loads(json.dumps(current, sort_keys=True)) == main
+    assert without_indentation(json.loads(json.dumps(current, sort_keys=True))) == without_indentation(main)
 
 
 def _regenerate(commit: str) -> None:

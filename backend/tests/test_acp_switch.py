@@ -34,19 +34,21 @@ from agent_team_backend import acp_client, acp_mcp, acp_switch, acp_vendors, acp
 from agent_team_backend.acp_vendors import AcpLaunch
 from agent_team_backend.cli_vendors.base import Dep
 
+from .tool_text import unindented
+
 FAKE_AGENT = Path(__file__).with_name("fake_acp_agent.py")
 MCP_BASELINE = Path(__file__).parent / "data" / "mcp_core_tools_main.json"
 
 
 def _main_description(name: str) -> str:
     [main] = [t for t in json.loads(MCP_BASELINE.read_text(encoding="utf-8")) if t["name"] == name]
-    return main["description"]
+    return unindented(main["description"])
 
 
 def _description(name: str) -> str:
     from agent_team_backend.mcp_server import server as mcp
 
-    return mcp.server._tool_manager.get_tool(name).description  # noqa: SLF001
+    return unindented(mcp.server._tool_manager.get_tool(name).description)  # noqa: SLF001
 
 
 @pytest.fixture(autouse=True)

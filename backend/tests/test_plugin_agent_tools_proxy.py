@@ -36,6 +36,8 @@ from agent_team_backend.plugins.agent_tools_contract import (
     utf8_byte_length,
 )
 
+from .tool_text import without_indentation
+
 # Most CPU time one event-loop step may take. `time.thread_time` counts in
 # whole scheduler ticks on Windows (15.625 ms), so a step of a little over one
 # tick reads as two (31.25 ms): there the budget is three ticks. A step that
@@ -291,7 +293,9 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.59 placeholder status (previous pin 0fc7e7c6…): the
 #: cli_get_status description documents `realized: false` for a restore
 #: placeholder (busy false, ui.status "not-opened"). No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "e1c4ae9cbe27af7f08b48ac35da08212393f6fa380cdaa6cad1cae0a40b7fe2d"
+#: Re-pinned when the digests stopped counting indentation (tool_text.py; previous pin e1c4ae9c…).
+#: No tool changed.
+MAIN_TOOLS_LIST_SHA256 = "79ae8a5d2dbd83a677690981574b8c5f2c50b894bc98c875eea9b81a8d317c05"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -420,7 +424,9 @@ CHANNEL_CORE_TOOLS = frozenset({
 #: skills_install and skills_set_delivery take user_instruction (the user's
 #: own instruction installs or widens at once; their descriptions say so).
 #: No other plan_* or skills_* tool changed.
-MAIN_PLAN_SKILLS_TOOLS_SHA256 = "9a0cca03248dd6d47af52147fe58ee1bf32544fa5db540ca974e7b8f5b516c6c"
+#: Re-pinned when the digests stopped counting indentation (tool_text.py; previous pin 9a0cca03…).
+#: No tool changed.
+MAIN_PLAN_SKILLS_TOOLS_SHA256 = "aacf6bc95eca1a59deff7a3657981c2a2c64e1f2c5cd3e3f92e1d0478f2dbb0a"
 #: The same for the ship_log_* tools the built-in Shipped Log package
 #: (navide.shipped-log) installs, new in 0.2.44. Re-pinned in 0.2.46 (previous
 #: pin 6b200031…) for the full version: ship_log_config_register and
@@ -430,7 +436,9 @@ MAIN_PLAN_SKILLS_TOOLS_SHA256 = "9a0cca03248dd6d47af52147fe58ee1bf32544fa5db540c
 #: (confirm or ignore a detected deploy command through the change gate), and
 #: ship_log_record says a sensitive entry reaches a chat as its time and
 #: setting name only.
-SHIPPED_LOG_TOOLS_SHA256 = "6d5c088421a45592b1e0c147a3247b89142786efa2f1510ed8caaba89a1647d6"
+#: Re-pinned when the digests stopped counting indentation (tool_text.py; previous pin 6d5c0884…).
+#: No tool changed.
+SHIPPED_LOG_TOOLS_SHA256 = "6d8cafb4656a9bf4d6c070cdcd6e122639cc5dc5eaa59e278063eea7ba0e2f36"
 
 PERMISSIONS = {
     "system": ["fs", "ui"],
@@ -638,7 +646,7 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
              | WIDGET_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
-    module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    module_text = json.dumps(without_indentation(existing), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     assert hashlib.sha256(module_text.encode()).hexdigest() == MAIN_TOOLS_LIST_SHA256
 
     # The Host sends one snapshot with enabled false when the switch goes off.
@@ -697,7 +705,9 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.57 item 46 cli_permission_settings (previous pin 9ae17a13…).
 #: Re-pinned with MAIN for 0.2.58 share_create / share_revoke user_instruction (previous pin 14af951f…).
 #: Re-pinned with MAIN for 0.2.59 cli_get_status `realized: false` (previous pin 0d7595df…).
-ACP_ON_TOOLS_LIST_SHA256 = "18417c8dc40b7201981b81038b23d00b07e85978579b742109b8c4b55c00a44b"
+#: Re-pinned when the digests stopped counting indentation (tool_text.py; previous pin 18417c8d…).
+#: No tool changed.
+ACP_ON_TOOLS_LIST_SHA256 = "abff4f6c9ef61d0f377bacd6171ad73b35ae4908449961205743c45b2fa17004"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
@@ -715,7 +725,7 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
              | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS | GUARD_CORE_TOOLS
              | WIDGET_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
-        text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        text = json.dumps(without_indentation(existing), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()
 
     assert await module_digest() == MAIN_TOOLS_LIST_SHA256
@@ -1257,7 +1267,9 @@ async def test_results_lose_invisible_characters_and_loose_boundary_spellings(ho
 
 async def test_plan_and_skills_tools_are_byte_identical_to_main() -> None:
     probe_text = json.dumps(
-        [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in await _builtin_package_tools()],
+        without_indentation([
+            t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in await _builtin_package_tools()
+        ]),
         sort_keys=True, separators=(",", ":"), ensure_ascii=True,
     )
     assert hashlib.sha256(probe_text.encode()).hexdigest() == MAIN_PLAN_SKILLS_TOOLS_SHA256
@@ -1265,7 +1277,9 @@ async def test_plan_and_skills_tools_are_byte_identical_to_main() -> None:
 
 async def test_ship_log_tools_are_pinned() -> None:
     probe_text = json.dumps(
-        [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in await _shipped_log_tools()],
+        without_indentation([
+            t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in await _shipped_log_tools()
+        ]),
         sort_keys=True, separators=(",", ":"), ensure_ascii=True,
     )
     assert hashlib.sha256(probe_text.encode()).hexdigest() == SHIPPED_LOG_TOOLS_SHA256
