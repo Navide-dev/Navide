@@ -84,3 +84,22 @@ async def test_a_block_the_stop_hook_posted_is_not_carried_by_the_next_turn(
     await _until(lambda: _said(env, "answer two"))
 
     assert sum("BLOCK-X" in t for t in env.tg.texts()) == 1
+
+
+async def test_a_turn_with_blocks_for_the_chat_and_for_a_pane_posts_the_chat_its_own_once(
+        env: Env, tmp_path: Path) -> None:
+    """The window sends the pane's block and leaves the chat's to this side
+    (App.midTurnReplyBlocks.test.ts, the same turn)."""
+    path = tmp_path / "s.jsonl"
+    peer = "---MSG-START--- to: peer\nBLOCK-PEER\n---MSG-END---"
+    path.write_text(
+        _user("which one is next?") + _assistant("tool_use", {"type": "text", "text": BLOCK})
+        + _assistant("tool_use", {"type": "text", "text": peer})
+        + _assistant("end_turn", {"type": "text", "text": "answer one"}), encoding="utf-8")
+    await env.inbound("which one is next?")
+    await _delivered(env)
+    end = next(e for e in ClaudeLogReader().parse_activity(path, set()) if e.event_type == "turn_complete")
+    assert [m["text"] for m in end.turn_msg_items] == [BLOCK, peer]
+    env.m.on_pane_activity("pane-1", _entry(end))
+    await _until(lambda: _said(env, "BLOCK-X"))
+    assert sum("BLOCK-X" in t for t in env.tg.texts()) == 1

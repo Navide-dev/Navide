@@ -14,6 +14,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPaidMenuGuard } from '../../lib/paidMenuGuard'
 import { transformWithEsbuild } from 'vite'
 import { composerClearKeys, runPipelineKickoff } from '../../lib/cliCoordination'
 import { framedComposerHolds, normalizeForMatch, SUBMIT_CONFIRM_MS, SUBMIT_SCREEN_LINES, TAIL_MATCH_LEN } from '../../lib/injectEcho'
@@ -46,7 +47,7 @@ async function lift<T>(names: string[], ret: string, scope: Record<string, unkno
 const KICKOFF = Array.from({ length: 12 }, (_, i) => `kickoff line ${i}: do the stage work and report back`).join('\n')
 const box = (inside: string): string => `older output\n${'─'.repeat(60)}\n> ${inside}\n${'─'.repeat(60)}\n  ? for shortcuts`
 const EMPTY_BOX = box('')
-const HELD_BOX = box(KICKOFF.split('\n').slice(-1)[0])
+const HELD_BOX = box(KICKOFF.split('\n').join('\n  '))
 
 const T0 = Date.UTC(2026, 10, 4, 10, 52, 50)
 
@@ -75,6 +76,7 @@ describe('a failed run leaves no kickoff in an input box', () => {
     const { kickoffCopyInBox } = await lift<{
       kickoffCopyInBox: (paneId: string, text: string, stillWanted?: () => boolean) => { holds: () => boolean; submit: () => Promise<boolean> }
     }>(['kickoffCopyInBox'], 'kickoffCopyInBox', {
+      paidGuard: createPaidMenuGuard({ agentKey: () => 'claude', screens: () => [state.screen], onLeft: () => {} }),
       paneRefs: { 'pane-mgr': { sessionId: 's-mgr', readScreenTail: () => state.screen, terminalSize: () => ({ cols: 80, rows: 30 }) } },
       backend: { send },
       paneAlive: () => true,

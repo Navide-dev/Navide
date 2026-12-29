@@ -106,6 +106,7 @@ describe('ControlPane – the ＋ menu ACP entry', () => {
     expect(wrapper.emitted('spawn-acp')?.[0]?.[0]).toMatchObject({
       agentKey: 'claude', stageId: '', workspacePath: '/Users/me/Desktop/Agent-Team',
     })
+    expect(wrapper.emitted('spawn-acp')?.[0]?.[1]).toBe(true) // by hand
   })
 
   it('on, with the adapter missing, it offers the guided install instead', async () => {

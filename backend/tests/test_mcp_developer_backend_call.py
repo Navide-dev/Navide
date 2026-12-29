@@ -15,16 +15,19 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, app
+from agent_team_backend import agent_messaging, app, user_commands
 from agent_team_backend.mcp_server import developer_backend_tool, server as core, wiring
 
 
 @pytest.fixture(autouse=True)
 def _clean_registry() -> Any:
     agent_messaging._reset_for_test()
+    # The caller's origin comes from the receipts held for its pane: none from an earlier test.
+    user_commands._reset_for_test()
     agent_messaging.register("pa", "dev", "/ws/alpha", agent_key="claude")
     yield
     agent_messaging._reset_for_test()
+    user_commands._reset_for_test()
 
 
 def _ctx(pane_id: str = "pa") -> Any:

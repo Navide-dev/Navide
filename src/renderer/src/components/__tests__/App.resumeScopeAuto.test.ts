@@ -62,7 +62,7 @@ describe('auto resume scope wiring', () => {
     )
     expect(quit).not.toMatch(/onKill|closeWorkspace|terminal\.kill/)
     const unloads = [...appSource.matchAll(/addEventListener\('beforeunload', (\w+(?:\.\w+)?)\)/g)].map((m) => m[1])
-    expect(unloads.sort()).toEqual(['flushSettingsOnExit', 'msgLog.flushOnExit', 'saveAllScrollSnapshots'])
+    expect(unloads.sort()).toEqual(['flushSettingsOnExit', 'msgLog.flushOnExit', 'saveAllScrollSnapshots', 'syncPaneBusy'])
   })
 
   it('offers Auto after the four existing options', () => {

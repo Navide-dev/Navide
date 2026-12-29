@@ -42,9 +42,11 @@ export const FRONTEND_SHARED = [
   'src/renderer/src/lib/__tests__/fixtures/n8n-forged-signals.json',
   'src/renderer/src/lib/__tests__/fixtures/n8n-native-flow-signals.json',
   'src/renderer/src/lib/builtinPipelineText.json',
+  'src/renderer/src/lib/changeLog.ts',
   'src/renderer/src/lib/cliCoordination.ts',
   'src/renderer/src/lib/helpCliFacts.ts',
   'src/renderer/src/lib/liveModelSwitch.ts',
+  'src/renderer/src/lib/paidOption.ts',
   'src/renderer/src/lib/promptSkillSeed.ts',
   'src/renderer/src/main.ts',
 ]
@@ -54,12 +56,14 @@ export const FRONTEND_SHARED = [
 // CLI suite starts the real backend, so only the backend's own tests qualify.
 export const BACKEND_ONLY = ['backend/tests/']
 
-// Inside BACKEND_ONLY, but imported by the frontend CLI suite
-// (tests/cli/backendWire.test.ts drives the backend through this harness).
+// Inside BACKEND_ONLY, but read by frontend tests: the CLI suite drives the
+// backend through the harness (tests/cli/backendWire.test.ts), and the paid
+// menu tests check the same cases as the backend (data/paid_option_cases.json).
 export const BACKEND_SHARED = [
   'backend/tests/__init__.py',
   'backend/tests/cli_regression/__init__.py',
   'backend/tests/cli_regression/support/',
+  'backend/tests/data/',
 ]
 
 const matches = (file, patterns) =>

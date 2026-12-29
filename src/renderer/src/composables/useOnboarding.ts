@@ -326,6 +326,8 @@ export function useOnboarding(backend: ReturnType<typeof useBackend>) {
   /** The surface went away; a run whose start was still in flight is killed
    *  as soon as its id arrives, since nothing is left to show or answer it. */
   let disposed = false
+  /** Ends the latest run; a no-op once that run is over or replaced. */
+  let finishRun: (exit: Omit<RunExit, 'cancelled'>) => void = () => {}
 
   function log(line: string): void {
     logLines.value = [...logLines.value, line].slice(-200)
@@ -411,12 +413,15 @@ export function useOnboarding(backend: ReturnType<typeof useBackend>) {
     })
     const finish = (exit: Omit<RunExit, 'cancelled'>): void => {
       if (!run.value || run.value.runId !== runId || run.value.state === 'exited') return
+      // A connection lost before the cancel was answered is a lost run, not a cancelled one.
+      const cancelled = run.value.cancelled && !exit.lost
       run.value = {
-        ...run.value, state: 'exited', exitCode: exit.exitCode, signal: exit.signal, lost: exit.lost,
+        ...run.value, state: 'exited', exitCode: exit.exitCode, signal: exit.signal, cancelled, lost: exit.lost,
         endedAt: Date.now(),
       }
-      settle({ ...exit, cancelled: run.value.cancelled })
+      settle({ ...exit, cancelled })
     }
+    finishRun = finish
     // Subscribed before the request: a fast command can print and exit before
     // the reply naming its id arrives, so early events wait here for it. Every
     // pane's output arrives meanwhile, so the held output is capped, oldest
@@ -492,16 +497,21 @@ export function useOnboarding(backend: ReturnType<typeof useBackend>) {
   async function cancelRun(): Promise<void> {
     const current = run.value
     if (!current || current.state !== 'running') return
+    const finish = finishRun
     run.value = { ...current, cancelled: true }
     try {
-      await backend.send('terminal.kill', { terminal_session_id: current.runId })
+      const resp = await backend.send('terminal.kill', { terminal_session_id: current.runId })
+      if (!resp.ok) throw new Error(resp.error?.message || 'refused')
     } catch (e) {
       log(`✗ Could not cancel: ${e instanceof Error ? e.message : String(e)}`)
       // Still running: re-enable Cancel, and do not report a later exit as cancelled.
       if (run.value?.runId === current.runId && run.value.state === 'running') {
         run.value = { ...run.value, cancelled: false }
       }
+      return
     }
+    // The exit event of a killed run may never arrive, so the reply ends it.
+    if (!disposed) finish({ exitCode: null, signal: '', lost: false })
   }
 
   /** Keystrokes typed into the run's terminal (sudo password, prompts). Not
@@ -633,10 +643,11 @@ export function useOnboarding(backend: ReturnType<typeof useBackend>) {
       const after = deps.value.find((d) => d.id === dep.id)
       if (exit.exitCode !== 0 || exit.cancelled || exit.lost) {
         const reason = describeExit(exit)
-        log(`✗ ${dep.label}: ${reason}`)
+        if (!exit.cancelled) log(`✗ ${dep.label}: ${reason}`)
         // Homebrew exits non-zero on "already installed" often enough that the
         // command can fail while the tool is in fact present: no red card then.
-        if (after?.status === 'ok') clearInstallError(dep.id)
+        // Nor after a cancel: the terminal says so, and nothing went wrong.
+        if (after?.status === 'ok' || exit.cancelled) clearInstallError(dep.id)
         else setInstallError(dep.id, { message: reason, command, ranButUndetected: false, exited: true })
         return { ...r, ok: false, error: reason, exit_code: exit.exitCode, cancelled: exit.cancelled }
       }

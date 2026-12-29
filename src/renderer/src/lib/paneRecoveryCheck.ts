@@ -21,6 +21,7 @@ export type PaneProblem =
   | 'login-expired'
   | 'wrong-account'
   | 'queue-stuck'
+  | 'resume-menu' // stopped on Claude's resume menu, which Navide did not answer
 
 export type PaneRemedy = 'reopen' | 'answer-dialog' | 'leave-menu' | 'pump'
 

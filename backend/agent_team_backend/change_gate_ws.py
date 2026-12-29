@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import change_gate, change_gate_text, host_consent, prompt_skills
+from . import browser_return, change_gate, change_gate_text, host_consent, prompt_skills
 from .ipc import make_error, make_event, make_response
 
 
@@ -39,11 +39,14 @@ def install() -> None:
         manager = channels.get_manager()
         return await manager.find_change_chat(actor, prefer) if manager is not None else None
 
+    def main_bot(chat_ref: dict[str, Any]) -> str:
+        manager = channels.get_manager()
+        return manager.main_bot_name(chat_ref) if manager is not None else ""
+
     async def requester(pane_id: str, text: str) -> None:
-        from .commander_swap import _host_ctx
         from .mcp_server import server as core
 
-        await core.cli_send("", text, _host_ctx(), pane_id=pane_id)
+        await core._send(core._Caller(kind="host"), "", text, pane_id=pane_id, open_target=True, notice=True)
 
     async def notice(chat_ref: dict[str, Any], request: dict[str, Any]) -> None:
         manager = channels.get_manager()
@@ -52,6 +55,7 @@ def install() -> None:
 
     change_gate.notify_window = window
     change_gate.find_user_chat = user_chat
+    change_gate.main_bot_name = main_bot
     change_gate.post_notice_to_chat = notice
     change_gate.notify_requester = requester
 
@@ -87,7 +91,7 @@ async def _main_only(session: Any, msg_id: str, msg_type: str) -> bool:
 async def ws_request_list(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
     if not await _main_only(session, msg_id, msg_type):
         return
-    items = [with_card(rec.public()) for rec in change_gate.requests.pending() if rec.window]
+    items = [with_card(rec.public(window=True)) for rec in change_gate.requests.pending() if rec.window]
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "requests": items}))
 
 
@@ -141,6 +145,7 @@ async def ws_prompt_card(session: Any, msg_id: str, msg_type: str, payload: dict
 HANDLERS = {
     host_consent.ASK_EVENT: host_consent.ws_ask,
     host_consent.WITHDRAW: host_consent.ws_withdraw,
+    browser_return.RETURNED: browser_return.ws_returned,
     "change_gate.request.list": ws_request_list,
     "change_gate.request.decide": ws_request_decide,
     "scheduler.trash.list": ws_trash_list,

@@ -38,6 +38,8 @@ class FakeContents extends FakeEmitter {
   loads: string[] = []
   stopped = 0
   closed = 0
+  focusedFrame: { processId: number } | null = null
+  readonly mainFrame = { processId: 1 }
   windowOpenHandler: ((details: { url: string }) => { action: 'deny' }) | null = null
   readonly sent: Array<{ method: string; params?: Record<string, unknown> }> = []
   attached = false
@@ -62,7 +64,9 @@ class FakeContents extends FakeEmitter {
   async loadURL(url: string): Promise<void> { this.loads.push(url); this.url = url }
   getURL(): string { return this.url }
   getTitle(): string { return 'Title' }
-  isLoading(): boolean { return false }
+  frameLoading = false
+  isLoading(): boolean { return this.frameLoading }
+  isLoadingMainFrame(): boolean { return false }
   stop(): void { this.stopped += 1 }
   reloads = 0
   reload(): void { this.reloads += 1 }
@@ -618,6 +622,319 @@ describe('the user takes over: the agent waits', () => {
     registry.setOwner('navide.browser', viewId, 'agent')
     await registry.cdp('navide.browser', viewId, 'Page.getNavigationHistory')
     expect(calls.some(call => call.method === 'Runtime.callFunctionOn')).toBe(true)
+  })
+})
+
+describe('a page the user took over goes back by itself', () => {
+  const caller = { paneId: 'p-a', workspace: '/w' }
+  const pageOf = (nodes: { value?: string; type?: string }[] = []) => ({
+    strings: ['INPUT', 'type', 'autocomplete', 'one-time-code', 'main', 'https://example.com/', ...nodes.map(node => node.value ?? ''), ...nodes.map(node => node.type ?? '')],
+    documents: [{
+      frameId: 4, documentURL: 5,
+      nodes: {
+        nodeName: nodes.map(() => 0), backendNodeId: nodes.map((_n, i) => 300 + i),
+        attributes: nodes.map(node => node.type === undefined ? [2, 3] : [1, 6 + nodes.length + nodes.indexOf(node)]),
+        inputValue: { index: nodes.map((_n, i) => i), value: nodes.map((_n, i) => 6 + i) },
+      },
+    }],
+  })
+
+  function open(on = true, by: { paneId: string | null; workspace: string | null } = caller) {
+    vi.useFakeTimers()
+    const views: FakeView[] = []
+    const returned: string[] = []
+    const setting = { on }
+    const seat = { windowFocused: true, pointer: null as string | null }
+    const registry = new PluginWebViewRegistry({
+      createView: (options) => { const view = new FakeView(options); views.push(view); return view },
+      session: () => new FakeSession(),
+      onChanged: () => {},
+      limits: () => webLimits,
+      autoReturn: () => setting.on,
+      onAutoReturned: (paneId) => returned.push(paneId),
+      seat: () => seat,
+    })
+    const { viewId } = registry.create('navide.browser', { space: 'agent' }, 'agent', by)
+    const contents = views[0].webContents
+    const page = { snapshot: pageOf() as unknown }
+    contents.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      contents.sent.push({ method, ...(params === undefined ? {} : { params }) })
+      if (method === 'DOMSnapshot.captureSnapshot') return page.snapshot
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 7 }
+      if (method === 'DOM.resolveNode') return { object: { objectId: 'node' } }
+      return { ok: method }
+    }
+    return { registry, views, viewId, contents, page, returned, setting, seat }
+  }
+  afterEach(() => { vi.useRealTimers() })
+  const control = (registry: PluginWebViewRegistry) => registry.paneView('p-a')?.control
+
+  it('after the user stops, with a countdown the panel can show, and tells the pane once', async () => {
+    const { registry, contents, returned } = open()
+    contents.emit('before-mouse-event', {}, { type: 'mouseDown', x: 1, y: 1 })
+    expect(control(registry)).toBe('user')
+    await vi.advanceTimersByTimeAsync(17_000)
+    expect(registry.paneView('p-a')?.returning).toMatchObject({ cause: 'idle' })
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(control(registry)).toBe('agent')
+    expect(registry.paneView('p-a')?.returning).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(returned).toEqual(['p-a'])
+    expect(contents.reloads).toBe(0)
+  })
+
+  it('tells nobody when the agent has no pane', async () => {
+    const { registry, contents, returned } = open(true, { paneId: null, workspace: null })
+    const held = () => registry.list('navide.browser')[0].control
+    contents.emit('before-mouse-event', {}, { type: 'mouseDown', x: 1, y: 1 })
+    expect(held()).toBe('user')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(held()).toBe('agent')
+    expect(returned).toEqual([])
+  })
+
+  it('counts moving the mouse as use, but not a move that stays in place', async () => {
+    const { registry, contents } = open()
+    registry.paneControl('p-a', true)
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(10_000)
+      contents.emit('before-mouse-event', {}, { type: 'mouseMove', x: i, y: 1 })
+    }
+    expect(control(registry)).toBe('user')
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(5_000)
+      contents.emit('before-mouse-event', {}, { type: 'mouseMove', x: 5, y: 1 })
+    }
+    expect(control(registry)).toBe('agent')
+  })
+
+  it('does not wake an agent that already went on, or one the user just wrote to', async () => {
+    const went = open()
+    went.registry.paneControl('p-a', true)
+    await vi.advanceTimersByTimeAsync(21_500)
+    expect(control(went.registry)).toBe('agent')
+    await went.registry.cdp('navide.browser', went.viewId, 'Runtime.evaluate', { expression: '1' }, caller)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(went.returned).toEqual([])
+    const wrote = open()
+    wrote.registry.paneControl('p-a', true)
+    wrote.registry.paneLeft('p-a', 'message')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(control(wrote.registry)).toBe('agent')
+    expect(wrote.returned).toEqual([])
+  })
+
+  it('10 s after the agent asks, with what it wants to do', async () => {
+    const { registry, viewId } = open()
+    registry.paneControl('p-a', true)
+    registry.setState('navide.browser', viewId, 'running', 'Agent asks to continue: send the form', caller)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(registry.paneView('p-a')?.returning).toMatchObject({ cause: 'request', note: 'Agent asks to continue: send the form' })
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(control(registry)).toBe('agent')
+  })
+
+  it('stays after "not yet" until the panel is closed', async () => {
+    const { registry } = open()
+    registry.paneControl('p-a', true)
+    registry.paneHold('p-a')
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(control(registry)).toBe('user')
+    registry.paneLeft('p-a', 'panel')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(control(registry)).toBe('agent')
+  })
+
+  it('keeps a page with a typed code, and empties one typed at the last moment', async () => {
+    const { registry, contents, page } = open()
+    registry.paneControl('p-a', true)
+    page.snapshot = pageOf([{ value: '1' }])
+    await vi.advanceTimersByTimeAsync(60_000)
+    registry.paneLeft('p-a', 'message')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(control(registry)).toBe('user')
+    // The reading that lets it go sees nothing; the one that empties does.
+    let reads = 0
+    const send = contents.debugger.sendCommand
+    contents.debugger.sendCommand = async (method, params) =>
+      method === 'DOMSnapshot.captureSnapshot' ? (reads++ === 0 ? pageOf() : pageOf([{ value: '1' }])) : send(method, params)
+    contents.sent.length = 0
+    registry.paneLeft('p-a', 'panel')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(control(registry)).toBe('agent')
+    expect(contents.sent.some(call => call.method === 'Runtime.callFunctionOn')).toBe(true)
+  })
+
+  it('leaves the page alone when the user is back while it is being emptied', async () => {
+    const { registry, contents } = open()
+    registry.paneControl('p-a', true)
+    const send = contents.debugger.sendCommand
+    let reads = 0
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method !== 'DOMSnapshot.captureSnapshot') return send(method, params)
+      if (reads++ > 0) contents.emit('before-input-event', {}, { type: 'keyDown' })
+      return pageOf([...(reads > 1 ? [{ value: '1' }] : [])])
+    }
+    registry.paneLeft('p-a', 'panel')
+    contents.sent.length = 0
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(control(registry)).toBe('user')
+    expect(contents.reloads).toBe(0)
+    expect(contents.sent.some(call => call.method === 'Runtime.callFunctionOn')).toBe(false)
+  })
+
+  it.each(['fails', 'hangs'])('leaves the page with the user, not reloaded, when emptying it %s', async (how) => {
+    const { registry, contents, viewId, returned } = open()
+    registry.paneControl('p-a', true)
+    const send = contents.debugger.sendCommand
+    let reads = 0
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'DOMSnapshot.captureSnapshot') return reads++ === 0 ? pageOf() : pageOf([{ value: '1' }])
+      if (method !== 'DOM.resolveNode') return send(method, params)
+      if (how === 'hangs') return new Promise(() => undefined)
+      throw new Error('No node with given id')
+    }
+    registry.paneLeft('p-a', 'panel')
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(control(registry)).toBe('user')
+    expect(contents.reloads).toBe(0)
+    expect(returned).toEqual([])
+    // The user's own press empties passwords only, as in 0.2.59, and still goes by
+    // reloading the page when it cannot; a one-time code is the user's to leave there.
+    contents.debugger.sendCommand = async (method, params) => {
+      if (method === 'DOM.resolveNode') throw new Error('No node with given id')
+      return method === 'DOMSnapshot.captureSnapshot' ? pageOf([{ value: '1', type: 'password' }]) : send(method, params)
+    }
+    registry.returnControl('navide.browser', viewId)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(contents.reloads).toBe(1)
+  })
+
+  it('waits for the user on a page the agent hands over a second time', async () => {
+    const { registry, viewId, contents } = open()
+    const handOver = () => {
+      registry.setState('navide.browser', viewId, 'need-action', 'Solve it', caller)
+      contents.emit('before-mouse-event', {}, { type: 'mouseDown', x: 1, y: 1 })
+    }
+    handOver()
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(control(registry)).toBe('agent')
+    handOver()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(control(registry)).toBe('user')
+  })
+
+  it('stays once the user clicked in a frame of another site, which the page cannot show the Host', async () => {
+    const withFrame = {
+      strings: ['IFRAME', 'src', 'https://ads.example/x', 'main', 'https://example.com/'],
+      documents: [{ frameId: 3, documentURL: 4, nodes: { nodeName: [0], backendNodeId: [9], attributes: [[1, 2]] },
+        layout: { nodeIndex: [0], bounds: [[0, 0, 300, 200]] } }],
+    }
+    const left = open()
+    left.page.snapshot = withFrame
+    left.registry.paneControl('p-a', true)
+    await vi.advanceTimersByTimeAsync(23_000)
+    expect(control(left.registry)).toBe('agent')
+    const used = open()
+    used.page.snapshot = withFrame
+    used.registry.paneControl('p-a', true)
+    used.contents.emit('before-mouse-event', {}, { type: 'mouseDown', x: 1, y: 1 })
+    used.contents.focusedFrame = { processId: 2 }
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(control(used.registry)).toBe('user')
+  })
+
+  it('waits while the user is in a window the page opened', async () => {
+    const { registry, views, contents, returned } = open()
+    registry.paneControl('p-a', true)
+    contents.windowOpenHandler?.({ url: 'https://example.com/more' })
+    const popup = views[1].webContents
+    // A page that cannot be read stays with the user.
+    popup.debugger.sendCommand = contents.debugger.sendCommand
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(10_000)
+      popup.emit('before-input-event', {}, { type: 'keyDown' })
+    }
+    expect(registry.list('navide.browser').map(view => view.control)).toEqual(['user', 'user'])
+    // Then both go back at the same time, and the agent hears it once.
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(registry.list('navide.browser').map(view => view.control)).toEqual(['user', 'user'])
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(registry.list('navide.browser').map(view => view.control)).toEqual(['agent', 'agent'])
+    expect(returned).toEqual(['p-a'])
+  })
+
+  // Nobody touches the opened window, so only waiting for it holds the page.
+  it.each([
+    ['is a sign-in page', 'https://login.example/', true],
+    ['cannot be read', 'https://example.com/more', false],
+  ])('stays while the window it opened %s, and goes back once that is closed', async (_why, url, readable) => {
+    const { registry, views, viewId, contents, returned } = open()
+    registry.paneControl('p-a', true)
+    contents.windowOpenHandler?.({ url })
+    if (readable) views[1].webContents.debugger.sendCommand = contents.debugger.sendCommand
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(registry.list('navide.browser').map(view => view.control)).toEqual(['user', 'user'])
+    expect(returned).toEqual([])
+    const popup = registry.list('navide.browser').find(view => view.viewId !== viewId)!
+    registry.close('navide.browser', popup.viewId, false)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(registry.list('navide.browser').map(view => view.control)).toEqual(['agent'])
+    expect(returned).toEqual(['p-a'])
+  })
+
+  it.each(['mouseWheel', 'touchMove', 'gestureScrollUpdate'])('counts scrolling and touch as use (%s), but takes nothing over by it', async (type) => {
+    const { registry, contents } = open()
+    contents.emit('input-event', {}, { type })
+    expect(control(registry)).toBe('agent')
+    registry.paneControl('p-a', true)
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(10_000)
+      contents.emit('input-event', {}, { type })
+    }
+    expect(control(registry)).toBe('user')
+  })
+
+  it('does not wait for the adverts a page keeps loading', async () => {
+    const { registry, contents } = open()
+    contents.frameLoading = true
+    registry.paneControl('p-a', true)
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(control(registry)).toBe('agent')
+  })
+
+  it('counts the mouse moving over a frame that swallows its events', async () => {
+    const { registry, seat } = open()
+    registry.paneControl('p-a', true)
+    for (let i = 0; i < 6; i++) {
+      seat.pointer = `${i},1`
+      await vi.advanceTimersByTimeAsync(10_000)
+    }
+    expect(control(registry)).toBe('user')
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(control(registry)).toBe('agent')
+  })
+
+  it('never touches a Space the user owns', async () => {
+    const { registry } = open()
+    const mine = registry.create('navide.browser', { space: 'mine' }, 'user')
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(registry.list('navide.browser').find(view => view.viewId === mine.viewId)?.control).toBe('user')
+  })
+
+  it('with the setting off, is what it was: only the button gives it back, and it reads nothing', async () => {
+    const { registry, viewId, contents, returned } = open(false)
+    contents.emit('before-mouse-event', {}, { type: 'mouseDown', x: 1, y: 1 })
+    registry.setState('navide.browser', viewId, 'running', 'Agent asks to continue', caller)
+    registry.paneLeft('p-a', 'message')
+    registry.paneLeft('p-a', 'panel')
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(registry.paneView('p-a')).toEqual({ url: 'about:blank', title: 'Title', control: 'user', state: 'running' })
+    expect(contents.sent).toEqual([])
+    registry.paneControl('p-a', false)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(control(registry)).toBe('agent')
+    expect(returned).toEqual([])
   })
 })
 
@@ -1482,6 +1799,18 @@ describe('filling a sign-in from the credential vault', () => {
     await expect(registry.fillSecret('navide.browser', viewId, undefined, 'https://example.com', secret()))
       .rejects.toMatchObject({ code: 'CDP_ERROR', message: expect.stringContaining('fill-not-focused') })
     expect(calls.filter(call => call.method === 'Input.insertText')).toEqual([])
+  })
+
+  it('says when it begins to type, and not when there is nothing to type into', async () => {
+    const page = agentView()
+    signInPage(page.contents)
+    const typing = vi.fn()
+    await page.registry.fillSecret('navide.browser', page.viewId, undefined, 'https://example.com', secret(), typing)
+    expect(typing).toHaveBeenCalledTimes(1)
+    const framed = agentView()
+    signInPage(framed.contents, 'https://evil.example/frame')
+    expect(await framed.registry.fillSecret('navide.browser', framed.viewId, undefined, 'https://example.com', secret(), typing)).toBe('no-field')
+    expect(typing).toHaveBeenCalledTimes(1)
   })
 
   it('refuses the agent cdp while it fills, so no script slips in between the reload and the typing', async () => {

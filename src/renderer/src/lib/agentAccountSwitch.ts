@@ -1,5 +1,6 @@
 import type { SetDefaultResult } from '../composables/useCliProfiles'
 import type { AccountSwitchQueue, SwitchOutcome } from './accountSwitchQueue'
+import { FOLLOW_SWITCH_AGENT } from './accountFollowSwitch'
 
 /**
  * A switch of a CLI account someone other than the user's click asked for —
@@ -10,7 +11,9 @@ import type { AccountSwitchQueue, SwitchOutcome } from './accountSwitchQueue'
  * handler (cliAccountSwitch) runs with the vendor and the account and nothing
  * else — no force, no restoreLive. Where the user's click would ask before
  * restarting running panes, an agent's request waits for those panes to go
- * idle instead (accountSwitchQueue) and answers "queued" at once; a chat
+ * idle instead (accountSwitchQueue) and answers "queued" at once — except for
+ * claude, whose switch moves no login: it happens now, and each pane is
+ * restarted once its own turn is over (restartAgentPanes); a chat
  * button is the user's own press, so it switches now and restarts them as the
  * click does once confirmed (chatPress). A changed live login the
  * click would ask about is refused (LIVE_DRIFT), never assumed. The caller
@@ -149,11 +152,12 @@ export async function runAgentAccountSwitch(
       unattended: {
         // The user's click would ask before restarting these. A chat press is
         // that click answered yes; an agent's request restarts them only once
-        // none of them is working, and otherwise waits.
+        // none of them is working, and otherwise waits. Not for claude: no
+        // running turn is stopped there either, only the panes follow later.
         asClick: pressed,
         ...(liveIsCurrent ? { liveIsCurrent } : {}),
         restartRunning: async () => {
-          if (pressed || (await deps.busyPanes(now.agentKey)) === 0) return true
+          if (pressed || now.agentKey === FOLLOW_SWITCH_AGENT || (await deps.busyPanes(now.agentKey)) === 0) return true
           deferred = true
           return false
         },

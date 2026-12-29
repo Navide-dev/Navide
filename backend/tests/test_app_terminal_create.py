@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from agent_team_backend import app, claude_hooks, guard_hooks, osplat
+from agent_team_backend.credential_vault import CredentialVault
 
 
 class FakeWebSocket:
@@ -1136,7 +1137,7 @@ def _stub_identity(monkeypatch: pytest.MonkeyPatch, signed_in: bool) -> None:
     switch_lock and friends, and a bare stub object would mask real wiring."""
     monkeypatch.setattr(
         app.credential_vault, "identity",
-        lambda _key, _slot=None: {"email": None, "signedIn": signed_in},
+        lambda _key, _slot=None, *, strict=False: {"email": None, "signedIn": signed_in},
     )
 
 
@@ -1181,6 +1182,16 @@ async def test_installed_but_signed_out_cli_announces_itself(
     assert notices[0]["label"]
     # Advisory, not fatal: the pane still spawns.
     assert session.terminals.created  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(("rc", "signed_out"), [(128, False), (36, False), (44, True)])
+def test_a_keychain_that_does_not_answer_is_no_sign_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, rc: int, signed_out: bool,
+) -> None:
+    monkeypatch.setattr(app, "credential_vault", CredentialVault(
+        root=tmp_path / "root", real_home=tmp_path / "home",
+        security_runner=lambda args, input_text=None: (rc, ""), platform="darwin"))
+    assert app._agent_signed_out("claude") is signed_out
 
 
 @pytest.mark.asyncio

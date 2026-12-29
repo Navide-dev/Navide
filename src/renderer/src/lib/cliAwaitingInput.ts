@@ -253,6 +253,15 @@ export function keysAnswerPermissionBox(data: string): boolean {
   return false
 }
 
+/** True when `data`, keys that answer the box on `screen`, turn it down: a lone
+ *  Esc, Ctrl+C, the number of a "No" row, or Enter with the cursor on one. */
+export function keysRefusePermissionBox(data: string, screen: string): boolean {
+  if (data === '\x1b' || data === '\x03') return true
+  // The cursor is ❯ on Claude's and Copilot's boxes, › on Qwen's.
+  const row = /^[1-9]\r?$/.test(data) ? `(?:[❯›] *)?${data[0]}` : data === '\r' ? '[❯›] *\\d' : ''
+  return row !== '' && new RegExp(`^[ │]*${row}\\. No\\b`, 'm').test(screen)
+}
+
 /** How long a hold may sit with no box on screen before that counts as
  *  evidence. The hook runs before the box paints. */
 export const HOLD_PAINT_GRACE_MS = 1500

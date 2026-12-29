@@ -672,6 +672,72 @@ def test_a_turn_that_ends_while_a_subagent_runs_still_reports_the_count(
     assert payload["pending_subagents"] == 2
 
 
+# Claude Code's prompt suggestion comes from an agent of its own. Its
+# SubagentStop, as captured on 2.1.339: an empty agent_type, and the suggestion
+# as the last message. A real subagent's names its type.
+_SUGGESTION_STOP = {"agent_id": "a1", "agent_type": "", "last_assistant_message": "run the tests now"}
+
+
+def test_a_prompt_suggestion_leaves_a_finished_pane_finished(
+    client: TestClient, events: list[dict], attributed: str, monkeypatch
+) -> None:
+    """12-22: it reopened the ended turn of five finished panes, so every reclaim
+    was refused as mid-turn. Nothing may reach the window either: any
+    agent_active re-arms the pane's done notification and clears its badge."""
+    beats: list[str] = []
+    monkeypatch.setattr(
+        app_module.dev_time_store, "agent_event", lambda *a: bool(beats.append(a[2]))
+    )
+    app_module._pane_activity.clear()
+    try:
+        _post(client, "stop")
+        assert app_module._pane_activity[attributed]["event_type"] == "turn_complete"
+        events.clear()
+        beats.clear()
+        _post(client, "subagent_stop", **_SUGGESTION_STOP)
+        assert app_module._pane_activity[attributed]["event_type"] == "turn_complete"
+        assert events == []
+        assert beats == []
+    finally:
+        app_module._pane_activity.clear()
+
+
+def test_a_prompt_suggestion_does_not_count_out_a_running_subagent(
+    client: TestClient, events: list[dict], attributed: str
+) -> None:
+    from agent_team_backend import subagent_tracker
+
+    _post(client, "pre_tool_use", tool_name="Agent")
+    _post(client, "pre_tool_use", tool_name="Agent")
+    # Captured in both orders, just before Stop and just after it.
+    _post(client, "subagent_stop", **_SUGGESTION_STOP)
+    events.clear()
+    _post(client, "stop")
+    _post(client, "subagent_stop", **_SUGGESTION_STOP)
+    assert _payload(events)["pending_subagents"] == 2
+    assert subagent_tracker.pending(attributed) == 2
+
+
+@pytest.mark.parametrize("body", [{"agent_type": "general-purpose"}, {"agent_type": "fork"}, {}])
+def test_a_real_subagent_stop_after_the_turn_end_is_still_activity(
+    client: TestClient, events: list[dict], attributed: str, body: dict
+) -> None:
+    """The pane is at work: its subagent came back and the main agent goes on.
+    Reading as finished here would let a reclaim end it. {} is a CLI version
+    that sends no agent_type."""
+    app_module._pane_activity.clear()
+    try:
+        _post(client, "pre_tool_use", tool_name="Agent")
+        _post(client, "pre_tool_use", tool_name="Agent")
+        _post(client, "stop")
+        events.clear()
+        _post(client, "subagent_stop", **body)
+        assert app_module._pane_activity[attributed]["event_type"] == "agent_active"
+        assert _payload(events)["pending_subagents"] == 1
+    finally:
+        app_module._pane_activity.clear()
+
+
 def test_ordinary_tool_use_does_not_report_a_subagent(
     client: TestClient, events: list[dict], attributed: str
 ) -> None:
@@ -1251,7 +1317,7 @@ def rotated(monkeypatch, tmp_path):
     _token_pane(monkeypatch, "pw", "tok")
     persisted: list[tuple] = []
     monkeypatch.setattr(app_module.project_store, "record_detected_session",
-                        lambda ws, *, pane_id, session_id: persisted.append((ws, pane_id, session_id))
+                        lambda ws, *, pane_id, session_id, **_: persisted.append((ws, pane_id, session_id))
                         or SimpleNamespace(ui_spawn_history=None))
     monkeypatch.setattr(app_module.spawn_history_store, "patch_entry", lambda *a, **k: None)
     monkeypatch.setattr(app_module, "track_live_session", lambda **_k: None)
@@ -1293,6 +1359,17 @@ def test_a_claude_stop_hook_after_the_session_id_changed_still_reaches_the_chat(
     assert detected and detected[0]["session_id"] == "new-sid" and detected[0]["pane_id"] == "pw"
 
 
+@pytest.mark.parametrize(("source", "started_over"), [("clear", True), ("resume", False), ("compact", False)])
+def test_the_windows_are_told_whether_the_user_started_over(
+    client: TestClient, events: list[dict], rotated, source, started_over
+) -> None:
+    """Whichever way /clear was sent (typed, picked from the CLI's menu, from a chat), the
+    CLI's own hook is what says so: nothing typed reaches this."""
+    _rotated_post(client, "session_start", hook_event_name="SessionStart", source=source)
+    detected = [e["payload"] for e in events if e["type"] == "session.detected"]
+    assert [(d["session_id"], d.get("started_over", False)) for d in detected] == [("new-sid", started_over)]
+
+
 def test_a_wrong_or_missing_token_claims_nothing(
     client: TestClient, events: list[dict], monkeypatch, rotated
 ) -> None:
@@ -1318,6 +1395,93 @@ def test_the_token_never_takes_a_session_another_pane_owns(
     assert seen == [("other", "the other pane's turn", False)]
     assert rotated.attribution.pane_for_session("new-sid")[0] == "other"
     assert rotated.persisted == []
+
+
+def test_the_token_takes_a_session_another_pane_was_only_guessed_to_be_on(
+    client: TestClient, events: list[dict], monkeypatch, rotated
+) -> None:
+    attribution = rotated.attribution
+    attribution.register_pane("other", vendor="claude", cwd="/ws/alpha", workspace_path="/ws/alpha")
+    # The log reader sees the new file before the hook comes.
+    monkeypatch.setattr(attribution, "_cwd_matches", lambda *_a: True)
+    record = SimpleNamespace(vendor="claude", session_id="new-sid", file_path="/p/new-sid.jsonl")
+    assert attribution._lookup_pane_for(record)[0] == "other"
+    app_module._record_pane_activity("other", "agent_active", "", source="log")
+    unbound: list[tuple[str, str]] = []
+    monkeypatch.setattr(app_module.pane_account_history, "unbind_session", lambda *a: unbound.append(a), raising=False)
+    seen = _reply_listener(monkeypatch)
+
+    _rotated_post(client, "session_start", hook_event_name="SessionStart", source="clear")
+    _rotated_post(client, "stop", last_assistant_message=_MSG_REPLY)
+
+    assert attribution.pane_for_session("new-sid")[0] == "pw"
+    assert rotated.persisted == [("/ws/alpha", "pw", "new-sid")]
+    assert seen == [("pw", _MSG_REPLY, False)]
+    assert unbound == [("new-sid", "other")] and "other" not in app_module._pane_activity
+    # The other window lets go of it before this one is told it has it.
+    told = [(e["type"], e["payload"]["pane_id"]) for e in events if e["type"].startswith("session.")]
+    assert told == [("session.released", "other"), ("session.detected", "pw")]
+
+
+@pytest.fixture()
+def moved_to(monkeypatch) -> dict[str, set[str]]:
+    """What Settings > Storage knows about panes that moved to another session."""
+    from agent_team_backend import pane_temp
+
+    monkeypatch.setattr(pane_temp, "_moved_to", {})
+    return pane_temp._moved_to
+
+
+def test_a_session_a_closed_pane_still_holds_is_noted_for_the_pane_that_moved_to_it(
+    client: TestClient, rotated, moved_to
+) -> None:
+    """A pane whose CLI ended holds its session for another 90 seconds. /resume in
+    another pane claims nothing then, and nothing tries again."""
+    rotated.attribution.register_pane("other", vendor="claude", cwd="/ws/alpha",
+                                      workspace_path="/ws/alpha",
+                                      explicit_session_id="new-sid", defer_baseline=True)
+    resp = _rotated_post(client, "session_start", hook_event_name="SessionStart", source="resume")
+    assert resp.status_code == 200 and resp.json() == {"ok": True}
+    assert moved_to == {"pw": {"new-sid"}}
+    assert rotated.attribution.pane_for_session("new-sid")[0] == "other"
+    assert rotated.persisted == []
+
+
+def test_the_session_is_noted_before_it_is_claimed(client: TestClient, monkeypatch, rotated, moved_to) -> None:
+    noted: list[dict] = []
+
+    async def claim(*_args):
+        noted.append({pane: set(sessions) for pane, sessions in moved_to.items()})
+        return "", ""
+
+    monkeypatch.setattr(app_module, "_claim_session_by_token", claim)
+    _rotated_post(client, "session_start", hook_event_name="SessionStart", source="clear")
+    assert noted == [{"pw": {"new-sid"}}]
+
+
+def test_only_a_pane_that_moved_to_another_session_is_noted(client: TestClient, rotated, moved_to) -> None:
+    _rotated_post(client, "session_start", hook_event_name="SessionStart", source="startup")
+    _rotated_post(client, "session_start", token="wrong", hook_event_name="SessionStart", source="resume")
+    _rotated_post(client, "session_start", token="", hook_event_name="SessionStart", source="resume")
+    assert moved_to == {}
+
+
+def test_a_failure_to_note_the_session_leaves_the_claim_and_the_reply_alone(
+    client: TestClient, events: list[dict], monkeypatch, rotated
+) -> None:
+    from agent_team_backend import pane_temp
+
+    def broken(*_args):
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(pane_temp, "note_session", broken)
+    seen = _reply_listener(monkeypatch)
+    resp = _rotated_post(client, "session_start", hook_event_name="SessionStart", source="resume")
+    assert resp.status_code == 200 and resp.json() == {"ok": True}
+    _rotated_post(client, "stop", last_assistant_message=_MSG_REPLY)
+    assert rotated.attribution.pane_for_session("new-sid")[0] == "pw"
+    assert rotated.persisted == [("/ws/alpha", "pw", "new-sid")]
+    assert seen == [("pw", _MSG_REPLY, False)]
 
 
 def test_a_claude_p_the_agent_runs_in_its_pane_is_never_taken_for_the_pane(

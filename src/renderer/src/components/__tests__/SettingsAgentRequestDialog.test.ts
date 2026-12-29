@@ -49,6 +49,14 @@ describe('SettingsAgentRequestDialog', () => {
     expect(document.activeElement?.getAttribute('data-testid')).toBe('settings-agent-request-keep')
   })
 
+  it.each([true, false, undefined])('says that nothing is sent yet when the backend says so: %s', async (unsent) => {
+    const mock = createMockBackend('connected')
+    const w = await open(mock)
+    mock.emit('settings.agent_request.changed', request({ not_sent_yet: unsent }))
+    await flushPromises()
+    expect(w.text().includes(i18n.global.t('settings.privacy.not-sent-yet'))).toBe(unsent === true)
+  })
+
   it('confirms or declines through the backend and then closes', async () => {
     const mock = createMockBackend('connected')
     mock.setResponse('settings.agent_request.decide', { ok: true, status: 'completed' })

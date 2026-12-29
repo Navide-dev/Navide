@@ -29,5 +29,6 @@ export function removalTarget(rule: KeybindingRule): string {
 // Widened to `unknown` (rather than `void`) so invokeCommand can hand a
 // handler's return value back to its caller; existing void/Promise<void>
 // handlers remain valid since void is assignable to unknown. `event` is the
-// keydown that resolved to the command, when a key did.
-export type CommandHandler = (args?: unknown, event?: KeyboardEvent) => unknown | Promise<unknown>
+// user's own press, when there was one: the keydown that resolved to the
+// command, or the click on a button of theirs.
+export type CommandHandler = (args?: unknown, event?: Event) => unknown | Promise<unknown>

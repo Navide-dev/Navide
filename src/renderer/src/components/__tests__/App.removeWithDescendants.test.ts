@@ -22,8 +22,7 @@ describe('App pane context menu — Remove with sub-panes', () => {
   it('closes the descendants first, then the pane itself', () => {
     expect(appSource).toContain(
       'async function killWithDescendants(paneId: string): Promise<void> {\n' +
-        '  await killDescendants(paneId)\n' +
-        '  await onKill(paneId)\n' +
+        '  await closePanes([...descendantPaneIds(paneId), paneId])\n' +
         '}'
     )
   })
@@ -44,9 +43,9 @@ describe('App pane context menu — Remove with sub-panes', () => {
 
   it('leaves the existing single-pane Remove item untouched', () => {
     expect(appSource).toContain(
-      '<div class="pane-ctx-item danger" @click="onKill(paneCtxMenu!.paneId); closePaneCtxMenu()">'
+      '<div class="pane-ctx-item danger" @click="closePane(paneCtxMenu!.paneId); closePaneCtxMenu()">'
     )
-    expect(appSource).toContain('for (const id of descendantPaneIds(paneId)) await onKill(id)')
+    expect(appSource).toContain('await closePanes(descendantPaneIds(paneId))')
   })
 
   it('the scope rule: the target plus its whole subtree, nothing outside it', () => {

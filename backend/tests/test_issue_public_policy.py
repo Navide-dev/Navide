@@ -10,7 +10,7 @@ from agent_team_backend import issue_service
 
 
 def _runner(calls: list[list[str]], remote: str):
-    async def run(args, cwd, *, timeout):
+    async def run(args, cwd, *, timeout, env=None):
         calls.append(list(args))
         if args[:3] == ["git", "config", "--get"]:
             return 0, remote, ""
@@ -52,7 +52,7 @@ async def test_gitlab_public_request_uses_glab_policy(monkeypatch):
     monkeypatch.setattr(issue_service, "run_allowlisted_text", _runner(calls, "https://gitlab.com/o/r.git"))
     result = await issue_service.public_request("list", "/ws", {}, {"mode": "allowlist", "shell": ["git", "glab"]})
     assert result["ok"] is True
-    assert [call[0] for call in calls] == ["git", "glab"]
+    assert [call[0] for call in calls] == ["git", "git", "git", "git", "glab"]
 
 
 @pytest.mark.asyncio

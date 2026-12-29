@@ -71,6 +71,18 @@ async def test_the_scan_merges_every_window_commanders_first(monkeypatch: pytest
 
 
 @pytest.mark.asyncio
+async def test_the_scan_names_a_pane_as_cli_get_status_does(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(app, "main_window_sessions", lambda: [object()])
+
+    async def fake(session: Any, action: str, args: Any, caller: Any, *, timeout: float) -> Any:
+        return {"ok": True, "result": {"rows": [{**_row("pc"), "name": "a title it shares"}]}}
+
+    monkeypatch.setattr(core, "_window_request", fake)
+    result = await pane_rescue_tool.cli_rescue_scan(_ctx())
+    assert [(p["pane_id"], p["name"]) for p in result["panes"]] == [("pc", "child")]
+
+
+@pytest.mark.asyncio
 async def test_the_scan_narrows_to_one_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(app, "main_window_sessions", lambda: [object()])
     seen: list[Any] = []
@@ -99,11 +111,14 @@ async def test_the_scan_lists_a_pane_auto_reclaimed_and_never_opened_again(monke
     agent_messaging.register("ios", "iOS原生App", "/ws/alpha", agent_key="claude", realized=False)
     agent_messaging.register("beta", "other-ws", "/ws/beta", agent_key="claude", realized=False)
     agent_messaging.register("open", "opened-again", "/ws/alpha", agent_key="claude")
+    agent_messaging.register("swept", "swept", "/ws/alpha", agent_key="claude", realized=False)
     agent_messaging.register("restored", "restart-card", "/ws/alpha", agent_key="claude", realized=False)
     monkeypatch.setattr(auto_reclaim, "_AUTO_RECLAIMED", {
         "ios": {"name": "iOS原生App", "reason": "limit", "at": 100.0},
         "beta": {"name": "other-ws", "reason": "pressure", "at": 90.0},
         "open": {"name": "opened-again", "reason": "limit", "at": 80.0},
+        # The timed idle sweep's are ordinary cards, as before.
+        "swept": {"name": "swept", "reason": "idle", "at": 70.0},
     })
 
     result = await pane_rescue_tool.cli_rescue_scan(_ctx())

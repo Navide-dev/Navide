@@ -674,6 +674,22 @@ describe('useTerminal — RUNNING badge vs self-triggered repaints', () => {
     scope.stop()
   })
 
+  // An account switch asks this before restarting a pane: the fuse is for the
+  // badge, and a restart would stop the work whether or not it was quiet.
+  it('still reports a tracked background task after the badge fuse, until its end', async () => {
+    const { result, mock, scope } = await spawnedFake()
+    await chunkThenWait(mock, 0, 100)
+    expect(result.hasTrackedBackgroundTasks()).toBe(false)
+    result.noteBackgroundTasks('start', ['b1'])
+    result.markTurnComplete()
+    await vi.advanceTimersByTimeAsync(31 * 60_000)
+    expect(result.hasLiveBackgroundTasks()).toBe(false)
+    expect(result.hasTrackedBackgroundTasks()).toBe(true)
+    result.noteBackgroundTasks('end', ['b1'])
+    expect(result.hasTrackedBackgroundTasks()).toBe(false)
+    scope.stop()
+  })
+
   it('still lets AWAITING outrank a running background task', async () => {
     const { result, mock, scope } = await spawnedFake()
     await chunkThenWait(mock, 0, 100)

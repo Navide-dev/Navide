@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, Menu, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { saveClipboardImage } from '../dropped-file-store'
 import { buildTerminalContextMenuTemplate } from '../context-menu'
+import type { SupportedLocale } from '../hostLocale'
 import { setTerminalSelection, forgetTerminalSelection } from '../terminal-selection-cache'
 
 const selectionOwners = new Set<number>()
@@ -14,6 +15,7 @@ export async function executeAiTerminalResource(
   args: Record<string, unknown>,
   contents: WebContents,
   canDispatch: () => boolean,
+  locale: SupportedLocale = 'en-US',
 ): Promise<unknown> {
   if (!canDispatch() || contents.isDestroyed()) throw new Error('Terminal resource request denied')
   if (address === 'aiCli.saveClipboardImage') {
@@ -36,7 +38,7 @@ export async function executeAiTerminalResource(
     const template = buildTerminalContextMenuTemplate(selection, {
       copy: text => { if (canDispatch()) clipboard.writeText(text) },
       paste: () => { if (canDispatch() && !contents.isDestroyed()) contents.paste() },
-    })
+    }, locale)
     const window = BrowserWindow.fromWebContents(contents)
     Menu.buildFromTemplate(template).popup(window ? { window } : {})
     return {}

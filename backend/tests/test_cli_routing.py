@@ -163,7 +163,8 @@ def test_invalid_stored_table_reads_as_empty() -> None:
 
 
 def _make_probe(profiles: list[dict[str, Any]], *, login: dict[tuple[str, str], str] | None = None,
-                snaps: dict[tuple[str, str], Any] | None = None, defaults: dict[str, str] | None = None):
+                snaps: dict[tuple[str, str], Any] | None = None, defaults: dict[str, str] | None = None,
+                pane_defaults: dict[str, str] | None = None):
     seen: list[tuple[str, str]] = []
 
     def login_state(agent: str, slot: str, profile: Any) -> str:
@@ -171,7 +172,7 @@ def _make_probe(profiles: list[dict[str, Any]], *, login: dict[tuple[str, str], 
         return (login or {}).get((agent, slot), "ok")
 
     probe = cr.make_probe(
-        profiles=lambda: {"profiles": profiles, "defaults": defaults or {}},
+        profiles=lambda: {"profiles": profiles, "defaults": defaults or {}, "paneDefaults": pane_defaults or {}},
         login_state=login_state,
         snapshot=lambda agent, slot, live: (snaps or {}).get((agent, slot)),
         supported_agents=("claude", "codex"),
@@ -200,6 +201,21 @@ def test_probe_uses_named_account_and_checks_its_cli() -> None:
     assert _run(probe("claude", "a1")) is None
     assert _run(probe("claude", "c1")) == "account-of-another-cli"
     assert _run(probe("claude", "zz")) == "unknown-account"
+
+
+def test_a_key_for_new_panes_closed_to_agents_does_not_rule_out_codex() -> None:
+    """Such a codex pane opens on the active account instead (open_agent_account)."""
+    off = {"id": "k1", "agentKey": "codex", "authKind": "api-key"}
+    login = {"id": "c1", "agentKey": "codex"}
+    probe, seen = _make_probe([off, login], defaults={"codex": "c1"}, pane_defaults={"codex": "k1"})
+    assert _run(probe("codex", "")) is None
+    assert seen == [("codex", "c1")], "judged on the account it opens on"
+    assert _run(probe("codex", "k1")) == "agents-not-allowed"
+    probe, _ = _make_probe([off, login], defaults={"codex": "k1"}, pane_defaults={"codex": "k1"})
+    assert _run(probe("codex", "")) == "agents-not-allowed", "the active account is the closed key"
+    claude = [{**off, "agentKey": "claude"}, {**login, "agentKey": "claude"}]
+    probe, _ = _make_probe(claude, defaults={"claude": "c1"}, pane_defaults={"claude": "k1"})
+    assert _run(probe("claude", "")) == "agents-not-allowed", "such a claude pane is refused"
 
 
 def test_api_key_account_needs_allow_agents() -> None:

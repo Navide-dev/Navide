@@ -705,6 +705,13 @@ function createChannelsStore(backend: Backend) {
       if (loaded.value && !bindingByPane.value.has(fromPaneId)) return
       void call('channels.rebind', { from_pane_id: fromPaneId, to_pane_id: toPaneId })
     },
+    /** A pane that will not open again, as another has its conversation: its chat goes to that
+     *  one, unless that one has a chat. `ids` are the ids the other goes by now. */
+    async paneJoined(goneId: string, ids: () => string[]): Promise<void> {
+      if (!loaded.value) await refresh()
+      if (!bindingByPane.value.has(goneId) || ids().some((id) => bindingByPane.value.has(id))) return
+      await mutate('channels.rebind', { from_pane_id: goneId, to_pane_id: ids()[0] })
+    },
   }
 }
 

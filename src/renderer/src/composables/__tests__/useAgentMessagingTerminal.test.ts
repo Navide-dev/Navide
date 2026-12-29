@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   useAgentMessaging,
@@ -154,6 +156,49 @@ describe('useAgentMessaging — refuseDelivery', () => {
     await flush()
     expect(delivered).toEqual(['ls'])
     expect(single.status).toBe('delivered')
+  })
+})
+
+describe('useAgentMessaging — a command the backend held for a window that was away', () => {
+  async function accept(heldMs: number, targetPaneId = 'shell') {
+    _resetMessagingForTest()
+    const typed: string[] = []
+    const reports: boolean[] = []
+    const m = useAgentMessaging()
+    m.configureMessaging({
+      now: () => 1_000_000,
+      deliver: async (_pane, text) => { typed.push(text); return true },
+      isPaneIdle: () => true,
+      reportDelivery: (_k, ok) => { reports.push(ok) },
+    })
+    m.registerPane('shell', TERMINAL_AGENT_KEY, 'sh')
+    m.registerPane('agent', 'claude', 'boss')
+    m.acceptRemoteMessage({ msgKey: 'k1', targetPaneId, fromDisplay: 'mcp', content: 'make', heldMs })
+    await flush()
+    return { typed, reports }
+  }
+
+  it('is never run once the two minutes are over, and the sender is told', async () => {
+    expect(await accept(STALE_HOLD_MS)).toEqual({ typed: [], reports: [false] })
+  })
+
+  it('runs before that', async () => {
+    expect(await accept(STALE_HOLD_MS - 1)).toEqual({ typed: ['make'], reports: [true] })
+  })
+
+  it('is no failure in a window that does not hold the pane', async () => {
+    expect(await accept(STALE_HOLD_MS, 'in-another-window')).toEqual({ typed: [], reports: [] })
+  })
+
+  it('does not end a message to an agent', async () => {
+    const { typed, reports } = await accept(STALE_HOLD_MS, 'agent')
+    expect(typed).toHaveLength(1)
+    expect(reports).toEqual([true])
+  })
+
+  it('is passed on by App', () => {
+    const app = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
+    expect(app).toContain('...(ev.held_ms ? { heldMs: ev.held_ms } : {}),')
   })
 })
 

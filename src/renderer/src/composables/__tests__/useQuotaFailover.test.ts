@@ -150,6 +150,13 @@ describe('noticeFromIncident (pure)', () => {
     expect(n.reason).toBe('usage-window-disagrees')
   })
 
+  it('a failed switch names the account that failed and the one still in use', () => {
+    const failed = transaction({ state: 'failed', fromSlotId: 'slot-c', toSlotId: 'slot-b' })
+    const n = noticeFromIncident(incident({ state: 'notify-stopped', reason: 'swap-failed' }), [failed], cands, labels)
+    expect([n.targetLabel, n.activeLabel]).toEqual(['slot-b@example.com', 'slot-c@example.com'])
+    expect(noticeFromIncident(incident({ reason: 'chained-exhaustion' }), [], cands, labels).targetLabel).toBe('slot-a@example.com')
+  })
+
   it('shows awaiting-confirmation from the transaction, and partial from a partial one', () => {
     const awaiting = noticeFromIncident(incident(), [transaction({ state: 'awaiting-confirmation', confirmation: 'required', restartStrategy: 'new-conversation' })], cands, labels)
     expect(awaiting.status).toBe('awaiting-confirmation')
@@ -190,6 +197,12 @@ describe('ackPayload (pure)', () => {
   it('a ready pane claims a turn boundary and names its session', () => {
     expect(ackPayload('tx-1', 'p1', { ready: true, sessionId: 's1', resumable: true })).toEqual({
       transaction_id: 'tx-1', pane_id: 'p1', ready: true, idle: 'turn-boundary', resume: { session_id: 's1', resumable: true },
+    })
+    expect(ackPayload('tx-1', 'p1', { ready: true, sessionId: null, resumable: false, fresh: true })).toMatchObject({
+      ready: true, resume: { session_id: '', resumable: false, fresh: true },
+    })
+    expect(ackPayload('tx-1', 'p1', { ready: true, sessionId: 's1', resumable: true, asks: true })).toEqual({
+      transaction_id: 'tx-1', pane_id: 'p1', ready: true, idle: 'turn-boundary', asks: true, resume: { session_id: 's1', resumable: true },
     })
     expect(ackPayload('tx-1', 'p1', { ready: false, reason: 'busy' })).toEqual({ transaction_id: 'tx-1', pane_id: 'p1', ready: false, reason: 'busy' })
   })
@@ -463,6 +476,65 @@ describe('useQuotaFailover (fake backend)', () => {
       expect(sentOf('quota_failover.ack')).toHaveLength(34)
     })
 
+    it('a pane held by background work is not reported again until that is gone', async () => {
+      readiness.set('p1', { ready: false, reason: 'background-work' })
+      emit('quota_failover.prepare', prepare)
+      await flush()
+      emit('quota_failover.changed', state({ epochs: { claude: 8 }, transactions: [held(committed)] }))
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS * 3)
+      const ofP1 = () => sentOf('quota_failover.ack').filter((a) => (a as { pane_id: string }).pane_id === 'p1')
+      expect(ofP1()).toEqual([{ transaction_id: 'tx-1', pane_id: 'p1', ready: false, reason: 'background-work' }])
+      readiness.set('p1', { ready: true, sessionId: 's1', resumable: true })
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS)
+      expect(ofP1()[1]).toMatchObject({ pane_id: 'p1', ready: true })
+    })
+
+    const commitTo = (id: string, patch: Partial<CommitEvent> = {}): CommitEvent => ({
+      transactionId: id, incidentId: 'inc-1', agentKey: 'claude', authScope: 'claude', fromSlotId: 'slot-a', toSlotId: 'slot-b',
+      epoch: 8, switchMode: 'restart', restartStrategy: 'resume', state: 'committed', needsLogin: false, needsLoginReason: null,
+      panes: [{ paneId: 'p1', termId: 't1', agentKey: 'claude', workspacePath: '/ws/a' }], ...patch,
+    })
+
+    it.each([
+      ['the switch', commitTo('tx-1')],
+      ['its follow-up', commitTo('tx-f', { followsTransactionId: 'tx-1' })],
+    ])('a pane that is not free at its turn in %s waits and is asked again, not reported as failed', async (_what, ev) => {
+      responder = (type) => (type === 'quota_failover.settle' || type === 'quota_failover.ack'
+        ? { transaction: held({ ...committed, id: ev.transactionId }, { ackReason: 'input-pending' }) } : { candidates: [] })
+      readiness.set('p1', { ready: false, reason: 'input-pending' })
+      hooks.restartPane.mockResolvedValueOnce({ outcome: 'failed', reason: 'input-pending' })
+      emit('quota_failover.commit', ev)
+      await flush()
+      expect(sentOf('quota_failover.settle')).toEqual([{ transaction_id: ev.transactionId, pane_id: 'p1', outcome: 'held', reason: 'input-pending' }])
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS * 2)
+      expect(sentOf('quota_failover.ack')).toEqual([])
+      readiness.set('p1', { ready: true, sessionId: 's-p1', resumable: true })
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS)
+      expect(sentOf('quota_failover.ack')[0]).toMatchObject({ transaction_id: ev.transactionId, pane_id: 'p1', ready: true })
+    })
+
+    it('where the backend lets no pane stay behind, it is still reported as failed', async () => {
+      responder = (_type, payload) => (payload.outcome === 'held' ? { error: { code: 'BAD_REQUEST', message: 'no' } } : { transaction: transaction() })
+      hooks.restartPane.mockResolvedValueOnce({ outcome: 'failed', reason: 'busy' })
+      emit('quota_failover.commit', commitTo('tx-1'))
+      await flush()
+      expect(sentOf('quota_failover.settle').map((s) => s.outcome)).toEqual(['held', 'failed'])
+    })
+
+    it('a held pane a later switch asks is judged for that switch only', async () => {
+      emit('quota_failover.prepare', prepare)
+      await flush()
+      const later = transaction({ id: 'tx-2', state: 'waiting-safe' })
+      emit('quota_failover.changed', state({ epochs: { claude: 8 }, transactions: [held(committed), later] }))
+      const asked = vi.fn(async () => ({ ready: true as const, sessionId: 's1', resumable: true }))
+      hooks.paneReadiness = asked
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS * 3)
+      expect(asked).not.toHaveBeenCalled()
+      emit('quota_failover.changed', state({ epochs: { claude: 8 }, transactions: [held(committed)], recentTransactions: [{ ...later, state: 'cancelled', closedAt: T1 }] }))
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS)
+      expect(asked).toHaveBeenCalledWith('p1', { needsResume: true, transactionId: 'tx-1' })
+    })
+
     it('the other panes are still answered, and the held one is not asked into a stop', async () => {
       emit('quota_failover.prepare', prepare)
       await flush()
@@ -499,6 +571,45 @@ describe('useQuotaFailover (fake backend)', () => {
       expect(sentOf('quota_failover.ack')).toHaveLength(3)
     })
 
+    it('watches a pane the backend held on its own, and answers once it is free', async () => {
+      readiness.set('p1', { ready: false, reason: 'busy' })
+      emit('quota_failover.changed', state({ transactions: [held(committed)] }))
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS)
+      expect(sentOf('quota_failover.ack')).toEqual([])
+      readiness.set('p1', { ready: true, sessionId: 's-p1', resumable: true })
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS)
+      expect(sentOf('quota_failover.ack')[0]).toMatchObject({ transaction_id: 'tx-1', pane_id: 'p1', ready: true })
+    })
+
+    it.each(['at once', 'after its turn', 'after a reconnect'])('a pane whose window had not answered is followed when it answers %s', async (when) => {
+      const late = held({ ...committed, closedAt: T1 }, { ackReason: 'no-answer' })
+      const st = state({ epochs: { claude: 8 }, recentTransactions: [late] })
+      responder = (type) => {
+        if (type === 'quota_failover.get_state') return st
+        if (type === 'quota_failover.ack') return { transaction: held({ ...committed, closedAt: T1 }, { follow: 'moved', followTransactionId: 'tx-f' }) }
+        if (type === 'quota_failover.settle') return { transaction: transaction({ id: 'tx-f' }) }
+        return { candidates: [] }
+      }
+      readiness.set('p1', when === 'after its turn' ? { ready: false, reason: 'busy' } : { ready: true, sessionId: 's-p1', resumable: true })
+      if (when === 'after a reconnect') await reconnect()
+      else emit('quota_failover.changed', st)
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS)
+      if (when === 'after its turn') {
+        expect(sentOf('quota_failover.ack')).toEqual([])
+        readiness.set('p1', { ready: true, sessionId: 's-p1', resumable: true })
+        await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS)
+      }
+      expect(sentOf('quota_failover.ack')).toEqual([
+        { transaction_id: 'tx-1', pane_id: 'p1', ready: true, idle: 'turn-boundary', resume: { session_id: 's-p1', resumable: true } },
+      ])
+      emit('quota_failover.commit', commitTo('tx-f', { followsTransactionId: 'tx-1' }))
+      await flush()
+      expect(hooks.restartPane).toHaveBeenCalledTimes(1)
+      expect(sentOf('quota_failover.settle')).toEqual([
+        { transaction_id: 'tx-f', pane_id: 'p1', outcome: 'resumed', new_pane_id: 'p1-new', term_id: 't1-new', session_id: 's-p1' },
+      ])
+    })
+
     it('answered before the switch went through, it joins it', async () => {
       emit('quota_failover.prepare', prepare)
       await flush()
@@ -533,6 +644,39 @@ describe('useQuotaFailover (fake backend)', () => {
       expect(sentOf('quota_failover.ack')).toEqual([
         { transaction_id: 'tx-1', pane_id: 'p1', ready: true, idle: 'turn-boundary', resume: { session_id: 's-p1', resumable: true } },
       ])
+    })
+
+    it('a pane behind on its copied session stays held without an answer, and says so once it caught up', async () => {
+      responder = (type) => {
+        if (type === 'quota_failover.get_state') return state({ epochs: { claude: 8 }, recentTransactions: [held({ ...committed, closedAt: T1 })] })
+        if (type === 'quota_failover.ack') return { transaction: held({ ...committed, closedAt: T1 }, { follow: 'moved', followTransactionId: 'tx-f' }) }
+        return { candidates: [] }
+      }
+      readiness.set('p1', { ready: false, reason: 'session-drifted' })
+      await reconnect()
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS * 3)
+      expect(sentOf('quota_failover.ack')).toEqual([])
+      readiness.set('p1', { ready: true, sessionId: 'the-copy', resumable: true })
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS)
+      expect(sentOf('quota_failover.ack')).toEqual([
+        { transaction_id: 'tx-1', pane_id: 'p1', ready: true, idle: 'turn-boundary', resume: { session_id: 'the-copy', resumable: true } },
+      ])
+    })
+
+    it.each(['no-session', 'not-resumable', 'refused', 'input-pending'] as const)('a pane left behind for %s does not say so again, and follows once it can', async (reason) => {
+      const left = { ackReason: reason }
+      responder = (type) => {
+        if (type === 'quota_failover.get_state') return state({ epochs: { claude: 8 }, recentTransactions: [held({ ...committed, closedAt: T1 }, left)] })
+        if (type === 'quota_failover.ack') return { transaction: held({ ...committed, closedAt: T1 }, { ...left, follow: 'moved', followTransactionId: 'tx-f' }) }
+        return { candidates: [] }
+      }
+      readiness.set('p1', { ready: false, reason })
+      await reconnect()
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS * 3)
+      expect(sentOf('quota_failover.ack')).toEqual([])
+      readiness.set('p1', { ready: true, sessionId: 's-p1', resumable: true })
+      await vi.advanceTimersByTimeAsync(PREPARE_RECHECK_MS)
+      expect(sentOf('quota_failover.ack')).toMatchObject([{ pane_id: 'p1', ready: true }])
     })
 
     it('the follow-up commit restarts only that pane and settles under the follow-up (3b: onto the account named there)', async () => {
@@ -597,6 +741,90 @@ describe('useQuotaFailover (fake backend)', () => {
     expect(sent.every((s) => s.type.startsWith('quota_failover.'))).toBe(true)
   })
 
+  // The user's own switch restarts the same panes and may reach one first
+  // (12-28: every pane back, the run closed as unconfirmed two minutes later).
+  it('a pane the user\'s own switch replaced before its turn settles with the pane put in its place', async () => {
+    const ev: CommitEvent = {
+      transactionId: 'tx-1', incidentId: 'inc-1', agentKey: 'claude', authScope: 'claude', fromSlotId: 'slot-a', toSlotId: 'slot-b',
+      epoch: 8, switchMode: 'restart', restartStrategy: 'resume', state: 'committed', needsLogin: false, needsLoginReason: null,
+      panes: [
+        { paneId: 'p1', termId: 't1', agentKey: 'claude', workspacePath: '/ws/a' },
+        { paneId: 'p2', termId: 't2', agentKey: 'claude', workspacePath: '/ws/a' },
+      ],
+    }
+    owned.delete('p1'); owned.add('p1-user')
+    termIds.delete('p1'); termIds.set('p1-user', 't-user')
+    sessionIds.delete('p1'); sessionIds.set('p1-user', 's-p1')
+    hooks.paneSuccessor = (id) => (id === 'p1' ? 'p1-user' : undefined)
+    emit('quota_failover.commit', ev)
+    await flush()
+    expect(hooks.restartPane).toHaveBeenCalledTimes(1)
+    expect(hooks.restartPane.mock.calls[0][0]).toMatchObject({ paneId: 'p2' })
+    expect(sentOf('quota_failover.settle')).toEqual([
+      { transaction_id: 'tx-1', pane_id: 'p1', outcome: 'resumed', new_pane_id: 'p1-user', term_id: 't-user', session_id: 's-p1' },
+      { transaction_id: 'tx-1', pane_id: 'p2', outcome: 'resumed', new_pane_id: 'p2-new', term_id: 't2-new', session_id: 's-p2' },
+    ])
+    // Its next turn is the evidence the run waits for.
+    emit('quota_failover.changed', state({ transactions: [transaction({ id: 'tx-1', state: 'committed', swapped: true, epochAfter: 8, committedAt: T1 })] }))
+    sent.length = 0
+    api.noteTurnComplete('p1-user', 't-user', Date.parse(T1) + 5000)
+    expect(sentOf('quota_failover.settle')).toEqual([expect.objectContaining({ pane_id: 'p1', outcome: 'turn-complete', term_id: 't-user' })])
+  })
+
+  // Up to the pane being reported, it was said as restarted elsewhere and the run went on.
+  it.each([
+    ['one opened before the switch was recorded: said as restarted elsewhere, once', { reason: 'started-before-commit' }, ['resumed', 'failed'], []],
+    ['anything else (another account, a conversation not known yet): it stays refused, asked about again', undefined, ['resumed'], ['resumed']],
+  ] as const)('the pane the user\'s own switch put there, refused as %s', async (_what, details, outcomes, later) => {
+    owned.delete('p1'); owned.add('p1-user')
+    termIds.delete('p1'); termIds.set('p1-user', 't-user')
+    sessionIds.delete('p1'); sessionIds.set('p1-user', 's-p1')
+    hooks.paneSuccessor = (id) => (id === 'p1' ? 'p1-user' : undefined)
+    responder = (type, payload) => type === 'quota_failover.settle' && payload.outcome === 'resumed'
+      ? { error: { code: 'BAD_RESTART_PROOF', message: 'refused', details } } : { transaction: transaction() }
+    emit('quota_failover.commit', {
+      transactionId: 'tx-1', incidentId: 'inc-1', agentKey: 'claude', authScope: 'claude', fromSlotId: 'slot-a', toSlotId: 'slot-b',
+      epoch: 8, switchMode: 'restart', restartStrategy: 'resume', state: 'committed', needsLogin: false, needsLoginReason: null,
+      panes: [{ paneId: 'p1', termId: 't1', agentKey: 'claude', workspacePath: '/ws/a' }],
+    } satisfies CommitEvent)
+    await flush()
+    expect(hooks.restartPane).not.toHaveBeenCalled()
+    expect(sentOf('quota_failover.settle').map((s) => s.outcome)).toEqual(outcomes)
+    if (details) expect(sentOf('quota_failover.settle')[1]).toEqual({ transaction_id: 'tx-1', pane_id: 'p1', outcome: 'failed', reason: 'restarted-elsewhere' })
+    // Nothing is sent over and over: only the pane's conversation being named asks again.
+    sent.length = 0
+    emit('session.detected', { pane_id: 'p1-user' })
+    await flush()
+    expect(sentOf('quota_failover.settle').map((s) => s.outcome)).toEqual(later)
+  })
+
+  it('a switch that opens new conversations does not take the pane the user\'s own switch put there for its own', async () => {
+    owned.delete('p1'); owned.add('p1-user')
+    termIds.delete('p1'); termIds.set('p1-user', 't-user')
+    hooks.paneSuccessor = (id) => (id === 'p1' ? 'p1-user' : undefined)
+    emit('quota_failover.commit', {
+      transactionId: 'tx-1', incidentId: 'inc-1', agentKey: 'claude', authScope: 'claude', fromSlotId: 'slot-a', toSlotId: 'slot-b',
+      epoch: 8, switchMode: 'restart', restartStrategy: 'new-conversation', state: 'committed', needsLogin: false, needsLoginReason: null,
+      panes: [{ paneId: 'p1', termId: 't1', agentKey: 'claude', workspacePath: '/ws/a' }],
+    } satisfies CommitEvent)
+    await flush()
+    expect(hooks.openNewConversation).not.toHaveBeenCalled()
+    expect(sentOf('quota_failover.settle')).toEqual([])
+  })
+
+  it('a pane that is gone with nothing in its place is passed over as before', async () => {
+    owned.delete('p1')
+    hooks.paneSuccessor = () => undefined
+    emit('quota_failover.commit', {
+      transactionId: 'tx-1', incidentId: 'inc-1', agentKey: 'claude', authScope: 'claude', fromSlotId: 'slot-a', toSlotId: 'slot-b',
+      epoch: 8, switchMode: 'restart', restartStrategy: 'resume', state: 'committed', needsLogin: false, needsLoginReason: null,
+      panes: [{ paneId: 'p1', termId: 't1', agentKey: 'claude', workspacePath: '/ws/a' }],
+    } satisfies CommitEvent)
+    await flush()
+    expect(hooks.restartPane).not.toHaveBeenCalled()
+    expect(sentOf('quota_failover.settle')).toEqual([])
+  })
+
   it('a hot commit restarts nothing; a failed restart settles as failed', async () => {
     emit('quota_failover.commit', {
       transactionId: 'tx-h', incidentId: 'inc-1', agentKey: 'claude', authScope: 'claude', fromSlotId: 'slot-a', toSlotId: 'slot-b',
@@ -615,6 +843,22 @@ describe('useQuotaFailover (fake backend)', () => {
     } satisfies CommitEvent)
     await flush()
     expect(sentOf('quota_failover.settle')).toEqual([{ transaction_id: 'tx-r', pane_id: 'p2', outcome: 'failed', reason: 'missing-session' }])
+  })
+
+  it('commitStands: only while the switch is open and no other one came after it; null when the backend cannot say', async () => {
+    const ev = { transactionId: 'tx-1', agentKey: 'claude', epoch: 8 } as CommitEvent
+    const open = transaction({ state: 'committed', swapped: true, epochAfter: 8 })
+    let answer: unknown = state({ epochs: { claude: 8 }, transactions: [open] })
+    responder = (type) => (type === 'quota_failover.get_state' ? answer : {})
+    expect(await api.commitStands(ev)).toBe(true)
+    answer = state({ epochs: { claude: 8 }, transactions: [], recentTransactions: [{ ...open, closedAt: T1 }] })
+    expect(await api.commitStands(ev)).toBe(false)
+    answer = state({ epochs: { claude: 9 }, transactions: [open] })
+    expect(await api.commitStands(ev)).toBe(false)
+    answer = { error: { code: 'ERROR', message: 'offline' } }
+    expect(await api.commitStands(ev)).toBeNull()
+    // Asking restarts nothing.
+    expect(hooks.restartPane).not.toHaveBeenCalled()
   })
 
   it('new-conversation keeps the old pane and opens a fresh one, settled as such', async () => {
@@ -774,6 +1018,16 @@ describe('useQuotaFailover (fake backend)', () => {
     expect(hooks.onSwitchCommitted).toHaveBeenCalledTimes(1)
   })
 
+  it('after a reload, reports the conversation the pane went on in, not the prepared one', async () => {
+    owned.delete('p1'); owned.add('replacement'); termIds.set('replacement', 'new-term')
+    responder = () => state({ transactions: [transaction({ state: 'committed', swapped: true, epochAfter: 8, panes: [{
+      ...transaction().panes[0], sessionId: 'prepared', newPaneId: 'replacement', newTermId: 'new-term', newSessionId: '',
+    }] })] })
+    sessionIds.set('replacement', 'went-on')
+    await reconnect()
+    expect(sentOf('quota_failover.settle')).toEqual([expect.objectContaining({ pane_id: 'p1', outcome: 'resumed', session_id: 'went-on' })])
+  })
+
   it('does not accept backend mapping when the current replacement term disagrees', async () => {
     owned.delete('p1'); owned.add('replacement'); termIds.set('replacement', 'unrelated')
     responder = () => state({ transactions: [transaction({ state: 'committed', swapped: true, epochAfter: 8, panes: [{
@@ -803,6 +1057,18 @@ describe('useQuotaFailover (fake backend)', () => {
     expect(sw).toMatchObject({ agent_key: 'claude', to_slot_id: 'slot-b', incident_id: 'inc-1', expected_current_slot_id: 'slot-a', expected_epoch: 7, automatic: false })
     expect(typeof sw.idempotency_key).toBe('string')
     expect(sw.force).toBeUndefined()
+  })
+
+  it('a switch button on an account that is not the one in use leaves the one in use, when that ran out too', async () => {
+    emit('quota_failover.changed', state({ incidents: [incident()], currentSlots: { claude: 'slot-d' } }))
+    await flush()
+    await api.actOn({ kind: 'quota-switch', incidentId: 'inc-1', agentKey: 'claude', epoch: 7, slotId: 'slot-b', label: 'b', tier: 'fresh-headroom' })
+    expect(sentOf('quota_failover.switch')).toEqual([expect.objectContaining({ expected_current_slot_id: 'slot-d', to_slot_id: 'slot-b' })])
+    sent.length = 0
+    emit('quota_failover.changed', state({ incidents: [incident()], currentSlots: {} }))
+    await flush()
+    await api.actOn({ kind: 'quota-switch', incidentId: 'inc-1', agentKey: 'claude', epoch: 7, slotId: 'slot-b', label: 'b', tier: 'fresh-headroom' })
+    expect(sentOf('quota_failover.switch')).toEqual([expect.objectContaining({ expected_current_slot_id: incident().outgoingSlotId })])
   })
 
   it('a stale click withdraws the row buttons and reports the refusal; other refusals only report', async () => {
@@ -976,6 +1242,32 @@ describe('useQuotaFailover (fake backend)', () => {
     expect(sentOf('quota_failover.switch')[0]).toMatchObject({ to_slot_id: 'slot-a', expected_current_slot_id: 'slot-b', expected_epoch: 8, incident_id: 'inc-1', automatic: false })
   })
 
+  it('a run that found no account and then switched keeps one row, which says it switched', async () => {
+    const row = () => {
+      const rows = useAnnouncements().items.value.filter((i) => i.kind === 'quota')
+      expect(rows).toHaveLength(1)
+      return rows[0]!
+    }
+    emit('quota_failover.changed', state({ incidents: [incident({ state: 'notify-stopped', reason: 'no-candidate' })] }))
+    await flush()
+    const noAccount = row().note
+    expect(noAccount).toBeTruthy()
+
+    const swapped = transaction({ automatic: true, state: 'committed', swapped: true, epochAfter: 8, committedAt: T1 })
+    emit('quota_failover.changed', state({ incidents: [incident({ state: 'settling', reason: null, updatedAt: T1 })], transactions: [swapped] }))
+    await flush()
+    expect(row().quota?.status).toBe('settling')
+    expect(row().note ?? '').not.toContain(noAccount)
+
+    emit('quota_failover.changed', state({
+      recentIncidents: [incident({ state: 'ready', reason: 'quota-confirmed', closedAt: T1, updatedAt: T1 })],
+      recentTransactions: [{ ...swapped, closedAt: T1 }],
+    }))
+    await flush()
+    expect(row().quota?.status).toBe('ready')
+    expect(row().note ?? '').not.toContain(noAccount)
+  })
+
   it('an old retry button restarts nothing once the epoch moved on (manual switch since)', async () => {
     const partial = transaction({ state: 'partial', swapped: true, epochAfter: 8, committedAt: T1, panes: [
       { paneId: 'p2', termId: 't2', agentKey: 'claude', workspacePath: '/ws/a', ack: 'ready', ackReason: null, settle: 'failed', settleReason: 'missing-session' },
@@ -1071,6 +1363,13 @@ describe('useQuotaFailover (fake backend)', () => {
 
     responder = () => ({ error: { code: 'BAD_SIGNAL', message: 'no' } })
     expect(await api.report({ agentKey: 'claude', paneId: 'p1', workspacePath: '/ws/a', at: 0, resetsAt: null, windowKind: null, source: 'cli-text', idempotencyKey: 'idem-2' })).toBeNull()
+  })
+
+  it.each([[Date.parse(T0), { errored_at: T0 }], [null, {}]])('report says when the limit ended a turn, if it did (%s)', async (erroredAt, sent) => {
+    responder = () => ({ incident: incident(), created: true })
+    await api.report({ agentKey: 'claude', paneId: 'p1', workspacePath: '/ws/a', at: Date.parse(T0), resetsAt: null, windowKind: null, source: 'cli-text', erroredAt, idempotencyKey: 'idem-3' })
+    const payload = sentOf('quota_failover.report')[0] as Record<string, unknown>
+    expect('errored_at' in payload ? { errored_at: payload.errored_at } : {}).toEqual(sent)
   })
 
   it('setPolicy applies the state the backend answers with', async () => {

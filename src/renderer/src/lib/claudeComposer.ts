@@ -133,6 +133,15 @@ export function unwrapComposer(box: string, cols: number): string {
   return out
 }
 
+/** Whether the box holds the prompt the person last submitted, put back by an
+ *  interrupt: the same text once every wrap, indent and line break is taken
+ *  out. Never one of Navide's own envelopes. */
+export function boxHoldsSubmitted(box: string, lastSubmitted: string): boolean {
+  const squash = (text: string): string => text.replace(/\s+/g, '')
+  return lastSubmitted.trim() !== '' && !isInjectedMessageText(lastSubmitted.trimStart()) &&
+    squash(lastSubmitted) === squash(box)
+}
+
 /** What Restore puts back for a box an interrupt refilled. Claude Code
  *  hard-wraps the box, so the screen cannot tell a typed line break at the
  *  right edge from a wrap; the prompt the person last submitted in this pane
@@ -142,12 +151,7 @@ export function unwrapComposer(box: string, cols: number): string {
  *  collapsed paste) is rebuilt from the rows. Never one of Navide's own
  *  envelopes: those are not the person's words. */
 export function restoredText(box: string, cols: number, lastSubmitted: string): string {
-  const squash = (text: string): string => text.replace(/\s+/g, '')
-  if (lastSubmitted.trim() !== '' && !isInjectedMessageText(lastSubmitted.trimStart()) &&
-      squash(lastSubmitted) === squash(box)) {
-    return lastSubmitted
-  }
-  return unwrapComposer(box, cols)
+  return boxHoldsSubmitted(box, lastSubmitted) ? lastSubmitted : unwrapComposer(box, cols)
 }
 
 export type LeftoverOutcome = 'none' | 'user-draft' | 'cleared' | 'unchanged'

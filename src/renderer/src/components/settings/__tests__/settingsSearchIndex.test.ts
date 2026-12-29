@@ -63,7 +63,7 @@ describe('settings search index', () => {
     for (const file of readdirSync(localesDir).filter((name) => name.endsWith('.json'))) {
       const messages = JSON.parse(readFileSync(join(localesDir, file), 'utf8'))
       for (const entry of SETTINGS_ROW_INDEX) {
-        for (const key of [entry.title, entry.description, entry.section]) {
+        for (const key of [entry.title, entry.description, entry.section, entry.also]) {
           if (key) expect(typeof lookup(messages, key), `${file} ${key}`).toBe('string')
         }
       }

@@ -391,7 +391,9 @@ async def plugins_pack_remove(pack_id: str, ctx: Context, members: list[str] | N
         return await _host(caller, "packRemove", pack["id"], {"members": chosen}, "uninstall the Navide plugin pack")
 
     return await _gated(caller, "plugin_pack.remove", f"Uninstall the pack {pack['id']}",
-                        {"id": pack["id"], "label": pack["id"], "detail": detail}, "", user_instruction, apply_one)
+                        {"id": pack["id"], "label": pack["id"], "detail": detail,
+                         # Members go for good, as with plugins_request_remove.
+                         "kept": not chosen}, "", user_instruction, apply_one)
 
 
 # ── developer folders ───────────────────────────────────────────────────────
@@ -423,6 +425,8 @@ async def plugins_dev_reload(plugin_id: str, ctx: Context, user_instruction: str
     A folder another program added, which Navide has not trusted yet, is
     asked on the card even with one.
     """
+    from agent_team_backend import guard_off
+
     caller, failure = _caller(ctx)
     if failure:
         return failure
@@ -439,6 +443,8 @@ async def plugins_dev_reload(plugin_id: str, ctx: Context, user_instruction: str
         shown = {"capabilities": preview.get("capabilities") or [], "risk": preview.get("risk"),
                  "new_permissions": True, "folder": folder,
                  **({"untrusted": True} if untrusted else {})}
+    elif untrusted and await guard_off.is_off():
+        shown["untrusted"] = True  # no card says it, so the notice does
     return await _switch(item, "plugin_dev.reload", f"Reload the developer folder of {item['id']}", "devReload",
                          {"expectedDigest": preview.get("permissionsDigest"), "expectedFolder": folder},
                          "reload the developer Navide plugin", caller, user_instruction,

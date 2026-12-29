@@ -82,7 +82,7 @@ describe('ui.workspace.receive', () => {
 
   it('attaches the moved panes again at once, the way a click on their card does', () => {
     const restore = body.indexOf('await restoreWorkspacePanes(resp, path)')
-    const open = body.indexOf("invokeCommand('ui.pane.open', { paneId: id })")
+    const open = body.indexOf("invokeCommand('ui.pane.open', { paneId: id, evenIfRunning: true })")
     expect(restore).toBeGreaterThan(-1)
     expect(open).toBeGreaterThan(restore)
     expect(body).toContain('not_opened: notOpened')

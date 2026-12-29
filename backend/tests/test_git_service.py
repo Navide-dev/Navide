@@ -218,7 +218,7 @@ class TestGetStatus:
         init_repo(tmp_path)
         (tmp_path / "new_file.txt").write_text("hello")
 
-        async def timed_out(args, cwd, max_stdout_bytes):
+        async def timed_out(args, cwd, max_stdout_bytes, env=None):
             return 128, "", "git timed out", False
 
         monkeypatch.setattr(git_service, "_run_capped", timed_out)
@@ -233,11 +233,11 @@ class TestGetStatus:
         gate = asyncio.Event()
         runs = 0
 
-        async def gated(args, cwd, max_stdout_bytes):
+        async def gated(args, cwd, max_stdout_bytes, env=None):
             nonlocal runs
             runs += 1
             await gate.wait()
-            return await real(args, cwd, max_stdout_bytes)
+            return await real(args, cwd, max_stdout_bytes, env=env)
 
         monkeypatch.setattr(git_service, "_run_capped", gated)
         reads = [asyncio.ensure_future(git_service.get_status(str(tmp_path))) for _ in range(6)]
@@ -258,10 +258,10 @@ class TestGetStatus:
         started = asyncio.Event()
         gate = asyncio.Event()
 
-        async def gated(args, cwd, max_stdout_bytes):
+        async def gated(args, cwd, max_stdout_bytes, env=None):
             started.set()
             await gate.wait()
-            return await real(args, cwd, max_stdout_bytes)
+            return await real(args, cwd, max_stdout_bytes, env=env)
 
         monkeypatch.setattr(git_service, "_run_capped", gated)
         first = asyncio.ensure_future(git_service.get_status(str(tmp_path)))
@@ -2765,8 +2765,12 @@ class TestDiffBranches:
         """
         _make_branch_repo(tmp_path)
 
-        async def _fail(*_args, **_kwargs):
-            raise AssertionError("diff_branches must use the capped runner")
+        real = git_service._run
+
+        async def _fail(args, *rest, **kwargs):
+            if "diff" in args:
+                raise AssertionError("diff_branches must use the capped runner")
+            return await real(args, *rest, **kwargs)
 
         monkeypatch.setattr(git_service, "_run", _fail)
         result = await git_service.diff_branches(str(tmp_path), "main", "feature")

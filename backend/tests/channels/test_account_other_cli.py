@@ -54,3 +54,17 @@ def test_no_menu_text_names_claude_for_another_cli() -> None:
         for key in ("title", "title_pane", "title_group", "no_accounts", "switching", "ok",
                     "ok_signed_out", "queued"):
             assert "Claude" not in strings[key] and "{agent}" in strings[key], (lang, key)
+
+
+def test_no_title_says_every_pane_moves_with_its_next_request() -> None:
+    # A busy pane moves only when its turn ends (12-25).
+    old = {
+        "zh-TW": "下一次請求", "en-US": "next request", "ja-JP": "次のリクエスト", "zh-CN": "下一次请求",
+        "ko-KR": "다음 요청", "es-ES": "siguiente petición", "fr-FR": "prochaine requête",
+        "de-DE": "nächsten Anfrage", "pt-BR": "próxima requisição", "ru-RU": "следующего запроса",
+        "vi-VN": "yêu cầu kế tiếp",
+    }
+    assert set(old) == set(am.STRINGS)
+    for lang, words in old.items():
+        assert words not in am.STRINGS[lang]["title"], lang
+        assert am.STRINGS[lang]["title"].count("\n") == 1, lang

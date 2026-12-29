@@ -234,7 +234,7 @@ Exit Criteria：
 
 ## 進捗の測定
 
-Navide は既定では Product Telemetry を収集しません。匿名の利用統計とクラッシュレポートは、自分でオンにしたユーザーからのみ送信されます（[プライバシーとデータフロー](privacy.md#匿名の利用統計とクラッシュレポート)を参照）。Measure は Local Report、Test、同意済みのこれらの統計、明示的に共有された Issue Data から得ます。
+Navide は既定では Product Telemetry を収集しません。匿名の利用統計とクラッシュレポートは、オンになっている場合にのみ送信されます（[プライバシーとデータフロー](privacy.md#匿名の利用統計とクラッシュレポート)を参照）。Measure は Local Report、Test、これらの統計、明示的に共有された Issue Data から得ます。
 
 有用な Measure には次が含まれます。
 

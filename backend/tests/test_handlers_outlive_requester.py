@@ -22,6 +22,8 @@ from agent_team_backend import ws_handlers
 from agent_team_backend.roles_store import ROLES_FILE, RolesStore
 from agent_team_backend.stages_store import PIPELINES_FILE, StagesStore
 
+from .settings_import_support import confirmed_import
+
 
 class _Session:
     def __init__(self) -> None:
@@ -123,14 +125,15 @@ async def test_pipelines_reset_builtin_sends_both_events_after_a_hang_up(wired) 
     assert types == ["pipelines.changed", "stages.changed"]
 
 
-async def test_settings_bundle_import_finishes_after_a_hang_up(wired) -> None:
+async def test_settings_bundle_import_finishes_after_a_hang_up(wired, monkeypatch) -> None:
     bundle = {
         "roles": [{"key": "pm", "label": "PM", "one_line": "", "system_prompt": "x"}],
         "pipelines_document": wired.stages.export_document(),
     }
     session = _Session()
+    payload = confirmed_import(monkeypatch, bundle)
     types = await _hang_up_at_first_broadcast(wired.events, lambda: ws_handlers.settings_bundle_import(
-        session, "1", "settings.bundle.import", {"bundle": bundle},
+        session, "1", "settings.bundle.import", payload,
     ), 3)
     assert types[:3] == ["roles.changed", "pipelines.changed", "stages.changed"]
 

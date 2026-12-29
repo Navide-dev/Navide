@@ -141,8 +141,10 @@ declare global {
       getTotalMemory?: () => Promise<number>
       reclaimIdlePluginWebViews?: (idleMinutes: number) => Promise<number>
       paneBrowserShot?: (paneId: string) => Promise<{ dataUrl: string }>
-      paneBrowserView?: (paneId: string) => Promise<{ url: string; title: string; control: 'agent' | 'user'; state: string } | null>
+      paneBrowserView?: (paneId: string) => Promise<{ url: string; title: string; control: 'agent' | 'user'; state: string; returning?: { cause: 'idle' | 'request'; seconds: number; note?: string } } | null>
       paneBrowserControl?: (paneId: string, take: boolean) => Promise<boolean>
+      paneBrowserHold?: (paneId: string) => Promise<void>
+      paneBrowserClosed?: (paneId: string) => Promise<void>
       paneBrowserEmbed?: (paneId: string, rect: { x: number; y: number; width: number; height: number } | null) => Promise<boolean>
       dockSurfaceProvided?: (surface: string) => Promise<boolean>
       listOpenWorkspaces: () => Promise<string[]>
@@ -302,6 +304,7 @@ declare global {
       readCdpDebugConfig: () => Promise<{ ok: boolean; config?: { enabled: boolean; port: number } }>
       writeCdpDebugConfig: (config: { enabled: boolean; port: number }) => Promise<{ ok: boolean; error?: string }>
       notify: (args: { paneId?: string; title: string; body?: string; silent?: boolean }) => Promise<{ ok: boolean }>
+      notifySoundInstead: (kind: 'done' | 'attention') => Promise<boolean>
       onFocusPane: (cb: (paneId: string) => void) => void
       dispatchPlanExecution: (args: {
         workspace_path: string
@@ -418,7 +421,7 @@ declare global {
         isUpdateRestart?: () => Promise<boolean>
       }
       gitAccounts?: {
-        isAvailable: () => Promise<{ ok: boolean; available?: boolean; error?: string }>
+        isAvailable: () => Promise<{ ok: boolean; available?: boolean; weakEncryption?: boolean; error?: string }>
         list: () => Promise<{ ok: boolean; accounts?: GitAccountPublic[]; error?: string }>
         add: (input: GitAccountInput) => Promise<{ ok: boolean; account?: GitAccountPublic; error?: string }>
         update: (id: string, patch: Partial<GitAccountInput>) => Promise<{ ok: boolean; error?: string }>

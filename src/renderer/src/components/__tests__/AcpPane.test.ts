@@ -4,6 +4,10 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
 import AcpPane from '../AcpPane.vue'
 import type { AcpPort } from '../../composables/useAcpSession'
+import { flushSettingsOnExit, initSettingsBackend, settingsReady } from '@navide/plugin-ui/shared'
+import { __resetSettingsForTest } from '@navide/plugin-ui/shared/testing'
+import { ref } from 'vue'
+import { setAcpEnabled } from '../../composables/useAcpPrefs'
 
 type Reply = { ok: boolean; payload: unknown; error: { code: string; message: string; details?: Record<string, unknown> } | null }
 
@@ -86,6 +90,78 @@ describe('AcpPane', () => {
     expect(port.sent[0]).toEqual({ type: 'acp.create', payload: { pane_id: 'p1', agent_key: 'opencode', cwd: '/work' } })
     expect(pane.status).toBe('running')
     expect(pane.displayStatus).toBe('idle')
+  })
+
+  // ACP turned on a moment ago: the backend has no ACP launch until the switch reaches it.
+  it('asks for its agent only once the ACP switch just turned on has reached the backend', async () => {
+    let release: () => void = () => {}
+    initSettingsBackend({
+      status: ref('connected'),
+      getAll: async () => ({}),
+      setMany: () => new Promise<void>((resolve) => { release = resolve }),
+      onChanged: () => () => undefined,
+    })
+    try {
+      await settingsReady()
+      flushSettingsOnExit()
+      release()
+      await flushPromises()
+      setAcpEnabled(true)
+      const port = new FakePort()
+      const { pane } = mountPane(port)
+      const spawning = pane.spawn({ command: [], cwd: '/work', agentKey: 'gemini' })
+      await flushPromises()
+      expect(port.count('acp.create')).toBe(0)
+      release()
+      await spawning
+      expect(port.count('acp.create')).toBe(1)
+    } finally {
+      setAcpEnabled(false)
+      __resetSettingsForTest()
+    }
+  })
+
+  // The switch cannot be sent (not connected): the pane is not held for it.
+  it('still asks for its agent when the ACP switch cannot reach the backend', async () => {
+    initSettingsBackend({
+      status: ref('disconnected'),
+      getAll: async () => ({}),
+      setMany: async () => undefined,
+      onChanged: () => () => undefined,
+    })
+    try {
+      setAcpEnabled(true)
+      const port = new FakePort()
+      const { pane } = mountPane(port)
+      await pane.spawn({ command: [], cwd: '/work', agentKey: 'gemini' })
+      expect(port.count('acp.create')).toBe(1)
+    } finally {
+      setAcpEnabled(false)
+      __resetSettingsForTest()
+    }
+  })
+
+  it('waits for the user to allow the folder, and asks again when they start it after refusing', async () => {
+    const port = new FakePort()
+    const held = (state: string): Reply => ({ ok: false, payload: null, error: { code: 'FOLDER_NEEDS_CONFIRM', message: '', details: { path: '/work', state } } })
+    port.createReply = Promise.resolve(held('waiting'))
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode' })
+    await flushPromises()
+    expect(pane.displayStatus).toBe('awaiting')
+    expect(wrapper.find('[data-testid="acp-start-held"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="acp-ended"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="acp-start-again"]').exists()).toBe(false)
+
+    ;(pane as unknown as { declineHeldStart(): void }).declineHeldStart()
+    await flushPromises()
+    expect(pane.displayStatus).toBe('stopped')
+    await wrapper.get('[data-testid="acp-start-again"]').trigger('click')
+    await flushPromises()
+    const creates = port.sent.filter((m) => m.type === 'acp.create').map((m) => m.payload)
+    expect(creates).toHaveLength(2)
+    expect(creates[1].user_initiated).toBe(true)
+    expect(creates.map((c) => c.opened_by_hand)).toEqual([undefined, true])
   })
 
   it('draws the conversation from acp.update and exposes it as the pane text', async () => {
@@ -423,6 +499,18 @@ describe('AcpPane', () => {
     expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe("The earlier conversation couldn't be reopened, so a new one was started.")
   })
 
+  it('says that a switch back to it started a new conversation, once it has one', async () => {
+    const port = new FakePort()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-3' } }))
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ cwd: '/work', agentKey: 'gemini' } as never)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="acp-resume"]').exists()).toBe(false) // an ordinary new pane says nothing
+    await pane.spawn({ cwd: '/work', agentKey: 'gemini', handedOver: true } as never)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe('This is a new conversation, with the earlier work handed over to it.')
+  })
+
   it('reconnects a stopped agent to the same session with the same start options', async () => {
     const port = new FakePort()
     port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-1' } }))
@@ -444,6 +532,65 @@ describe('AcpPane', () => {
     })
     expect(pane.displayStatus).toBe('idle')
     expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe('Picked up the earlier conversation.')
+  })
+
+  // session/load replays the whole conversation while the pane still shows it.
+  it('shows a conversation a reconnect replays once, not after what the pane already had', async () => {
+    const port = new FakePort()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-1' } }))
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ cwd: '/work', agentKey: 'gemini' })
+    await flushPromises()
+    port.emit('acp.update', { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'earlier answer' } } })
+    port.emit('acp.exit', { code: 0 })
+    await flushPromises()
+
+    let answer: (reply: Reply) => void = () => {}
+    port.createReply = new Promise<Reply>((resolve) => { answer = resolve })
+    await wrapper.find('[data-testid="acp-reconnect"]').trigger('click')
+    await flushPromises()
+    port.emit('acp.update', { session_id: 's2', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'earlier answer' } } })
+    answer(ok({ session: { session_id: 's2', state: 'idle', acp_session_id: 'a-1', resumed: 'load' } }))
+    await flushPromises()
+
+    expect(pane.text.split('earlier answer')).toHaveLength(2)
+  })
+
+  it('keeps what the pane had when a reconnect replays nothing', async () => {
+    const port = new FakePort()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-1' } }))
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode' })
+    await flushPromises()
+    port.emit('acp.update', { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'earlier answer' } } })
+    port.emit('acp.exit', { code: 0 })
+    await flushPromises()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's2', state: 'idle', acp_session_id: 'a-1', resumed: 'resume' } }))
+    await wrapper.find('[data-testid="acp-reconnect"]').trigger('click')
+    await flushPromises()
+
+    expect(pane.text.split('earlier answer')).toHaveLength(2)
+  })
+
+  it('keeps what the pane had when a reconnect only lists commands and resumes', async () => {
+    const port = new FakePort()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-1' } }))
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode' })
+    await flushPromises()
+    port.emit('acp.update', { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'earlier answer' } } })
+    port.emit('acp.exit', { code: 0 })
+    await flushPromises()
+
+    let answer: (reply: Reply) => void = () => {}
+    port.createReply = new Promise<Reply>((resolve) => { answer = resolve })
+    await wrapper.find('[data-testid="acp-reconnect"]').trigger('click')
+    await flushPromises()
+    port.emit('acp.update', { session_id: 's2', update: { sessionUpdate: 'available_commands_update', availableCommands: [] } })
+    answer(ok({ session: { session_id: 's2', state: 'idle', acp_session_id: 'a-1', resumed: 'resume' } }))
+    await flushPromises()
+
+    expect(pane.text.split('earlier answer')).toHaveLength(2)
   })
 
   it('says in a short sentence, without the full path, why a call was asked about or refused', async () => {

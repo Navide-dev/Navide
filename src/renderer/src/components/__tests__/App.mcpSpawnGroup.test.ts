@@ -38,7 +38,7 @@ function harness() {
   const injectStandaloneTask = vi.fn(async () => true)
   const kickoffRequestedPane = vi.fn(async () => true)
   const deps = {
-    panes, backend, spawnPane, sendQuiet, injectStandaloneTask, kickoffRequestedPane,
+    panes, backend, spawnPane, sendQuiet, findNewerSessions: vi.fn(), injectStandaloneTask, kickoffRequestedPane,
     runGroups: { value: [{ id: 'rg-active' }, { id: 'rg-parent' }, { id: 'rg-alpha' }] },
     runGroupsByWorkspace: { value: { '/beta': [{ id: 'rg-beta' }] } },
     currentWorkspace: { value: '/alpha' }, workspaceOrder: { value: ['/alpha', '/beta'] },
@@ -49,6 +49,7 @@ function harness() {
     evaluateSpawnRequest: (req: Record<string, unknown>) => ({ ok: true, ...req, agentKey: req.agent }),
     spawnGateContextFor: () => ({}), standaloneSpawnGateContext: () => ({}),
     spawnResumeHolder: () => null, resumePaneInPlace: vi.fn(),
+    heldStarts: { queueTask: () => false }, startDeclined: () => false,
     recordDiagnostic: vi.fn(), terminalPlacementNote: () => null, notePaneRecordWrite, notifyRestore: { toast: vi.fn() },
     i18n: { global: { t: (key: string) => key } }, sendSpawnFeedback: vi.fn(),
     seenSpawnRequestIds: new Set(), SEEN_SPAWN_REQUEST_IDS_CAP: 200,
@@ -95,6 +96,20 @@ describe('MCP spawn tab placement', () => {
     expect(h.sendQuiet).toHaveBeenCalledWith('manual_pane.spawn', expect.objectContaining({
       run_group_id: group, spawned_by: 'original-parent', session_id: 'session-1',
     }))
+  })
+
+  it.each([
+    ['in a pane\'s workspace', {}],
+    ['on its own', { requester_pane_id: '', target_workspace: '/alpha' }],
+  ])('looks for something newer than an old conversation opened %s once its record is written', async (_, where) => {
+    const h = harness()
+    let written = (_value: object): void => {}
+    const record = new Promise<object>((resolve) => { written = resolve })
+    h.sendQuiet.mockImplementation((async (kind: string) => (kind === 'manual_pane.spawn' ? record : {})) as never)
+    expect((await h.open({ agent_key: 'claude', session_id: 'session-1', ...where })).ok).toBe(true)
+    expect(h.deps.findNewerSessions).not.toHaveBeenCalled()
+    written({})
+    await vi.waitFor(() => expect(h.deps.findNewerSessions).toHaveBeenCalledExactlyOnceWith('/alpha'))
   })
 
   it('keeps a saved resume group when no override was given', async () => {
@@ -180,7 +195,7 @@ describe('explicit group validation after asynchronous spawn preparation', () =>
         if (deleted) groups = []
         return '/history'
       }),
-      runGroupsOf: () => groups, resolveCommand,
+      runGroupsOf: () => groups, resolveCommand, opensOnClosedKey: () => false, codexPinOffClosedKey: () => '',
     }
     const javascript = ts.transpileModule(
       ['paneAgentSpec', 'assertRequestedSpawnGroup', 'spawnPane'].map(appFunction).join('\n'),

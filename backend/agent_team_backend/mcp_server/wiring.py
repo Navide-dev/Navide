@@ -541,6 +541,49 @@ def _exclude_from_git(config_path: Path, start: Path) -> None:
         log.warning("could not exclude %s from git: %s", relpath, err)
 
 
+def project_config_text(agent_key: str, raw: str, path: Path) -> str | None:
+    """What a project MCP config holding ``raw`` (stripped) becomes with our
+    entry in it: ``raw`` itself when it already has it, None when the file is
+    to be left as it is. ``path`` is for the log."""
+    wiring = mcp_wiring(agent_key)
+    if wiring is None or wiring.config is None:
+        return None
+    document: dict[str, Any] = {}
+    if raw:
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            log.warning("%s is not valid JSON — leaving %s unwired", path, agent_key)
+            return None
+        if not isinstance(parsed, dict):
+            return None
+        document = parsed
+    # A project config is a flat map of servers; the URL in it is a reference
+    # to the variable the spawn env carries, in this CLI's own syntax.
+    section = wiring.config.section[-1]
+    servers = document.get(section, {})
+    if not isinstance(servers, dict):
+        # Present but the wrong shape: whatever it means, it is the user's.
+        # Replacing it with a map holding only our server would be exactly the
+        # clobber the unparseable-JSON branch above refuses to do.
+        log.warning("%s has a non-object %s — leaving %s unwired", path, section, agent_key)
+        return None
+    entry = mcp_entry(
+        wiring.config,
+        name=SERVER_NAME,
+        label=SERVER_LABEL,
+        url=wiring.url_env_template % PROJECT_URL_ENV,
+    )
+    stale = [name for name in LEGACY_SERVER_NAMES if name in servers]
+    if not stale and servers.get(SERVER_NAME) == entry:
+        return raw
+    document[section] = {
+        **{key: value for key, value in servers.items() if key not in stale},
+        SERVER_NAME: entry,
+    }
+    return json.dumps(document, indent=2) + "\n"
+
+
 def ensure_project_config(agent_key: str, cwd: str | Path) -> bool:
     """Merge our entry into a workspace's project MCP config.
 
@@ -568,46 +611,19 @@ def ensure_project_config(agent_key: str, cwd: str | Path) -> bool:
         log.warning("%s reaches outside %s through a link — leaving %s unwired", path, root, agent_key)
         return False
     existed = path.exists()
-    document: dict[str, Any] = {}
+    raw = ""
     if existed:
         try:
             raw = path.read_text(encoding="utf-8").strip()
         except OSError:
             return False
-        if raw:
-            try:
-                parsed = json.loads(raw)
-            except json.JSONDecodeError:
-                log.warning("%s is not valid JSON — leaving %s unwired", path, agent_key)
-                return False
-            if not isinstance(parsed, dict):
-                return False
-            document = parsed
-    # A project config is a flat map of servers; the URL in it is a reference
-    # to the variable the spawn env carries, in this CLI's own syntax.
-    section = wiring.config.section[-1]
-    servers = document.get(section, {})
-    if not isinstance(servers, dict):
-        # Present but the wrong shape: whatever it means, it is the user's.
-        # Replacing it with a map holding only our server would be exactly the
-        # clobber the unparseable-JSON branch above refuses to do.
-        log.warning("%s has a non-object %s — leaving %s unwired", path, section, agent_key)
+    content = project_config_text(agent_key, raw, path)
+    if content is None:
         return False
-    entry = mcp_entry(
-        wiring.config,
-        name=SERVER_NAME,
-        label=SERVER_LABEL,
-        url=wiring.url_env_template % PROJECT_URL_ENV,
-    )
-    stale = [name for name in LEGACY_SERVER_NAMES if name in servers]
-    if not stale and servers.get(SERVER_NAME) == entry:
+    if content == raw:
         return True
-    document[section] = {
-        **{key: value for key, value in servers.items() if key not in stale},
-        SERVER_NAME: entry,
-    }
     try:
-        _write_atomic(path, json.dumps(document, indent=2) + "\n")
+        _write_atomic(path, content)
     except OSError as err:
         log.warning("could not write %s: %s", path, err)
         return False

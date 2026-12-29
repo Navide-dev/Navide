@@ -58,6 +58,7 @@ from urllib.parse import quote, unquote
 from uuid import UUID
 
 from .. import osplat
+from ..applog import cli_query_dir
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import AccountSwitchSpec, Dep, PlatformInstall, McpServerConfig, McpValue, McpWiring, SkillsWiring, VendorSpec, simple_command_args
@@ -840,6 +841,7 @@ async def grok_billing_rpc(binary: str, env: dict | None = None) -> dict:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
         env=env,
+        cwd=cli_query_dir(),
     )
 
     async def rpc(req_id: int, method: str, params: dict, timeout: float) -> dict:
@@ -970,6 +972,7 @@ SPEC = VendorSpec(
     live_file=(".grok", "auth.json"),
     slot_file="auth.json",
     login_home_secret_file=("home", ".grok", "auth.json"),
+    login_home_conversations=(("home", ".grok", _SESSIONS_DIRNAME),),
     profile_home_secret_file=(".grok", "auth.json"),
     identity_from_secret=identity_from_secret,
     # Whole-file swap of ``~/.grok/auth.json`` (a map keyed by scope URL —

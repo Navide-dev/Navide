@@ -80,7 +80,11 @@ async def cli_set_model(
     prompt answer, being typed in, or holding a draft is refused with
     error_code "pane-busy" and `hold` naming why — wait (cli_wait_idle) and
     retry. Your own pane, terminal panes, ACP panes, sign-in panes, restore
-    placeholders and panes on another device are refused too.
+    placeholders and panes on another device are refused too. So is a model
+    claude's picker marks as drawing on extra usage or credits
+    (`model-extra-usage`; the pane keeps its model): the user picks that one,
+    at the computer. When that picker does not come up, twice, the pane keeps
+    its model too (`picker-not-shown`): try again, or ask the user.
 
     `when_idle` (default false) waits instead of refusing a busy pane: the
     answer is {ok, queued: true, target, pane_id, model} and the switch is made
@@ -203,7 +207,10 @@ async def switch_pane_model(
         caller=caller,
         route_pane_id=pane.pane_id,
         action="ui.pane.setModel",
-        args={"paneId": pane.pane_id, "model": model, "effort": effort, **({} if restart else {"restart": False})},
+        # atComputer: the user's own pick in a window may use a model that draws on extra usage; nobody else's.
+        args={"paneId": pane.pane_id, "model": model, "effort": effort, **({} if restart else {"restart": False}),
+              **({"byUser": True} if source in ("user", "channel") else {}),
+              **({"atComputer": True} if source == "user" else {})},
     )
     if not reply.get("ok"):
         return _refusal(

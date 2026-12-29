@@ -4,7 +4,11 @@ import { diagnosticsKey, diagnosticsStore } from '../editor/diagnostics'
 
 /** Host/recovery composition. Issue 26 replaces the legacy miniIDE consumer
  * transport with authenticated SDK calls without changing the editor UI. */
-export function createHostEditorPort(backend: ReturnType<typeof useBackend>): EditorPort {
+export function createHostEditorPort(
+  backend: ReturnType<typeof useBackend>,
+  /** The project of the file in the editor, for a rewrite of its code. */
+  projectPath: () => string = () => '',
+): EditorPort {
   async function invoke<T extends { ok: boolean; error?: string }>(
     type: string, payload: Record<string, unknown>,
   ): Promise<T> {
@@ -35,7 +39,7 @@ export function createHostEditorPort(backend: ReturnType<typeof useBackend>): Ed
         return result.ok ? result.data_url ?? '' : ''
       } catch { return '' }
     },
-    rewrite: (request) => invoke<EditorAiResult>('editor.rewrite', { ...request }),
+    rewrite: (request) => invoke<EditorAiResult>('editor.rewrite', { ...request, workspace_path: projectPath() }),
     complete: (request) => invoke<EditorAiResult>('editor.complete', { ...request }),
     onFilesChanged: (listener) => backend.on('git.changed', (payload) => {
       const workspacePath = (payload as { workspace_path?: unknown } | null)?.workspace_path

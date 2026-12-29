@@ -13,6 +13,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from agent_team_backend import spawn_history as spawn_history_module
 from agent_team_backend.projects import ProjectStore
 from agent_team_backend.spawn_history import (
@@ -1591,3 +1593,47 @@ def test_delete_entries_keeps_the_log_a_live_pane_is_writing(tmp_path: Path) -> 
     assert (result.freed_bytes, result.removed_log_files) == (40, 1)
     assert live.exists()
     assert not dead.exists()
+
+
+@pytest.mark.parametrize("before", ["", "Own title"])
+async def test_a_name_made_of_another_panes_words_is_put_back(tmp_path: Path, monkeypatch, before: str) -> None:
+    """project.set_pane_auto_name with ``restore``: past the set-once rule, never past
+    the user's own name, and a model's answer still on its way is not taken after it."""
+    from agent_team_backend import app, pane_name_service, ws_handlers
+
+    ws = str(tmp_path)
+    store = ProjectStore()
+    store.save(store.load_or_create(ws))
+    store.record_manual_pane_spawn(ws, pane_id="p1", agent="claude")
+    store.set_ui_state(ws, spawn_history=[_entry("p1", workspacePath=ws)])
+    store.set_pane_auto_name(ws, pane_id="p1", auto_name="Water B plants")
+    monkeypatch.setattr(app, "project_store", store)
+    events: list[dict[str, Any]] = []
+
+    async def capture(event: dict[str, Any], exclude: Any = None) -> None:
+        events.append(event)
+
+    monkeypatch.setattr(app, "broadcast", capture)
+    session = app.Session(FakeWebSocket())  # type: ignore[arg-type]
+
+    async def restore() -> None:
+        await ws_handlers.lookup("project.set_pane_auto_name")(session, "m", "project.set_pane_auto_name", {
+            "workspace_path": ws, "pane_id": "p1", "auto_name": before, "source": "heuristic", "restore": True})
+
+    async def slow_model(*_a: Any) -> dict[str, Any]:
+        await restore()
+        return {"ok": True, "name": "B plants, watered"}
+
+    monkeypatch.setattr(pane_name_service, "generate_pane_name", slow_model)
+    await ws_handlers.lookup("pane.generate_auto_name")(session, "m2", "pane.generate_auto_name", {
+        "workspace_path": ws, "pane_id": "p1", "material": "water the plants"})
+
+    pane = next(p for p in store.peek(ws).panes if p.pane_id == "p1")
+    assert (pane.auto_name, pane.auto_name_source) == (before, "heuristic" if before else "")
+    assert _stored_entries(tmp_path)[0].get("autoName", "") == before
+    assert [e["payload"]["auto_named_pane"]["auto_name"] for e in events] == [before]
+    assert session.websocket.sent[-1]["payload"]["changed"] is False  # type: ignore[attr-defined]
+
+    store.rename_pane(ws, pane_id="p1", custom_name="Mine")
+    await restore()
+    assert next(p for p in store.peek(ws).panes if p.pane_id == "p1").custom_name == "Mine"

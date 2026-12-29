@@ -89,3 +89,44 @@ async def test_a_successor_that_never_records_is_not_announced(heir, caplog) -> 
     # ...and the window is not told otherwise.
     assert heir.broadcasts == []
     assert any("old-1" in r.getMessage() and "new-1" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_pane_opened_after_the_wake_gave_up_still_replaces_the_old_record(heir, monkeypatch) -> None:
+    from agent_team_backend import agent_messaging
+    from agent_team_backend.mcp_server import server as mcp
+
+    async def no_answer(*a, **kw):
+        return {"ok": False, "error": "no answer from the window that owns your pane"}
+
+    held: set[str] = set()
+    monkeypatch.setattr(mcp, "cli_open_agent", no_answer)
+    monkeypatch.setattr(agent_messaging, "current",
+                        lambda pid: SimpleNamespace(pane_id=pid, offline=False) if pid in held else None)
+    monkeypatch.setattr(channels_pkg, "WAKE_PANE_POLL_S", 0.01)
+    result = await channels_pkg._open_onto_session(_record(), heir.ws, "sess-1")
+    assert result == {"ok": False, "code": "window-timeout", "started": True}
+    # Nothing is retired while no new pane came up.
+    await asyncio.sleep(0.05)
+    assert [p.pane_id for p in heir.store.peek(heir.ws).panes if p.spawn_status == "removed"] == []
+    heir.store.record_manual_pane_spawn(heir.ws, pane_id="late-1", agent="claude", session_id="sess-1")
+    # Recorded, but no window holds it yet: not a pane the conversation runs in.
+    await asyncio.sleep(0.05)
+    assert [p.pane_id for p in heir.store.peek(heir.ws).panes if p.spawn_status == "removed"] == []
+    held.add("late-1")
+    await asyncio.wait_for(asyncio.gather(*channels_pkg._late_opens), 5)
+    assert [p.pane_id for p in heir.store.peek(heir.ws).panes if p.spawn_status == "removed"] == ["old-1"]
+    assert _parent(heir, "child-1") == "late-1"
+
+
+async def test_a_wake_that_never_opens_a_pane_retires_nothing(heir, monkeypatch) -> None:
+    from agent_team_backend.mcp_server import server as mcp
+
+    async def no_answer(*a, **kw):
+        return {"ok": False, "error_code": "window_not_ready"}
+
+    monkeypatch.setattr(mcp, "cli_open_agent", no_answer)
+    monkeypatch.setattr(channels_pkg, "WAKE_PANE_POLL_S", 0.01)
+    monkeypatch.setattr(channels_pkg, "WAKE_LATE_OPEN_WAIT_S", 0.05)
+    await channels_pkg._open_onto_session(_record(), heir.ws, "sess-1")
+    await asyncio.wait_for(asyncio.gather(*channels_pkg._late_opens), 5)
+    assert [p.pane_id for p in heir.store.peek(heir.ws).panes if p.spawn_status == "removed"] == []

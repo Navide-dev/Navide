@@ -1561,6 +1561,44 @@ async def test_send_and_wait_returns_the_logs_text_after_a_hook_turn_end(stepped
     assert "text_pending" not in result
 
 
+@pytest.mark.parametrize("first", ["the log", "the hook"])
+@pytest.mark.asyncio
+async def test_send_and_wait_has_the_text_of_the_first_turn_known_of_a_pane(stepped_wall,
+    monkeypatch: pytest.MonkeyPatch, broadcasts: list[dict[str, Any]], first: str
+) -> None:
+    """A pane just opened, restarted or woken: its short turn was read whole, and
+    written before anything was known of it, by the time its Stop hook came, or right after."""
+    monkeypatch.setattr(plan_mcp, "_WAIT_IDLE_POLL_S", 0.005)
+    monkeypatch.setattr(plan_mcp, "_HOOK_TURN_TEXT_POLL_S", 0.01)
+    monkeypatch.setattr(plan_mcp, "HOOK_TURN_TEXT_WAIT_S", 1.0)
+    _seed_pair()
+
+    def hook() -> None:
+        text, hook_turn = app._hook_turn_end("pw", "the whole answer")
+        app._record_pane_activity("pw", "turn_complete", text, source="hook", hook_turn=hook_turn)
+
+    async def worker_replies() -> None:
+        await asyncio.sleep(0.02)
+        written = app.time.time() - 5
+        if first == "the hook":
+            hook()
+            await asyncio.sleep(0.05)
+        _log_prompt(wall=written - 1)
+        _log_end("the whole answer", wall=written)
+        if first == "the log":
+            hook()
+
+    delivery = _deliver_when_sent(broadcasts)
+    task = asyncio.create_task(worker_replies())
+    result = await plan_mcp.cli_send_and_wait("worker", "go", _ctx(), timeout_s=_REPLY_BUDGET_S)
+    await task
+    await delivery
+
+    assert result["ok"] is True and result["source"] == "turn_complete"
+    assert result["last_activity"]["text"] == "the whole answer"
+    assert "text_pending" not in result
+
+
 @pytest.mark.asyncio
 async def test_a_turn_with_no_typed_prompt_still_gets_its_text(stepped_wall, monkeypatch: pytest.MonkeyPatch) -> None:
     """Review of #581, L1: a turn woken by a <task-notification> (or a slash

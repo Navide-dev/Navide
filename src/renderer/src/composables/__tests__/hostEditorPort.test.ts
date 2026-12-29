@@ -16,14 +16,14 @@ describe('editor composition ports', () => {
       status, lastError: ref(''), send,
       on: vi.fn((_event, listener) => { changed = listener; return dispose }), restart: vi.fn(),
     }
-    const port = createHostEditorPort(backend as never)
+    const port = createHostEditorPort(backend as never, () => '/external')
     await port.readFile({ workspacePath: '/external', relPath: 'a.txt', encoding: 'big5' })
     expect(send).toHaveBeenLastCalledWith('fs.read_file', {
       workspace_path: '/external', rel_path: 'a.txt', encoding_override: 'big5',
     })
     const rewrite = { code: 'x', instruction: 'change', language: 'text', model: 'local' }
     await port.rewrite(rewrite)
-    expect(send).toHaveBeenLastCalledWith('editor.rewrite', rewrite)
+    expect(send).toHaveBeenLastCalledWith('editor.rewrite', { ...rewrite, workspace_path: '/external' })
     const complete = { prefix: 'x', suffix: '', language: 'text', model: 'local' }
     await port.complete(complete)
     expect(send).toHaveBeenLastCalledWith('editor.complete', complete)

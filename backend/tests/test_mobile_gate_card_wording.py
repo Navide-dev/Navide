@@ -51,13 +51,13 @@ async def test_a_mismatched_digest_is_refused(gate, link, phone_key) -> None:
     applied: list = []
     rid = await _request(applied)
     [card] = _gate_cards(link)
-    # A phone that signed the card without its wording (or other words) is refused.
+    # A phone that answered the card without its wording (or other words) is refused.
     stripped = {k: v for k, v in card.items() if k not in mobile_pairing.CONFIRM_WORDING_KEYS}
     await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, stripped, "approve"))
-    assert _result(link)["state"] == "refused" and _result(link)["reason"] == "bad_signature"
+    assert _result(link)["state"] == "refused" and _result(link)["reason"] == "changed"
     other_words = dict(card, approveLabel="Approve everything")
     await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, other_words, "approve", req_id="c-2"))
-    assert _result(link)["reason"] == "bad_signature"
+    assert _result(link)["reason"] == "changed"
     assert applied == [] and change_gate.requests.get(rid).status == "pending"
 
 
@@ -193,8 +193,8 @@ async def test_a_key_across_the_cards_cut_is_masked_before_the_cut(gate, link, p
     limit = mobile_gate_cards.LABEL_MAX
     for token in _SHAPED:
         with mock.patch.object(change_gate_text, "window_card", _worded(
-                title="x" * (limit - 8) + " " + token + " " + "z" * 20,
-                requested_by="y" * (limit - 8) + " " + token + " " + "z" * 20)):
+                title=("word " * limit)[:limit - 8] + " " + token + " " + "z" * 20,
+                requested_by=("also " * limit)[:limit - 8] + " " + token + " " + "z" * 20)):
             await _request([], targets=[{"id": f"job-{token[:6]}", "label": "Nightly build"}])
     cards = _gate_cards(link)
     assert len(cards) == len(_SHAPED)

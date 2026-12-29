@@ -182,7 +182,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "mcp_disconnected": "⚠️ 分格「{pane}」的 Navide 工具連線斷了，Navide 自動重連 3 次都失敗。請按下方「重連」，或在該分格輸入 /mcp reconnect navide",
         "mcp_disconnected_late": "⚠️ 分格「{pane}」的 Navide 工具連線斷了，Navide 自動重連 3 次都失敗。輸入 /reconnect {pane} 重新連線",
         "pane_rescued": "🛟 分格「{pane}」停住了（{why}），已自動接回{missed}。",
+        "switch_resumed_opener": "[Navide] 分格「{pane}」先前因額度用完停住；帳號已切換到 {account}，它已接回原本的對話並收到繼續的指示。",
         "pane_rescue_failed": "⚠️ 分格「{pane}」停住了（{why}），自動接回沒有成功。可以按下方「再試一次接回」，或「回收這個分格」。",
+        "pane_rescue_backed_off": "⚠️ 分格「{pane}」30 分鐘內已自動接回 2 次又停住（{why}），先不再自動接回。可以按下方「再試一次接回」，或「回收這個分格」。",
         "pane_rescue_needs_user": "⚠️ 分格「{pane}」停住了（{why}），需要你處理。",
         "pane_rescue_suggest_close": "💤 分格「{pane}」的 CLI 已結束，工作看起來已完成。不需要的話可以按「回收這個分格」，要留著就按「接回」。",
         "pane_rescue_missed": "，並補交 {count} 則漏掉的訊息",
@@ -194,6 +196,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "回收閒置分格",
         "resource_reclaimed": "✅ 已回收 {count} 個閒置分格：{names}",
         "resource_reclaim_none": "目前沒有可以回收的閒置分格。",
+        "chat_reclaim_skipped": "已略過 {count} 個：{reasons}",
         "resource_reclaim_unavailable": "這裡還不能回收分格，請到 Navide 手動回收已交差的分格。",
         "resource_reclaim_skipped": "略過 {count} 個：{reasons}",
         "reclaim_skip_scheduled": "{count} 個被排程使用",
@@ -318,7 +321,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "mcp_disconnected": "⚠️ Pane \"{pane}\" lost its connection to the Navide tools, and Navide's 3 automatic reconnects all failed. Press Reconnect below, or run /mcp reconnect navide in that pane",
         "mcp_disconnected_late": "⚠️ Pane \"{pane}\" lost its connection to the Navide tools, and Navide's 3 automatic reconnects all failed. Send /reconnect {pane} to reconnect it",
         "pane_rescued": "🛟 Pane \"{pane}\" had stopped ({why}) and was brought back{missed}.",
+        "switch_resumed_opener": "[Navide] Pane \"{pane}\" had stopped at its usage limit. The account is now {account}; the pane is back on its conversation and was told to carry on.",
         "pane_rescue_failed": "⚠️ Pane \"{pane}\" has stopped ({why}) and could not be brought back automatically. Press \"Try again\" below, or \"Reclaim this pane\".",
+        "pane_rescue_backed_off": "⚠️ Pane \"{pane}\" was brought back automatically 2 times within 30 minutes and stopped again ({why}), so it will not be brought back automatically for now. Press \"Try again\" below, or \"Reclaim this pane\".",
         "pane_rescue_needs_user": "⚠️ Pane \"{pane}\" has stopped ({why}) and needs you.",
         "pane_rescue_suggest_close": "💤 Pane \"{pane}\" has ended and its work looks finished. Press \"Reclaim this pane\" if you no longer need it, or \"Bring back\" to keep it.",
         "pane_rescue_missed": ", with {count} missed messages handed to it",
@@ -330,6 +335,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Reclaim idle panes",
         "resource_reclaimed": "✅ Reclaimed {count} idle panes: {names}",
         "resource_reclaim_none": "There are no idle panes to reclaim right now.",
+        "chat_reclaim_skipped": "Skipped {count}: {reasons}",
         "resource_reclaim_unavailable": "Panes cannot be reclaimed from here yet. Reclaim the panes that are done in Navide.",
         "resource_reclaim_skipped": "Skipped {count}: {reasons}",
         "reclaim_skip_scheduled": "{count} used by a schedule",
@@ -454,7 +460,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "mcp_disconnected": "⚠️ ペイン「{pane}」と Navide ツールの接続が切れ、Navide による自動再接続も 3 回とも失敗しました。下の「再接続」を押すか、そのペインで /mcp reconnect navide を実行してください",
         "mcp_disconnected_late": "⚠️ ペイン「{pane}」と Navide ツールの接続が切れ、Navide による自動再接続も 3 回とも失敗しました。/reconnect {pane} と送ると再接続します",
         "pane_rescued": "🛟 ペイン「{pane}」が止まっていたため（{why}）、自動で復帰しました{missed}。",
+        "switch_resumed_opener": "[Navide] ペイン「{pane}」は利用上限で止まっていました。アカウントは {account} に切り替わり、元の会話を再開して、続けるよう指示を受け取りました。",
         "pane_rescue_failed": "⚠️ ペイン「{pane}」が止まっています（{why}）。自動復帰できませんでした。下の「もう一度復帰」か「このペインを回収」を押してください。",
+        "pane_rescue_backed_off": "⚠️ ペイン「{pane}」は30分以内に2回自動復帰しましたが、また止まりました（{why}）。いったん自動復帰を止めます。下の「もう一度復帰」か「このペインを回収」を押してください。",
         "pane_rescue_needs_user": "⚠️ ペイン「{pane}」が止まっています（{why}）。対応が必要です。",
         "pane_rescue_suggest_close": "💤 ペイン「{pane}」の CLI は終了し、作業は完了しているようです。不要なら「このペインを回収」、残すなら「復帰」を押してください。",
         "pane_rescue_missed": "。届かなかったメッセージ {count} 件も渡しました",
@@ -466,6 +474,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "アイドルのペインを回収",
         "resource_reclaimed": "✅ アイドルのペインを {count} 個回収しました：{names}",
         "resource_reclaim_none": "いま回収できるアイドルのペインはありません。",
+        "chat_reclaim_skipped": "{count} 個はスキップしました：{reasons}",
         "resource_reclaim_unavailable": "ここからはまだペインを回収できません。Navide で作業が終わったペインを回収してください。",
         "resource_reclaim_skipped": "{count} 個はスキップ：{reasons}",
         "reclaim_skip_scheduled": "スケジュールで使う {count} 個",
@@ -590,7 +599,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "mcp_disconnected": "⚠️ 分格“{pane}”的 Navide 工具连接断了，Navide 自动重连 3 次都失败了。请点下方“重连”，或在该分格输入 /mcp reconnect navide",
         "mcp_disconnected_late": "⚠️ 分格“{pane}”的 Navide 工具连接断了，Navide 自动重连 3 次都失败了。输入 /reconnect {pane} 重新连接",
         "pane_rescued": "🛟 分格“{pane}”停住了（{why}），已自动接回{missed}。",
+        "switch_resumed_opener": "[Navide] 分格“{pane}”之前因额度用完停住；账号已切换到 {account}，它已接回原来的对话并收到继续的指示。",
         "pane_rescue_failed": "⚠️ 分格“{pane}”停住了（{why}），自动接回没有成功。可以点下方“再试一次接回”，或“回收这个分格”。",
+        "pane_rescue_backed_off": "⚠️ 分格“{pane}”30 分钟内已自动接回 2 次又停住（{why}），先不再自动接回。可以点下方“再试一次接回”，或“回收这个分格”。",
         "pane_rescue_needs_user": "⚠️ 分格“{pane}”停住了（{why}），需要你处理。",
         "pane_rescue_suggest_close": "💤 分格“{pane}”的 CLI 已结束，工作看起来已完成。不需要的话可以点“回收这个分格”，要留着就点“接回”。",
         "pane_rescue_missed": "，并补交 {count} 条漏掉的消息",
@@ -602,6 +613,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "回收闲置分格",
         "resource_reclaimed": "✅ 已回收 {count} 个闲置分格：{names}",
         "resource_reclaim_none": "目前没有可以回收的闲置分格。",
+        "chat_reclaim_skipped": "已跳过 {count} 个：{reasons}",
         "resource_reclaim_unavailable": "这里还不能回收分格，请到 Navide 手动回收已完成的分格。",
         "resource_reclaim_skipped": "跳过 {count} 个：{reasons}",
         "reclaim_skip_scheduled": "{count} 个被计划任务使用",
@@ -726,7 +738,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "mcp_disconnected": "⚠️ 창 \"{pane}\"과(와) Navide 도구의 연결이 끊겼고, Navide의 자동 재연결 3회도 모두 실패했습니다. 아래 \"다시 연결\"을 누르거나 그 창에서 /mcp reconnect navide를 실행하세요",
         "mcp_disconnected_late": "⚠️ 창 \"{pane}\"과(와) Navide 도구의 연결이 끊겼고, Navide의 자동 재연결 3회도 모두 실패했습니다. /reconnect {pane}를 보내면 다시 연결합니다",
         "pane_rescued": "🛟 창 \"{pane}\"이(가) 멈춰 있어서({why}) 자동으로 다시 연결했습니다{missed}.",
+        "switch_resumed_opener": "[Navide] 창 \"{pane}\"은(는) 사용 한도 때문에 멈춰 있었습니다. 계정이 {account}(으)로 전환되었고, 원래 대화를 이어받아 계속하라는 지시를 받았습니다.",
         "pane_rescue_failed": "⚠️ 창 \"{pane}\"이(가) 멈췄고({why}) 자동으로 되살리지 못했습니다. 아래 \"다시 되살리기\" 또는 \"이 창 회수\"를 누르세요.",
+        "pane_rescue_backed_off": "⚠️ 창 \"{pane}\"을(를) 30분 안에 2번 자동으로 되살렸지만 다시 멈췄습니다({why}). 당분간 자동으로 되살리지 않습니다. 아래 \"다시 되살리기\" 또는 \"이 창 회수\"를 누르세요.",
         "pane_rescue_needs_user": "⚠️ 창 \"{pane}\"이(가) 멈췄습니다({why}). 확인이 필요합니다.",
         "pane_rescue_suggest_close": "💤 창 \"{pane}\"의 CLI가 종료되었고 작업은 끝난 것으로 보입니다. 필요 없으면 \"이 창 회수\"를, 남기려면 \"되살리기\"를 누르세요.",
         "pane_rescue_missed": ". 놓친 메시지 {count}개도 전달했습니다",
@@ -738,6 +752,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "유휴 pane 회수",
         "resource_reclaimed": "✅ 유휴 pane {count}개를 회수했습니다: {names}",
         "resource_reclaim_none": "지금 회수할 수 있는 유휴 pane이 없습니다.",
+        "chat_reclaim_skipped": "{count}개 건너뜀: {reasons}",
         "resource_reclaim_unavailable": "아직 여기서는 pane을 회수할 수 없습니다. Navide에서 작업이 끝난 pane을 회수하세요.",
         "resource_reclaim_skipped": "{count}개 건너뜀: {reasons}",
         "reclaim_skip_scheduled": "예약 작업이 쓰는 {count}개",
@@ -862,7 +877,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "mcp_disconnected": "⚠️ El panel «{pane}» perdió la conexión con las herramientas de Navide y los 3 intentos de reconexión automática de Navide fallaron. Pulsa Reconectar abajo o ejecuta /mcp reconnect navide en ese panel",
         "mcp_disconnected_late": "⚠️ El panel «{pane}» perdió la conexión con las herramientas de Navide y los 3 intentos de reconexión automática de Navide fallaron. Envía /reconnect {pane} para reconectarlo",
         "pane_rescued": "🛟 El panel «{pane}» se había detenido ({why}) y se recuperó{missed}.",
+        "switch_resumed_opener": "[Navide] El panel «{pane}» se había detenido por su límite de uso. La cuenta ahora es {account}; el panel retomó su conversación y recibió la indicación de continuar.",
         "pane_rescue_failed": "⚠️ El panel «{pane}» se detuvo ({why}) y no se pudo recuperar automáticamente. Pulsa «Reintentar» abajo, o «Liberar este panel».",
+        "pane_rescue_backed_off": "⚠️ El panel «{pane}» se recuperó automáticamente 2 veces en 30 minutos y volvió a detenerse ({why}); por ahora no se recuperará automáticamente. Pulsa «Reintentar» abajo, o «Liberar este panel».",
         "pane_rescue_needs_user": "⚠️ El panel «{pane}» se detuvo ({why}) y necesita tu intervención.",
         "pane_rescue_suggest_close": "💤 El panel «{pane}» terminó y su trabajo parece completo. Pulsa «Liberar este panel» si ya no lo necesitas, o «Recuperar» para conservarlo.",
         "pane_rescue_missed": ", con {count} mensajes perdidos entregados",
@@ -874,6 +891,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Recuperar paneles inactivos",
         "resource_reclaimed": "✅ Se recuperaron {count} paneles inactivos: {names}",
         "resource_reclaim_none": "Ahora mismo no hay paneles inactivos que recuperar.",
+        "chat_reclaim_skipped": "Se omitieron {count}: {reasons}",
         "resource_reclaim_unavailable": "Todavía no se pueden recuperar paneles desde aquí. Recupera en Navide los paneles que ya terminaron.",
         "resource_reclaim_skipped": "Omitidos {count}: {reasons}",
         "reclaim_skip_scheduled": "{count} usados por una programación",
@@ -998,7 +1016,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "mcp_disconnected": "⚠️ Le panneau «\u00a0{pane}\u00a0» a perdu sa connexion aux outils Navide, et les 3 reconnexions automatiques de Navide ont échoué. Appuyez sur Reconnecter ci-dessous, ou lancez /mcp reconnect navide dans ce panneau",
         "mcp_disconnected_late": "⚠️ Le panneau « {pane} » a perdu sa connexion aux outils Navide, et les 3 reconnexions automatiques de Navide ont échoué. Envoyez /reconnect {pane} pour le reconnecter",
         "pane_rescued": "🛟 Le panneau « {pane} » s’était arrêté ({why}) et a été relancé{missed}.",
+        "switch_resumed_opener": "[Navide] Le panneau « {pane} » s’était arrêté à sa limite d’utilisation. Le compte est maintenant {account} ; le panneau a repris sa conversation et a reçu l’instruction de poursuivre.",
         "pane_rescue_failed": "⚠️ Le panneau «\u00a0{pane}\u00a0» s’est arrêté ({why}) et n’a pas pu être relancé automatiquement. Appuyez sur «\u00a0Réessayer\u00a0» ci-dessous, ou sur «\u00a0Libérer ce panneau\u00a0».",
+        "pane_rescue_backed_off": "⚠️ Le panneau «\u00a0{pane}\u00a0» a été relancé automatiquement 2 fois en 30 minutes et s’est de nouveau arrêté ({why})\u00a0; il ne sera plus relancé automatiquement pour l’instant. Appuyez sur «\u00a0Réessayer\u00a0» ci-dessous, ou sur «\u00a0Libérer ce panneau\u00a0».",
         "pane_rescue_needs_user": "⚠️ Le panneau « {pane} » s’est arrêté ({why}) et a besoin de vous.",
         "pane_rescue_suggest_close": "💤 Le panneau «\u00a0{pane}\u00a0» s’est terminé et son travail semble fini. Appuyez sur «\u00a0Libérer ce panneau\u00a0» s’il ne sert plus, ou sur «\u00a0Relancer\u00a0» pour le garder.",
         "pane_rescue_missed": ", avec {count} messages manqués transmis",
@@ -1010,6 +1030,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Récupérer les panneaux inactifs",
         "resource_reclaimed": "✅ {count} panneaux inactifs récupérés : {names}",
         "resource_reclaim_none": "Aucun panneau inactif à récupérer pour le moment.",
+        "chat_reclaim_skipped": "{count} ignorés : {reasons}",
         "resource_reclaim_unavailable": "Les panneaux ne peuvent pas encore être récupérés d’ici. Récupérez dans Navide les panneaux qui ont terminé.",
         "resource_reclaim_skipped": "{count} ignorés : {reasons}",
         "reclaim_skip_scheduled": "{count} utilisés par une planification",
@@ -1134,7 +1155,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "mcp_disconnected": "⚠️ Der Bereich „{pane}“ hat die Verbindung zu den Navide-Werkzeugen verloren, und alle 3 automatischen Wiederverbindungen von Navide sind fehlgeschlagen. Tippe unten auf „Neu verbinden“ oder führe /mcp reconnect navide in diesem Bereich aus",
         "mcp_disconnected_late": "⚠️ Der Bereich „{pane}“ hat die Verbindung zu den Navide-Werkzeugen verloren, und alle 3 automatischen Wiederverbindungen von Navide sind fehlgeschlagen. Sende /reconnect {pane}, um ihn neu zu verbinden",
         "pane_rescued": "🛟 Der Bereich „{pane}“ war angehalten ({why}) und wurde zurückgeholt{missed}.",
+        "switch_resumed_opener": "[Navide] Der Bereich „{pane}“ war an seinem Nutzungslimit angehalten. Das Konto ist jetzt {account}; der Bereich hat seine Unterhaltung fortgesetzt und die Anweisung zum Weitermachen erhalten.",
         "pane_rescue_failed": "⚠️ Der Bereich „{pane}“ ist angehalten ({why}) und konnte nicht automatisch zurückgeholt werden. Tippe unten auf „Erneut zurückholen“ oder „Diesen Bereich freigeben“.",
+        "pane_rescue_backed_off": "⚠️ Der Bereich „{pane}“ wurde innerhalb von 30 Minuten 2-mal automatisch zurückgeholt und ist wieder stehen geblieben ({why}). Vorerst wird er nicht mehr automatisch zurückgeholt. Tippe unten auf „Erneut zurückholen“ oder „Diesen Bereich freigeben“.",
         "pane_rescue_needs_user": "⚠️ Der Bereich „{pane}“ ist angehalten ({why}) und braucht dich.",
         "pane_rescue_suggest_close": "💤 Der Bereich „{pane}“ ist beendet und seine Arbeit scheint fertig. Tippe auf „Diesen Bereich freigeben“, wenn du ihn nicht mehr brauchst, oder auf „Zurückholen“, um ihn zu behalten.",
         "pane_rescue_missed": ", {count} verpasste Nachrichten übergeben",
@@ -1146,6 +1169,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Inaktive Bereiche zurückholen",
         "resource_reclaimed": "✅ {count} inaktive Bereiche zurückgeholt: {names}",
         "resource_reclaim_none": "Gerade gibt es keine inaktiven Bereiche zum Zurückholen.",
+        "chat_reclaim_skipped": "{count} übersprungen: {reasons}",
         "resource_reclaim_unavailable": "Bereiche können von hier aus noch nicht zurückgeholt werden. Hol die erledigten Bereiche in Navide zurück.",
         "resource_reclaim_skipped": "{count} übersprungen: {reasons}",
         "reclaim_skip_scheduled": "{count} von einem Zeitplan genutzt",
@@ -1270,7 +1294,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "mcp_disconnected": "⚠️ O painel \"{pane}\" perdeu a conexão com as ferramentas do Navide, e as 3 reconexões automáticas do Navide falharam. Toque em Reconectar abaixo ou execute /mcp reconnect navide nesse painel",
         "mcp_disconnected_late": "⚠️ O painel \"{pane}\" perdeu a conexão com as ferramentas do Navide, e as 3 reconexões automáticas do Navide falharam. Envie /reconnect {pane} para reconectá-lo",
         "pane_rescued": "🛟 O painel \"{pane}\" tinha parado ({why}) e foi recuperado{missed}.",
+        "switch_resumed_opener": "[Navide] O painel \"{pane}\" tinha parado no limite de uso. A conta agora é {account}; o painel retomou a conversa e recebeu a instrução de continuar.",
         "pane_rescue_failed": "⚠️ O painel \"{pane}\" parou ({why}) e não pôde ser recuperado automaticamente. Toque em \"Tentar de novo\" abaixo, ou em \"Liberar este painel\".",
+        "pane_rescue_backed_off": "⚠️ O painel \"{pane}\" foi recuperado automaticamente 2 vezes em 30 minutos e parou de novo ({why}); por enquanto, não será mais recuperado automaticamente. Toque em \"Tentar de novo\" abaixo, ou em \"Liberar este painel\".",
         "pane_rescue_needs_user": "⚠️ O painel \"{pane}\" parou ({why}) e precisa de você.",
         "pane_rescue_suggest_close": "💤 O painel \"{pane}\" terminou e o trabalho parece concluído. Toque em \"Liberar este painel\" se não precisar mais, ou em \"Recuperar\" para mantê-lo.",
         "pane_rescue_missed": ", com {count} mensagens perdidas entregues",
@@ -1282,6 +1308,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Recuperar painéis ociosos",
         "resource_reclaimed": "✅ {count} painéis ociosos recuperados: {names}",
         "resource_reclaim_none": "No momento não há painéis ociosos para recuperar.",
+        "chat_reclaim_skipped": "{count} ignorados: {reasons}",
         "resource_reclaim_unavailable": "Ainda não é possível recuperar painéis por aqui. Recupere no Navide os painéis que já terminaram.",
         "resource_reclaim_skipped": "{count} ignorados: {reasons}",
         "reclaim_skip_scheduled": "{count} usados por um agendamento",
@@ -1406,7 +1433,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "mcp_disconnected": "⚠️ Панель «{pane}» потеряла связь с инструментами Navide, и все 3 автоматических переподключения Navide не удались. Нажмите «Переподключить» ниже или выполните /mcp reconnect navide в этой панели",
         "mcp_disconnected_late": "⚠️ Панель «{pane}» потеряла связь с инструментами Navide, и все 3 автоматических переподключения Navide не удались. Отправьте /reconnect {pane}, чтобы переподключить её",
         "pane_rescued": "🛟 Панель «{pane}» остановилась ({why}) и была возвращена{missed}.",
+        "switch_resumed_opener": "[Navide] Панель «{pane}» остановилась из-за лимита использования. Теперь используется аккаунт {account}; панель вернулась к своему разговору и получила указание продолжать.",
         "pane_rescue_failed": "⚠️ Панель «{pane}» остановилась ({why}), вернуть её автоматически не удалось. Нажмите «Вернуть ещё раз» ниже или «Освободить панель».",
+        "pane_rescue_backed_off": "⚠️ Панель «{pane}» за 30 минут дважды вернули автоматически, и она снова остановилась ({why}). Пока автоматически возвращать её не будем. Нажмите «Вернуть ещё раз» ниже или «Освободить панель».",
         "pane_rescue_needs_user": "⚠️ Панель «{pane}» остановилась ({why}) и требует вашего решения.",
         "pane_rescue_suggest_close": "💤 CLI панели «{pane}» завершился, работа, похоже, закончена. Нажмите «Освободить панель», если она больше не нужна, или «Вернуть», чтобы оставить.",
         "pane_rescue_missed": ", переданы пропущенные сообщения: {count}",
@@ -1418,6 +1447,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Освободить простаивающие панели",
         "resource_reclaimed": "✅ Освобождено простаивающих панелей: {count} — {names}",
         "resource_reclaim_none": "Сейчас нет простаивающих панелей, которые можно освободить.",
+        "chat_reclaim_skipped": "Пропущено: {count} — {reasons}",
         "resource_reclaim_unavailable": "Отсюда панели пока освободить нельзя. Освободите завершившие работу панели в Navide.",
         "resource_reclaim_skipped": "Пропущено: {count} ({reasons})",
         "reclaim_skip_scheduled": "{count} нужны расписанию",
@@ -1542,7 +1572,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "mcp_disconnected": "⚠️ Khung \"{pane}\" đã mất kết nối với công cụ Navide, và cả 3 lần Navide tự kết nối lại đều thất bại. Hãy bấm Kết nối lại bên dưới hoặc chạy /mcp reconnect navide trong khung đó",
         "mcp_disconnected_late": "⚠️ Khung \"{pane}\" đã mất kết nối với công cụ Navide, và cả 3 lần Navide tự kết nối lại đều thất bại. Gửi /reconnect {pane} để kết nối lại",
         "pane_rescued": "🛟 Khung \"{pane}\" đã dừng ({why}) và đã được khôi phục{missed}.",
+        "switch_resumed_opener": "[Navide] Khung \"{pane}\" đã dừng vì hết hạn mức. Tài khoản hiện là {account}; khung đã trở lại cuộc trò chuyện cũ và nhận được chỉ dẫn làm tiếp.",
         "pane_rescue_failed": "⚠️ Khung \"{pane}\" đã dừng ({why}) và không thể tự khôi phục. Hãy bấm \"Thử lại\" bên dưới, hoặc \"Thu hồi khung này\".",
+        "pane_rescue_backed_off": "⚠️ Khung \"{pane}\" đã được tự khôi phục 2 lần trong 30 phút rồi lại dừng ({why}), nên tạm thời sẽ không tự khôi phục nữa. Hãy bấm \"Thử lại\" bên dưới, hoặc \"Thu hồi khung này\".",
         "pane_rescue_needs_user": "⚠️ Khung \"{pane}\" đã dừng ({why}) và cần bạn xử lý.",
         "pane_rescue_suggest_close": "💤 CLI của khung \"{pane}\" đã kết thúc và công việc có vẻ đã xong. Hãy bấm \"Thu hồi khung này\" nếu không cần nữa, hoặc \"Khôi phục\" để giữ lại.",
         "pane_rescue_missed": ", kèm {count} tin nhắn bị lỡ",
@@ -1554,6 +1586,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "resource_reclaim_button": "Thu hồi pane nhàn rỗi",
         "resource_reclaimed": "✅ Đã thu hồi {count} pane nhàn rỗi: {names}",
         "resource_reclaim_none": "Hiện không có pane nhàn rỗi nào để thu hồi.",
+        "chat_reclaim_skipped": "Đã bỏ qua {count}: {reasons}",
         "resource_reclaim_unavailable": "Chưa thể thu hồi pane từ đây. Hãy thu hồi các pane đã xong việc trong Navide.",
         "resource_reclaim_skipped": "Bỏ qua {count}: {reasons}",
         "reclaim_skip_scheduled": "{count} được lịch chạy dùng",
@@ -1592,6 +1625,8 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "hung-busy": "很久沒有輸出",
         "quota": "額度用完，等重置",
         "resume-menu": "停在選單等回答",
+        "session-choice": "有較新的對話要選",
+        "session-not-switched": "選好的對話還沒換過去，有訊息在排隊",
     },
     "en-US": {
         "exited": "CLI has exited",
@@ -1606,6 +1641,8 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "hung-busy": "No output for a long time",
         "quota": "Out of usage, waiting for reset",
         "resume-menu": "Stopped on a menu, waiting for an answer",
+        "session-choice": "A newer conversation to choose",
+        "session-not-switched": "Not switched to the chosen conversation yet, messages are queued",
     },
     "ja-JP": {
         "exited": "CLI が終了",
@@ -1620,6 +1657,8 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "hung-busy": "長時間出力なし",
         "quota": "使用量切れ、リセット待ち",
         "resume-menu": "メニューで回答待ち",
+        "session-choice": "新しい会話の選択が必要",
+        "session-not-switched": "選んだ会話にまだ切り替わっておらず、メッセージが順番待ち中",
     },
     "zh-CN": {
         "exited": "CLI 已退出",
@@ -1634,6 +1673,8 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "hung-busy": "很久没有输出",
         "quota": "额度用完，等重置",
         "resume-menu": "停在菜单等回答",
+        "session-choice": "有较新的对话要选",
+        "session-not-switched": "选好的对话还没换过去，有消息在排队",
     },
     "ko-KR": {
         "exited": "CLI 종료됨",
@@ -1648,6 +1689,8 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "hung-busy": "오랫동안 출력 없음",
         "quota": "사용량 소진, 초기화 대기",
         "resume-menu": "메뉴에서 응답 대기 중",
+        "session-choice": "더 새로운 대화 선택 필요",
+        "session-not-switched": "선택한 대화로 아직 전환되지 않았고 메시지가 대기열에 있음",
     },
     "es-ES": {
         "exited": "La CLI se cerró",
@@ -1662,6 +1705,8 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "hung-busy": "Sin salida desde hace mucho",
         "quota": "Sin uso disponible, esperando el reinicio",
         "resume-menu": "Detenido en un menú, esperando respuesta",
+        "session-choice": "Hay una conversación más reciente por elegir",
+        "session-not-switched": "Aún no se ha cambiado a la conversación elegida y hay mensajes en cola",
     },
     "fr-FR": {
         "exited": "La CLI s’est fermée",
@@ -1676,6 +1721,8 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "hung-busy": "Aucune sortie depuis longtemps",
         "quota": "Quota épuisé, en attente de réinitialisation",
         "resume-menu": "Arrêté sur un menu, en attente d’une réponse",
+        "session-choice": "Une conversation plus récente à choisir",
+        "session-not-switched": "Le passage à la conversation choisie n’est pas encore fait, des messages sont en file d’attente",
     },
     "de-DE": {
         "exited": "CLI wurde beendet",
@@ -1690,6 +1737,8 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "hung-busy": "Lange keine Ausgabe",
         "quota": "Kontingent aufgebraucht, warte auf Zurücksetzung",
         "resume-menu": "Wartet im Menü auf eine Antwort",
+        "session-choice": "Ein neueres Gespräch steht zur Auswahl",
+        "session-not-switched": "Noch nicht zum ausgewählten Gespräch gewechselt, Nachrichten in der Warteschlange",
     },
     "pt-BR": {
         "exited": "A CLI foi encerrada",
@@ -1704,6 +1753,8 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "hung-busy": "Sem saída há muito tempo",
         "quota": "Sem uso disponível, aguardando o reinício",
         "resume-menu": "Parado em um menu, aguardando resposta",
+        "session-choice": "Há uma conversa mais recente para escolher",
+        "session-not-switched": "Ainda não mudou para a conversa escolhida, há mensagens na fila",
     },
     "ru-RU": {
         "exited": "CLI завершился",
@@ -1718,6 +1769,8 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "hung-busy": "Давно нет вывода",
         "quota": "Лимит исчерпан, ждём сброса",
         "resume-menu": "Остановлен на меню, ждёт ответа",
+        "session-choice": "Есть более новый разговор, нужно выбрать",
+        "session-not-switched": "Переход к выбранному разговору ещё не выполнен, сообщения в очереди",
     },
     "vi-VN": {
         "exited": "CLI đã thoát",
@@ -1732,6 +1785,8 @@ RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
         "hung-busy": "Lâu không có đầu ra",
         "quota": "Hết hạn mức, chờ đặt lại",
         "resume-menu": "Dừng ở menu, chờ trả lời",
+        "session-choice": "Có hội thoại mới hơn cần chọn",
+        "session-not-switched": "Chưa chuyển sang hội thoại đã chọn, có tin nhắn đang xếp hàng",
     },
 }
 RESCUE_PROBLEM_SEPARATOR: dict[str, str] = {
@@ -1747,6 +1802,149 @@ RESCUE_PROBLEM_SEPARATOR: dict[str, str] = {
     "ru-RU": ", ",
     "vi-VN": ", ",
 }
+
+# Why a reclaim the chat asked for kept a pane (0.2.59 Q10), in the order
+# they are listed; reclaim_skipped_text groups the guards below into these.
+RECLAIM_SKIP_REASONS: dict[str, dict[str, str]] = {
+    "zh-TW": {
+        "in_use": "正在使用中",
+        "recent": "剛才還有輸出",
+        "new": "剛開不久",
+        "queued": "還有訊息要送進去",
+        "background": "還有背景工作",
+        "scheduled": "排程會用到",
+        "awaiting": "正在等其他分格回覆",
+        "no_resume": "沒辦法接回原本的對話",
+        "other": "暫時不能回收",
+    },
+    "en-US": {
+        "in_use": "in use",
+        "recent": "had output just now",
+        "new": "just opened",
+        "queued": "messages still waiting to go in",
+        "background": "background work still running",
+        "scheduled": "a schedule uses it",
+        "awaiting": "waiting for another pane's reply",
+        "no_resume": "can't pick up its conversation again",
+        "other": "can't be reclaimed right now",
+    },
+    "ja-JP": {
+        "in_use": "使用中",
+        "recent": "ついさっきまで出力あり",
+        "new": "開いたばかり",
+        "queued": "送る予定のメッセージあり",
+        "background": "バックグラウンドの作業あり",
+        "scheduled": "スケジュールで使う",
+        "awaiting": "他のペインの返信待ち",
+        "no_resume": "元の会話に戻れない",
+        "other": "今は回収できない",
+    },
+    "zh-CN": {
+        "in_use": "正在使用中",
+        "recent": "刚才还有输出",
+        "new": "刚打开不久",
+        "queued": "还有消息要送进去",
+        "background": "还有后台工作",
+        "scheduled": "定时任务会用到",
+        "awaiting": "正在等其他分格回复",
+        "no_resume": "无法接回原来的对话",
+        "other": "暂时不能回收",
+    },
+    "ko-KR": {
+        "in_use": "사용 중",
+        "recent": "방금 출력이 있었음",
+        "new": "방금 열림",
+        "queued": "보낼 메시지가 남아 있음",
+        "background": "백그라운드 작업 진행 중",
+        "scheduled": "예약 작업에서 사용",
+        "awaiting": "다른 pane의 답장을 기다리는 중",
+        "no_resume": "원래 대화로 돌아갈 수 없음",
+        "other": "지금은 회수할 수 없음",
+    },
+    "es-ES": {
+        "in_use": "en uso",
+        "recent": "tuvo salida hace un momento",
+        "new": "recién abierto",
+        "queued": "mensajes aún por entregar",
+        "background": "trabajo en segundo plano en curso",
+        "scheduled": "lo usa una programación",
+        "awaiting": "esperando la respuesta de otro panel",
+        "no_resume": "no puede retomar su conversación",
+        "other": "no se puede recuperar ahora",
+    },
+    "fr-FR": {
+        "in_use": "en cours d'utilisation",
+        "recent": "a affiché quelque chose à l'instant",
+        "new": "vient d'être ouvert",
+        "queued": "messages encore en attente",
+        "background": "travail en arrière-plan en cours",
+        "scheduled": "utilisé par une planification",
+        "awaiting": "attend la réponse d'un autre panneau",
+        "no_resume": "ne peut pas reprendre sa conversation",
+        "other": "impossible à récupérer pour l'instant",
+    },
+    "de-DE": {
+        "in_use": "in Benutzung",
+        "recent": "hatte gerade noch Ausgabe",
+        "new": "gerade erst geöffnet",
+        "queued": "Nachrichten warten noch auf Zustellung",
+        "background": "Hintergrundarbeit läuft noch",
+        "scheduled": "wird von einem Zeitplan genutzt",
+        "awaiting": "wartet auf die Antwort eines anderen Bereichs",
+        "no_resume": "kann sein Gespräch nicht fortsetzen",
+        "other": "gerade nicht zurückholbar",
+    },
+    "pt-BR": {
+        "in_use": "em uso",
+        "recent": "teve saída agora há pouco",
+        "new": "acabou de abrir",
+        "queued": "mensagens ainda esperando entrega",
+        "background": "trabalho em segundo plano em andamento",
+        "scheduled": "usado por um agendamento",
+        "awaiting": "esperando a resposta de outro painel",
+        "no_resume": "não consegue retomar a conversa",
+        "other": "não pode ser recuperado agora",
+    },
+    "ru-RU": {
+        "in_use": "используется",
+        "recent": "только что был вывод",
+        "new": "только что открыта",
+        "queued": "ещё есть сообщения на доставку",
+        "background": "идёт фоновая работа",
+        "scheduled": "нужна для расписания",
+        "awaiting": "ждёт ответа другой панели",
+        "no_resume": "не может вернуться к разговору",
+        "other": "сейчас нельзя освободить",
+    },
+    "vi-VN": {
+        "in_use": "đang được dùng",
+        "recent": "vừa có đầu ra",
+        "new": "mới mở",
+        "queued": "còn tin nhắn chờ gửi vào",
+        "background": "còn công việc chạy nền",
+        "scheduled": "lịch hẹn sẽ dùng đến",
+        "awaiting": "đang chờ pane khác trả lời",
+        "no_resume": "không thể nối lại cuộc trò chuyện",
+        "other": "tạm thời chưa thu hồi được",
+    },
+}
+
+# The guard that kept a pane (lib/idleReclaim.ts reclaimBlockedBy, the window's
+# live-work hold, auto_reclaim's own) -> its reason above; anything else is "other".
+RECLAIM_SKIP_CATEGORY: dict[str, str] = {
+    "focused": "in_use", "not-idle": "in_use", "mid-turn": "in_use", "has-draft": "in_use",
+    "loop-active": "in_use", "rebuilding": "in_use", "restoring": "in_use", "preparing": "in_use",
+    "injecting": "in_use", "spawn-report-pending": "in_use", "manager-routing": "in_use",
+    "global-manager-routing": "in_use", "stage-watched": "in_use", "changed": "in_use",
+    "too-recent": "recent", "never-touched": "new", "just-reopened": "new",
+    "has-queued-messages": "queued",
+    "live-children": "background", "screen-shells": "background", "probe-unreadable": "background",
+    "background": "background",
+    "scheduled": "scheduled",
+    "awaiting-reply": "awaiting",
+    "no-resume-id": "no_resume", "ended": "no_resume",
+}
+
 DEFAULT_LANGUAGE = "zh-TW"
 
 
@@ -1756,11 +1954,28 @@ def text(lang: str, key: str, **kw: Any) -> str:
 
 def rescue_problems_text(lang: str, problems: list[str]) -> str:
     """A rescue's problems in ``lang``; empty when one has no label there."""
+    problems = [p for p in problems if p != "open-elsewhere"]  # has its own notice (pane_rescue.notice_text)
     labels = RESCUE_PROBLEMS.get(lang, RESCUE_PROBLEMS[DEFAULT_LANGUAGE])
     if not problems or any(p not in labels for p in problems):
         return ""
     sep = RESCUE_PROBLEM_SEPARATOR.get(lang, RESCUE_PROBLEM_SEPARATOR[DEFAULT_LANGUAGE])
     return sep.join(labels[p] for p in problems)
+
+
+def reclaim_skipped_text(lang: str, skipped: list[dict[str, Any]]) -> str:
+    """The line a reclaim answer adds for the panes it kept, "Skipped 3: in use 2,
+    had output just now 1"; empty when it kept none. A row is one pane, or
+    ``count`` panes when it has one ({reason, count}, as "reclaim now" sums)."""
+    if not skipped:
+        return ""
+    labels = RECLAIM_SKIP_REASONS.get(lang, RECLAIM_SKIP_REASONS[DEFAULT_LANGUAGE])
+    counts: dict[str, int] = {}
+    for row in skipped:
+        cat = RECLAIM_SKIP_CATEGORY.get(str(row.get("reason") or ""), "other")
+        counts[cat] = counts.get(cat, 0) + int(row.get("count") or 1)
+    sep = RESCUE_PROBLEM_SEPARATOR.get(lang, RESCUE_PROBLEM_SEPARATOR[DEFAULT_LANGUAGE])
+    reasons = sep.join(f"{labels[c]} {counts[c]}" for c in labels if c in counts)
+    return text(lang, "chat_reclaim_skipped", count=sum(counts.values()), reasons=reasons)
 
 
 def strip_mention(body: str, identity: str = "") -> str:

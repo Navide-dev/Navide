@@ -51,7 +51,33 @@ def isolated_environment(root: Path) -> dict[str, str]:
         path.mkdir(parents=True, exist_ok=True)
         env[key] = str(path)
     env.update(PYTHONUTF8="1", PYTHONUNBUFFERED="1", PYTHONNOUSERSITE="1")
+    # HOME alone is not enough: parts of the backend ask the system for the
+    # account's home and only follow HOME when this is set.
+    env["AGENT_TEAM_ISOLATED_HOME"] = "1"
     return env
+
+
+def backend_locations() -> dict[str, Path]:
+    """Where the backend itself says it keeps things, asked in this process."""
+    from agent_team_backend import native_mcp, native_skills, skills_store
+    from agent_team_backend.applog import app_data_dir
+    from agent_team_backend.claude_skills_trust import config_file
+    from agent_team_backend.mcp_server import pane_home
+    from agent_team_backend.skills import skills_wiring
+
+    readers = (native_skills._home, skills_store._real_home, native_mcp._home,
+               pane_home.real_home, skills_wiring.real_home)
+    return {
+        **{f"home ({reader.__module__.removeprefix('agent_team_backend.')})": reader() for reader in readers},
+        "Claude settings": config_file(None, pane_home.real_home()),
+        "app data": app_data_dir(),
+    }
+
+
+def outside(locations: dict[str, Path], folder: Path) -> dict[str, Path]:
+    """The locations that are not in ``folder``, links resolved."""
+    root = folder.resolve()
+    return {name: path for name, path in locations.items() if not path.resolve().is_relative_to(root)}
 
 
 def command_words(args) -> list[str]:

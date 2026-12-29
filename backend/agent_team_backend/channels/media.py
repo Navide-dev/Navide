@@ -362,6 +362,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "imessage_no_files": "iMessage 無法傳送檔案",
         "too_large": "⚠️ 檔案「{name}」超過 {limit} 上限，沒有收下",
         "download_failed": "⚠️ 檔案「{name}」下載失敗：{error}",
+        "download_broke_off": "⚠️ 檔案「{name}」沒有收到，請再傳一次。",
         "refused": "⚠️ 不傳送「{name}」：{reason}",
         "too_large_out": "⚠️ 不傳送「{name}」：{size} 超過這個平台 {limit} 的上限",
         "send_failed": "⚠️ 檔案「{name}」傳送失敗：{error}",
@@ -391,6 +392,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "imessage_no_files": "iMessage can't send files",
         "too_large": "⚠️ \"{name}\" is over the {limit} limit, so it was not received",
         "download_failed": "⚠️ \"{name}\" could not be downloaded: {error}",
+        "download_broke_off": "⚠️ \"{name}\" was not received. Please send it again.",
         "refused": "⚠️ Not sending \"{name}\": {reason}",
         "too_large_out": "⚠️ Not sending \"{name}\": {size} is over this platform's {limit} limit",
         "send_failed": "⚠️ \"{name}\" could not be sent: {error}",
@@ -420,6 +422,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "imessage_no_files": "iMessage ではファイルを送信できません",
         "too_large": "⚠️ ファイル「{name}」は上限 {limit} を超えているため、受け取りませんでした",
         "download_failed": "⚠️ ファイル「{name}」をダウンロードできませんでした：{error}",
+        "download_broke_off": "⚠️ ファイル「{name}」を受け取れませんでした。もう一度送ってください。",
         "refused": "⚠️「{name}」は送信しません：{reason}",
         "too_large_out": "⚠️「{name}」は送信しません：{size} はこのプラットフォームの上限 {limit} を超えています",
         "send_failed": "⚠️ ファイル「{name}」を送信できませんでした：{error}",
@@ -449,6 +452,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "imessage_no_files": "iMessage 无法发送文件",
         "too_large": "⚠️ 文件“{name}”超过 {limit} 上限，没有收下",
         "download_failed": "⚠️ 文件“{name}”下载失败：{error}",
+        "download_broke_off": "⚠️ 文件“{name}”没有收到，请再发一次。",
         "refused": "⚠️ 不发送“{name}”：{reason}",
         "too_large_out": "⚠️ 不发送“{name}”：{size} 超过这个平台 {limit} 的上限",
         "send_failed": "⚠️ 文件“{name}”发送失败：{error}",
@@ -478,6 +482,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "imessage_no_files": "iMessage로는 파일을 보낼 수 없어요",
         "too_large": "⚠️ “{name}”이(가) {limit} 한도를 넘어서 받지 않았어요",
         "download_failed": "⚠️ “{name}”을(를) 다운로드하지 못했어요: {error}",
+        "download_broke_off": "⚠️ “{name}”을(를) 받지 못했어요. 다시 보내 주세요.",
         "refused": "⚠️ “{name}”을(를) 보내지 않아요: {reason}",
         "too_large_out": "⚠️ “{name}”을(를) 보내지 않아요: {size}이(가) 이 플랫폼의 {limit} 한도를 넘어요",
         "send_failed": "⚠️ “{name}”을(를) 보내지 못했어요: {error}",
@@ -507,6 +512,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "imessage_no_files": "iMessage no puede enviar archivos",
         "too_large": "⚠️ «{name}» supera el límite de {limit}, así que no se recibió",
         "download_failed": "⚠️ No se pudo descargar «{name}»: {error}",
+        "download_broke_off": "⚠️ No se recibió «{name}». Vuelve a enviarlo.",
         "refused": "⚠️ No se envía «{name}»: {reason}",
         "too_large_out": "⚠️ No se envía «{name}»: {size} supera el límite de {limit} de esta plataforma",
         "send_failed": "⚠️ No se pudo enviar «{name}»: {error}",
@@ -536,6 +542,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "imessage_no_files": "iMessage ne peut pas envoyer de fichiers",
         "too_large": "⚠️ «\u00a0{name}\u00a0» dépasse la limite de {limit}, il n’a donc pas été reçu",
         "download_failed": "⚠️ Impossible de télécharger «\u00a0{name}\u00a0»\u00a0: {error}",
+        "download_broke_off": "⚠️ «\u00a0{name}\u00a0» n’a pas été reçu. Veuillez le renvoyer.",
         "refused": "⚠️ «\u00a0{name}\u00a0» n’est pas envoyé\u00a0: {reason}",
         "too_large_out": "⚠️ «\u00a0{name}\u00a0» n’est pas envoyé\u00a0: {size} dépasse la limite de {limit} de cette plateforme",
         "send_failed": "⚠️ Impossible d’envoyer «\u00a0{name}\u00a0»\u00a0: {error}",
@@ -565,6 +572,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "imessage_no_files": "iMessage kann keine Dateien senden",
         "too_large": "⚠️ „{name}“ überschreitet das Limit von {limit} und wurde daher nicht empfangen",
         "download_failed": "⚠️ „{name}“ konnte nicht heruntergeladen werden: {error}",
+        "download_broke_off": "⚠️ „{name}“ wurde nicht empfangen. Bitte sende die Datei noch einmal.",
         "refused": "⚠️ „{name}“ wird nicht gesendet: {reason}",
         "too_large_out": "⚠️ „{name}“ wird nicht gesendet: {size} überschreitet das Limit dieser Plattform von {limit}",
         "send_failed": "⚠️ „{name}“ konnte nicht gesendet werden: {error}",
@@ -594,6 +602,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "imessage_no_files": "O iMessage não pode enviar arquivos",
         "too_large": "⚠️ “{name}” ultrapassa o limite de {limit}, então não foi recebido",
         "download_failed": "⚠️ Não foi possível baixar “{name}”: {error}",
+        "download_broke_off": "⚠️ “{name}” não foi recebido. Envie de novo.",
         "refused": "⚠️ “{name}” não será enviado: {reason}",
         "too_large_out": "⚠️ “{name}” não será enviado: {size} ultrapassa o limite de {limit} desta plataforma",
         "send_failed": "⚠️ Não foi possível enviar “{name}”: {error}",
@@ -623,6 +632,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "imessage_no_files": "iMessage не может отправлять файлы",
         "too_large": "⚠️ «{name}» превышает лимит {limit}, поэтому не принят",
         "download_failed": "⚠️ Не удалось скачать «{name}»: {error}",
+        "download_broke_off": "⚠️ Файл «{name}» не получен. Отправьте его ещё раз.",
         "refused": "⚠️ «{name}» не отправляется: {reason}",
         "too_large_out": "⚠️ «{name}» не отправляется: {size} превышает лимит этой платформы ({limit})",
         "send_failed": "⚠️ Не удалось отправить «{name}»: {error}",
@@ -652,6 +662,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "imessage_no_files": "iMessage không gửi được tệp",
         "too_large": "⚠️ “{name}” vượt giới hạn {limit}, nên không được nhận",
         "download_failed": "⚠️ Không tải xuống được “{name}”: {error}",
+        "download_broke_off": "⚠️ Chưa nhận được “{name}”. Vui lòng gửi lại.",
         "refused": "⚠️ Không gửi “{name}”: {reason}",
         "too_large_out": "⚠️ Không gửi “{name}”: {size} vượt giới hạn {limit} của nền tảng này",
         "send_failed": "⚠️ Không gửi được “{name}”: {error}",
@@ -676,3 +687,8 @@ def text(lang: str, key: str, **kw: object) -> str:
 def attachment_line(kind: str, name: str, size: int, path: Path) -> str:
     """What the pane is told about one received file."""
     return f"[附件] {kind} {name} {human_size(size)} → {path}"
+
+
+def missed_line(kind: str, name: str) -> str:
+    """What the pane is told about a file the user sent that did not arrive."""
+    return f"[附件] {kind} {name} 下載失敗，沒有收到"

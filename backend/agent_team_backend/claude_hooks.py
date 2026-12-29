@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from . import osplat
+from .applog import cli_query_dir
 
 log = logging.getLogger("agent_team_backend.claude_hooks")
 
@@ -166,8 +167,11 @@ def _build_curl_command(port_file: str, event_kind: str, endpoint: str = "claude
     Claude's hooks also send the pane's spawn token: Claude Code can change the
     session id under a live pane (/login, /clear), and until something claims the
     new id for the pane, the token is the only thing that still names it.
+
+    Claude's SessionStart hook also notes the id /clear moved to in the pane's own
+    file before it asks (see session_marks).
     """
-    from . import guard_hooks, hook_auth
+    from . import guard_hooks, hook_auth, session_marks
 
     # Claude's Stop hook only: qwen borrows this builder, and nothing has
     # established that its CLI reads a hook's stdout the same way.
@@ -184,6 +188,7 @@ def _build_curl_command(port_file: str, event_kind: str, endpoint: str = "claude
         keep_body=keeps_body,
         env_header=(guard_hooks.PANE_TOKEN_HEADER, guard_hooks.PANE_TOKEN_ENV) if endpoint == "claude" else None,
         bash_builtin=True,
+        mark_env=session_marks.ENV if event_kind == "session_start" and endpoint == "claude" else "",
     )
 
 
@@ -360,7 +365,7 @@ def _probe_claude_version() -> tuple[int, ...] | None:
     try:
         proc = subprocess.run(
             osplat.paths.launch_argv(program, ["--version"]),
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=60, cwd=cli_query_dir(),
         )
     except (OSError, subprocess.SubprocessError):
         return None

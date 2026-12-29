@@ -292,6 +292,39 @@ async def test_unknown_wrapper_preserves_shell_fallback_and_exit_status(tmp_path
         await launch.close()
 
 
+def test_unverified_file_is_run_with_exec_like_a_verified_one():
+    command = ["bash", "-c", "kilo --session 'two words'"]
+    text = wrap_command(command, VENDORS["kilo"], ["helper"])[-1]
+    assert f"-eq 76 ]; then exec {command[-1]}; else exit" in text
+    assert f"--shell-check -- \"$(command -v -- kilo)\" --session 'two words'; then" in text
+
+
+@pytest.mark.parametrize("shell", ["/opt/homebrew/bin/bash", "/bin/zsh"])
+async def test_unverified_file_without_shebang_runs_every_time_without_a_locale(tmp_path, shell):
+    # Homebrew's bash with no LANG: about 7 runs in 100 ended with 139 while it ran the file
+    # in a forked child of itself. Not on CI, where that bash is not installed.
+    if not os.access(shell, os.X_OK):
+        pytest.skip(f"needs {shell}")
+    wrapper = tmp_path / "kilo"
+    wrapper.write_text("printf '%s|%s' \"$1\" \"$2\"; exit 37\n")
+    wrapper.chmod(0o700)  # No shebang.
+    for _ in range(100):
+        # A long wait for the helper: a busy machine must not make this red.
+        launch = await CredentialLaunch.start(("XDG_DATA_HOME",), timeout=60)
+        try:
+            command = wrap_command([shell, "-c", "kilo --session 'two words'"], VENDORS["kilo"],
+                                   launch.helper_argv(vendor="kilo"))
+            process = await asyncio.create_subprocess_exec(*command, cwd=tmp_path,
+                env={"HOME": str(tmp_path), "PATH": str(tmp_path) + os.pathsep + os.defpath, **launch.env},
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            assert (await launch.wait_report())["verified"] is False
+            launch.release(False)
+            output, _ = await process.communicate()
+            assert (process.returncode, output) == (37, b"--session|two words")
+        finally:
+            await launch.close()
+
+
 async def test_login_timeout_cannot_run_cli_and_socket_closes(tmp_path, helper_env):
     from agent_team_backend.credential_path_helper import PORT_ENV
 

@@ -892,8 +892,10 @@ contextBridge.exposeInMainWorld('agentTeam', {
   getTotalMemory: (): Promise<number> => ipcRenderer.invoke('app:total-memory'),
   reclaimIdlePluginWebViews: (idleMinutes: number): Promise<number> => ipcRenderer.invoke('plugins:web-reclaim-idle', idleMinutes),
   paneBrowserShot: (paneId: string): Promise<{ dataUrl: string }> => ipcRenderer.invoke('plugins:web-pane-shot', paneId),
-  paneBrowserView: (paneId: string): Promise<{ url: string; title: string; control: 'agent' | 'user'; state: string } | null> => ipcRenderer.invoke('plugins:web-pane-view', paneId),
+  paneBrowserView: (paneId: string): Promise<{ url: string; title: string; control: 'agent' | 'user'; state: string; returning?: { cause: 'idle' | 'request'; seconds: number; note?: string } } | null> => ipcRenderer.invoke('plugins:web-pane-view', paneId),
   paneBrowserControl: (paneId: string, take: boolean): Promise<boolean> => ipcRenderer.invoke('plugins:web-pane-control', paneId, take),
+  paneBrowserHold: (paneId: string): Promise<void> => ipcRenderer.invoke('plugins:web-pane-hold', paneId),
+  paneBrowserClosed: (paneId: string): Promise<void> => ipcRenderer.invoke('plugins:web-pane-closed', paneId),
   paneBrowserEmbed: (paneId: string, rect: { x: number; y: number; width: number; height: number } | null): Promise<boolean> => ipcRenderer.invoke('plugins:web-pane-embed', paneId, rect),
   dockSurfaceProvided: (surface: string): Promise<boolean> => ipcRenderer.invoke('plugins:dockSurfaceProvided', surface),
   listOpenWorkspaces: (): Promise<string[]> => ipcRenderer.invoke('workspace:listOpen'),
@@ -1222,6 +1224,9 @@ contextBridge.exposeInMainWorld('agentTeam', {
     ipcRenderer.invoke('settings:cdp-debug-write', config),
   notify: (args: { paneId?: string; title: string; body?: string; silent?: boolean }): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('window:notify', args),
+  /** Before a notification sound: true when the system alert was played instead. */
+  notifySoundInstead: (kind: 'done' | 'attention'): Promise<boolean> =>
+    ipcRenderer.invoke('window:notify-sound-instead', kind),
   // Plan execute dispatch: the plan window hands an approved plan to a CLI
   // agent. Main focuses the workspace's main window and forwards the payload;
   // that window creates/reuses the agent pane and injects the execution
@@ -1465,7 +1470,7 @@ contextBridge.exposeInMainWorld('agentTeam', {
     },
   } satisfies VersionsBridge,
   gitAccounts: {
-    isAvailable: (): Promise<{ ok: boolean; available?: boolean; error?: string }> =>
+    isAvailable: (): Promise<{ ok: boolean; available?: boolean; weakEncryption?: boolean; error?: string }> =>
       ipcRenderer.invoke('git-accounts:available'),
     list: (): Promise<{ ok: boolean; accounts?: GitAccountPublic[]; error?: string }> =>
       ipcRenderer.invoke('git-accounts:list'),

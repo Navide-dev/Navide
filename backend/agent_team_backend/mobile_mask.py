@@ -42,9 +42,11 @@ PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", _A),
     re.compile(r"\bnv[ms]_[A-Za-z0-9_-]{20,}", _A),
     re.compile(rf"\b(Bearer|Basic){_S}+[A-Za-z0-9._~+/=-]{{12,}}", _A | re.IGNORECASE),
+    # Written another way than the relay's, with the same result: the relay looks from each
+    # part of a name, this from its beginning only, so a long one takes no longer.
     re.compile(
-        r"\b([A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|private[_-]?key|access[_-]?key)"
-        rf"[A-Za-z0-9_.-]*)({_S}*[:=]{_S}*[\"']?)([^{_JS_SPACE}\"'&,;•]{{4,}})",
+        r"(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|private[_-]?key|access[_-]?key))"
+        rf"([A-Za-z0-9_.-]++)({_S}*+[:=]{_S}*[\"']?)([^{_JS_SPACE}\"'&,;•]{{4,}})",
         _A | re.IGNORECASE,
     ),
     re.compile(r"\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{40,}", _A),

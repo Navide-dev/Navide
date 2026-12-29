@@ -35,6 +35,8 @@ interface TelemetryState {
   last_sent: { kind: Kind; at: number } | null
   next_usage_send_day: string | null
   delete_pending: boolean
+  /** False while nothing receives these yet, so nothing is sent. */
+  service_ready: boolean
 }
 
 const state = ref<TelemetryState>({
@@ -43,6 +45,7 @@ const state = ref<TelemetryState>({
   last_sent: null,
   next_usage_send_day: null,
   delete_pending: false,
+  service_ready: true,
 })
 
 async function request<T>(type: string, payload: Record<string, unknown>): Promise<T | null> {
@@ -63,6 +66,7 @@ async function load(): Promise<void> {
     last_sent: next.last_sent ?? null,
     next_usage_send_day: typeof next.next_usage_send_day === 'string' ? next.next_usage_send_day : null,
     delete_pending: next.delete_pending === true,
+    service_ready: next.service_ready !== false,
   }
 }
 
@@ -93,11 +97,12 @@ function formatDate(date: Date): string {
   return date.toLocaleDateString(locale.value, { month: 'long', day: 'numeric' })
 }
 
-/** Something is on the server to delete: a send happened, or an earlier delete still waits. */
-const hasSent = computed(() => state.value.last_sent !== null || state.value.delete_pending)
+/** Something is on the server to delete: a send happened, or an earlier delete still waits.
+ *  One that waits for the service is only kept: asking again would add nothing. */
+const hasSent = computed(() => state.value.last_sent !== null || (state.value.delete_pending && state.value.service_ready))
 
 const sentDescription = computed(() => {
-  if (state.value.delete_pending) return t('settings.privacy.sent.pending')
+  if (state.value.delete_pending) return t(state.value.service_ready ? 'settings.privacy.sent.pending' : 'settings.privacy.sent.kept')
   const last = state.value.last_sent
   if (!last) return t('settings.privacy.sent.none')
   return t('settings.privacy.sent.last', {
@@ -177,6 +182,7 @@ function copyPreview(): void {
 
 <template>
   <SettingsSection :label="t('settings.privacy.section.share')" data-testid="privacy-share">
+    <p v-if="!state.service_ready" class="pn-notice" data-testid="privacy-not-sent-yet">{{ t('settings.privacy.not-sent-yet') }}</p>
     <SettingsCard>
       <SettingRow :title="t('settings.privacy.usage-enabled')" :description="t('settings.privacy.usage.desc')">
         <template #control>
@@ -275,6 +281,7 @@ function copyPreview(): void {
             ? t('settings.privacy.preview.title')
             : t(`settings.privacy.consent.${dialogKind}-title`) }}
         </h3>
+        <p v-if="!state.service_ready" class="pn-dialog-text" data-testid="privacy-dialog-not-sent-yet">{{ t('settings.privacy.not-sent-yet') }}</p>
         <p class="pn-dialog-text">
           {{ dialog.type === 'preview'
             ? t('settings.privacy.preview.text')
@@ -321,6 +328,7 @@ function copyPreview(): void {
 
       <template v-else-if="dialog.type === 'off'">
         <h3 id="pn-dialog-title" class="pn-dialog-title">{{ t(`settings.privacy.off.${dialogKind}-title`) }}</h3>
+        <p v-if="!state.service_ready" class="pn-dialog-text" data-testid="privacy-dialog-not-sent-yet">{{ t('settings.privacy.not-sent-yet') }}</p>
         <p class="pn-dialog-text">{{ t('settings.privacy.off.text') }}</p>
         <div class="pn-actions">
           <button type="button" class="nv-btn" data-testid="privacy-off-keep" @click="dialog = null">{{ t('settings.privacy.off.keep') }}</button>
@@ -343,6 +351,7 @@ function copyPreview(): void {
 
 <style scoped>
 .pn-controls { display: inline-flex; align-items: center; gap: 8px; }
+.pn-notice { margin: 0 0 8px; font-size: var(--font-row-desc); line-height: 1.5; color: var(--text-secondary); }
 .pn-unknown { font-size: var(--font-xs); color: var(--text-secondary); }
 /* Teleported to <body>: above the Settings dialog, with the app font. */
 .pn-backdrop { position: fixed; inset: 0; z-index: calc(var(--z-modal) + 130); display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--bg-base) 55%, transparent); font-family: var(--font-ui); }

@@ -182,6 +182,32 @@ async def test_create_records_the_session_resume_reopens_it_and_closing_forgets_
         await acp_ws.shutdown()
 
 
+async def test_a_loaded_session_shows_its_history_in_the_window(launchable, monkeypatch, tmp_path) -> None:
+    # session/load replays the history as session/update before it answers,
+    # that is before acp.create has made this window the session's owner.
+    monkeypatch.delenv("ACP_FAKE_CAPS", raising=False)  # loadSession only
+    window = Window()
+    try:
+        await acp_ws.acp_create(window, "c1", "acp.create", {"agent_key": "x", "pane_id": "p1", "cwd": str(tmp_path)})
+        await acp_ws.shutdown()
+        window.sent.clear()
+
+        await acp_ws.acp_create(
+            window, "c2", "acp.create",
+            {"agent_key": "x", "pane_id": "p2", "cwd": str(tmp_path), "resume_from_pane": "p1"},
+        )
+        assert window.result("c2")["payload"]["session"]["resumed"] == "load"
+        # Only the history goes ahead of the reply: no state ("idle") before the
+        # window has the session id it would send a prompt to.
+        before_reply = window.sent[: window.sent.index(window.result("c2"))]
+        assert {m.get("type") for m in before_reply} == {"acp.update"}
+        updates = json.dumps([m["payload"] for m in window.sent if m.get("type") == "acp.update"])
+        assert "earlier question" in updates
+        assert "earlier answer" in updates
+    finally:
+        await acp_ws.shutdown()
+
+
 async def test_resume_with_nothing_recorded_is_a_plain_start(launchable, tmp_path) -> None:
     window = Window()
     try:

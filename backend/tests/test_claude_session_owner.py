@@ -163,6 +163,36 @@ def test_an_unusual_resume_id_is_left_alone(tmp_path: Path) -> None:
     assert owner.adopt_for_resume("claude --resume ../../x", projects_root=tmp_path, identity=now) == ""
 
 
+def test_what_is_not_carried_over_leaves_its_reason_and_no_account(tmp_path: Path, caplog) -> None:
+    started, now, team = _account(_id()), _account(_id()), _account(_id(), "claude_team")
+    path = _transcript(tmp_path, [_owner_row(started)])
+    unowned, gone = _id(), _id()
+    _transcript(tmp_path, [], sid=unowned)
+    resume = f"claude --resume {SID}"
+    before = path.read_text(encoding="utf-8")
+    cases = [
+        ("command-not-read", "/opt/bin/claude --resume " + SID, now, True),
+        ("turned-off", resume, now, False),
+        ("no-account-record", resume, None, True),
+        ("no-transcript", f"claude --resume {gone}", now, True),
+        ("no-owner-record", f"claude --resume {unowned}", now, True),
+        ("already-this-account", resume, started, True),
+        ("not-allowed", resume, team, True),
+    ]
+    caplog.set_level("INFO", logger=owner.log.name)
+    for why, command, identity, allowed in cases:
+        caplog.clear()
+        assert owner.adopt_for_resume(command, projects_root=tmp_path, identity=identity, allowed=allowed) == ""
+        said = [r.getMessage() for r in caplog.records]
+        assert len(said) == 1 and said[0].endswith(f"not carried over: {why}")
+        assert not any(value in said[0] for a in (started, now, team) for value in a.values())
+        assert not any(sid in said[0] for sid in (SID, unowned, gone))
+    assert path.read_text(encoding="utf-8") == before
+    caplog.clear()
+    assert owner.adopt_for_resume("claude --model opus", projects_root=tmp_path, identity=now) == ""
+    assert caplog.records == []
+
+
 # ---- the spawn seam ---------------------------------------------------------
 
 

@@ -46,6 +46,10 @@ export interface HostConsentRequest {
   /** The pane the request is about, when there is one. */
   paneId?: string
   items: HostConsentItem[]
+  /** Settles once the sign-in asked about is filled in (true: the user is told then) or broke off half typed (false). */
+  done?: Promise<boolean>
+  /** The request that is now `done`, by the backend's id, and how. */
+  filled?: { filled: string; broke_off: boolean }
 }
 
 /** true: the user allowed it; false: the user said no; null: no answer. */
@@ -87,6 +91,7 @@ export class HostConsentCards {
           ...(item.destination ? { destination: revealUnsafeLineText(item.destination) } : {}),
         })),
         client_ref: clientRef,
+        ...request.filled,
       }, 15_000)
       const payload = response.ok ? response.payload : undefined
       if (payload?.ok === true && typeof payload.request_id === 'string') requestId = payload.request_id
@@ -96,6 +101,7 @@ export class HostConsentCards {
       return null
     }
     if (!requestId) return null
+    void request.done?.then((whole) => this.ask({ ...request, done: undefined, filled: { filled: requestId, broke_off: !whole } }))
     return new Promise<HostConsentAnswer>((resolve) => {
       const timer = setTimeout(() => this.giveUp(requestId), this.waitMs)
       this.waiting.set(requestId, { resolve, timer })

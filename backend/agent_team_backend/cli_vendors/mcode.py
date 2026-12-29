@@ -375,6 +375,7 @@ SPEC = VendorSpec(
     live_file_resolver=lambda home: _mcode_credential_file(home),
     slot_file="credential.json",
     login_home_secret_file=("auth", "auth.json"),
+    login_home_conversations=(("v2",),),
     login_home_env="MINIMAX_DATA_DIR",
     identity_from_secret=identity_from_secret,
     # An API key account. The CLI reads no key from the environment, only
@@ -390,6 +391,7 @@ SPEC = VendorSpec(
             real_dir=(".minimax",),
             key_file="config.yaml",
             write=_mcode_key_config,
+            conversations=("v2",),
         ),
     ),
     account_switch=AccountSwitchSpec(

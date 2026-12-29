@@ -45,6 +45,7 @@ function harness(opts: { loginCommand: boolean }) {
     pendingLoginPanes: new Map<string, any>(),
     slotlessLoginPanes: new Map<string, string>(),
     currentWorkspace: ref('/ws'),
+    workspaceSelected: ref(true),
     showSettings: ref(true),
     onManualSpawn: vi.fn(async () => {
       const id = `p${++next}`
@@ -76,7 +77,7 @@ function harness(opts: { loginCommand: boolean }) {
     `${fn('onCliLoginSpawn')}\n${fn('rebuildPaneViaResume')}\n${exitHandler}\nreturn { onCliLoginSpawn, rebuildPaneViaResume, onExit }`,
   )(...Object.values(scope)) as {
     onCliLoginSpawn: (agentKey: string, loginProfileId?: string) => Promise<boolean>
-    rebuildPaneViaResume: (paneId: string) => Promise<unknown>
+    rebuildPaneViaResume: (paneId: string, opts?: { reopenReason?: string }) => Promise<unknown>
     onExit: (ev: { pane_id: string; exit_code: number | null }) => void
   }
   return { scope, ...run }
@@ -132,7 +133,26 @@ describe('a sign-in pane once its CLI ends', () => {
     const h = harness({ loginCommand: true })
     await h.onCliLoginSpawn('codex')
     h.scope.paneRefs.p1.status = 'exited'
-    await expect(h.rebuildPaneViaResume('p1')).resolves.toBeUndefined()
-    expect(h.scope.rebuildPaneClean).toHaveBeenCalledWith('p1')
+    await expect(h.rebuildPaneViaResume('p1', { reopenReason: 'rescue' })).resolves.toBeUndefined()
+    expect(h.scope.rebuildPaneClean).toHaveBeenCalledWith('p1', '', '', { reopenReason: 'rescue' })
+  })
+})
+
+// A restore that brought no pane back shows Welcome but keeps the project's
+// path: a sign-in pane opened then sits behind Welcome, where nobody sees it.
+describe('a sign-in with no project on screen', () => {
+  it('opens no pane behind the Welcome screen and says a project is needed', async () => {
+    const h = harness({ loginCommand: true })
+    h.scope.workspaceSelected.value = false
+    await expect(h.onCliLoginSpawn('claude', 'slot-1')).resolves.toBe(false)
+    expect(h.scope.onManualSpawn).not.toHaveBeenCalled()
+    expect(h.scope.notifyRestore.toast).toHaveBeenCalledWith(
+      'settings.accounts.cli.login-no-workspace', { type: 'error', duration: 15_000 },
+    )
+  })
+
+  it('tells the accounts page no project is open while Welcome is up', () => {
+    const app = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
+    expect(app).toContain(':workspace-open="workspaceSelected && !!currentWorkspace"')
   })
 })

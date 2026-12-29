@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { i18n } from '@navide/plugin-ui/foundation'
 import {
   useAgentMessaging,
   _resetMessagingForTest,
@@ -68,6 +69,16 @@ describe('a delivery the CLI has not confirmed', () => {
     expect(m.messages.value.filter((x) => x.kind === 'notice')).toEqual([])
   })
 
+  it.each([{ unconfirmed: true } as const, true])('is the one last typed into the pane until its record shows up (%s)', async (result) => {
+    deliverResult = result
+    await deliverUnconfirmed()
+    expect(m.isTypedLast('target-id', delivered[0])).toBe(true)
+    expect(m.isTypedLast('target-id', delivered[0].replace('prepare the release', 'an older message'))).toBe(false)
+    expect(m.isTypedLast('another-pane', delivered[0])).toBe(false)
+    m.confirmDelivery('target-id', delivered[0])
+    expect(m.isTypedLast('target-id', delivered[0])).toBe(false)
+  })
+
   it('is confirmed when its user record shows up later', async () => {
     await deliverUnconfirmed()
     expect(m.confirmDelivery('target-id', delivered[0])).toBe(true)
@@ -126,5 +137,47 @@ describe('the sending window shows an unconfirmed delivery as such', () => {
     m.resolveRemoteDelivery(routed[0].msgKey, true, '')
     expect(msg.status).toBe('delivered')
     expect(msg.reason).toBeUndefined()
+  })
+
+  it('tells the sender to look, once, when the CLI ended while the message was going in', async () => {
+    // The target's window: its CLI ends on the message. What it reports...
+    const reports: Array<{ ok: boolean; reason: MessageReason | null }> = []
+    m.configureMessaging({
+      now: () => 1_000_000,
+      deliver: () => new Promise(() => {}),
+      isPaneIdle: () => true,
+      reportDelivery: (_msgKey, ok, reason) => { reports.push({ ok, reason }) },
+    })
+    m.registerPane('t1', 'claude', 'reviewer')
+    m.acceptRemoteMessage({
+      msgKey: 'k1', targetPaneId: 't1', fromDisplay: 'alpha/sender', content: 'hi', rateLimit: false,
+    })
+    m.pump()
+    await flush()
+    await m.parkWhileEnding('t1', 'hold', async () => { m.unregisterPane('t1') })
+    expect(reports).toHaveLength(1)
+    expect(m.messages.value.filter((x) => x.kind === 'notice')).toEqual([])
+
+    // ...reaches the sender's window.
+    _resetMessagingForTest()
+    m.configureMessaging({
+      now: () => 1_000_000,
+      deliver: async () => true,
+      isPaneIdle: () => true,
+      routeRemote: async (args) => {
+        routed.push(args)
+        return { ok: true, targetDisplay: 'beta/reviewer', targetWorkspacePath: '/ws/beta' }
+      },
+    })
+    m.registerPane('p1', 'claude', 'sender')
+    const msg = m.sendMessage('sender', 'beta/reviewer', 'hi')
+    await flush()
+    const report = () => m.resolveRemoteDelivery(routed[0].msgKey, reports[0].ok, encodeReason(reports[0].reason!))
+    report()
+    report()
+    expect([msg.status, msg.reason]).toEqual(['delivered', UNCONFIRMED])
+    const notices = m.messages.value.filter((x) => x.kind === 'notice')
+    expect(notices.map((n) => n.to)).toEqual(['sender'])
+    expect(notices[0].content).toContain(i18n.global.t('msg.notice-unsure', { name: msg.to }))
   })
 })

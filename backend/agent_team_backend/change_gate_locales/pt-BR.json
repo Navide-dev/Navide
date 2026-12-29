@@ -1217,6 +1217,14 @@
  "_SETTING_DONE": {
   "guard.enabled=false": "O Guard está desligado; os comandos que os agents executam não são mais verificados, os limites de rede dos plugins deixam de valer e as execuções de webhook sem supervisão não são mais verificadas.",
   "guard.commands_enabled=false": "A verificação de comandos perigosos está desligada; os comandos que os agents executam não são mais verificados pelo Guard.",
+  "guard.recheck_enabled=false": "Desligado: se chegar outra mensagem antes da alteração, a confirmação não será pedida de novo.",
+  "guard.recheck_enabled=true": "Quando chega outra mensagem antes de uma alteração que você pediu.",
+  "guard.mask_enabled=false": "Desligado: chaves e senhas não são ocultadas no texto enviado aos apps de chat nem nas perguntas, respostas e cartões de confirmação no seu celular.",
+  "guard.mask_enabled=true": "Oculta o que reconhece no texto enviado aos apps de chat e nas perguntas, respostas e cartões de confirmação no seu celular, inclusive no registro de envios ao chat que falharam.",
+  "guard.review_enabled=false": "Desligado: a revisão por AI usa as configurações que o projeto traz.",
+  "guard.review_enabled=true": "As configurações que o projeto traz não são usadas, exceto as regras de proibição.",
+  "guard.git_enabled=false": "Desligado: ao ver o Git, programas indicados pelo projeto podem ser executados.",
+  "guard.git_enabled=true": "Alguns arquivos são mostrados com o conteúdo bruto.",
   "agentTeam.yolo=true": "O YOLO está ligado; nenhuma CLI vai pedir permissão a partir de agora."
  },
  "_LEADS": {
@@ -1346,6 +1354,7 @@
   "restore": "Agendamentos excluídos podem ser restaurados na guia Excluídos do painel de Agendamentos por 24 horas.",
   "unasked": "Não foi você que pediu isto — foi {pane}.",
   "unasked_outside": "Não foi você que pediu isto — foi uma ferramenta externa.",
+  "instructed_before": "Você deu uma instrução a este painel antes, mas depois ele recebeu outra coisa, e não dá para confirmar se foi você que pediu isto.",
   "button_only": "Só você pode confirmar isto, tocando no botão.",
   "irreversible": "Depois de excluído, não pode ser desfeito.",
   "card_title": "{pane} quer fazer esta alteração. Continuar?",
@@ -1354,6 +1363,7 @@
   "decided_ok": "Feito.",
   "decided_no": "Cancelado.",
   "spent": "Este botão já foi usado ou expirou.",
+  "expired": "Este cartão de confirmação ficou tempo demais sem resposta e não vale mais. Se ainda quiser a alteração, peça de novo.",
   "press_in_dm": "Toque neste cartão nas suas mensagens diretas com o bot.",
   "press_not_listed": "Só quem está na lista de permitidos pode tocar neste cartão.",
   "wrong_chat": "Este cartão não está neste chat.",
@@ -1367,6 +1377,11 @@
   "elsewhere_rejected": "Esta alteração foi recusada no computador.",
   "still_working": "O computador ainda está trabalhando nisto; você recebe o resultado quando terminar.",
   "no_record": "Aplicado, mas nenhum registro da alteração foi mantido.",
+  "read_outside": "Este painel tinha lido conteúdo externo.",
+  "plugin_high_risk": "O plugin marcou isto como de alto risco.",
+  "cannot_undo": "Não pode ser desfeito",
+  "not_all_kept": "O conteúdo anterior não foi mantido por completo e não pode ser recuperado.",
+  "last_kept": "O conteúdo anterior pode ser restaurado em Configurações → Memória, mas só a versão anterior mais recente é mantida.",
   "resend_word": "reenviar",
   "security_warning": "🔴 Aviso de segurança: {text}",
   "warn_line": "⚠️ {text}",
@@ -1496,6 +1511,7 @@
  "_BUILTIN_KEEPS_SECRETS": "Um plugin integrado ao Navide mantém seus segredos",
  "_BIND_ON_APPROVE": "Depois de permitido, o chat dessa pessoa também é vinculado ao painel “{pane}” (pedido de {asker})",
  "_RESTART_NOTE": "Os painéis já abertos aplicam isso quando reiniciam.",
+ "_NOT_SENT_YET": "O Navide ainda não recebe esses dados, então nada é enviado por enquanto.",
  "_SETTING_ADDED": "Adicionado: ",
  "_APPLICATION_FIELDS": {
   "applicant_type": "Inscrição como",
@@ -1784,6 +1800,10 @@
    "guard.commands_enabled": "Verificar comandos perigosos",
    "agentTeam.yolo": "Pular pedidos de permissão por padrão",
    "agentTeam.cliPermission": "Ignorar permissões",
+   "guard.recheck_enabled": "Perguntar de novo se chegar outra mensagem",
+   "guard.mask_enabled": "Ocultar chaves e senhas",
+   "guard.review_enabled": "A revisão por AI usa as configurações que você definiu",
+   "guard.git_enabled": "Não executar programas do projeto ao ver o Git",
    "guard.allow_prefixes": "Exceções de permissão do Guard",
    "agentTeam.limits.arenaMaxCandidates": "Máximo de modelos por arena",
    "agentTeam.resources.autoReclaim": "Recuperar painéis ociosos quando a memória estiver acabando",
@@ -1824,6 +1844,7 @@
    "agentTeam.resumeConcurrency": "Limite de retomadas simultâneas",
    "agentTeam.quotaResetResume": "Continuar quando a cota voltar",
    "agentTeam.paneRescue.auto": "Trazer de volta painéis parados automaticamente",
+   "agentTeam.browser.autoReturn": "Devolver páginas do navegador ao agente automaticamente",
    "channels.share_open_notify": "Avisos de link de compartilhamento aberto",
    "quota_failover.policy": "Troca de conta quando a cota acaba",
    "agentTeam.loopFailoverResume": "Retomar um loop logo após a troca quando a cota acaba",
@@ -1950,5 +1971,22 @@
    "Não permitir",
    ""
   ]
+ },
+ "_FOLDER_START": {
+  "folder.start": [
+   "Iniciar nesta pasta?",
+   "O Navide ainda não iniciou uma IA nesta pasta neste computador. Depois de iniciar, a IA pode ler e alterar os arquivos daqui e também executar programas que ela contenha.",
+   "Pressione Iniciar somente se confiar na origem.",
+   "Iniciar",
+   "Cancelar",
+   "Permitido. Iniciando."
+  ]
+ },
+ "_FOLDER_KINDS": {
+  "runs": "executa comandos",
+  "address": "muda o endereço de conexão",
+  "tools": "conecta ferramentas",
+  "unsure": "não é possível confirmar o que as configurações fazem",
+  "none": "Nenhuma configuração conhecida foi encontrada, o que não significa que não haja."
  }
 }

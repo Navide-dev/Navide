@@ -36,7 +36,7 @@ describe('App – SSH Remote panes', () => {
     expect(clean).toContain('sshRemote: pane.sshRemote ? { ...pane.sshRemote } : undefined,')
     expect(clean).toContain('sshResume: !!snap.sshRemote,')
     expect(clean).toContain("await recordSshPane(snap.workspacePath, newId, snap.agentKey, snap.runGroupId || '', snap.sshRemote, paneId)")
-    expect(functionBody('rebuildPaneViaResume')).toMatch(/if \(pane\.remote \|\| pane\.sshRemote\) \{\s*await rebuildPaneClean\(paneId\)/)
+    expect(functionBody('rebuildPaneViaResume')).toMatch(/if \(pane\.remote \|\| pane\.sshRemote\) \{\s*await rebuildPaneClean\(paneId, '', '', opts\)/)
     expect(functionBody('spawnPane')).toContain("remote: { kind: 'ssh' as const, ...opts.sshRemote, resume: !!opts.sshResume }")
   })
 

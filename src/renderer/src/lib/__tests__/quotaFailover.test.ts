@@ -27,7 +27,9 @@ import {
   type ExhaustionEvidence,
   type QuotaWindowReading,
   type RankingContext,
+  quotaBackTime,
   stuckHeldNotice,
+  stuckBusyPaneNames,
   stuckPromptPaneName,
 } from '../quotaFailover'
 
@@ -709,8 +711,41 @@ describe('stuckPromptPaneName', () => {
   })
 })
 
+// 12-24: a run gave up after 30 minutes and said neither that nor for whom.
+describe('stuckBusyPaneNames', () => {
+  const busy = (n: number) => Array.from({ length: n }, (_, i) => ({ paneId: `p${i}`, workspacePath: `/w/f${i}` }))
+  const panes = [{ id: 'p0', name: 'api' }]
+
+  it('names up to three panes and counts the rest', () => {
+    expect(stuckBusyPaneNames({ busyPanes: busy(1) }, panes, 'zh-TW')).toBe('「api」')
+    expect(stuckBusyPaneNames({ busyPanes: busy(5) }, panes, 'zh-TW')).toBe('「api」、「f1」、「f2」 +2')
+    expect(stuckBusyPaneNames({ busyPanes: busy(2) }, panes, 'en-US')).toBe('"api", "f1"')
+  })
+
+  it('names nothing for another stop or the expiry notice', () => {
+    expect(stuckBusyPaneNames({}, panes, 'zh-TW')).toBe('')
+    expect(stuckBusyPaneNames({ final: true, busyPanes: busy(1) }, panes, 'zh-TW')).toBe('')
+  })
+})
+
 // Design B: a pane left on its account that did not follow is told how it
 // ended in one of three sentences, never a reason code.
+describe('quotaBackTime', () => {
+  const now = new Date(2026, 11, 25, 14, 0)
+
+  it('is the clock today, and carries the date on another day', () => {
+    expect(quotaBackTime(new Date(2026, 11, 25, 15, 30).toISOString(), now, 'zh-TW')).toBe('15:30')
+    // Which space stands between the two is up to the runtime's locale data.
+    const later = quotaBackTime(new Date(2026, 11, 28, 15, 30).toISOString(), now, 'zh-TW')
+    expect(later.replace(/\s/g, ' ')).toBe('12/28 15:30')
+  })
+
+  it('is empty without a time', () => {
+    expect(quotaBackTime(null, now, 'zh-TW')).toBe('')
+    expect(quotaBackTime('soon', now, 'zh-TW')).toBe('')
+  })
+})
+
 describe('stuckHeldNotice', () => {
   const heldPane = { paneId: 'p9', workspacePath: '/w/Agent-Team-wt-mobile', end: 'no-account' }
 
@@ -721,6 +756,17 @@ describe('stuckHeldNotice', () => {
   ])('maps the %s end to its own sentence', (end, key) => {
     expect(stuckHeldNotice({ final: true, heldPane: { ...heldPane, end } }, [{ id: 'p9', name: 'mobile-ios' }]))
       .toEqual({ key, pane: 'mobile-ios' })
+  })
+
+  it.each([
+    ['unanswered', 'cli-account.pending-needs-user'],
+    ['background', 'cli-account.pending-background'],
+    ['busy', null],
+    ['no-account', 'announce.quota.held-no-account'],
+    ['failed', 'announce.quota.held-failed'],
+  ])('a pane its window still follows is not called failed while it only waits (%s)', (end, key) => {
+    const said = stuckHeldNotice({ final: true, heldPane: { ...heldPane, end } }, [], (id) => id === 'p9')
+    expect(said?.key ?? null).toBe(key)
   })
 
   it('names the pane by its folder when the window does not hold it', () => {

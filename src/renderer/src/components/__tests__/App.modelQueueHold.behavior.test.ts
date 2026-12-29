@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { parse } from 'vue/compiler-sfc'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { createPaidMenuGuard } from '../../lib/paidMenuGuard'
 import { ref } from 'vue'
 import { createSwitchPendingHolds } from '../../lib/switchPendingHolds'
 import { applyModelQueueEvent, hasQueuedModel } from '../../lib/paneModelQueue'
@@ -24,9 +25,14 @@ function deliveryHoldKey(key: string | null): (paneId: string) => string | null 
   const scope: Record<string, unknown> = {
     messagingHoldKey: () => key,
     switchPendingHolds: createSwitchPendingHolds(),
+    waitsForSessionChoice: () => false,
+    acpHandoffRefused: () => false, // no ACP pane here
     hasQueuedModel,
     panes: ref([{ id: 'p', agentKey: 'claude' }]),
-    quotaHoldsMessages: () => false,
+    paidMenuOnScreen: () => false, paidGuard: createPaidMenuGuard({ agentKey: () => 'claude', screens: () => [''], onLeft: () => {} }), userDialogShown: () => false, limitMenuShown: () => false, paneRefs: {}, AWAITING_SCREEN_LINES: 25,
+    readStartupPrompt: () => null,
+    screenShowsResumeMenu: () => false,
+    screenShowsLoginStep: () => false,
     paneScreenAgentKey: () => undefined,
     paneVisibleScreen: () => '',
     paneAgentSpec: () => ({ acceptsMidTurnInput: true }),

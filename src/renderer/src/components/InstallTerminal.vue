@@ -103,9 +103,10 @@ watch(detecting, (now) => {
   else if (detectStart.value) detectEnd.value = Date.now()
 }, { flush: 'sync' })
 
-type Outcome = 'checking' | 'installed' | 'undetected' | 'done' | 'failed'
+type Outcome = 'checking' | 'installed' | 'undetected' | 'done' | 'failed' | 'cancelled'
 const outcome = computed<Outcome | null>(() => {
   if (!exited.value) return null
+  if (run.value?.cancelled) return 'cancelled'
   if (failed.value) return 'failed'
   if (!installedDep.value) return 'done'
   if (detecting.value) return 'checking'
@@ -139,7 +140,7 @@ const failReason = computed(() => {
 
 const summaryDetail = computed(() => {
   const parts: string[] = []
-  if (outcome.value === 'failed' && !run.value?.cancelled) parts.push(failReason.value)
+  if (outcome.value === 'failed') parts.push(failReason.value)
   const version = installedDep.value?.version
   if (outcome.value === 'installed' && version) parts.push(t('install-terminal.detail-version', { version }))
   if (runTook.value) parts.push(t('install-terminal.detail-took', { duration: runTook.value }))
@@ -152,21 +153,22 @@ const summaryTitle = computed(() => {
     case 'installed': return t('install-terminal.installed')
     case 'undetected': return t('install-terminal.undetected', { label: installedDep.value?.label ?? '' })
     case 'done': return t('install-terminal.done')
+    case 'cancelled': return t('install-terminal.cancelled')
     case 'failed':
-      if (run.value?.cancelled) return t('install-terminal.cancelled')
       return installedDep.value ? t('install-terminal.install-failed') : t('install-terminal.failed')
     default: return ''
   }
 })
 
-type StepState = 'ok' | 'fail' | 'busy'
+/** `none`: the user stopped it, so the step neither passed nor failed. */
+type StepState = 'ok' | 'fail' | 'busy' | 'none'
 interface SummaryStep { key: string; state: StepState; label: string; code?: string; took?: string }
 const steps = computed<SummaryStep[]>(() => {
   const dep = installedDep.value
   if (!dep || !exited.value) return []
   const list: SummaryStep[] = [{
     key: 'run',
-    state: failed.value ? 'fail' : 'ok',
+    state: outcome.value === 'cancelled' ? 'none' : failed.value ? 'fail' : 'ok',
     label: t('install-terminal.step-run'),
     code: run.value?.command,
     took: runTook.value,
@@ -343,7 +345,7 @@ onUnmounted(teardown)
         data-testid="install-terminal-summary"
       >
         <div class="it-result">
-          <span class="it-mark" aria-hidden="true">{{
+          <span v-if="outcome !== 'cancelled'" class="it-mark" aria-hidden="true">{{
             outcome === 'failed' ? '✕' : outcome === 'checking' ? '…' : outcome === 'undetected' ? '!' : '✓'
           }}</span>
           <span class="it-result-text">
@@ -354,7 +356,7 @@ onUnmounted(teardown)
         <ul v-if="steps.length" class="it-steps">
           <li v-for="step in steps" :key="step.key" :class="`is-${step.state}`">
             <span class="it-step-mark" aria-hidden="true">{{
-              step.state === 'ok' ? '✓' : step.state === 'fail' ? '✕' : '…'
+              step.state === 'ok' ? '✓' : step.state === 'fail' ? '✕' : step.state === 'none' ? '' : '…'
             }}</span>
             <span class="it-step-label">{{ step.label }}</span>
             <code v-if="step.code" class="it-step-code" v-truncate>{{ step.code }}</code>
@@ -362,7 +364,7 @@ onUnmounted(teardown)
           </li>
         </ul>
         <pre v-if="outcome === 'failed' && tail.length" class="it-tail" data-testid="install-terminal-tail">{{ tail.join('\n') }}</pre>
-        <div v-if="outcome === 'failed' || outcome === 'undetected'" class="it-actions">
+        <div v-if="outcome === 'failed' || outcome === 'cancelled' || outcome === 'undetected'" class="it-actions">
           <button
             v-if="canRetry"
             type="button"
@@ -378,7 +380,7 @@ onUnmounted(teardown)
             @click="onboarding.openInTerminal(run.command)"
           >{{ t('install-terminal.open-in-terminal') }}</button>
           <button
-            v-if="outcome === 'failed'"
+            v-if="outcome === 'failed' || outcome === 'cancelled'"
             type="button"
             class="it-btn"
             data-testid="install-terminal-copy"

@@ -47,6 +47,41 @@ def _create_schema(cur: sqlite3.Cursor) -> None:
     cur.execute("CREATE INDEX agent_message_status_created ON agent_message_status (created_at)")
 
 
+#: Older than this, a window never puts a queued row back (REVIVE_MAX_AGE_MS
+#: in useAgentMessaging).
+STRANDED_AGE_MS = 6 * 3_600_000
+
+
+def settle_stranded(db: Database, now_ms: int) -> None:
+    """Once per database: end the sends earlier versions left "queued" for good.
+
+    Only the stored records change; no window is told, so an update does not
+    open with a burst of notices about old messages. Runs after both message
+    tables exist.
+    """
+    def apply(cur: sqlite3.Cursor) -> None:
+        cutoff = int(now_ms) - STRANDED_AGE_MS
+        cur.execute(
+            "UPDATE agent_message_status SET settled_at = ?, status = COALESCE("
+            "(SELECT l.status FROM agent_message_log l WHERE l.correlation_id = msg_key"
+            " AND l.status IN ('delivered', 'cancelled') LIMIT 1), 'failed')"
+            " WHERE status = 'queued' AND created_at < ?",
+            (int(now_ms), cutoff),
+        )
+        cur.execute(
+            "UPDATE agent_message_status SET reason = 'window-reloaded'"
+            " WHERE status = 'failed' AND reason IS NULL AND settled_at = ?",
+            (int(now_ms),),
+        )
+        cur.execute(
+            "UPDATE agent_message_log SET status = 'failed', reason = '{\"key\":\"window-reloaded\"}'"
+            " WHERE status = 'queued' AND created_at < ?",
+            (cutoff,),
+        )
+
+    db.migrate("agent_message_stranded", 1, apply)
+
+
 class AgentMessageStatus:
     """Thread-safe store of cli_send outcomes, keyed by msg_key."""
 
@@ -75,11 +110,27 @@ class AgentMessageStatus:
                 with self._db.transaction() as cur:
                     cur.execute(
                         "UPDATE agent_message_status SET status = ?, reason = ?, settled_at = ?"
-                        " WHERE msg_key = ?",
-                        (status, reason, int(settled_at), msg_key),
+                        " WHERE msg_key = ? AND NOT (status = 'delivered' AND ? = 'failed')",
+                        (status, reason, int(settled_at), msg_key, status),
                     )
             except sqlite3.Error as err:
                 log.warning("agent message status settle failed: %s", err)
+
+    def fail_queued(self, msg_key: str, *, reason: str, settled_at: int) -> bool:
+        """Record a failure unless the message has settled meanwhile. Returns
+        whether this call was the one that failed it."""
+        with self._lock:
+            try:
+                with self._db.transaction() as cur:
+                    cur.execute(
+                        "UPDATE agent_message_status SET status = 'failed', reason = ?, settled_at = ?"
+                        " WHERE msg_key = ? AND status = 'queued'",
+                        (reason, int(settled_at), msg_key),
+                    )
+                    return cur.rowcount > 0
+            except sqlite3.Error as err:
+                log.warning("agent message status settle failed: %s", err)
+                return False
 
     def get(self, msg_key: str) -> dict[str, Any] | None:
         with self._lock:
@@ -93,6 +144,21 @@ class AgentMessageStatus:
                 log.warning("agent message status read failed: %s", err)
                 return None
         return dict(row) if row is not None else None
+
+    def queued_between(self, since_ms: int, until_ms: int) -> list[dict[str, Any]]:
+        """Sends still "queued" that were made in this span, oldest first."""
+        with self._lock:
+            try:
+                with self._db.transaction() as cur:
+                    rows = cur.execute(
+                        f"SELECT {', '.join(_COLUMNS)} FROM agent_message_status"
+                        " WHERE created_at BETWEEN ? AND ? AND status = 'queued' ORDER BY created_at",
+                        (int(since_ms), int(until_ms)),
+                    ).fetchall()
+            except sqlite3.Error as err:
+                log.warning("agent message status read failed: %s", err)
+                return []
+        return [dict(row) for row in rows]
 
     def purge_before(self, cutoff_ms: int, batch: int) -> int:
         """Delete up to ``batch`` rows created before ``cutoff_ms``, oldest first."""

@@ -37,6 +37,7 @@ log = logging.getLogger(__name__)
 
 EVENT = "identity.notice"
 CLEARED_EVENT = "identity.notice_cleared"
+DISMISSED_EVENT = "identity.notice_dismissed"
 
 #: What ``identity.report`` may report; cloud and bot are read here.
 REPORTED_KINDS = ("marketplace", "cli")
@@ -60,6 +61,8 @@ LABEL_MAX = 80
 SUBJECT_MAX = 200
 
 _STATE_FILE = "identity_notices.json"
+#: ``dismissed:<key>`` in that file: the lapse and stage whose card the user closed.
+_DISMISSED = "dismissed:"
 #: A run that looks like a credential (long, letters and digits): never shown,
 #: even when someone pasted one into a name.
 _TOKEN_SHAPE = re.compile(r"(?=[\w:.\-]*\d)(?=[\w:.\-]*[A-Za-z])[\w:.\-]{24,}")
@@ -116,6 +119,7 @@ def _transition(key: str, status: str, stage: str = "") -> str | None:
             if before is None:
                 return None
             del notified[key]
+            notified.pop(_DISMISSED + key, None)
             _save(notified)
             return "clear"
         if before == told:
@@ -125,11 +129,37 @@ def _transition(key: str, status: str, stage: str = "") -> str | None:
         return "notify"
 
 
+def _dismiss(key: str, stage: str) -> bool:
+    """Remember that the user closed the ``stage`` card of a CLI login nearing
+    its end; False for any other notice, or once a later stage was told."""
+    with _lock:
+        notified = _load()
+        told = notified.get(key)
+        if not key.startswith("cli:") or told != (f"{EXPIRING}@{stage}" if stage else EXPIRING):
+            return False
+        notified[_DISMISSED + key] = told
+        _save(notified)
+        return True
+
+
+def _dismissed(key: str) -> bool:
+    with _lock:
+        notified = _load()
+        return key in notified and notified.get(_DISMISSED + key) == notified[key]
+
+
 def _mask(label: str) -> str:
     from .channels import redact
 
     # An account name is often its email: cut to r***@example.com, as the other chat notices do.
     return _TOKEN_SHAPE.sub("***", redact.mask_emails(redact.redact_text(str(label or "").strip())))[:LABEL_MAX]
+
+
+def _chat_label(label: str) -> str:
+    """The label a chat's notice names: as written while Guard is off, its email cut as ever."""
+    from .channels import redact, secret_values
+
+    return _mask(label) if secret_values.on() else redact.mask_emails(str(label or "").strip())[:LABEL_MAX]
 
 
 async def report(kind: str, subject: str, status: str, label: str = "", *, days: int | None = None,
@@ -149,7 +179,7 @@ async def report(kind: str, subject: str, status: str, label: str = "", *, days:
         # renewed: the windows are told again once per run (the chats keep
         # their first message, so they are not).
         if kind == "cli" and status == EXPIRING and key not in _shown:
-            payload = _window_payload(key, kind, status, label, days, ends_at)
+            payload = _window_payload(key, kind, status, label, days, ends_at, stage)
             _shown[key] = payload
             try:
                 await app.broadcast_main_windows(make_event(EVENT, payload))
@@ -164,8 +194,8 @@ async def report(kind: str, subject: str, status: str, label: str = "", *, days:
         except Exception as err:  # noqa: BLE001 — a notice must never reach the caller
             log.warning("identity notices: the cleared event failed: %s", err)
         return change
-    payload = _window_payload(key, kind, status, label, days, ends_at)
-    name = payload["label"]
+    payload = _window_payload(key, kind, status, label, days, ends_at, stage)
+    name = _chat_label(label)
     _shown[key] = payload
     try:
         await app.broadcast_main_windows(make_event(EVENT, payload))
@@ -184,12 +214,16 @@ async def report(kind: str, subject: str, status: str, label: str = "", *, days:
 
 
 def _window_payload(key: str, kind: str, status: str, label: str, days: int | None,
-                    ends_at: float | None) -> dict[str, Any]:
+                    ends_at: float | None, stage: str = "") -> dict[str, Any]:
     payload: dict[str, Any] = {"key": key, "kind": kind, "status": status, "label": _mask(label)}
     if days is not None:
         payload["days"] = max(0, int(days))
     if isinstance(ends_at, (int, float)) and not isinstance(ends_at, bool) and math.isfinite(ends_at):
         payload["endsAt"] = int(ends_at)
+    if stage:
+        payload["stage"] = stage
+    if _dismissed(key):  # the window keeps its days-left marks and shows no card
+        payload["dismissed"] = True
     return payload
 
 
@@ -337,12 +371,33 @@ async def handle_report(session: Any, msg_id: str, msg_type: str, payload: dict)
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "change": change}))
 
 
+async def handle_dismiss(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """``{key, stage}``: the user closed the card of a CLI login nearing its end. It
+    goes from every main window and stays away until the next stage."""
+    from . import app
+    from .ipc import make_error, make_event, make_response
+
+    if not app.is_main_window(session):
+        await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only a Navide main window may do this"))
+        return
+    key = str(payload.get("key") or "")
+    dismissed = _dismiss(key, str(payload.get("stage") or ""))
+    if dismissed:
+        if key in _shown:
+            _shown[key] = {**_shown[key], "dismissed": True}
+        await app.broadcast_main_windows(make_event(DISMISSED_EVENT, {"key": key}))
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "dismissed": dismissed}))
+
+
 async def replay(session: Any) -> None:
     """Tell a main window that just became ready every lapse this run already
     told (the window replaces a notice it still shows). Never raises."""
     from .ipc import make_event
 
-    for payload in list(_shown.values()):
+    for key in list(_shown):
+        payload = _shown.get(key)  # as it is now: it may have been closed or cleared meanwhile
+        if payload is None:
+            continue
         try:
             await session.send_json(make_event(EVENT, payload))
         except Exception as err:  # noqa: BLE001
@@ -350,7 +405,7 @@ async def replay(session: Any) -> None:
             return
 
 
-HANDLERS = {"identity.report": handle_report}
+HANDLERS = {"identity.report": handle_report, "identity.dismiss": handle_dismiss}
 
 
 def _reset_for_tests() -> None:

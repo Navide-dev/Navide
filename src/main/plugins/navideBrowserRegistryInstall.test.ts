@@ -38,6 +38,7 @@ vi.mock('node:fs', async (importOriginal) => ({
 // which partitions were cleared (`persist:navide-web:<id>`).
 vi.mock('./pluginWebViewHost', () => ({
   setPluginWebViewChangedHook: () => {},
+  setPluginWebViewReturnedHook: () => {},
   pluginWebViewRegistry: () => ({
     list: () => [],
     destroyPlugin: (pluginId: string) => { web.destroyed.push(pluginId) },

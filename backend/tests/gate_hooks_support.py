@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, change_gate, gate_bridge, user_commands
+from agent_team_backend import agent_messaging, change_gate, gate_bridge, hook_drain, user_commands
 from agent_team_backend.db import Database
 
 #: Where a Telegram receipt came from (the chat its card goes back to).
@@ -62,6 +62,21 @@ def receipt(pane_id: str, source: str = "telegram", text: str = "do it") -> str:
 def move_pane(pane_id: str, name: str, workspace: Path, agent_key: str = "claude") -> None:
     workspace.mkdir(parents=True, exist_ok=True)
     agent_messaging.register(pane_id, name, str(workspace), agent_key=agent_key)
+
+
+async def other_words_at_the_turn_end(pane_id: str) -> None:
+    """Another pane's message is handed to ``pane_id``'s agent as its turn ends."""
+    class Window:
+        async def send_json(self, data: dict[str, Any]) -> None:
+            hook_drain.resolve_drain(data["payload"]["request_id"], {"envelope": "[Navide MSG] from: peer\nhello"})
+
+    entry = agent_messaging.get(pane_id)
+    agent_messaging.register(pane_id, entry.name, entry.workspace_path, agent_key="claude", owner=Window())
+    hook_drain._reset_for_test()
+    try:
+        assert await hook_drain.drain_for_stop_hook(pane_id, stop_hook_active=False)
+    finally:
+        hook_drain._reset_for_test()
 
 
 def where(seen: dict[str, list[Any]], index: int = -1) -> dict[str, Any]:

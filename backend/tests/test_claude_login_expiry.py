@@ -175,3 +175,16 @@ def test_a_new_sign_in_reads_nothing_outside_the_packaged_app(told, monkeypatch)
 
     asyncio.run(run())
     assert told == []
+
+
+def test_a_failed_keychain_read_does_not_clear_a_reminder(told, monkeypatch):
+    class Locked(Vault):
+        def read_claude_login(self, slot_id: str, *, strict: bool = False) -> LiveCredentials:
+            if strict:
+                raise RuntimeError("keychain read failed")
+            return LiveCredentials()
+
+    monkeypatch.setattr(app, "credential_vault", Locked(live=None, dirs={}), raising=False)
+    monkeypatch.setattr(app, "cli_profiles_store", _store("a10", PROFILES[:1]), raising=False)
+    asyncio.run(claude_login_expiry.check(now_ms=NOW, force=True))
+    assert told == []

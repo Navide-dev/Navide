@@ -89,6 +89,9 @@ def kc(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "credential_vault", CredentialVault(
         root=tmp_path / "r", real_home=tmp_path / "h", security_runner=sec, platform="darwin"))
     monkeypatch.setattr(server_link, "server_url", lambda: URL)
+    # These tests sit out real reconnects, up to a dozen each: one second, not
+    # a random one to five.
+    monkeypatch.setattr(server_link, "RECONNECT_SPREAD", 1.0)
     return sec
 
 

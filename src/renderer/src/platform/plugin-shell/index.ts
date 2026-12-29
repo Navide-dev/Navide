@@ -70,10 +70,17 @@ export {
   paneBusyForRebuild,
   paneCanRebuild,
   paneRebuildVisible,
+  RESUME_ID_FORMAT,
   sessionHomeIdFor,
+  setResumeIdFormatDefault,
   shouldPreserveMissingSessionOnRestore,
   shouldWarnMissingResume,
   usesSessionHome,
 } from './lib/resume-command'
+
+export { commandHasHiddenCharacters, formatWithheldCommandForDisplay, guardGateState, resolveGuardGate, restoreOptionActive, runWithheldRetry, storedCommandIsTrusted, withholdStoredCommandOnFreshStart, withholdStoredCommandWithRegistry } from './lib/restore-options'
+export type { GuardGateState, RestoreOptionMode, StoredCommandRegistration, WithheldRetryIo, WithheldRetryResult } from './lib/restore-options'
+export { createStoredCommandLookup } from './lib/stored-command-lookup'
+export type { StoredCommandReply, StoredCommandWave } from './lib/stored-command-lookup'
 
 export { shellEscape } from './lib/shellEscape'

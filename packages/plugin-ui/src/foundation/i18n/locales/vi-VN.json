@@ -116,6 +116,7 @@
     "stop-failed": "Không dừng được session AI CLI",
     "interrupt-failed": "Không ngắt được session AI CLI",
     "send-failed": "Không gửi được dữ liệu nhập tới session AI CLI",
+    "left-in-box": "Chưa gửi gì. Văn bản có thể vẫn còn trong ô nhập. Hãy kiểm tra.",
     "resize-failed": "Không đổi được kích thước session AI CLI"
   },
   "confirm-close": {

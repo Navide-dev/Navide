@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
@@ -32,6 +34,7 @@ from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 from watchdog.observers.api import ObservedWatch
 
+from .. import lag_stats
 from ..fs_observer import make_observer
 from .base import (
     ActivityEvent,
@@ -93,6 +96,15 @@ _SHUTDOWN_FLUSH_TIMEOUT_S = 5.0
 # Antigravity conversations / Grok's grok.db / OpenCode's opencode.db / Kilo's
 # kilo.db.
 _WATCHED_SUFFIXES = (".jsonl", ".json", ".db")
+
+# A file whose realtime walk ends this long after it was queued is worth a line
+# of its own, at most one per _SLOW_WALK_LOG_EVERY_S.
+_SLOW_WALK_S = 30.0
+_SLOW_WALK_LOG_EVERY_S = 60.0
+# A walk still running after this long is reported while it is stuck.
+_STUCK_WALK_S = 30.0
+# How soon a drain loop that ended on its own is started again.
+_DRAIN_RESTART_S = 0.5
 
 TokenSink = Callable[[TokenUsage], Awaitable[TokenSinkResult | None]]
 ActivitySink = Callable[[ActivityEvent], Awaitable[None]]
@@ -205,10 +217,24 @@ class LogWatcher:
         self._queue: asyncio.Queue[tuple[Path | None, str]] = asyncio.Queue()
         # Paths waiting in _queue for a realtime walk (see _enqueue_realtime).
         self._realtime_queued: set[Path] = set()
+        # When each of those was queued, and the walk in progress's read and
+        # send seconds, for the lag numbers only.
+        self._queued_at: dict[Path, float] = {}
+        self._walk_read_s = 0.0
+        self._walk_send_s = 0.0
+        self._walk_step = ""
+        # What a drain that died leaves for the next one: events not sent yet,
+        # and reads still running, each with the mark before it.
+        self._undelivered: deque[ActivityEvent] = deque()
+        self._left_reads: dict[str, tuple[asyncio.Future, frozenset | None]] = {}
+        self._slow_walk_logged_at: float | None = None
         # Queued paths to walk before the FIFO order (see prioritize), and how
         # many FIFO entries a priority walk has already served per path.
         self._priority: dict[Path, None] = {}
         self._served_early: dict[Path, int] = {}
+        # Taken from the queue but not walked yet, and being walked (_put_back).
+        self._in_hand: tuple[Path | None, str] | None = None
+        self._walking: Path | None = None
         self._pending_token_paths: dict[tuple[str, str], Path] = {}
         self._pending_token_backfills: dict[tuple[str, str], int] = {}
         self._token_flush_lock = asyncio.Lock()
@@ -271,7 +297,7 @@ class LogWatcher:
         self._watch_new_dirs()
 
         self._observer.start()
-        self._drain_task = asyncio.create_task(self._drain_loop(), name="logwatcher.drain")
+        self._start_drain()
         self._rescan_task = asyncio.create_task(self._rescan_loop(), name="logwatcher.rescan")
         self._token_task = asyncio.create_task(self._token_loop(), name="logwatcher.tokens")
         log.info(
@@ -279,6 +305,28 @@ class LogWatcher:
             len(self._readers), len(self._watched_dirs),
             self._rescan_interval_s, self._token_interval_s,
         )
+
+    def _start_drain(self) -> None:
+        self._drain_task = asyncio.create_task(self._drain_loop(), name="logwatcher.drain")
+        self._drain_task.add_done_callback(self._on_drain_done)
+
+    def _on_drain_done(self, task: asyncio.Task[None]) -> None:
+        """Start the drain again unless stop() ended it: nothing else reads the
+        transcripts, so a dead drain silences every pane. A cancellation counts
+        too -- one that reached it through a sink was not aimed at it."""
+        if not self._started or task is not self._drain_task:
+            return
+        err = None if task.cancelled() else task.exception()
+        log.warning(
+            "transcript drain ended (%s); restarting in %.1fs",
+            type(err).__name__ if err else "cancelled", _DRAIN_RESTART_S,
+        )
+
+        def restart() -> None:
+            if self._started and task is self._drain_task:
+                self._start_drain()
+
+        task.get_loop().call_later(_DRAIN_RESTART_S, restart)
 
     def watch_dir(self, directory: Path, reason: str = "profile config home") -> bool:
         """Subscribe the observer to an extra directory at runtime.
@@ -418,6 +466,7 @@ class LogWatcher:
         if path in self._realtime_queued:
             return
         self._realtime_queued.add(path)
+        self._queued_at.setdefault(path, time.monotonic())
         self._queue.put_nowait((path, ""))
 
     def prioritize(self, path: Path) -> None:
@@ -483,9 +532,26 @@ class LogWatcher:
                 self._pending_token_backfills.get(key, 0) + 1
             )
 
+    def _put_back(self) -> None:
+        """Queue again, first, what a drain that died had taken out and not read."""
+        left = [(self._walking, "")] if self._walking else []
+        left += [self._in_hand] if self._in_hand else []
+        self._walking = self._in_hand = None
+        while not self._queue.empty():
+            left.append(self._queue.get_nowait())
+        self._realtime_queued.clear()
+        self._served_early.clear()
+        for path, replay_workspace in left:
+            if path is None or replay_workspace:
+                self._queue.put_nowait((path, replay_workspace))
+            else:
+                self._enqueue_realtime(path)
+
     async def _drain_loop(self) -> None:
         """Process session/activity immediately and defer only token ingestion."""
         processed = 0
+        await self._deliver_activity()  # what a drain that died left behind
+        self._put_back()
         while True:
             try:
                 path, replay_workspace = await self._queue.get()
@@ -498,11 +564,13 @@ class LogWatcher:
                 self._token_flush_tasks.add(task)
                 task.add_done_callback(self._token_flush_tasks.discard)
                 continue
+            self._in_hand = (path, replay_workspace)
             while self._priority:
                 early = next(iter(self._priority))
                 del self._priority[early]
                 self._served_early[early] = self._served_early.get(early, 0) + 1
                 await self._walk_realtime(early, "")
+            self._in_hand = None
             if not replay_workspace and self._served_early.get(path):
                 # Its priority walk already ran; this FIFO entry is spent.
                 self._served_early[path] -= 1
@@ -518,15 +586,63 @@ class LogWatcher:
         if not replay_workspace:
             # Before the walk: an append that lands during it queues again.
             self._realtime_queued.discard(path)
+        self._walking = path
+        started = time.monotonic()
+        waited = started - self._queued_at.pop(path, started)
+        self._walk_read_s = self._walk_send_s = 0.0
+        stuck = asyncio.get_running_loop().call_later(
+            _STUCK_WALK_S, self._note_stuck_walk, str(path), started
+        )
         try:
             await self._process_realtime_path(path)
         except Exception as err:  # noqa: BLE001
             log.warning("processing realtime signals from %s failed: %s", path, err)
         finally:
+            stuck.cancel()
             # Token retry/progress is independent of session/activity
             # parsing. Even an unclaimed replay path must reach the token
             # pass so its backfill count can complete.
             self._queue_token_path(path, replay_workspace)
+            self._note_walk(waited)
+        self._walking = None
+
+    def _note_stuck_walk(self, path: str, started: float) -> None:
+        # The size already on record: a stat of a file that hangs would hang the loop.
+        log.warning(
+            "transcript walk stuck: step=%s for=%.0fs size=%s queued=%d",
+            self._walk_step, time.monotonic() - started,
+            self._activity_sizes.get(path, "unknown"), len(self._realtime_queued),
+        )
+
+    async def _deliver_activity(self) -> None:
+        """Hand the waiting events to the sink, in order, each at most once."""
+        while self._undelivered:
+            event = self._undelivered.popleft()
+            try:
+                await self._activity_sink(event)
+            except Exception as err:  # noqa: BLE001
+                log.warning("activity sink raised: %s", err)
+            except asyncio.CancelledError:
+                log.warning("activity delivery interrupted: 1 event uncertain, %d kept", len(self._undelivered))
+                raise
+
+    def _note_walk(self, waited: float) -> None:
+        """Count one finished walk in the lag numbers (seconds and counts only)."""
+        read, send = self._walk_read_s, self._walk_send_s
+        for label, value in (
+            ("reader queued", float(len(self._realtime_queued))), ("reader wait", waited),
+            ("reader read", read), ("reader send", send),
+        ):
+            lag_stats.meter.note(label, value)
+        now = time.monotonic()
+        last = self._slow_walk_logged_at
+        if waited + read + send < _SLOW_WALK_S or (last is not None and now - last < _SLOW_WALK_LOG_EVERY_S):
+            return
+        self._slow_walk_logged_at = now
+        log.warning(
+            "slow transcript walk: waited=%.1fs read=%.1fs send=%.1fs queued=%d",
+            waited, read, send, len(self._realtime_queued),
+        )
 
     async def _token_loop(self) -> None:
         """Commit coalesced token paths at most once per configured interval."""
@@ -836,6 +952,7 @@ class LogWatcher:
 
     async def _process_realtime_path(self, path: Path) -> bool:
         """Capture session identity and activity without token batching delay."""
+        self._walk_step = "read"
         reader = self._reader_for(path)
         if reader is None:
             return False
@@ -848,6 +965,7 @@ class LogWatcher:
                 await self._session_sink(reader.vendor, path)
             except Exception as err:  # noqa: BLE001
                 log.warning("session sink raised: %s", err)
+        started = time.monotonic()  # after the session sink, which may broadcast
         key = str(path.resolve())
 
         # Activity parsing stays realtime even though token accounting is
@@ -858,23 +976,33 @@ class LogWatcher:
             if act_seen is None:
                 act_seen, seeded = await self._restore_activity_seen(key, path, reader)
                 self._activity_seen[key] = act_seen
-            if await self._rewind_replaced_file(key, path, reader, act_seen, seeded):
-                seeded = True
-            before = frozenset(act_seen)
+            left = self._left_reads.pop(key, None)
+            if left:
+                self._enqueue_realtime(path)  # lines written since that read began
+                read, before = left
+            else:  # copied first: the read changes act_seen from its own thread
+                if await self._rewind_replaced_file(key, path, reader, act_seen, seeded):
+                    seeded = True
+                before = None if seeded else frozenset(act_seen)
+                read = asyncio.get_running_loop().run_in_executor(None, reader.parse_activity, path, act_seen)
             try:
-                activity_events = await asyncio.to_thread(
-                    reader.parse_activity, path, act_seen
-                )
+                activity_events = await asyncio.shield(read)
             except FileNotFoundError:
                 return False
+            except asyncio.CancelledError:
+                # Not read again: that loses or doubles the MSG blocks the reader holds.
+                self._left_reads[key] = (read, before)
+                raise
             except Exception as err:  # noqa: BLE001
                 log.warning("parse_activity %s (%s) failed: %s", path, reader.vendor, err)
                 return False
-            for aev in activity_events:
-                try:
-                    await self._activity_sink(aev)
-                except Exception as err:  # noqa: BLE001
-                    log.warning("activity sink raised: %s", err)
+            finally:
+                self._walk_read_s = time.monotonic() - started
+            sending = time.monotonic()
+            self._walk_step = "send"
+            self._undelivered.extend(activity_events)
+            await self._deliver_activity()
+            self._walk_send_s = time.monotonic() - sending
             # After delivery, so the durable mark can never run ahead of what
             # was actually broadcast. `seeded` is its own signal because a seed
             # leaves the bag unchanged across the parse that follows it — the
@@ -972,7 +1100,13 @@ class LogWatcher:
             log.warning("parse %s (%s) failed: %s", path, reader.vendor, err)
             return False
         handled_workspaces: set[str] = set()
+        end = parsed.checkpoint.get("offset")
         for ev in parsed.events:
+            if ev.checkpoint.get("anchor") and ev.checkpoint.get("offset") != end:
+                # The readers put the whole pass's anchor on each event's cursor;
+                # it does not fit an earlier offset, and kept there it would read
+                # as a replaced file. None is better than a wrong one.
+                ev = replace(ev, checkpoint={**ev.checkpoint, "anchor": ""})
             try:
                 result = await self._sink(
                     replace(ev, replay_workspace=replay_workspace) if replay_workspace else ev

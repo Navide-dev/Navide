@@ -116,6 +116,13 @@ export function quotaExhaustedPayload(hit: UsageLimitHit, pane: { agentKey: stri
   }
 }
 
+/** The window a hit names for quota failover. One model's limit is a "-model"
+ *  window: the rest of the account still has quota. */
+export function limitWindowKind(hit: UsageLimitHit): string | null {
+  if (hit.modelScope === null || hit.modelScope === 'all') return hit.windowKind
+  return `${hit.windowKind ?? 'weekly'}-model`
+}
+
 /** The weekly window that stands in for the session window, for an account a
  *  reading proved has none. Undefined for every other account. */
 function noSessionWeekly(snap: UsageSnapshot | undefined, now: number): UsageWindow | undefined {

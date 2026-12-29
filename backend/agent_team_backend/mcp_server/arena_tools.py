@@ -128,6 +128,7 @@ async def cli_multi_ask(
     compare, vote, merge and pick one.
     """
     from agent_team_backend import app
+    from agent_team_backend.mcp_server import open_agent_account
     from agent_team_backend.usage_service import service
 
     try:
@@ -155,6 +156,14 @@ async def cli_multi_ask(
     lineup, refusal = _answerers(caller.pane_id, workspace, answerers)
     if refusal is not None:
         return refusal
+    for one in lineup:
+        if one.get("pane_id"):
+            continue
+        # The default slot opens like any new pane (App.vue dispatchAnswerRun).
+        account = one["account"] if one["account"] != open_agent_account.DEFAULT_ACCOUNT_ID else ""
+        closed = await asyncio.to_thread(open_agent_account.key_refusal, one["agent"], account)
+        if closed is not None:
+            return closed
     doc = await asyncio.to_thread(app.cli_profiles_store.list)
     estimate = await arena_estimate.estimate(
         question, lineup, budget_usd=budget_usd, cost_ledger=getattr(app, "cost_ledger", None),

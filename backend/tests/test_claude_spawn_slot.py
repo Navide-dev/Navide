@@ -56,3 +56,29 @@ def test_a_sign_in_runs_in_the_dir_of_the_account_it_signs_in(setup):
 def test_an_api_key_account_for_new_panes_is_fixed(setup, monkeypatch):
     monkeypatch.setattr(api_key_accounts, "pane_default_slot", lambda _agent: "key-1")
     assert ws_handlers._claude_spawn_slot("") == ("key-1", True)
+
+
+def test_a_pin_whose_login_cannot_be_read_never_ends_on_a_key(setup, monkeypatch):
+    unread = {"b"}
+    monkeypatch.setattr(claude_switch_dirs, "sign_in_unknown", lambda _v, slot: slot in unread)
+    # The key the user chose for new panes: this is not a new pane.
+    monkeypatch.setattr(api_key_accounts, "pane_default_slot", lambda _agent: "key-1")
+    assert ws_handlers._claude_spawn_slot("b") == ("a", False), "the active login takes it"
+    # The active account is a key: the pane keeps its own account.
+    monkeypatch.setattr(app.cli_profiles_store, "get_default_profile",
+                        lambda _agent: {"id": "key-1", "authKind": "api-key"})
+    assert ws_handlers._claude_spawn_slot("b") == ("b", True)
+
+    # Read again, it is back on its account, or known to be signed out: as before.
+    unread.clear()
+    assert ws_handlers._claude_spawn_slot("b") == ("key-1", True)
+    setup["b"] = True
+    assert ws_handlers._claude_spawn_slot("b") == ("b", True)
+
+
+def test_a_key_the_user_chose_still_opens_new_and_following_panes(setup, monkeypatch):
+    monkeypatch.setattr(claude_switch_dirs, "sign_in_unknown", lambda _v, _slot: True)
+    monkeypatch.setattr(app.cli_profiles_store, "get_default_profile",
+                        lambda _agent: {"id": "key-1", "authKind": "api-key"})
+    assert ws_handlers._claude_spawn_slot("") == ("key-1", False)
+    assert ws_handlers._claude_spawn_slot("", follow_login=True) == ("key-1", False)

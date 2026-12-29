@@ -100,7 +100,7 @@ describe('the Rebuild on an announcement row', () => {
 
   it('is the plain user rebuild, without the continue offer', () => {
     const body = fn('onBackendRestartPaneAction')
-    expect(body).toContain('await rebuildPaneViaResume(action.paneId)\n')
+    expect(body).toContain('await rebuildPaneViaResume(action.paneId, { byUser: true })\n')
     expect(body).not.toContain('offerContinue')
     expect(body).toContain('announcements.dropBackendRestartPane(action.paneId)')
   })

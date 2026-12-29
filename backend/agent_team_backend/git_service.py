@@ -34,14 +34,16 @@ import httpx
 
 from agent_team_backend.applog import app_data_dir
 from agent_team_backend.osplat import paths
-from agent_team_backend import commit_message_prompt
+from agent_team_backend import commit_message_prompt, folder_in_use, git_read_settings
 from agent_team_backend.git_security import is_remote_helper_form
 from agent_team_backend.git_askpass_helper import ASKPASS_FLAG
-from agent_team_backend.http_ssl import default_ssl_context
+from agent_team_backend.http_ssl import default_ssl_context, local_mounts
 from agent_team_backend.host_shell import (
+    CMD_OWN_NAMES,
     run_allowlisted,
     run_allowlisted_capped,
     run_allowlisted_text,
+    started_by_batch,
 )
 from agent_team_backend.pending_registry import TIMEOUT, PendingRegistry
 
@@ -77,6 +79,9 @@ class GitStatus:
     ignored: list[GitFileEntry] = field(default_factory=list)
     operation_in_progress: str = ""  # "", "merge", "rebase", "cherry-pick"
     truncated: bool = False  # entries stop at _STATUS_ENTRY_LIMIT / _STATUS_MAX_BYTES
+    # Repositories inside this one that were not looked into: what is not
+    # committed there is in none of the lists above. Left out when there is none.
+    not_looked: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -218,17 +223,19 @@ async def _run(
     return rc, stdout, stderr
 
 
-async def _run_with_input(args: list[str], cwd: str, stdin_text: str) -> tuple[int, str, str]:
+async def _run_with_input(
+    args: list[str], cwd: str, stdin_text: str, env: dict[str, str] | None = None
+) -> tuple[int, str, str]:
     """Run a git command feeding *stdin_text* to stdin; return (rc, stdout, stderr)."""
     async with _git_proc_semaphore():
         rc, stdout, stderr = await run_allowlisted_text(
-            args, cwd, timeout=15.0, input_text=stdin_text
+            args, cwd, timeout=15.0, input_text=stdin_text, env=env
         )
     return rc, stdout, stderr
 
 
 async def _run_capped(
-    args: list[str], cwd: str, max_stdout_bytes: int
+    args: list[str], cwd: str, max_stdout_bytes: int, env: dict[str, str] | None = None
 ) -> tuple[int, str, str, bool]:
     """Run a git command, stopping at *max_stdout_bytes*; return (rc, out, err, truncated).
 
@@ -240,7 +247,7 @@ async def _run_capped(
     """
     async with _git_proc_semaphore():
         rc, stdout, stderr, truncated = await run_allowlisted_capped(
-            args, cwd, timeout=15.0, max_stdout_bytes=max_stdout_bytes
+            args, cwd, timeout=15.0, max_stdout_bytes=max_stdout_bytes, env=env
         )
     return (
         rc,
@@ -248,6 +255,77 @@ async def _run_capped(
         stderr.decode("utf-8", errors="replace"),
         truncated,
     )
+
+
+# What Navide reads by itself, without the user having asked for it (see
+# git_read_settings).
+async def _read(
+    args: list[str], cwd: str, not_looked: list[str] | None = None, filters_off: list[str] | None = None
+) -> tuple[int, str, str]:
+    """``_run`` for such a read."""
+    try:
+        args, env = await git_read_settings.for_reading(
+            args, cwd, _run, not_looked=not_looked, filters_off=filters_off)
+    except git_read_settings.SettingsUnreadable as exc:
+        return 128, "", str(exc)
+    return await _run(args, cwd, env=env)
+
+
+async def _look(args: list[str], cwd: str) -> tuple[int, str, str]:
+    """``_run`` for something the user opens to look at: the project's ways of
+    showing a file are kept, what makes no difference to the answer is not
+    started."""
+    return await _run(git_read_settings.for_looking(args), cwd)
+
+
+def _opened(folder: str) -> bool:
+    """What makes a folder one the user works in: see _show."""
+    return folder_in_use.opened(folder)
+
+
+async def _in_use(folder: str) -> bool:
+    """Whether the user works in *folder* or in the repository it is part of.
+    False when it cannot be told."""
+    return await folder_in_use.holds(_opened, folder)
+
+
+async def _show(args: list[str], cwd: str, filters_off: list[str] | None = None) -> tuple[int, str, str]:
+    """``_look`` for what a file holds. In a folder that is new, whoever asks,
+    it is shown as it is, without the project's own ways of showing it;
+    *filters_off* then takes the names of the filters that did not run."""
+    if not git_read_settings.on() or await _in_use(cwd):
+        return await _look(args, cwd)
+    return await _read(args, cwd, filters_off=filters_off)
+
+
+async def _run_offline(args: list[str], cwd: str) -> tuple[int, str, str]:
+    """``_run`` for such a read that looks at no file of the project."""
+    return await _run(args, cwd, env=git_read_settings.reading_env())
+
+
+async def _look_offline(args: list[str], cwd: str) -> tuple[int, str, str]:
+    """``_look`` for something Navide shows by itself: it does not connect."""
+    return await _run_offline(git_read_settings.for_looking(args), cwd)
+
+
+async def _read_capped(
+    args: list[str], cwd: str, max_stdout_bytes: int, not_looked: list[str] | None = None
+) -> tuple[int, str, str, bool]:
+    """``_run_capped`` for such a read."""
+    try:
+        args, env = await git_read_settings.for_reading(args, cwd, _run, not_looked=not_looked)
+    except git_read_settings.SettingsUnreadable as exc:
+        return 128, "", str(exc), False
+    return await _run_capped(args, cwd, max_stdout_bytes, env=env)
+
+
+async def _without_missing(args: list[str], cwd: str) -> tuple[list[str], list[str], int]:
+    """A diff that failed, without the files a partial clone does not have
+    here; see git_read_settings.without_missing."""
+    try:
+        return await git_read_settings.without_missing(args, cwd, _run, _run_with_input)
+    except git_read_settings.SettingsUnreadable:
+        return args, [], 0
 
 
 async def _run_bytes(args: list[str], cwd: str) -> tuple[int, bytes, str]:
@@ -410,16 +488,23 @@ def _no_repository_marker(workspace_path: str) -> bool:
     return True
 
 
+def _status_answer(status: GitStatus) -> dict[str, Any]:
+    answer = asdict(status)
+    if not status.not_looked:
+        del answer["not_looked"]
+    return answer
+
+
 async def _read_status(workspace_path: str, include_ignored: bool) -> dict[str, Any]:
     if not workspace_path or not Path(workspace_path).is_dir():
-        return asdict(GitStatus(is_git_repo=False))
+        return _status_answer(GitStatus(is_git_repo=False))
 
     # A folder that is no repository (a home-folder workspace) is read on every
     # git.changed, focus and timer by each window's status bar, badges and Git
     # pane; asking git each time started a process per read. A `git init`
     # creates the marker, so the next read goes to git as before.
     if _no_repository_marker(workspace_path):
-        return asdict(GitStatus(is_git_repo=False))
+        return _status_answer(GitStatus(is_git_repo=False))
 
     # Verify it's a git repo. Only git's own answer means "not a repo": a check
     # that timed out or could not start is a failure to report (#144). The C
@@ -429,11 +514,11 @@ async def _read_status(workspace_path: str, include_ignored: bool) -> dict[str, 
     rc, rev_parse_out, err = await _run(
         ["git", "rev-parse", "--is-inside-work-tree", "--git-dir"],
         workspace_path,
-        env={**os.environ, "LC_ALL": "C"},
+        env={**git_read_settings.reading_env(), "LC_ALL": "C"},
     )
     if rc != 0:
         if "not a git repository" in err:
-            return asdict(GitStatus(is_git_repo=False))
+            return _status_answer(GitStatus(is_git_repo=False))
         return {"ok": False, "error": err.strip() or f"git rev-parse exited with {rc}"}
 
     status = GitStatus(is_git_repo=True)
@@ -447,7 +532,7 @@ async def _read_status(workspace_path: str, include_ignored: bool) -> dict[str, 
     ]
     if include_ignored:
         args.append("--ignored")
-    rc, out, err, byte_capped = await _run_capped(args, workspace_path, _STATUS_MAX_BYTES)
+    rc, out, err, byte_capped = await _read_capped(args, workspace_path, _STATUS_MAX_BYTES, status.not_looked)
     # A byte-cap kill also exits nonzero; that is truncation, not failure.
     if rc != 0 and not byte_capped:
         return {"ok": False, "error": err.strip() or f"git status exited with {rc}"}
@@ -504,7 +589,119 @@ async def _read_status(workspace_path: str, include_ignored: bool) -> dict[str, 
         elif (git_dir / "MERGE_HEAD").exists():
             status.operation_in_progress = "merge"
 
-    return asdict(status)
+    return _status_answer(status)
+
+
+#: What finding out about the repositories a read did not look into may take
+#: altogether: how many of them, how many git commands, how many seconds. One
+#: not told by then counts as not looked into.
+_BY_ITSELF_MOST = 8
+_BY_ITSELF_COMMANDS = 60
+_BY_ITSELF_SECONDS = 2.0
+
+
+async def not_looked_shown(workspace_path: str, names: list[str]) -> list[str]:
+    """git_read_settings.not_looked_paths, without the repositories that have
+    no changes for certain. Each is read by itself, as if it was opened as a
+    project: its own settings can be answered by name there, so none of its
+    programs runs, and no known tool it sets up either."""
+    paths = await git_read_settings.not_looked_paths(workspace_path, _run, names)
+    if not paths:
+        return paths
+    return await coalesced(("by itself", workspace_path, *paths), lambda: _without_clean(workspace_path, paths))
+
+
+def _limited(most: int, seconds: float) -> git_read_settings.Runner:
+    """A ``_run`` for at most so many commands and so long altogether; what
+    comes later fails. Not in the slots of ``_run``: the Git pane's own commands
+    do not wait for these. Git is ended when the time is up."""
+    until = time.monotonic() + seconds
+    commands = 0
+
+    async def run(args: list[str], cwd: str, env: dict[str, str] | None = None) -> tuple[int, str, str]:
+        nonlocal commands
+        commands += 1
+        left = until - time.monotonic()
+        if left <= 0 or commands > most:
+            return 128, "", "not asked"
+        return await run_allowlisted_text(args, cwd, timeout=left, env=env)
+
+    return run
+
+
+#: The same for _hides_a_new_commit.
+_HIDDEN_COMMANDS = 60
+_HIDDEN_SECONDS = 2.0
+
+
+async def _hides_a_new_commit(workspace_path: str) -> bool:
+    """Whether `git add -A` may stage what a status does not show: a repository
+    inside that is at another commit and that Git is set not to show, or files
+    that go through a filter which a read does not run. True when it cannot be
+    told."""
+    run = _limited(_HIDDEN_COMMANDS, _HIDDEN_SECONDS)
+    try:
+        args, env = await git_read_settings.for_reading(
+            ["git", "--no-optional-locks", "-c", "diff.relative=false",
+             "diff", "--raw", "-z", "--no-renames", "--ignore-submodules=dirty"], workspace_path, run)
+    except git_read_settings.SettingsUnreadable:
+        return True
+    if "diff.autoRefreshIndex=false" in args:  # for_reading: with another filter than Git would run
+        return True
+    rc, out, _ = await run(args, workspace_path, env=env)
+    # ":<mode> <mode> <object> <object> <letter>", then the path
+    return rc != 0 or any("160000" in row[1:].split(" ")[:2] for row in out.split("\0")[::2])
+
+
+async def _without_clean(workspace_path: str, paths: list[str]) -> list[str]:
+    run = _limited(_BY_ITSELF_COMMANDS, _BY_ITSELF_SECONDS)
+
+    async def run_none(args: list[str], cwd: str, env: dict[str, str] | None = None) -> tuple[int, str, str]:
+        # Without Git's own folder no known tool (Git LFS, git-crypt) is given
+        # to run. Read by itself, one from the project around it, which may be
+        # on PATH, would not be told from an installed one.
+        return (128, "", "no tools") if "--exec-path" in args else await run(args, cwd, env=env)
+
+    async def clean(folder: Path) -> bool:
+        env = git_read_settings.reading_env()
+        rc, out, _ = await run(["git", "rev-parse", "--show-toplevel"], str(folder), env=env)
+        if rc != 0 or await asyncio.to_thread(os.path.realpath, out.rstrip("\n")) != await asyncio.to_thread(os.path.realpath, folder):
+            return False  # its files are elsewhere, or it is none by itself
+        further_in: list[str] = []
+        try:
+            args, env = await git_read_settings.for_reading(
+                ["git", "--no-optional-locks", "status", "--porcelain"], str(folder), run_none, not_looked=further_in)
+        except git_read_settings.SettingsUnreadable:
+            return False
+        rc, out, _ = await run(args, str(folder), env=env)
+        return rc == 0 and not out and not further_in
+
+    rc, top, _ = await run(["git", "rev-parse", "--show-toplevel"], workspace_path, env=git_read_settings.reading_env())
+    if rc != 0:
+        return paths
+    asked = paths[:_BY_ITSELF_MOST]
+    return [path for path in asked if not await clean(Path(top.rstrip("\n")) / path)] + paths[_BY_ITSELF_MOST:]
+
+
+async def with_not_looked_listed(workspace_path: str, status: dict[str, Any]) -> dict[str, Any]:
+    """*status* with the repositories that were not looked into among the
+    changes. For the released Git plugin, the file tree and the editor, which do
+    not know ``not_looked`` and would show that nothing changed."""
+    paths = await not_looked_shown(workspace_path, status["not_looked"])
+    listed = {entry["path"] for entry in status["unstaged"]}
+    added = [asdict(GitFileEntry(path=path, status="M")) for path in paths if path not in listed]
+    if added and not (listed or status["staged"] or status["untracked"]) and await coalesced(
+        ("hides a new commit", workspace_path), lambda: _hides_a_new_commit(workspace_path)
+    ):
+        # The plugin's auto-commit starts as soon as anything is listed, and
+        # would commit what the user does not see there.
+        return status
+    return {**status, "unstaged": [*status["unstaged"], *added]}
+
+
+async def why_unreadable(workspace_path: str) -> str:
+    """See git_read_settings.why_unreadable: for a list that is empty."""
+    return await git_read_settings.why_unreadable(workspace_path, _run)
 
 
 # ─── Pane git snapshot ────────────────────────────────────────────────────────
@@ -536,9 +733,13 @@ def _snapshot_proc_semaphore() -> asyncio.Semaphore:
     return sem
 
 
-async def _run_snapshot_git(args: list[str], cwd: str) -> tuple[int, str]:
+async def _run_snapshot_git(
+    args: list[str], cwd: str, env: dict[str, str] | None = None
+) -> tuple[int, str]:
+    if env is None:
+        env = git_read_settings.reading_env()
     async with _snapshot_proc_semaphore():
-        rc, stdout, _ = await run_allowlisted_text(args, cwd, timeout=_SNAPSHOT_GIT_TIMEOUT_S)
+        rc, stdout, _ = await run_allowlisted_text(args, cwd, timeout=_SNAPSHOT_GIT_TIMEOUT_S, env=env)
     return rc, stdout
 
 
@@ -558,7 +759,8 @@ async def pane_git_snapshot(path: str) -> dict[str, Any]:
     """Branch, worktree and drift of the checkout containing *path*.
 
     Returns ``{branch, worktreeRoot, isLinkedWorktree, dirty, ahead, behind,
-    fetchedAt}``. ``branch`` is the short sha when HEAD is detached; ``dirty``
+    fetchedAt}``, plus ``notLooked`` when there are repositories inside this one
+    that ``dirty`` says nothing about: their names. ``branch`` is the short sha when HEAD is detached; ``dirty``
     counts ``git status --porcelain`` lines, saturating at
     ``_SNAPSHOT_DIRTY_LIMIT``; ``ahead`` / ``behind`` are against
     ``origin/main`` specifically, not the branch's upstream (``get_status``
@@ -634,13 +836,26 @@ async def _checkout_snapshot(toplevel: str, git_dir: str, common_dir: str) -> di
     # a concurrent commit in that worktree fail. Capped like get_status (#144):
     # only the count is wanted, so a huge untracked tree saturates it instead of
     # being read whole and split on the event loop.
-    async with _snapshot_proc_semaphore():
-        rc, raw, _, capped = await run_allowlisted_capped(
-            ["git", "--no-optional-locks", "status", "--porcelain"],
-            toplevel,
-            timeout=_SNAPSHOT_GIT_TIMEOUT_S,
-            max_stdout_bytes=_SNAPSHOT_STATUS_MAX_BYTES,
+    rc, raw, capped = 128, b"", False
+    not_looked: list[str] = []
+    try:
+        args, env = await git_read_settings.for_reading(
+            ["git", "--no-optional-locks", "status", "--porcelain"], toplevel, _run_snapshot_git,
+            not_looked=not_looked,
         )
+    except git_read_settings.SettingsUnreadable:
+        pass
+    else:
+        async with _snapshot_proc_semaphore():
+            rc, raw, _, capped = await run_allowlisted_capped(
+                args,
+                toplevel,
+                timeout=_SNAPSHOT_GIT_TIMEOUT_S,
+                max_stdout_bytes=_SNAPSHOT_STATUS_MAX_BYTES,
+                env=env,
+            )
+    if not_looked:
+        snapshot["notLooked"] = not_looked
     if capped:
         snapshot["dirty"] = _SNAPSHOT_DIRTY_LIMIT
     elif rc == 0:
@@ -1115,7 +1330,7 @@ async def _discover_repositories(
         elif branch is not None:
             repo["branch"] = branch
         else:
-            rc, out, _ = await _run(["git", "rev-parse", "--abbrev-ref", "HEAD"], repo["abs_path"])
+            rc, out, _ = await _run_offline(["git", "rev-parse", "--abbrev-ref", "HEAD"], repo["abs_path"])
             repo["branch"] = out.strip() if rc == 0 else ""
 
     result: dict[str, Any] = {"ok": True, "repositories": repos, "truncated": truncated}
@@ -1159,7 +1374,7 @@ async def get_log(
         args.append("--all")
     if query:
         args.extend([f"--grep={query}", "--regexp-ignore-case"])
-    rc, out, _ = await _run(args, workspace_path)
+    rc, out, _ = await _read(args, workspace_path)
     if rc != 0:
         return []
 
@@ -1209,7 +1424,7 @@ class GitTag:
 
 async def list_tags(workspace_path: str) -> list[dict[str, Any]]:
     """Return all tags sorted newest-first."""
-    rc, out, _ = await _run(
+    rc, out, _ = await _run_offline(
         ["git", "tag", "-l", "--sort=-creatordate", "--format=%(refname:short)\t%(objectname:short)\t%(subject)"],
         workspace_path,
     )
@@ -1236,7 +1451,7 @@ async def default_deploy_branch(workspace_path: str) -> str | None:
     if not workspace_path or not Path(workspace_path).is_dir():
         return None
     for name in DEPLOY_BRANCH_CANDIDATES:
-        rc, _, _ = await _run(
+        rc, _, _ = await _run_offline(
             ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{name}^{{commit}}"], workspace_path
         )
         if rc == 0:
@@ -1269,7 +1484,7 @@ async def get_first_parent_log(
     if until is not None:
         args.append(f"--until={_git_date(until)}")
     args += [f"refs/heads/{branch.strip()}", "--"]
-    rc, out, _ = await _run(args, workspace_path)
+    rc, out, _ = await _read(args, workspace_path)
     if rc != 0:
         return []
     low = int(since.timestamp())
@@ -1304,7 +1519,7 @@ async def list_tags_created_between(
     if not workspace_path or not Path(workspace_path).is_dir():
         return []
     fmt = "%(refname:short)%00%(objectname)%00%(*objectname)%00%(creatordate:unix)%00%(subject)%00%(*subject)"
-    rc, out, _ = await _run(["git", "for-each-ref", f"--format={fmt}", "refs/tags"], workspace_path)
+    rc, out, _ = await _run_offline(["git", "for-each-ref", f"--format={fmt}", "refs/tags"], workspace_path)
     if rc != 0:
         return []
     low = int(since.timestamp())
@@ -1338,12 +1553,15 @@ async def create_tag(workspace_path: str, name: str, message: str = "", commit_h
             return {"ok": False, "error": err}
     args = ["git", "tag"]
     if message.strip():
-        args += ["-a", "-m", message.strip(), "--", name.strip()]
+        args += ["-a", "-F", "-", "--", name.strip()]
     else:
         args += ["--", name.strip()]
     if commit_hash.strip():
         args.append(commit_hash.strip())
-    rc, _, stderr = await _run(args, workspace_path)
+    if message.strip():
+        rc, _, stderr = await _run_with_input(args, workspace_path, message.strip())
+    else:
+        rc, _, stderr = await _run(args, workspace_path)
     return {"ok": rc == 0, "error": stderr.strip() if rc != 0 else ""}
 
 
@@ -1359,7 +1577,7 @@ async def delete_tag(workspace_path: str, name: str) -> dict[str, Any]:
 async def file_log(workspace_path: str, filepath: str, n: int = 15) -> list[dict[str, Any]]:
     """Return commits that modified *filepath* (follows renames)."""
     fmt = "%H%x00%h%x00%s%x00%D"
-    rc, out, _ = await _run(
+    rc, out, _ = await _read(
         ["git", "log", "--follow", f"--pretty=format:{fmt}", f"-n{n}", "--", filepath],
         workspace_path,
     )
@@ -1428,7 +1646,7 @@ async def _unmerged_entries(
     args = ["git", "ls-files", "-u", "-z"]
     if filepath:
         args += ["--", filepath]
-    rc, out, stderr = await _run(args, workspace_path)
+    rc, out, stderr = await _look(args, workspace_path)
     if rc != 0:
         return False, {}, stderr.strip() or "git ls-files failed"
     entries: dict[str, dict[int, str]] = {}
@@ -1612,7 +1830,7 @@ async def list_worktrees(workspace_path: str) -> list[dict[str, Any]]:
     ``detached``/``bare``/``locked``/``prunable`` (with their reasons), so the UI
     can badge stale or locked worktrees and offer the right action.
     """
-    rc, out, _ = await _run(["git", "worktree", "list", "--porcelain"], workspace_path)
+    rc, out, _ = await _run_offline(["git", "worktree", "list", "--porcelain"], workspace_path)
     if rc != 0 or not out.strip():
         return []
 
@@ -1815,7 +2033,7 @@ async def blame_file(workspace_path: str, filepath: str) -> dict[str, Any]:
     """
     if not filepath.strip() or filepath.strip().startswith("-"):
         return {"ok": False, "lines": [], "error": "invalid filepath"}
-    rc, out, stderr = await _run(
+    rc, out, stderr = await _show(
         ["git", "-c", "core.quotePath=false", "blame", "--porcelain", "--", filepath.strip()],
         workspace_path,
     )
@@ -1957,20 +2175,23 @@ async def diff_blame(workspace_path: str, filepath: str, staged: bool = False) -
     diff = diff_res.get("diff", "")
 
     new_map: dict[int, dict] = {}
-    rc, out, _ = await _run(
+    rc, out, _ = await _show(
         ["git", "-c", "core.quotePath=false", "blame", "--porcelain", "--", fp], workspace_path
     )
     if rc == 0:
         new_map = _parse_blame_porcelain(out)
 
     old_map: dict[int, dict] = {}
-    rc, out, _ = await _run(
+    rc, out, _ = await _show(
         ["git", "-c", "core.quotePath=false", "blame", "--porcelain", "HEAD", "--", fp], workspace_path
     )
     if rc == 0:
         old_map = _parse_blame_porcelain(out)
 
-    return {"ok": True, "hunks": _annotate_diff(diff, new_map, old_map)}
+    return {
+        "ok": True, "hunks": _annotate_diff(diff, new_map, old_map),
+        **_not_seen([], diff_res.get("not_looked") or []),
+    }
 
 
 async def compare_branches(workspace_path: str, base: str, compare: str) -> dict[str, Any]:
@@ -1983,7 +2204,7 @@ async def compare_branches(workspace_path: str, base: str, compare: str) -> dict
         return {"ok": False, "error": err, "stat": "", "files": []}
     if err := _validate_ref_name(compare, "compare branch"):
         return {"ok": False, "error": err, "stat": "", "files": []}
-    rc, out, stderr = await _run(
+    rc, out, stderr = await _look(
         ["git", "-c", "core.quotePath=false", "diff", "--stat", f"{base.strip()}...{compare.strip()}"],
         workspace_path,
     )
@@ -2000,6 +2221,10 @@ async def compare_branches(workspace_path: str, base: str, compare: str) -> dict
 _DIFF_MAX_BYTES = 30_000
 
 
+def _not_seen(left_out: list[str], not_looked: list[str]) -> dict[str, list[str]]:
+    return {name: paths for name, paths in (("left_out", left_out), ("not_looked", not_looked)) if paths}
+
+
 async def diff_branches(workspace_path: str, base: str, compare: str) -> dict[str, Any]:
     """Return a unified diff.
 
@@ -2010,7 +2235,10 @@ async def diff_branches(workspace_path: str, base: str, compare: str) -> dict[st
     committed changes unique to *compare* relative to *base* are shown.
 
     Truncated to 30,000 bytes; ``truncated`` says whether it was.
+    ``not_looked`` names the repositories inside this one whose uncommitted
+    changes are missing from it, ``left_out`` the files.
     """
+    not_looked: list[str] = []
     if not compare.strip():
         # Show all uncommitted changes (staged + unstaged) vs last commit
         cmd = ["git", "-c", "core.quotePath=false", "diff", "HEAD"]
@@ -2020,11 +2248,18 @@ async def diff_branches(workspace_path: str, base: str, compare: str) -> dict[st
         if err := _validate_ref_name(compare, "compare branch"):
             return {"ok": False, "diff": "", "error": err}
         cmd = ["git", "-c", "core.quotePath=false", "diff", f"{base.strip()}...{compare.strip()}"]
-    rc, out, stderr, truncated = await _run_capped(cmd, workspace_path, _DIFF_MAX_BYTES)
+    in_the_folder = None if compare.strip() else not_looked  # two commits have nothing uncommitted
+    rc, out, stderr, truncated = await _read_capped(cmd, workspace_path, _DIFF_MAX_BYTES, in_the_folder)
+    left_out: list[str] = []
+    left = 0
     # truncated is checked first: capping kills git, so rc is then a signal.
     if not truncated and rc != 0:
+        cmd, left_out, left = await _without_missing(cmd, workspace_path)
+        if left_out:
+            rc, out, stderr, truncated = await _read_capped(cmd, workspace_path, _DIFF_MAX_BYTES) if left else (0, "", "", False)
+    if not truncated and rc != 0:
         return {"ok": False, "diff": "", "error": stderr.strip()}
-    return {"ok": True, "diff": out, "truncated": truncated}
+    return {"ok": True, "diff": out, "truncated": truncated, **_not_seen(left_out, not_looked)}
 
 
 async def _rebase_in_progress(workspace_path: str) -> bool:
@@ -2116,7 +2351,7 @@ async def show_commit(workspace_path: str, commit_hash: str) -> dict[str, Any]:
 
     # Step 1: commit metadata
     fmt = "%H%x00%h%x00%an%x00%ae%x00%aI%x00%s%x00%b"
-    rc, out, _ = await _run(
+    rc, out, _ = await _read(
         ["git", "log", "-1", f"--pretty=format:{fmt}", h],
         workspace_path,
     )
@@ -2130,7 +2365,7 @@ async def show_commit(workspace_path: str, commit_hash: str) -> dict[str, Any]:
     body = parts[6].strip() if len(parts) > 6 else ""
 
     # Step 2: changed files (--root handles the initial commit which has no parent)
-    rc2, out2, _ = await _run(
+    rc2, out2, _ = await _read(
         ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "-r", "--name-only", h],
         workspace_path,
     )
@@ -2161,7 +2396,7 @@ async def commit_file_diff(workspace_path: str, commit_hash: str, filepath: str)
     # otherwise silently match nothing (empty diff, rc=0). literal disables
     # glob interpretation: those paths are literal names, and metacharacters
     # in them (e.g. Next/Nuxt's [id].vue) would match the wrong file.
-    rc, out, stderr = await _run(
+    rc, out, stderr = await _show(
         ["git", "-c", "core.quotePath=false", "show", "--format=", commit_hash.strip(), "--", f":(top,literal){fp}"],
         workspace_path,
     )
@@ -2495,6 +2730,12 @@ async def show_file(workspace_path: str, filepath: str, rev: str = "HEAD") -> di
     return {"ok": True, "content": out, "error": ""}
 
 
+async def _is_inner_repository(workspace_path: str, filepath: str) -> bool:
+    rc, out, _ = await _look(["git", "ls-files", "--stage", "-z", "--", filepath], workspace_path)
+    rows = out.split("\0")[:-1]
+    return rc == 0 and bool(rows) and all(row.startswith("160000 ") for row in rows)
+
+
 async def diff_file(
     workspace_path: str, filepath: str, staged: bool = False, commit: str = ""
 ) -> dict[str, Any]:
@@ -2514,35 +2755,48 @@ async def diff_file(
         fp = filepath.strip()
         if not fp or fp.startswith("-"):
             return {"ok": False, "diff": "", "error": "invalid filepath"}
-        rc, out, stderr = await _run(
+        rc, out, stderr = await _show(
             ["git", "-c", "core.quotePath=false", "show", "--format=", commit.strip(), "--", f":(top,literal){fp}"],
             workspace_path,
         )
         if rc != 0:
             return {"ok": False, "diff": "", "error": stderr.strip()}
         return {"ok": True, "diff": out}
+    filters_off: list[str] = []
     if not staged:
-        tracked_rc, _, _ = await _run(
+        tracked_rc, _, _ = await _look(
             ["git", "ls-files", "--error-unmatch", "--", filepath], workspace_path
         )
         if tracked_rc != 0:
             # Untracked: --no-index exits 1 when the files differ, which is the
             # normal case here, so only treat rc >= 2 as a real failure.
-            rc, out, stderr = await _run(
-                ["git", "-c", "core.quotePath=false", "diff", "--no-index", "--", os.devnull, filepath], workspace_path
+            rc, out, stderr = await _show(
+                ["git", "-c", "core.quotePath=false", "diff", "--no-index", "--", os.devnull, filepath], workspace_path,
+                filters_off,
             )
             if rc >= 2:
                 return {"ok": False, "diff": "", "error": stderr.strip()}
+            await _note_shown(workspace_path, filepath, out, filters_off)
             return {"ok": True, "diff": out}
 
     args = ["git", "-c", "core.quotePath=false", "diff"]
     if staged:
         args.append("--staged")
     args += ["--", filepath]
-    rc, out, stderr = await _run(args, workspace_path)
+    not_looked: list[str] = []
+    if git_read_settings.on() and await _is_inner_repository(workspace_path, filepath):
+        rc, out, stderr = await _read(args, workspace_path, None if staged else not_looked)
+        if not_looked:  # anywhere in the project: here only what was asked about matters
+            _, listing, _ = await _look(["git", "ls-files", "-z", "--full-name", "--", filepath], workspace_path)
+            asked = {git_read_settings.cleaned(name) for name in listing.split("\0")}
+            not_looked = [name for name in not_looked if name in asked]
+    else:
+        rc, out, stderr = await _show(args, workspace_path, None if staged else filters_off)
     if rc != 0:
         return {"ok": False, "diff": "", "error": stderr.strip()}
-    return {"ok": True, "diff": out}
+    if not staged:  # there it is what is stored, filter or not
+        await _note_shown(workspace_path, filepath, out, filters_off)
+    return {"ok": True, "diff": out, **_not_seen([], not_looked)}
 
 
 async def diff_all(workspace_path: str, staged: bool = False) -> dict[str, Any]:
@@ -2550,10 +2804,82 @@ async def diff_all(workspace_path: str, staged: bool = False) -> dict[str, Any]:
     args = ["git", "-c", "core.quotePath=false", "diff"]
     if staged:
         args.append("--staged")
-    rc, out, stderr = await _run(args, workspace_path)
+    not_looked: list[str] = []
+    rc, out, stderr = await _read(args, workspace_path, None if staged else not_looked)
+    left_out: list[str] = []
+    left = 0
+    if rc != 0:
+        args, left_out, left = await _without_missing(args, workspace_path)
+        if left_out:
+            rc, out, stderr = await _read(args, workspace_path) if left else (0, "", "")
     if rc != 0:
         return {"ok": False, "diff": "", "error": stderr.strip()}
-    return {"ok": True, "diff": out}
+    return {"ok": True, "diff": out, **_not_seen(left_out, not_looked)}
+
+
+FILTERED_FILE = "This project converts this file in its own way, so a part of it can't be staged or discarded."
+#: Folder -> what the diffs begin with that were shown without the filter the
+#: file goes through, oldest first. One may still be on the screen after the
+#: folder was opened or Guard went off, and its lines are not those Git would stage.
+_shown_plain: dict[str, dict[str, None]] = {}
+_SHOWN_PLAIN_KEPT = 200
+
+
+def _begins(diff: str) -> str:
+    """What stands before the first part of the diff of one file: its name and
+    which contents are compared. A patch made from the diff begins the same."""
+    return diff.partition("\n@@")[0]
+
+
+async def _note_shown(workspace_path: str, filepath: str, diff: str, filters_off: list[str]) -> None:
+    """Keeps in _shown_plain whether *diff*, just shown, went without a filter."""
+    if not diff or (not filters_off and workspace_path not in _shown_plain):
+        return
+    kept = _shown_plain.setdefault(workspace_path, {})
+    kept.pop(_begins(diff), None)  # shown the project's way now, or the newest again
+    if filters_off and await _goes_through(workspace_path, [filepath], filters_off):
+        kept[_begins(diff)] = None
+        while len(kept) > _SHOWN_PLAIN_KEPT:
+            del kept[next(iter(kept))]
+
+
+async def _goes_through(folder: str, paths: list[str], filters: list[str] | None = None) -> bool:
+    """Whether one of *paths*, told from *folder*, goes through one of *filters*:
+    those a read leaves out now, unless given. True when that cannot be told."""
+    off: list[str] = []
+    try:
+        args, env = await git_read_settings.for_reading(
+            ["git", "check-attr", "-z", "filter", "--", *paths], folder, _run, filters_off=off)
+    except git_read_settings.SettingsUnreadable:
+        return True
+    # Those of the view stay so, though Guard may have gone off since.
+    off = off if filters is None else filters
+    if not off:
+        return False
+    rc, out, _ = await _run(args, folder, env=env)
+    return rc != 0 or any(value in off for value in out.split("\0")[2::3])
+
+
+async def _why_not_apply(workspace_path: str, patch: str) -> str:
+    """FILTERED_FILE when *patch* is for a file that _show, in a new folder,
+    shows without the filter it goes through: its lines are not those Git would
+    stage. Also when that cannot be told. Git's own words when it cannot read
+    the patch at all, and "" when nothing is in the way."""
+    # Read just as apply_patch does, so that what Git takes there it takes here.
+    rc, out, stderr = await _run_with_input(
+        ["git", "apply", "--recount", "--unidiff-zero", "--whitespace=nowarn", "--numstat", "-z", "-"],
+        workspace_path, patch if patch.endswith("\n") else patch + "\n")
+    paths = [entry.split("\t", 2)[2] for entry in out.split("\0") if entry.count("\t") >= 2]
+    if rc != 0:
+        return stderr.strip() or FILTERED_FILE
+    if not paths:
+        return FILTERED_FILE
+    # They are told from the top folder, whichever part of it was opened.
+    rc, out, _ = await _run_offline(["git", "rev-parse", "--show-toplevel"], workspace_path)
+    top = out.rstrip("\n")
+    if rc != 0 or not top:
+        return FILTERED_FILE
+    return FILTERED_FILE if await _goes_through(top, paths) else ""
 
 
 @_serialize_write
@@ -2569,6 +2895,14 @@ async def apply_patch(
     """
     if not patch.strip():
         return {"ok": False, "error": "empty patch"}
+    # A patch from the staging area is the same with or without a filter.
+    if not (cached and reverse):
+        if git_read_settings.on() and not await _in_use(workspace_path):
+            why = await _why_not_apply(workspace_path, patch)
+        else:  # it may come from a diff shown before that was so
+            why = FILTERED_FILE if _begins(patch) in _shown_plain.get(workspace_path, ()) else ""
+        if why:
+            return {"ok": False, "error": why, **({"reason": "filtered"} if why == FILTERED_FILE else {})}
     args = ["git", "apply", "--recount", "--unidiff-zero", "--whitespace=nowarn"]
     if cached:
         args.append("--cached")
@@ -2776,7 +3110,7 @@ async def list_branches(workspace_path: str) -> dict[str, Any]:
     Remote branches carry ``has_local=True`` when a local branch already
     tracks them, so the UI can distinguish "needs checkout" from "already local".
     """
-    rc, out, _ = await _run(
+    rc, out, _ = await _run_offline(
         ["git", "branch", "-vv", "--format=%(refname:short)\t%(HEAD)\t%(upstream:short)"],
         workspace_path,
     )
@@ -2800,7 +3134,7 @@ async def list_branches(workspace_path: str) -> dict[str, Any]:
         branches.append(asdict(GitBranch(name=name, is_current=is_cur, is_remote=False, tracking=tracking)))
 
     # Append ALL remote branches; mark those already checked out locally
-    rc2, out2, _ = await _run(
+    rc2, out2, _ = await _run_offline(
         ["git", "branch", "-r", "--format=%(refname:short)"],
         workspace_path,
     )
@@ -2921,7 +3255,7 @@ class GitStashEntry:
 
 async def stash_list(workspace_path: str) -> list[dict[str, Any]]:
     """Return all stash entries."""
-    rc, out, _ = await _run(["git", "stash", "list", "--format=%gd\t%s"], workspace_path)
+    rc, out, _ = await _read(["git", "stash", "list", "--format=%gd\t%s"], workspace_path)
     if rc != 0 or not out.strip():
         return []
     entries: list[dict] = []
@@ -2931,6 +3265,54 @@ async def stash_list(workspace_path: str) -> list[dict[str, Any]]:
         message = parts[1].strip() if len(parts) > 1 else ""
         entries.append(asdict(GitStashEntry(index=i, ref=ref, message=message)))
     return entries
+
+
+#: What cmd.exe reads in an argument, or loses, when git is a batch file.
+_CMD_READS = re.compile(r'[%^"!&|<>()\r\n]')
+_STASH_ALIAS = "alias.navide-stash"
+#: By language, English for one that is not here.
+_STASH_SIMPLIFIED = {
+    "en-US": "Git could not store this message as written, so it was simplified. The changes are stashed.",
+    "zh-TW": "Git 無法照原樣存下這個說明，已改成簡化的文字。變更已暫存。",
+    "zh-CN": "Git 无法照原样存下这个说明，已改成简化的文字。变更已存入 stash。",
+    "ja-JP": "Git はこのメッセージをそのまま保存できなかったため、簡略化しました。変更はスタッシュに保存されています。",
+    "ko-KR": "Git이 이 메시지를 그대로 저장할 수 없어 간단하게 바꾸었어요. 변경 사항은 stash에 저장되었어요.",
+    "de-DE": "Git konnte diese Nachricht nicht unverändert speichern, daher wurde sie vereinfacht. Die Änderungen sind im Stash gespeichert.",
+    "es-ES": "Git no pudo guardar este mensaje tal como estaba escrito, así que se simplificó. Los cambios están guardados en el stash.",
+    "fr-FR": "Git n’a pas pu enregistrer ce message tel quel, il a donc été simplifié. Les modifications sont remisées.",
+    "pt-BR": "O Git não conseguiu salvar esta mensagem como foi escrita, então ela foi simplificada. As alterações estão guardadas no stash.",
+    "ru-RU": "Git не смог сохранить это сообщение как есть, поэтому оно упрощено. Изменения сохранены как отложенные (stash).",
+    "vi-VN": "Git không lưu được nguyên văn mô tả này nên đã rút gọn. Các thay đổi đã được lưu vào stash.",
+}
+
+
+def _cmd_changes(message: str) -> bool:
+    """Whether *message*, as a quoted argument, surely reaches a batch file as
+    another text. A lone %, ^, ! or quote usually does not."""
+    names = re.findall(r"%(?=([^%:\r\n]+)(?::[^%\r\n]*)?%)", message)
+    return ("\n" in message or "\r" in message
+            or any(name in os.environ or name.upper() in CMD_OWN_NAMES for name in names)
+            or ('"' in message and re.search(r"[&|<>^]", message) is not None))
+
+
+def _simplified(message: str) -> str:
+    """*message* without what _cmd_changes looks for: one line, no %, and ' for a quote."""
+    return " ".join(message.replace("%", "").replace('"', "'").split())
+
+
+async def _stash_through_config(message: str, cwd: str) -> dict[str, str] | None:
+    """The environment in which "git navide-stash" stashes with *message*, which
+    git takes from the command line alone; None where that git does not read it:
+    one from before 2.31, or one the environment does not reach."""
+    quoted = message.replace("\\", "\\\\").replace('"', '\\"')
+    value = f'stash push --include-untracked -m "{quoted}"'
+    # After the ones the user's environment holds, if any: the last one counts.
+    before = os.environ.get("GIT_CONFIG_COUNT", "")
+    number = int(before) if before.isdecimal() else 0
+    env = {**os.environ, f"GIT_CONFIG_KEY_{number}": _STASH_ALIAS, f"GIT_CONFIG_VALUE_{number}": value,
+           "GIT_CONFIG_COUNT": str(number + 1)}
+    rc, out, _ = await _run(["git", "config", "-z", "--get", _STASH_ALIAS], cwd, env=env)
+    return env if rc == 0 and out == value + "\0" else None
 
 
 @_serialize_write
@@ -2943,12 +3325,27 @@ async def stash_push(
     only those pathspecs (``git stash push -- <paths>``).
     """
     args = ["git", "stash", "push", "--include-untracked"]
-    if message.strip():
-        args += ["-m", message.strip()]
+    env = None
+    note = ""
+    if message := message.strip():
+        if _CMD_READS.search(message) and await asyncio.to_thread(started_by_batch, "git"):
+            env = await _stash_through_config(message, workspace_path)
+            if env is None:
+                if _cmd_changes(message):
+                    from agent_team_backend import mobile_settings
+
+                    message = _simplified(message)
+                    note = _STASH_SIMPLIFIED.get(mobile_settings.desktop_language(), _STASH_SIMPLIFIED["en-US"])
+                if " " not in message:
+                    message += " "  # only with one is it quoted, which stops cmd.exe at & | < >
+        args = args + ["-m", message] if env is None else ["git", _STASH_ALIAS.removeprefix("alias.")]
     if paths:
         args += ["--", *paths]
-    rc, out, stderr = await _run(args, workspace_path)
-    return {"ok": rc == 0, "output": (out + stderr).strip(), "error": stderr.strip() if rc != 0 else ""}
+    rc, out, stderr = await _run(args, workspace_path, env=env)
+    result = {"ok": rc == 0, "output": (out + stderr).strip(), "error": stderr.strip() if rc != 0 else ""}
+    if note and rc == 0:
+        result["note"] = note
+    return result
 
 
 @_serialize_write
@@ -2976,10 +3373,9 @@ async def stash_drop(workspace_path: str, index: int) -> dict[str, Any]:
 async def amend_commit(workspace_path: str, message: str = "") -> dict[str, Any]:
     """Amend the last commit. If *message* is empty, keep the original message."""
     if message.strip():
-        args = ["git", "commit", "--amend", "-m", message.strip()]
+        rc, out, stderr = await _run_with_input(["git", "commit", "--amend", "-F", "-"], workspace_path, message.strip())
     else:
-        args = ["git", "commit", "--amend", "--no-edit"]
-    rc, out, stderr = await _run(args, workspace_path)
+        rc, out, stderr = await _run(["git", "commit", "--amend", "--no-edit"], workspace_path)
     if rc != 0:
         return {"ok": False, "error": stderr.strip() or out.strip()}
     hash_match = re.search(r"\[.+ ([0-9a-f]{7,})\]", out)
@@ -2997,7 +3393,10 @@ async def undo_last_commit(workspace_path: str) -> dict[str, Any]:
 async def stage_files(workspace_path: str, files: list[str]) -> dict[str, Any]:
     if not files:
         return {"ok": True}
-    rc, _, stderr = await _run(["git", "add", "--"] + files, workspace_path)
+    args, refused = await git_read_settings.for_adding(["git", "add", "--"] + files, workspace_path, _run)
+    if refused:
+        return {"ok": False, "error": refused}
+    rc, _, stderr = await _run(args, workspace_path)
     return {"ok": rc == 0, "error": stderr.strip() if rc != 0 else ""}
 
 
@@ -3050,7 +3449,10 @@ async def unstage_files(workspace_path: str, files: list[str]) -> dict[str, Any]
 
 @_serialize_write
 async def stage_all(workspace_path: str) -> dict[str, Any]:
-    rc, _, stderr = await _run(["git", "add", "-A"], workspace_path)
+    args, refused = await git_read_settings.for_adding(["git", "add", "-A"], workspace_path, _run)
+    if refused:
+        return {"ok": False, "error": refused}
+    rc, _, stderr = await _run(args, workspace_path)
     return {"ok": rc == 0, "error": stderr.strip() if rc != 0 else ""}
 
 
@@ -3069,10 +3471,12 @@ async def check_staged(workspace_path: str) -> dict[str, Any]:
 
     # core.quotePath=false keeps non-ASCII filenames raw (not octal-escaped) so
     # their real suffix survives for the eslint/ruff extension filters below.
-    rc, stdout, _ = await _run(
-        ["git", "-c", "core.quotePath=false", "diff", "--cached", "--name-only"],
-        workspace_path,
-    )
+    listing = ["git", "-c", "core.quotePath=false", "diff", "--cached", "--name-only"]
+    rc, stdout, _ = await _look_offline(listing, workspace_path)
+    if rc != 0 and git_read_settings.on():
+        # Telling a rename reads contents a partial clone may not have. Without
+        # that the old name counts as deleted, and there is nothing to lint there.
+        rc, stdout, _ = await _look_offline([*listing, "--no-renames", "--diff-filter=d"], workspace_path)
     if rc != 0:
         return {"ok": True, "error_count": 0, "summary": ""}
 
@@ -3121,10 +3525,14 @@ async def commit(workspace_path: str, message: str, all: bool = False) -> dict[s
     # all=True: with nothing staged, commit everything — stage all changes first
     # (git add -A) so untracked files are included too, then commit.
     if all:
-        rc, out, stderr = await _run(["git", "add", "-A"], workspace_path)
+        args, refused = await git_read_settings.for_adding(["git", "add", "-A"], workspace_path, _run)
+        if refused:
+            return {"ok": False, "error": refused}
+        rc, out, stderr = await _run(args, workspace_path)
         if rc != 0:
             return {"ok": False, "error": stderr.strip() or out.strip()}
-    rc, out, stderr = await _run(["git", "commit", "-m", message], workspace_path)
+    args, env = await git_read_settings.for_committing(["git", "commit", "-F", "-"], workspace_path, _run)
+    rc, out, stderr = await _run_with_input(args, workspace_path, message, env=env)
     if rc != 0:
         return {"ok": False, "error": stderr.strip() or out.strip()}
     # Extract new commit hash from "git commit" output
@@ -3449,10 +3857,10 @@ async def check_ignore(workspace_path: str, filepath: str) -> dict[str, Any]:
     if not workspace_path or not Path(workspace_path).is_dir():
         return {"ok": False, "error": "invalid workspace path"}
 
-    ls_rc, ls_out, _ = await _run(["git", "ls-files", "--", filepath], workspace_path)
+    ls_rc, ls_out, _ = await _look(["git", "ls-files", "--", filepath], workspace_path)
     tracked = ls_rc == 0 and bool(ls_out.strip())
 
-    rc, out, _ = await _run(
+    rc, out, _ = await _look(
         ["git", "check-ignore", "-v", "--no-index", "--", filepath], workspace_path
     )
     if rc == 0 and out.strip():
@@ -3480,14 +3888,14 @@ async def get_recent_commit_messages(workspace_path: str, n: int = 5) -> dict[st
     if not workspace_path or not Path(workspace_path).is_dir():
         return {"repository": [], "user": []}
 
-    rc, out, _ = await _run(["git", "log", f"-n{n}", "--pretty=format:%s"], workspace_path)
+    rc, out, _ = await _look_offline(["git", "log", f"-n{n}", "--pretty=format:%s"], workspace_path)
     repository = [ln for ln in out.splitlines() if ln.strip()] if rc == 0 else []
 
     user: list[str] = []
     rc, name_out, _ = await _run(["git", "config", "user.name"], workspace_path)
     author = name_out.strip()
     if rc == 0 and author:
-        rc, out, _ = await _run(
+        rc, out, _ = await _look_offline(
             ["git", "log", f"-n{n}", f"--author={author}", "--pretty=format:%s"],
             workspace_path,
         )
@@ -3520,10 +3928,10 @@ async def _commit_diff_summary(
     else:
         base_args = ["git", "-c", "core.quotePath=false", "diff"]
 
-    rc, numstat_out, _ = await _run([*base_args, "--numstat"], workspace_path)
+    rc, numstat_out, _ = await _read([*base_args, "--numstat"], workspace_path)
     numstat = _parse_numstat(numstat_out) if rc == 0 else {}
 
-    rc, stat_out, _ = await _run([*base_args, "--stat"], workspace_path)
+    rc, stat_out, _ = await _read([*base_args, "--stat"], workspace_path)
     diff_stat = stat_out.strip() if rc == 0 else ""
 
     changes: list[dict[str, Any]] = []
@@ -3623,12 +4031,12 @@ async def get_commit_context(workspace_path: str) -> dict[str, Any]:
         # files and for a repo without a HEAD commit (git show exits non-zero).
         original = ""
         if st not in ("A", "?"):
-            rc, out, _ = await _run(["git", "show", f"HEAD:{path}"], workspace_path)
+            rc, out, _ = await _run_offline(["git", "show", f"HEAD:{path}"], workspace_path)
             if rc == 0:
                 original = out
 
         if is_staged:
-            rc, dout, _ = await _run(
+            rc, dout, _ = await _read(
                 ["git", "-c", "core.quotePath=false", "diff", "--staged", "--", path],
                 workspace_path,
             )
@@ -3636,13 +4044,13 @@ async def get_commit_context(workspace_path: str) -> dict[str, Any]:
         elif st == "?":
             # Untracked: --no-index exits 1 when files differ (the normal case),
             # so only rc >= 2 is a real failure. Renders the whole file as adds.
-            drc, dout, _ = await _run(
+            drc, dout, _ = await _read(
                 ["git", "-c", "core.quotePath=false", "diff", "--no-index", "--", os.devnull, path],
                 workspace_path,
             )
             diff = dout if drc < 2 else ""
         else:
-            rc, dout, _ = await _run(
+            rc, dout, _ = await _read(
                 ["git", "-c", "core.quotePath=false", "diff", "--", path],
                 workspace_path,
             )
@@ -3744,7 +4152,7 @@ async def generate_commit_message(
     # Default: Ollama path
     try:
         async with httpx.AsyncClient(
-            base_url=ollama_url.rstrip("/"), timeout=remaining, verify=await default_ssl_context()
+            base_url=ollama_url.rstrip("/"), timeout=remaining, verify=await default_ssl_context(), mounts=local_mounts(ollama_url)
         ) as client:
             resp = await client.post("/api/generate", json={
                 "model": model,

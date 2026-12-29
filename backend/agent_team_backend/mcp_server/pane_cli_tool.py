@@ -32,7 +32,9 @@ async def _idle(pane: Any) -> bool:
         pane.workspace_path, "invoke", caller=core._Caller(kind="host"), route_pane_id=pane.pane_id,
         action="ui.pane.getStatus", args={"paneId": pane.pane_id},
     )
-    return bool(reply.get("ok")) and (reply.get("result") or {}).get("status") == "idle"
+    status = (reply.get("result") or {}) if reply.get("ok") else {}
+    # A turn that ended on a question in words is over too; a box it opened is not.
+    return status.get("status") == "idle" or status.get("askedInWords") is True
 
 
 async def _switch_after_turn(pane: Any, agent_key: str, account: str, handoff: str, caller: Any, who: str) -> None:
@@ -81,7 +83,8 @@ async def _tell_kickoff_failed(pane: Any, new_pane_id: str, handoff_path: str) -
     manager = channels.get_manager()
     if manager is not None:
         try:
-            await manager.notify_cli_switch_failed(new_pane_id, "kickoff-failed", restored=False, current="")
+            await manager.notify_cli_switch_failed(new_pane_id, "kickoff-failed", restored=False, current="",
+                                                   workspace_path=pane.workspace_path, parent_pane_id=pane.spawned_by or "")
         except Exception:  # noqa: BLE001
             core._log.warning("cli_set_cli: the chat notice for %s failed", new_pane_id, exc_info=True)
 
@@ -96,16 +99,22 @@ async def _tell_self_switch_failed(pane: Any, agent_key: str, out: dict[str, Any
     still = "the previous conversation was resumed" if out.get("restored") else "you are still on the same CLI"
     text = (f"Your queued switch to {agent_key} did not happen ({out.get('error_code') or 'failed'}: "
             f"{out.get('error') or 'no reason given'}); {still}.")
+    if out.get("not_back"):
+        old, now = (agent_key, pane.agent_key) if out["not_back"] == "asked" else (pane.agent_key, agent_key)
+        text = f"{old} did not start again after a CLI switch, so this pane is on {now}. " + (
+            "The handoff may be in your conversation already; it is not sent again." if out.get("handoff_unsure")
+            else "The handoff follows by itself.")
     try:
         await core.cli_send("", text, _host_ctx(), pane_id=pane.pane_id)
     except Exception:  # noqa: BLE001 - the chats below are told either way
         core._log.warning("cli_set_cli: telling %s its self-switch failed did not work", pane.pane_id, exc_info=True)
     manager = channels.get_manager()
-    if manager is not None:
+    if manager is not None and not out.get("not_back"):  # else its chats have it from the window
         try:
             current = (await asyncio.to_thread(_vendor_labels)).get(pane.agent_key, pane.agent_key)
             await manager.notify_cli_switch_failed(pane.pane_id, str(out.get("error_code") or ""),
-                                                   restored=bool(out.get("restored")), current=current)
+                                                   restored=bool(out.get("restored")), current=current,
+                                                   workspace_path=pane.workspace_path, parent_pane_id=pane.spawned_by or "")
         except Exception:  # noqa: BLE001
             core._log.warning("cli_set_cli: the chat notice for %s failed", pane.pane_id, exc_info=True)
 
@@ -135,7 +144,8 @@ async def cli_set_cli(
     else it runs on that CLI's default account.
 
     With `ask_old` (default) the old CLI is first asked to write its own
-    handoff, given up to 90 s; it is not asked when its usage limit is hit,
+    handoff, given up to 90 s, and up to 90 s more while it is still
+    answering (`pane-busy` if it has not finished then); it is not asked when its usage limit is hit,
     it is signed out or busy, and a late or empty answer leaves Navide's
     summary alone. `note` in the answer says which (written, quota, login,
     busy, timeout, no-text, unreachable, skipped). Pass `handoff` to supply
@@ -152,11 +162,15 @@ async def cli_set_cli(
     have installed (error_code "cli-not-installed").
 
     `kickoff_status` says whether the handoff went into the new CLI: sent,
-    failed (read it from `handoff_path`), or with-role (a pane with a role
-    gets it after its role prompt).
+    unverified (typed, but its submit was not seen), waiting (typed once the
+    CLI is ready, or once the user answers the prompt it opened on), failed
+    (read it from `handoff_path`), or with-role (a pane with a role gets it
+    after its role prompt). While it is waiting, switching the pane back to
+    the CLI it came from resumes that conversation as it was: `resumed: true`,
+    with no handoff.
 
     Returns {ok, target, pane_id, agent_key, handoff_path, note,
-    kickoff_status?, commander?} or {ok: false, error, error_code, restored?}.
+    kickoff_status?, resumed?, commander?} or {ok: false, error, error_code, restored?}.
     """
     from agent_team_backend import message_routing, pane_cli_switch
 
@@ -181,6 +195,8 @@ async def cli_set_cli(
                         "you may switch yourself and panes you opened; ask the user or that pane's opener",
                         target=pane.qualified_name)
     refused = await pane_cli_switch.precheck(pane, agent_key, account)
+    if refused is None:
+        refused = await asyncio.to_thread(pane_cli_switch.closed_key, agent_key, account)
     if refused is not None:
         await asyncio.to_thread(pane_cli_switch._audit, pane, who, agent_key, source="agent",
                                 refused=refused["error_code"])

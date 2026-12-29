@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
 import TerminalPane from '../TerminalPane.vue'
@@ -57,6 +58,20 @@ describe('TerminalPane – change requests', () => {
     expect(actions.decide).toHaveBeenCalledWith('r1', true)
     await wrapper.setProps({ changeRequests: undefined })
     expect(wrapper.find('[data-testid="pane-change-requests"]').exists()).toBe(false)
+  })
+
+  it('starts the cards under the header, and lets them go up to the bottom of the name', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(138)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { top: 200, bottom: this.classList.contains('title') ? 221.4 : 338 } as DOMRect
+    })
+    wrapper = mountPane({ changeRequests: [entry('r1')], changeRequestActions: actions })
+    await nextTick()
+    await nextTick()
+    const style = wrapper.get('[data-testid="pane-change-requests"]').attributes('style')
+    expect(style).toContain('--change-top: 138px')
+    expect(style).toContain('--change-name-bottom: 22px')
+    vi.restoreAllMocks()
   })
 
   it('shows nothing without requests', () => {

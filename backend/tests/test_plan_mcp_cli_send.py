@@ -475,9 +475,40 @@ async def test_message_status_table_is_bounded_by_ttl(
     _seed()
     monkeypatch.setattr(plan_mcp, "_MESSAGE_STATUS_TTL_S", 0.0)
     old = (await plan_mcp.cli_send("beta/reviewer", "old", _ctx()))["msg_key"]
+    plan_mcp.record_delivery_result(old, True, "")
     await plan_mcp.cli_send("beta/reviewer", "new", _ctx())
 
     assert old not in plan_mcp._mcp_message_status
+
+
+def _clock(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """The module's own clock only: asyncio keeps the real one."""
+    clock = SimpleNamespace(t=1_000_000.0)
+    monkeypatch.setattr(plan_mcp, "time", SimpleNamespace(monotonic=lambda: clock.t, time=lambda: 1_800_000_000 + clock.t))
+    return clock
+
+
+def test_a_message_a_window_still_holds_outlives_the_hour(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = _clock(monkeypatch)
+    plan_mcp._record_message_sent("held", "beta/reviewer", "pa", "hi")
+    plan_mcp._record_message_sent("lost", "beta/reviewer", "pa", "hi")
+    for _ in range(2 * 24 * 6):  # two days, one report every ten minutes
+        clock.t += 600
+        assert plan_mcp.record_message_hold("held", {"key": "behind", "n": 1}) is True
+        plan_mcp._prune_message_status(clock.t)
+    assert list(plan_mcp._mcp_message_status) == ["held"]
+
+
+def test_a_full_table_drops_finished_sends_before_waiting_ones(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(plan_mcp, "_MESSAGE_STATUS_MAX", 3)
+    for key in ("waiting", "done", "newer"):
+        plan_mcp._record_message_sent(key, "beta/reviewer", "pa", "hi")
+    plan_mcp.record_delivery_result("done", True, "")
+    plan_mcp._record_message_sent("next", "beta/reviewer", "pa", "hi")
+    assert list(plan_mcp._mcp_message_status) == ["waiting", "newer", "next"]
+    # All of them waiting: still bounded, the oldest goes.
+    plan_mcp._record_message_sent("last", "beta/reviewer", "pa", "hi")
+    assert list(plan_mcp._mcp_message_status) == ["newer", "next", "last"]
 
 
 @pytest.mark.asyncio

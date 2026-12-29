@@ -2,6 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { isRecordOfEndedTurn, isReplayedBeforeResume, relaunchReplayCutoff } from '../../lib/agentMessaging'
+import { isInformationalNotice, isToolResultHook } from '../../lib/cliAwaitingInput'
 
 // App.vue cannot be mounted by this suite, so the wiring is asserted against
 // the source the way the other App.*.test.ts files do; the rule itself runs in
@@ -16,6 +18,18 @@ describe('agent_active — a late record of the turn that already ended', () => 
     expect(branch).toContain('isRecordOfEndedTurn(ev.timestamp, paneTurnCompleteAt.get(ev.pane_id) ?? 0, activityPane)')
     expect(branch).toContain('|| isRecordOfEndedTurn(')
     expect(branch).toContain('const work = !replayed && ')
+  })
+
+  it('nor is a finish notice of a subagent the pane was not waiting for; one it waited for is', () => {
+    const from = appSource.indexOf('const replayedBeforeResume = ')
+    const last = '&& !isToolResultHook(ev.detail)'
+    const rule = appSource.slice(from, appSource.indexOf(last, from) + last.length)
+    const scope = { isRecordOfEndedTurn, isReplayedBeforeResume, relaunchReplayCutoff, isInformationalNotice, isToolResultHook, paneTurnCompleteAt: new Map([['p', 1]]), activityPane: { agentKey: 'claude' } }
+    const work = new Function('ev', ...Object.keys(scope), `${rule}\nreturn work`)
+    const works = (late?: boolean): boolean =>
+      work({ pane_id: 'p', detail: 'hook:subagent_stop', timestamp: '', notification_type: '', late }, ...Object.values(scope))
+    expect(works(true)).toBe(false)
+    expect(works()).toBe(true)
   })
 
   it('a dequeued envelope it files as history still counts for the quiet-turn clock', () => {

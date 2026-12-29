@@ -33,7 +33,7 @@ function entry(over: Partial<ChangeRequestEntry> = {}): ChangeRequestEntry {
 }
 
 function actions() {
-  return { toggleItem: vi.fn(), toggleList: vi.fn(), decide: vi.fn(async () => {}) }
+  return { toggleItem: vi.fn(), toggleList: vi.fn(), decide: vi.fn(async () => {}), showPane: vi.fn(), askingPane: vi.fn((r: ChangeRequestEntry['request']) => r.requester?.pane_id ?? null), paneName: vi.fn((_id: string) => '') }
 }
 
 describe('ChangeRequestCard', () => {
@@ -45,19 +45,19 @@ describe('ChangeRequestCard', () => {
     i18n.global.locale.value = previousLocale
   })
 
-  function mountCard(e: ChangeRequestEntry, a = actions(), variant: 'pane' | 'bell' = 'pane') {
+  function mountCard(e: ChangeRequestEntry, a = actions(), variant: 'pane' | 'bell' = 'bell') {
     wrapper = mount(ChangeRequestCard, { props: { entry: e, actions: a, variant }, global: { plugins: [i18n] } })
     return { wrapper, a }
   }
 
-  it.each(['pane', 'bell'] as const)('offers to open the document a request is about (%s)', async (variant) => {
+  it('offers to open the document a request is about', async () => {
     i18n.global.locale.value = 'zh-TW'
     const openPlansWindow = vi.fn(async () => ({ ok: true }))
     vi.stubGlobal('agentTeam', { openPlansWindow })
     try {
       const e = entry()
       e.request.items = [{ id: 'a', detail: { open_document: { workspace_path: '/ws', rel_path: '.agent-team/plans/p.html' } } }]
-      const { wrapper } = mountCard(e, actions(), variant)
+      const { wrapper } = mountCard(e)
       await wrapper.get('[data-act="open-document"]').trigger('click')
       expect(wrapper.get('[data-act="open-document"]').text()).toBe('開啟文件')
       expect(openPlansWindow).toHaveBeenCalledWith({ workspace_path: '/ws', rel_path: '.agent-team/plans/p.html' })
@@ -135,7 +135,7 @@ describe('ChangeRequestCard', () => {
 
   it('shows its age in the bell', () => {
     i18n.global.locale.value = 'zh-TW'
-    const { wrapper } = mountCard(entry(), actions(), 'bell')
+    const { wrapper } = mountCard(entry())
     expect(wrapper.get('[data-testid="change-request-age"]').text()).toBe('3 分鐘前')
   })
 
@@ -164,9 +164,9 @@ describe('ChangeRequestCard', () => {
     })
   }
 
-  it.each(['pane', 'bell'] as const)('shows the card\'s own button words, a red go-ahead for a deletion (%s)', (variant) => {
+  it('shows the card\'s own button words, a red go-ahead for a deletion', () => {
     i18n.global.locale.value = 'zh-TW'
-    const { wrapper } = mountCard(revokeEntry(), actions(), variant)
+    const { wrapper } = mountCard(revokeEntry())
     const approve = wrapper.get('[data-act="approve"]')
     expect(approve.text()).toBe('撤銷 2 個連結')
     expect(approve.classes()).toContain('cr-danger')
@@ -215,22 +215,71 @@ describe('ChangeRequestCard', () => {
     expect(second.wrapper.get('[data-act="approve"]').classes()).toContain('cr-danger')
   })
 
-  it('says who asked in the bell only', () => {
+  it('says who asked, and goes to that pane on a click', async () => {
     i18n.global.locale.value = 'zh-TW'
     const e = revokeEntry()
     e.request.requester = { kind: 'pane', pane_id: 'p1', pane_name: 'lead' }
-    const { wrapper } = mountCard(e, actions(), 'bell')
+    const { wrapper, a } = mountCard(e)
+    const who = wrapper.get('[data-testid="change-request-requested-by"]')
+    expect(who.text()).toBe('lead 提出')
+    await who.trigger('click')
+    expect(a.showPane).toHaveBeenCalledWith('p1')
+    expect(a.decide).not.toHaveBeenCalled()
+  })
+
+  it('names a pane this window does not have without offering to go there', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const e = revokeEntry()
+    e.request.requester = { kind: 'pane', pane_id: 'p9', pane_name: 'lead' }
+    const a = actions()
+    a.askingPane.mockReturnValue(null)
+    const { wrapper } = mountCard(e, a)
+    expect(a.askingPane).toHaveBeenCalledWith(e.request)
     expect(wrapper.get('[data-testid="change-request-requested-by"]').text()).toBe('lead 提出')
-    wrapper.unmount()
-    const pane = mountCard(e, actions(), 'pane')
-    expect(pane.wrapper.find('[data-testid="change-request-requested-by"]').exists()).toBe(false)
+    expect(wrapper.find('[data-act="show-pane"]').exists()).toBe(false)
+  })
+
+  it('names the pane here for a request that came without a name, and goes there', async () => {
+    i18n.global.locale.value = 'zh-TW'
+    // A start in a new folder: the card has no words for who asked, and the request no name.
+    const e = revokeEntry({}, { requested_by: '' })
+    e.request.kind = 'folder.start'
+    e.request.requester = { kind: 'pane', pane_id: 'p1', workspace: '/w' }
+    const a = actions()
+    a.askingPane.mockReturnValue('p2')
+    a.paneName.mockImplementation((id: string) => (id === 'p2' ? '後台' : ''))
+    const { wrapper } = mountCard(e, a)
+    const who = wrapper.get('[data-testid="change-request-requested-by"]')
+    expect(who.text()).toBe('後台 提出')
+    await who.trigger('click')
+    expect(a.showPane).toHaveBeenCalledWith('p2')
+  })
+
+  it('adds no name of its own to another kind whose card says no one asked', () => {
+    i18n.global.locale.value = 'zh-TW'
+    // The backend found no pane by that id: its title says an outside tool asks.
+    const e = revokeEntry({}, { requested_by: '' })
+    e.request.requester = { kind: 'pane', pane_id: 'p1' }
+    const a = actions()
+    a.paneName.mockImplementation(() => '後台')
+    const { wrapper } = mountCard(e, a)
+    expect(wrapper.find('[data-testid="change-request-requested-by"]').exists()).toBe(false)
+  })
+
+  it('has nowhere to go for a request no pane made', () => {
+    i18n.global.locale.value = 'zh-TW'
+    const e = revokeEntry({}, { requested_by: 'lead 提出' })
+    e.request.requester = { kind: 'mcp' }
+    const { wrapper } = mountCard(e)
+    expect(wrapper.get('[data-testid="change-request-requested-by"]').element.tagName).toBe('DIV')
+    expect(wrapper.find('[data-act="show-pane"]').exists()).toBe(false)
   })
 
   it('makes the asking pane\'s name safe to show', () => {
     i18n.global.locale.value = 'zh-TW'
     const e = revokeEntry()
     e.request.requester = { kind: 'pane', pane_id: 'p1', pane_name: 'le\u202Ead\u200b\n  x' + 'y'.repeat(60) }
-    const { wrapper } = mountCard(e, actions(), 'bell')
+    const { wrapper } = mountCard(e)
     const text = wrapper.get('[data-testid="change-request-requested-by"]').text()
     expect(text).not.toMatch(/[\u202A-\u202E\u200B\n]/)
     expect(text.startsWith('le ad x')).toBe(true)
@@ -241,7 +290,7 @@ describe('ChangeRequestCard', () => {
   it('makes the card\'s own "requested by" line safe to show, at most 80 characters', () => {
     i18n.global.locale.value = 'zh-TW'
     const e = revokeEntry({}, { requested_by: 'le\u202Ead\u200b\n  x' + 'y'.repeat(100) + ' 提出' })
-    const { wrapper } = mountCard(e, actions(), 'bell')
+    const { wrapper } = mountCard(e)
     const text = wrapper.get('[data-testid="change-request-requested-by"]').text()
     expect(text).not.toMatch(/[\u202A-\u202E\u200B\n]/)
     expect(text.startsWith('le ad x')).toBe(true)
@@ -253,7 +302,7 @@ describe('ChangeRequestCard', () => {
     i18n.global.locale.value = 'zh-TW'
     const e = revokeEntry({}, { requested_by: 'lead 提出' })
     e.request.requester = { kind: 'pane', pane_id: 'p1', pane_name: 'ignored' }
-    const { wrapper } = mountCard(e, actions(), 'bell')
+    const { wrapper } = mountCard(e)
     expect(wrapper.get('[data-testid="change-request-requested-by"]').text()).toBe('lead 提出')
   })
 
@@ -289,5 +338,75 @@ describe('ChangeRequestCard', () => {
     expect(wrapper.find('[data-testid="change-request-warning"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="change-request-destination"]').exists()).toBe(false)
     expect(wrapper.get('[data-act="approve"]').classes()).not.toContain('cr-danger')
+  })
+
+  describe('a start in a new folder', () => {
+    function mountIn(kind: string, focusOn: 'body' | 'this pane' | 'another pane') {
+      const paneEl = document.createElement('div')
+      paneEl.dataset.paneId = 'p1'
+      const other = document.createElement('div')
+      document.body.append(paneEl, other)
+      const input = document.createElement('input')
+      ;(focusOn === 'another pane' ? other : paneEl).append(input)
+      if (focusOn !== 'body') input.focus()
+      const host = document.createElement('div')
+      paneEl.append(host)
+      const e = entry()
+      e.request.kind = kind
+      wrapper = mount(ChangeRequestCard, {
+        props: { entry: e, actions: actions(), variant: 'pane' }, global: { plugins: [i18n] }, attachTo: host,
+      })
+      const act = (document.activeElement as HTMLElement | null)?.dataset.act
+      const inputKept = document.activeElement === input
+      wrapper.unmount()
+      wrapper = undefined
+      paneEl.remove()
+      other.remove()
+      return { act, inputKept }
+    }
+
+    it.each(['body', 'this pane'] as const)('has the focus on its "no" (focus was on %s)', (focusOn) => {
+      expect(mountIn('folder.start', focusOn).act).toBe('reject')
+    })
+
+    it('leaves the user in the pane they type in, and other cards as they were', () => {
+      expect(mountIn('folder.start', 'another pane').inputKept).toBe(true)
+      expect(mountIn('plan.pin', 'this pane').inputKept).toBe(true)
+    })
+  })
+
+
+  it('on its pane has no line of who asked, no dot and no age: the pane says it', () => {
+    const e = entry()
+    e.request.requester = { kind: 'pane', pane_id: 'p1', pane_name: 'lead' }
+    const { wrapper } = mountCard(e, actions(), 'pane')
+    expect(wrapper.classes()).toContain('cr-pane')
+    expect(wrapper.find('[data-testid="change-request-requested-by"]').exists()).toBe(false)
+    expect(wrapper.find('.cr-dot').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="change-request-age"]').exists()).toBe(false)
+  })
+
+  it('on two panes waiting for one folder, leaves the keyboard where the first card put it', () => {
+    const panes = ['p1', 'p2'].map((id) => {
+      const el = document.createElement('div')
+      el.dataset.paneId = id
+      document.body.append(el)
+      const host = document.createElement('div')
+      el.append(host)
+      return host
+    })
+    const e = entry()
+    e.request.kind = 'folder.start'
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    const first = mount(ChangeRequestCard, { props: { entry: e, actions: actions(), variant: 'pane' }, global: { plugins: [i18n] }, attachTo: panes[0] })
+    const second = mount(ChangeRequestCard, { props: { entry: e, actions: actions(), variant: 'pane' }, global: { plugins: [i18n] }, attachTo: panes[1] })
+    try {
+      expect(document.activeElement).toBe(first.get('[data-act="reject"]').element)
+      expect(second.element.contains(document.activeElement)).toBe(false)
+    } finally {
+      first.unmount()
+      second.unmount()
+      for (const host of panes) host.parentElement?.remove()
+    }
   })
 })

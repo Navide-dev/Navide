@@ -42,8 +42,9 @@ class FakeSocket:
         self.closed = True
 
 
-def _connector(socket: FakeSocket):
-    def connect(url: str) -> FakeSocket:
+def _connector(socket: FakeSocket, **expected: Any):
+    def connect(url: str, **kwargs: Any) -> FakeSocket:
+        assert kwargs == expected
         socket.url = url  # type: ignore[attr-defined]
         return socket
 
@@ -57,7 +58,7 @@ def no_global_link(monkeypatch: pytest.MonkeyPatch):
 
 
 def _install(monkeypatch: pytest.MonkeyPatch, socket: FakeSocket) -> None:
-    monkeypatch.setattr(server_link.websockets, "connect", _connector(socket))
+    monkeypatch.setattr(server_link.websockets, "connect", _connector(socket, max_size=server_link.MAX_MESSAGE_BYTES))
 
 
 async def test_returns_the_payload_on_success(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -134,7 +135,7 @@ async def test_uses_the_links_connector_when_one_is_installed(
 
     monkeypatch.setattr(server_link, "_link", StubLink())
 
-    def explode(_url: str) -> Any:  # pragma: no cover - must not be reached
+    def explode(_url: str, **_kwargs: Any) -> Any:  # pragma: no cover - must not be reached
         raise AssertionError("must not fall back to websockets.connect")
 
     monkeypatch.setattr(server_link.websockets, "connect", explode)

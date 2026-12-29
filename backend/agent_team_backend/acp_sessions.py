@@ -124,6 +124,8 @@ class AcpSession:
     stopping: bool = False  # kill() owns the exit: no "exited on its own" event
     tree_ended: bool = False  # _end_tree ran (it must run once: see there)
     transcript_path: Path | None = None
+    # The running turn's prompt.
+    prompt: str = ""
     # The running turn's reply: its agent_message_chunk texts.
     turn_text: list[str] = field(default_factory=list)
     # Each turn as structured messages, for the handoff of a CLI switch (acp_handoff).
@@ -225,8 +227,11 @@ class AcpSessionService:
         load_session_id: str = "",
         mcp_servers: list[dict[str, Any]] | None = None,
         output_log_file: str = "",
+        before_start: Callable[[], Awaitable[None]] | None = None,
     ) -> AcpSession:
         """Start the agent, hand shake, open (or load) its session.
+        ``before_start`` runs right before the process is made; what it raises
+        ends the start.
 
         Raises AcpStartError with a code the pane shows and a stderr tail;
         whatever was started is stopped first. Nothing falls back to a
@@ -237,7 +242,7 @@ class AcpSessionService:
             return await self._create(
                 pane_id=pane_id, agent_key=agent_key, argv=argv, cwd=cwd, env=env,
                 load_session_id=load_session_id, mcp_servers=mcp_servers,
-                output_log_file=output_log_file,
+                output_log_file=output_log_file, before_start=before_start,
             )
         finally:
             left = self._creating.get(pane_id, 1) - 1
@@ -270,13 +275,14 @@ class AcpSessionService:
     async def _create(
         self, *, pane_id: str, agent_key: str, argv: list[str], cwd: str,
         env: dict[str, str] | None, load_session_id: str, mcp_servers: list[dict[str, Any]] | None,
-        output_log_file: str,
+        output_log_file: str, before_start: Callable[[], Awaitable[None]] | None,
     ) -> AcpSession:
         session_id = uuid.uuid4().hex
         try:
             return await self._start(
                 session_id, pane_id=pane_id, agent_key=agent_key, argv=argv, cwd=cwd, env=env,
                 load_session_id=load_session_id, mcp_servers=mcp_servers, output_log_file=output_log_file,
+                before_start=before_start,
             )
         except BaseException:
             # Whatever failed or cancelled the start, nothing it spawned outlives it.
@@ -288,9 +294,11 @@ class AcpSessionService:
     async def _start(
         self, session_id: str, *, pane_id: str, agent_key: str, argv: list[str], cwd: str,
         env: dict[str, str] | None, load_session_id: str, mcp_servers: list[dict[str, Any]] | None,
-        output_log_file: str,
+        output_log_file: str, before_start: Callable[[], Awaitable[None]] | None,
     ) -> AcpSession:
         stderr_path = log_dir() / f"acp-{session_id}.log"
+        if before_start is not None:
+            await before_start()
         try:
             fd = os.open(stderr_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         except OSError as err:
@@ -509,7 +517,7 @@ class AcpSessionService:
 
     async def _run_turn(self, session: AcpSession, text: str) -> None:
         await self._set_state(session, "running")
-        session.turn_text = []
+        session.prompt, session.turn_text = text, []
         acp_handoff.begin_turn(session, text)
         _append_transcript(session, "".join(f"> {line}\n" for line in text.splitlines() or [""]) + "\n")
         await self._activity(session, "agent_active", "", "acp:prompt")

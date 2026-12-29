@@ -162,7 +162,7 @@ describe('usePairingState', () => {
     expect(state.prompts.value.map((r) => r.deviceId)).toEqual(['dev-two'])
   })
 
-  it('polls while somebody is watching and stops when nobody is', () => {
+  it('polls while somebody is watching and stops when nobody is', async () => {
     // The prompt is always mounted, so this is what keeps the one reader that
     // has to notice a request arriving; with nothing mounted it costs nothing.
     vi.useFakeTimers()
@@ -171,15 +171,15 @@ describe('usePairingState', () => {
 
     state.subscribe()
     expect(backend.send).toHaveBeenCalledTimes(1) // the immediate read
-    vi.advanceTimersByTime(POLL_MS * 2)
+    await vi.advanceTimersByTimeAsync(POLL_MS * 2)
     expect(backend.send).toHaveBeenCalledTimes(3)
 
     state.release()
-    vi.advanceTimersByTime(POLL_MS * 3)
+    await vi.advanceTimersByTimeAsync(POLL_MS * 3)
     expect(backend.send).toHaveBeenCalledTimes(3)
   })
 
-  it('keeps polling while a second watcher is still there', () => {
+  it('keeps polling while a second watcher is still there', async () => {
     // Both surfaces subscribe; closing the window must not stop the prompt.
     vi.useFakeTimers()
     const backend = backendReturning({ pairings: [] })
@@ -189,7 +189,7 @@ describe('usePairingState', () => {
     state.subscribe()
     state.release()
     const after = backend.send.mock.calls.length
-    vi.advanceTimersByTime(POLL_MS)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
 
     expect(backend.send.mock.calls.length).toBeGreaterThan(after)
   })
@@ -289,5 +289,25 @@ describe('a read that did not come back', () => {
 
     // Nothing is on screen to be out of date.
     expect(state.readFailed.value).toBe(false)
+  })
+
+  it('skips a tick while the last read is unanswered, but not the re-read after an action', async () => {
+    vi.useFakeTimers()
+    const settle: Array<(fail: boolean) => void> = []
+    const send = vi.fn(() => new Promise((resolve, reject) => {
+      settle.push((fail) => (fail ? reject(new Error('timeout')) : resolve({ ok: true, payload: {} })))
+    }))
+    const state = usePairingState(asBackend({ send }))
+    state.subscribe()
+    await vi.advanceTimersByTimeAsync(POLL_MS * 3)
+    expect(send).toHaveBeenCalledTimes(1)
+    void state.refresh()
+    expect(send).toHaveBeenCalledTimes(2)
+    // Both end, one of them by timing out: the next tick asks again.
+    settle[0](true)
+    settle[1](false)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(send).toHaveBeenCalledTimes(3)
+    state.release()
   })
 })

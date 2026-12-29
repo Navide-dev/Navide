@@ -284,6 +284,18 @@ describe('useTerminal — manual paste', () => {
       scope.stop()
     })
 
+    // Marked as the person's, a line break in it would read as their Enter and
+    // the text as an instruction they gave the pane.
+    it('text Navide puts back on its own is not sent as the user', async () => {
+      const { mock, scope, terminal } = await spawnedTerminal('claude')
+      expect(terminal.insertText('one\ntwo', { byNavide: true })).toBe(true)
+      expect(pastedData(mock)).toBe('\x1b[200~one\rtwo\x1b[201~')
+      const sent = mock.sent.filter((s) => s.type === 'terminal.input').map((s) => s.payload)
+      expect(sent.length).toBeGreaterThan(0)
+      for (const p of sent) expect(p).not.toMatchObject({ human: true })
+      scope.stop()
+    })
+
     it('refuses, sending nothing, while the pane is still preparing', async () => {
       const { mock, scope, terminal } = await spawnedTerminal('claude')
       terminal.setDisableStdin(true)
@@ -329,6 +341,19 @@ describe('useTerminal — manual paste', () => {
       const sent = mock.sent.filter((s) => s.type === 'terminal.input').map((s) => s.payload)
       expect(sent.at(-1)).toMatchObject({ data: '\r', human: true })
       for (const p of sent) expect(p).toMatchObject({ human: true })
+      scope.stop()
+    })
+
+    it('with submit, presses no Enter when canSubmit, asked after the paste landed, says no', async () => {
+      const { mock, scope, terminal } = await spawnedTerminal('claude')
+      const reports: boolean[] = []
+      const pastedWhenAsked: string[] = []
+      const canSubmit = (): boolean => (pastedWhenAsked.push(pastedData(mock)), false)
+      expect(terminal.insertText('幫我跑測試', { submit: true, canSubmit, onSubmit: (sent) => reports.push(sent) })).toBe(true)
+      await wait(200)
+      expect(pastedWhenAsked).toEqual(['幫我跑測試'])
+      expect(pastedData(mock)).toBe('幫我跑測試')
+      expect(reports).toEqual([false])
       scope.stop()
     })
 

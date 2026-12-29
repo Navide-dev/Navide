@@ -51,6 +51,15 @@ describe('message-log persistence wiring (FINDINGS 4/5/6/8)', () => {
     const block = appSource.slice(start, start + 900)
     expect(block).toContain('backend.status.value')
     expect(block).toContain('msgLog.onConnected()')
+    // A backend that restarted knows none of the messages waiting here.
+    expect(block).toContain('messaging.reportStillHeld()')
+  })
+
+  // Not before useUiActionBus, whose watch runs in the same flush: the backend
+  // notes a waiting message only for a window that said which one it is.
+  it('says again what waits here on each connected transition, after the flush', () => {
+    const start = appSource.indexOf('const msgLog = createMessageLogPersistence(')
+    expect(appSource.slice(start, start + 1100)).toContain('void nextTick(messaging.repeatHolds)')
   })
 
   it('flushes on exit through the non-awaiting path', () => {

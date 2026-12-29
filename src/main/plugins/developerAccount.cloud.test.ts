@@ -230,6 +230,6 @@ describe('publishConfirmDialog', () => {
   })
 
   it('falls back to English for a locale without a table', async () => {
-    expect(publishConfirmDialog({ accountName: '', memberId: 'm_1', namespaces: ['acme'] }, 'ko-KR').options.buttons).toEqual(['Allow as acme', 'Cancel'])
+    expect(publishConfirmDialog({ accountName: '', memberId: 'm_1', namespaces: ['acme'] }, 'xx-XX').options.buttons).toEqual(['Allow as acme', 'Cancel'])
   })
 })

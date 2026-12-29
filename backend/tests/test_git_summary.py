@@ -60,6 +60,16 @@ async def test_untracked_files_alone_do_not_mark_it_dirty(repo: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_what_was_not_looked_into_marks_it_dirty(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def status(path, include_ignored=False):
+        return {"is_git_repo": True, "branch": "main", "staged": [], "unstaged": [], "not_looked": ["inner"]}
+
+    monkeypatch.setattr(app.git_service, "get_status", status)
+    summary = await _call("git.summary", workspace_path=str(repo))
+    assert summary == {"is_git_repo": True, "branch": "main", "dirty": True, "not_looked": ["inner"]}
+
+
+@pytest.mark.asyncio
 async def test_a_failed_status_is_passed_through(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def failing(path, include_ignored=False):
         return {"ok": False, "error": "git timed out"}
@@ -81,6 +91,8 @@ async def test_summary_runs_no_more_git_than_the_status_it_replaces(repo: Path, 
         return await real(args, *rest, **kw)
 
     monkeypatch.setattr(git_service, "_run", counting)
+    await _call("git.status", workspace_path=str(repo))  # what is read once per index
+    calls.clear()
     await asyncio.gather(*(_call("git.status", workspace_path=str(repo)) for _ in range(3)))
     before = len(calls)
     calls.clear()

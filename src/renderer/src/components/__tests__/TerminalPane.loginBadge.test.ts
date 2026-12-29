@@ -11,12 +11,13 @@ import { createTerminalDockStub } from '../../ports/__tests__/terminalDock.stub'
 // no xterm instance, no backend traffic (same setup as
 // TerminalPane.loopButton.test.ts).
 
-const mockTerminal = vi.hoisted(() => ({ displayStatus: null as unknown as Ref<string> }))
+const mockTerminal = vi.hoisted(() => ({ displayStatus: null as unknown as Ref<string>, silentStart: null as unknown as Ref<boolean> }))
 
 vi.mock('@navide/terminal', async (importOriginal) => {
   const { ref } = await import('vue')
   const actual = await importOriginal<typeof import('@navide/terminal')>()
   mockTerminal.displayStatus = ref('idle')
+  mockTerminal.silentStart = ref(false)
   return {
     ...actual,
     useTerminal: () => ({
@@ -26,6 +27,7 @@ vi.mock('@navide/terminal', async (importOriginal) => {
       updateXtermTheme: vi.fn(),
       setDisableStdin: vi.fn(),
       displayStatus: mockTerminal.displayStatus,
+      silentStart: mockTerminal.silentStart,
       sessionId: { value: '' },
       isAltBuffer: ref(false)
     })
@@ -56,6 +58,7 @@ describe('TerminalPane – login-expired badge', () => {
   afterEach(() => {
     wrapper.unmount()
     mockTerminal.displayStatus.value = 'idle'
+    mockTerminal.silentStart.value = false
   })
 
   it('does not render the badge by default', () => {
@@ -77,6 +80,33 @@ describe('TerminalPane – login-expired badge', () => {
     wrapper = mountPane({ loginExpired: true })
     await wrapper.find('.login-expired-inline').trigger('click')
     expect(wrapper.emitted('fix-login')).toHaveLength(1)
+  })
+
+  it('renders the newer-conversation badge only while the pane is behind, and asks on click', async () => {
+    const conversation = { badge: null, card: null, running: true, switchTo() {}, choose() {}, keep() {}, more() {}, close() {} }
+    wrapper = mountPane({ conversation })
+    expect(wrapper.find('.session-drift-inline').exists()).toBe(false)
+    await wrapper.setProps({ conversation: { ...conversation, badge: 'newer' } })
+    expect(wrapper.get('.session-drift-inline').attributes('title')).toBe('pane.newer.badge-tooltip')
+    await wrapper.get('.session-drift-inline').trigger('click')
+    expect(wrapper.emitted('session-drift')).toHaveLength(1)
+  })
+
+  it('shows one badge at a time: the newer conversation, then needs-you, then the account not switched yet', async () => {
+    const conversation = { badge: 'chosen', card: null, running: true, switchTo() {}, choose() {}, keep() {}, more() {}, close() {} }
+    const switchPending = { state: 'queued', account: 'B', press: vi.fn() }
+    const shown = (): string[] => wrapper.findAll('.session-drift-inline, .stuck-inline, .account-pending-indicator').map((mark) => mark.text())
+    mockTerminal.silentStart.value = true
+    // Picked and not there yet: the other two wait, as they do while it is to be picked.
+    wrapper = mountPane({ conversation, switchPending })
+    expect(shown()).toEqual(['pane.newer.chosen-badge'])
+    await wrapper.setProps({ conversation: { ...conversation, badge: 'newer' } })
+    expect(shown()).toEqual(['pane.newer.title'])
+    await wrapper.setProps({ conversation: { ...conversation, badge: null } })
+    expect(shown()).toEqual(['rescue.panel.needs-you'])
+    mockTerminal.silentStart.value = false
+    await wrapper.vm.$nextTick()
+    expect(shown()).toEqual(['cli-account.pending-label'])
   })
 
   it('renders the tools-not-connected badge only while mcpNeverConnected is set', async () => {

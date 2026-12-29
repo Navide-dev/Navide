@@ -17,10 +17,11 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging
+from agent_team_backend import agent_messaging, change_gate, guard_off
 from agent_team_backend.db import Database
 from agent_team_backend.guard import runtime
 from agent_team_backend.guard.store import GuardStore
+from agent_team_backend.mcp_server import guard_tools
 from agent_team_backend.mcp_server import server as plan_mcp
 from agent_team_backend.mcp_server import wiring as plan_mcp_wiring
 
@@ -57,8 +58,8 @@ class _Window:
     records every sendKeys it is asked for."""
 
     def __init__(self, prompt: str = NORMAL, options: list[str] | None = None,
-                 kind: str = "permission", status: str = "awaiting") -> None:
-        self.status = {"status": status, "buffer": "", "awaitingKind": kind}
+                 kind: str = "permission", status: str = "awaiting", scopes: list[str] | None = None) -> None:
+        self.status = {"status": status, "buffer": "", "awaitingKind": kind, "awaitingOptionScopes": scopes}
         if status == "awaiting":
             self.status["awaitingPrompt"] = prompt
             self.status["awaitingOptions"] = list(MENU if options is None else options)
@@ -138,6 +139,47 @@ async def test_an_option_number_presses_that_option(monkeypatch) -> None:
     assert result["chosen"] == "Ship as is"
 
 
+@pytest.mark.parametrize("off", [False, True])
+@pytest.mark.parametrize("says,answer,options,refused", [
+    ("awaitingPaid", "1", ["One", "Two"], True), ("awaitingPaid", "allow", ["Yes", "No"], True),
+    ("awaitingPaid", "deny", ["Yes", "No"], False),
+    ("awaitingPaid", "2", ["Buy more usage credits", "Wait for the reset"], False),
+    # One row is known to cost money: that says nothing of the other.
+    ("awaitingPaidUnknown", "1", ["Pro for a month", "Upgrade to Max"], True),
+    ("awaitingPaidUnknown", "2", ["Pro for a month", "Exit"], True),
+    ("awaitingPaidUnknown", "2", ["Pro for a month", "No"], False),
+    ("awaitingPaidUnknown", "2", ["Pro for a month", "No thanks (esc)"], False),
+    ("awaitingPaidUnknown", "2", ["Pro for a month", "Cancel the trial and start Pro"], True),
+    ("awaitingPaidUnknown", "2", ["Pro for a month", "No trial, start Pro now"], True),
+    ("", "1", ["One", "Two"], False), ("", "2", ["One", "Two"], False)])
+async def test_a_menu_about_paying_whose_paid_row_cannot_be_told_can_only_be_turned_down(
+        monkeypatch, says, answer, options, refused, off) -> None:
+    _seed()
+
+    async def is_off() -> bool:
+        return off
+    monkeypatch.setattr(guard_off, "is_off", is_off)
+    window = _window(monkeypatch, prompt="Choose one", options=options)
+    if says:
+        window.status[says] = True
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx())
+    assert (result.get("error_code") == "paid-option-refused") is refused
+    assert bool(window.sent) is not refused
+
+
+async def test_an_agent_kept_off_such_a_menu_is_told_to_ask_the_user_and_goes_on_once_it_is_answered(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Choose your plan", options=["Pro", "Max"])
+    window.status["awaitingPaidUnknown"] = True
+    result = await plan_mcp.cli_answer_prompt("worker", "1", await _fingerprint(), _ctx())
+    assert result["ok"] is False and "stop and ask the user" in result["error"] and window.sent == []
+    # The user answered it: the next prompt of the pane is the agent's to answer again.
+    del window.status["awaitingPaidUnknown"]
+    window.status.update(awaitingPrompt=NORMAL, awaitingOptions=list(MENU))
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is True and len(window.sent) == 1
+
+
 async def test_a_changed_prompt_is_refused_with_the_current_one(monkeypatch) -> None:
     _seed()
     window = _window(monkeypatch)
@@ -146,6 +188,43 @@ async def test_a_changed_prompt_is_refused_with_the_current_one(monkeypatch) -> 
     assert result["prompt"] == NORMAL and result["options"] == MENU
     assert result["prompt_fingerprint"] == plan_mcp._prompt_fingerprint(NORMAL, MENU)
     assert window.sent == []
+
+
+async def test_another_command_that_ends_alike_is_not_answered(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch)
+    window.status["awaitingCommand"] = f"first command\n{NORMAL}"
+    status = await plan_mcp.cli_get_status("worker", _ctx())
+    assert "awaitingCommand" not in status["ui"]
+    window.status["awaitingCommand"] = f"another command\n{NORMAL}"
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", status["prompt_fingerprint"], _ctx())
+    assert result["error_code"] == "prompt-changed" and window.sent == []
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", result["prompt_fingerprint"], _ctx())
+    assert result["ok"] is True and len(window.sent) == 1
+
+
+async def test_what_stands_above_a_box_without_a_start_does_not_count(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch)
+    window.status.update(awaitingCommand=f"working 1s\n{NORMAL}", awaitingCommandCut=True)
+    status = await plan_mcp.cli_get_status("worker", _ctx())
+    assert "awaitingCommandCut" not in status["ui"]
+    window.status["awaitingCommand"] = f"working 2s\n{NORMAL}"
+    assert await _fingerprint() == status["prompt_fingerprint"] == plan_mcp._prompt_fingerprint(NORMAL, MENU)
+    result = await plan_mcp.cli_answer_prompt("worker", "deny", status["prompt_fingerprint"], _ctx())
+    assert result["ok"] is True and len(window.sent) == 1
+
+
+async def test_a_launch_prompt_is_answered_with_the_fingerprint_cli_open_agent_gave(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch)
+    window.status["awaitingCommand"] = f"a banner above it\n{NORMAL}"
+    given = plan_mcp._prompt_fingerprint(NORMAL, MENU)
+    assert (await plan_mcp.cli_answer_prompt("worker", "allow", given, _ctx()))["error_code"] == "prompt-changed"
+    monkeypatch.setitem(plan_mcp._launch_fingerprints, "pw", given)
+    assert (await plan_mcp.cli_answer_prompt("worker", "allow", given, _ctx()))["ok"] is True
+    window.status["awaitingPrompt"] = "Another prompt"
+    assert (await plan_mcp.cli_answer_prompt("worker", "allow", given, _ctx()))["error_code"] == "prompt-changed"
 
 
 async def test_a_missing_fingerprint_is_refused_too(monkeypatch) -> None:
@@ -328,12 +407,14 @@ async def test_menus_of_other_clis_still_need_the_computer(monkeypatch, options,
     assert result["error_code"] == "computer-only" and window.sent == []
 
 
-async def test_a_permanent_box_is_refused_whatever_guard_says(monkeypatch, _clean) -> None:
+async def test_with_guard_off_a_permanent_box_is_ticked(monkeypatch, _clean) -> None:
     _seed()
     _clean.set_enabled(False)
     window = _window(monkeypatch, prompt="Which?", options=BOXES, kind="question")
     result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[4])
-    assert result["error_code"] == "permanent-allow-refused" and window.sent == []
+    assert result["ok"] is True, result
+    [sent] = window.sent
+    assert sent["answer"] == {"kind": "multi", "options": [4]} and sent["allowPermanent"] is True
 
 
 async def test_an_option_not_on_the_menu_is_refused(monkeypatch) -> None:
@@ -467,22 +548,136 @@ async def test_with_guard_off_an_agent_may_approve_a_critical_prompt(monkeypatch
     assert result["ok"] is True and window.sent
 
 
-async def test_with_guard_off_a_cut_box_still_needs_the_user(monkeypatch, _clean) -> None:
+async def test_with_guard_off_an_agent_may_approve_a_cut_box(monkeypatch, _clean) -> None:
     _seed()
     _clean.set_enabled(False)
     window = _window(monkeypatch)
     window.status.update({"awaitingCommand": NORMAL, "awaitingCommandCut": True})
     result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
-    assert result["ok"] is False and window.sent == []
+    assert result["ok"] is True and window.sent[0]["expected"]["commandCut"] is True
 
 
-async def test_with_guard_off_an_agent_still_cannot_allow_permanently(monkeypatch, _clean) -> None:
+async def test_with_guard_off_an_agent_may_allow_permanently(monkeypatch, _clean) -> None:
     _seed()
     _clean.set_enabled(False)
     options = ["Yes", "Yes, and don't ask again this session", "No"]
-    _window(monkeypatch, options=options)
-    result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
-    assert result["error_code"] == "permanent-allow-refused"
+    window = _window(monkeypatch, options=options)
+    for answer, lasting in (("2", True), ("1", None)):
+        result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx())
+        assert result["ok"] is True and result["answered_by_agent"] is True, result
+        # The window is told only of a choice that lasts.
+        assert window.sent[-1].get("allowPermanent") is lasting
+    assert len([r for r in _clean.audit_list(pane_id="pw") if r["tool"] == "answer_prompt"]) == 2
+
+
+async def test_with_guard_off_a_prompt_with_nothing_to_read_still_needs_the_user(monkeypatch, _clean) -> None:
+    _seed()
+    _clean.set_enabled(False)
+    window = _window(monkeypatch, prompt="")
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", plan_mcp._prompt_fingerprint("", MENU), _ctx())
+    assert result["error_code"] == "guard-veto" and window.sent == []
+
+
+@pytest.mark.parametrize(("agent", "answer", "box"), [
+    ("grok", "allow", {"prompt": "Do you trust the contents of this directory?", "options": ["Yes", "No"]}),
+    ("pi", "1", {"prompt": "Trust project folder?", "kind": "question", "scopes": ["permanent", "permanent", "once"],
+                 "options": ["Trust", "Trust parent folder (/work)", "Do not trust"]}),
+    ("pi", "2", {"prompt": "Continue?", "kind": "question", "scopes": ["permanent", "permanent", "once"],
+                 "options": ["Trust", "Trust parent folder (/work)", "Do not trust"]}),
+    ("pi", "3", {"prompt": "Continue?", "kind": "question", "scopes": ["permanent", "permanent", "once", "once"],
+                 "options": ["Trust", "Trust parent folder (/work)", "Trust (this session only)", "Do not trust"]}),
+    ("codex", "1", {"prompt": "Do you trust this directory?", "kind": "question", "scopes": ["permanent", "once"],
+                    "options": ["Yes, continue", "No, quit"]}),
+])
+async def test_with_guard_off_trusting_a_folder_still_needs_the_user(monkeypatch, _clean, agent, answer, box) -> None:
+    _seed(agent_key=agent)
+    _clean.set_enabled(False)
+    window = _window(monkeypatch, **box)
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx())
+    assert result["error_code"] == "permanent-allow-refused" and window.sent == []
+
+
+@pytest.mark.parametrize("box", [
+    {"prompt": "Trust this folder?", "options": ["Continue here", "Open restricted"]},
+    {"prompt": "Continue?", "options": ["Trust and continue", "Open restricted"]},
+    {"prompt": "Continue?", "options": ["Continue here", "Open restricted"], "command": "Trust this folder?\n\nContinue?"},
+])
+async def test_with_guard_off_a_cut_box_that_speaks_of_trust_still_needs_the_user(monkeypatch, _clean, box) -> None:
+    _seed(agent_key="codex")
+    _clean.set_enabled(False)
+    window = _window(monkeypatch, prompt=box["prompt"], options=box["options"], kind="question", scopes=["permanent", "once"])
+    window.status.update({"awaitingCommand": box.get("command", box["prompt"]), "awaitingCommandCut": True})
+    result = await plan_mcp.cli_answer_prompt("worker", "1", await _fingerprint(), _ctx())
+    assert result["error_code"] == "permanent-allow-refused" and window.sent == []
+
+
+@pytest.mark.parametrize(("agent", "answer", "options", "scopes"), [
+    ("codex", "1", ["Continue here", "Open restricted"], ["permanent", "once"]),  # its question about trust is off screen
+    ("claude", "2", ["Yes", "Yes, and don't ask again this session", "No"], None),
+])
+async def test_with_guard_off_a_lasting_answer_to_a_cut_box_still_needs_the_user(
+        monkeypatch, _clean, agent, answer, options, scopes) -> None:
+    _seed(agent_key=agent)
+    _clean.set_enabled(False)
+    window = _window(monkeypatch, prompt="Continue?", options=options, kind="question", scopes=scopes)
+    window.status.update({"awaitingCommand": "Continue?", "awaitingCommandCut": True})
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx())
+    assert result["error_code"] == "permanent-allow-refused" and window.sent == []
+    # The one that does not last is pressed all the same.
+    once = "2" if answer == "1" else "1"
+    assert (await plan_mcp.cli_answer_prompt("worker", once, await _fingerprint(), _ctx()))["ok"] is True
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize(("options", "answer", "kind"), [
+    (["Yes, I trust this folder", "No, exit"], "1", "question"),
+    (["No, exit", "Yes, I trust this folder"], "2", "question"),
+    (["Yes, I trust this folder", "No, exit"], "allow", "permission"),
+])
+async def test_a_row_that_trusts_a_folder_is_the_users_whole_or_cut_guard_on_or_off(
+        monkeypatch, _clean, enabled: bool, options, answer, kind) -> None:
+    _seed()
+    _clean.set_enabled(enabled)
+    window = _window(monkeypatch, prompt="Quick safety check", options=options, kind=kind)
+    window.status.update({"awaitingCommand": "Quick safety check", "awaitingCommandCut": True})
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx())
+    assert result["error_code"] == "permanent-allow-refused" and window.sent == []
+    refusing = str(options.index("No, exit") + 1)
+    assert (await plan_mcp.cli_answer_prompt("worker", refusing, await _fingerprint(), _ctx()))["ok"] is True
+    window.status["awaitingCommandCut"] = False  # all of it on screen
+    window.sent.clear()
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx())
+    assert result["error_code"] == "permanent-allow-refused" and window.sent == []
+
+
+async def test_a_lasting_allow_of_a_tool_that_loosens_guard_still_ends_at_navides_card(monkeypatch, _clean, tmp_path) -> None:
+    """With Guard off an agent may press "don't ask again" on the CLI's box for
+    guard_rules_change. That is the CLI's own answer: each call still asks the user."""
+    _seed()
+    _clean.set_enabled(False)
+    announced: list[dict[str, Any]] = []
+
+    async def announce(request: dict[str, Any]) -> None:
+        announced.append(request)
+
+    window = _window(monkeypatch, prompt="navide - guard_rules_change(action: \"rules.add\")\n\nDo you want to proceed?",
+                     options=["Yes", "Yes, and don't ask again for navide - guard_rules_change commands", "No"])
+    change_gate._reset_for_test()
+    change_gate._set_audit_for_test(change_gate.ChangeAudit(Database(tmp_path / "changes.db")))
+    monkeypatch.setattr(change_gate, "announce_request", announce)
+    try:
+        pressed = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
+        assert pressed["ok"] is True and window.sent[-1]["allowPermanent"] is True
+        assert await guard_off.is_off() is True
+        # The CLI no longer asks, so the pane that was answered makes the call, and the next.
+        for pattern in ("git push", "npm publish"):
+            out = await guard_tools.guard_rules_change("rules.add", _ctx("pw"), reason="r", kind="allow", pattern=pattern)
+            assert out["status"] == "pending_confirmation", out
+        assert [(r.kind, r.actor["pane_id"]) for r in change_gate.requests.pending()] == [("guard_allow.rules.add", "pw")] * 2
+        assert len(announced) == 2 and _clean.rules_list() == [] and change_gate.audit().recent() == []
+    finally:
+        change_gate._reset_for_test()
+        change_gate._set_audit_for_test(None)
 
 
 # --- what is typed is screened, capped and disclosed cleaned ------------------------
@@ -627,3 +822,16 @@ async def test_mcode_and_kimi_questions_take_an_agents_boxes_and_other_text(
     result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx(), **kw)
     assert result["ok"] is True, result
     assert [a["answer"] for a in window.sent] == [sent]
+
+
+async def test_a_restarted_cli_asking_the_same_again_is_another_prompt(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch)
+    window.status["awaitingRun"] = "term-1"
+    status = await plan_mcp.cli_get_status("worker", _ctx())
+    assert "awaitingRun" not in status["ui"]
+    window.status["awaitingRun"] = "term-2"
+    result = await plan_mcp.cli_answer_prompt("worker", "deny", status["prompt_fingerprint"], _ctx())
+    assert result["error_code"] == "prompt-changed" and window.sent == []
+    result = await plan_mcp.cli_answer_prompt("worker", "deny", result["prompt_fingerprint"], _ctx())
+    assert result["ok"] is True and window.sent[0]["expected"]["run"] == "term-2"

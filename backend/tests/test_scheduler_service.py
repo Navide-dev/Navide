@@ -570,15 +570,181 @@ async def test_once_runs_once_then_disables_itself(env, outcome) -> None:
     assert len(env["bridge"].delivered) == 1
 
 
-async def test_once_gate_skip_also_disables(env) -> None:
+async def test_once_due_with_no_window_waits_for_one_and_is_sent_once(env) -> None:
     service = env["make"]()
     job = (await service.upsert(once_job()))["job"]
+    env["bridge"].window = False
+    env["clock"].advance_ms(5 * MINUTE)
+    await service.tick()
+    assert (await job_row(service, job["id"]))["enabled"] is True
+    env["clock"].advance_ms(30 * MINUTE)
+    await service.tick()
+    assert env["bridge"].delivered == []
+    env["bridge"].window = True
+    for _ in range(2):
+        await service.tick()
+        await settle(service)
+    due = sched_mod.until_iso(job["state"]["next_run_at"])
+    assert [a["text"] for a in env["bridge"].delivered] == [
+        f"hi\n\n[Navide scheduler] This run was due at {due} and is 30 min late. "
+        "Check whether it was already done first."
+    ]
+    assert (await job_row(service, job["id"]))["enabled"] is False
+    assert [r["status"] for r in await runs(service, job["id"])] == ["ok"]
+
+
+async def test_once_moved_while_held_for_a_window_is_not_called_late(env) -> None:
+    service = env["make"]()
+    job = (await service.upsert(once_job()))["job"]
+    env["bridge"].window = False
+    env["clock"].advance_ms(5 * MINUTE)
+    await service.tick()
+    await service.upsert({"id": job["id"], "schedule": {"kind": "once", "in_ms": 10 * MINUTE}})
+    env["bridge"].window = True
+    await service.tick()
+    assert env["bridge"].delivered == []
+    env["clock"].advance_ms(10 * MINUTE)
+    await service.tick()
+    await settle(service)
+    assert [a["text"] for a in env["bridge"].delivered] == ["hi"]
+
+
+async def test_once_caught_up_before_any_window_is_back_still_waits_for_one(env) -> None:
+    service = env["make"]()
+    job = (await service.upsert(once_job()))["job"]
+    env["bridge"].window = False
+    env["clock"].advance_ms(60 * MINUTE)
+    await service._catch_up([job["id"]])  # noqa: SLF001 — gives up on a window after two minutes
+    assert env["bridge"].delivered == []
+    env["bridge"].window = True
+    await service.tick()
+    await settle(service)
+    [sent] = env["bridge"].delivered
+    assert "[Navide scheduler] This run was due at " in sent["text"]
+
+
+async def test_once_that_may_not_run_late_ends_with_no_window(env) -> None:
+    service = env["make"]()
+    job = (await service.upsert(once_job(policy={"catch_up": "skip"})))["job"]
     env["bridge"].window = False
     env["clock"].advance_ms(5 * MINUTE)
     await service.tick()
     row = await job_row(service, job["id"])
     assert row["enabled"] is False and row["state"]["last_skip_reason"] == "no_window"
     assert env["bridge"].delivered == []
+
+
+async def test_once_due_while_the_cli_is_out_of_quota_waits_and_is_sent_once(env) -> None:
+    service = env["make"]()
+    job = (await service.upsert(once_job()))["job"]
+    env["bridge"].limited = True
+    env["clock"].advance_ms(5 * MINUTE)
+    await service.tick()
+    env["clock"].advance_ms(30 * MINUTE)
+    await service.tick()
+    assert (await job_row(service, job["id"]))["enabled"] is True
+    # Waiting sends nothing and leaves no run behind.
+    assert env["bridge"].delivered == [] and await runs(service, job["id"]) == []
+    env["bridge"].limited = False
+    for _ in range(2):
+        await service.tick()
+        await settle(service)
+    [sent] = env["bridge"].delivered
+    assert "is 30 min late" in sent["text"]
+    assert (await job_row(service, job["id"]))["enabled"] is False
+
+
+@pytest.mark.parametrize("waits_for", ["quota", "window"])
+async def test_once_run_by_hand_while_it_waits_is_not_sent_again(env, waits_for) -> None:
+    service = env["make"]()
+    job = (await service.upsert(once_job()))["job"]
+    env["bridge"].limited = waits_for == "quota"
+    env["bridge"].window = waits_for != "window"
+    env["clock"].advance_ms(5 * MINUTE)
+    await service.tick()
+    env["bridge"].window = True
+    env["clock"].advance_ms(MINUTE)
+    await service.run_now(job["id"])
+    await settle(service)
+    env["bridge"].limited = False
+    await service.tick()
+    await settle(service)
+    assert len(env["bridge"].delivered) == 1
+    assert (await job_row(service, job["id"]))["enabled"] is False
+
+
+async def test_once_run_by_hand_in_vain_keeps_waiting(env) -> None:
+    service = env["make"]()
+    job = (await service.upsert(once_job()))["job"]
+    env["bridge"].limited = True
+    env["clock"].advance_ms(5 * MINUTE)
+    await service.tick()
+    env["bridge"].outcomes = [{"status": "skipped", "reason": "no_window", "wake_code": "no-window"}]
+    await service.run_now(job["id"])
+    await settle(service)
+    assert (await job_row(service, job["id"]))["enabled"] is True
+    env["bridge"].limited = False
+    await service.tick()
+    await settle(service)
+    assert len(env["bridge"].delivered) == 2  # the first one never went out
+    assert (await job_row(service, job["id"]))["enabled"] is False
+
+
+async def test_once_cannot_be_run_by_hand_while_it_retries_a_window_that_is_away(env) -> None:
+    service = env["make"]()
+    job = (await service.upsert(once_job()))["job"]
+    env["bridge"].outcomes = [{"status": "skipped", "reason": "no_window", "wake_code": "no-window"}]
+    pressed: list[bool] = []
+
+    async def press_meanwhile(seconds: float) -> None:
+        pressed.append((await service.run_now(job["id"]))["ok"])
+        env["clock"].advance_ms(int(seconds * 1000))
+
+    service._sleep = press_meanwhile  # noqa: SLF001
+    env["clock"].advance_ms(5 * MINUTE)
+    await service.tick()
+    await settle(service)
+    assert pressed == [False]
+    assert len(env["bridge"].delivered) == 2  # the first one never went out
+
+
+async def test_once_that_may_not_run_late_ends_when_the_cli_is_out_of_quota(env) -> None:
+    service = env["make"]()
+    job = (await service.upsert(once_job(policy={"catch_up": "skip"})))["job"]
+    env["bridge"].limited = True
+    env["clock"].advance_ms(5 * MINUTE)
+    await service.tick()
+    row = await job_row(service, job["id"])
+    assert row["enabled"] is False and row["state"]["last_skip_reason"] == "budget"
+
+
+async def test_once_at_the_users_daily_cap_is_still_skipped(env) -> None:
+    service = env["make"]()
+    job = (await service.upsert(once_job(policy={"max_runs_per_day": 1})))["job"]
+    await service.run_now(job["id"])
+    await settle(service)
+    env["clock"].advance_ms(5 * MINUTE)
+    await service.tick()
+    row = await job_row(service, job["id"])
+    assert row["enabled"] is False and row["state"]["last_skip_reason"] == "budget"
+    assert len(env["bridge"].delivered) == 1
+
+
+async def test_once_due_while_its_own_message_is_still_queued_is_not_sent_again(env) -> None:
+    """Run now, then due: the copy already queued goes in by itself, so waiting
+    for it and sending again would type the same message twice."""
+    service = env["make"]()
+    job = (await service.upsert(once_job()))["job"]
+    await service.run_now(job["id"])
+    await settle(service)
+    env["bridge"].queued.add("k1")
+    env["clock"].advance_ms(5 * MINUTE)
+    await service.tick()
+    env["bridge"].queued.clear()
+    await service.tick()
+    await settle(service)
+    assert len(env["bridge"].delivered) == 1
+    assert (await job_row(service, job["id"]))["enabled"] is False
 
 
 async def test_once_missed_while_closed_is_caught_up_once(env) -> None:
@@ -591,6 +757,7 @@ async def test_once_missed_while_closed_is_caught_up_once(env) -> None:
         await caught_up(restarted)
         await settle(restarted)
         assert len(env["bridge"].delivered) == 1
+        assert "[Navide scheduler] This run was due at " in env["bridge"].delivered[0]["text"]
         row = await job_row(restarted, job["id"])
         assert row["enabled"] is False and row["state"]["last_status"] == "ok"
     finally:

@@ -1217,6 +1217,14 @@
  "_SETTING_DONE": {
   "guard.enabled=false": "Guard ist aus; Befehle, die Agents ausführen, werden nicht mehr geprüft, die Netzwerkgrenzen der Plugins gelten nicht mehr, und unbeaufsichtigte Webhook-Läufe werden nicht mehr geprüft.",
   "guard.commands_enabled=false": "Die Prüfung gefährlicher Befehle ist aus; Befehle, die Agents ausführen, prüft Guard nicht mehr.",
+  "guard.recheck_enabled=false": "Aus: Trifft vor der Änderung eine andere Nachricht ein, werden Sie nicht erneut gefragt.",
+  "guard.recheck_enabled=true": "Wenn vor einer von Ihnen beauftragten Änderung eine andere Nachricht eintrifft.",
+  "guard.mask_enabled=false": "Aus: Schlüssel und Passwörter werden weder in Texten, die an Chat-Apps gesendet werden, noch in Rückfragen, Antworten und Bestätigungskarten auf Ihrem Smartphone unkenntlich gemacht.",
+  "guard.mask_enabled=true": "Macht unkenntlich, was erkannt wird: in Texten, die an Chat-Apps gesendet werden, und in Rückfragen, Antworten und Bestätigungskarten auf Ihrem Smartphone, auch im Protokoll fehlgeschlagener Chat-Sendungen.",
+  "guard.review_enabled=false": "Aus: AI-Reviews nutzen die Einstellungen, die das Projekt mitbringt.",
+  "guard.review_enabled=true": "Einstellungen, die das Projekt mitbringt, gelten nicht; ausgenommen sind Verbotsregeln.",
+  "guard.git_enabled=false": "Aus: Beim Ansehen von Git können Programme laufen, die das Projekt vorgibt.",
+  "guard.git_enabled=true": "Manche Dateien werden stattdessen mit ihrem Rohinhalt angezeigt.",
   "agentTeam.yolo=true": "YOLO ist an; ab jetzt fragt keine CLI mehr nach Berechtigungen."
  },
  "_LEADS": {
@@ -1346,6 +1354,7 @@
   "restore": "Gelöschte Zeitpläne lassen sich 24 Stunden lang im Tab „Gelöscht“ des Zeitplan-Panels wiederherstellen.",
   "unasked": "Das kam nicht von Ihnen, sondern von {pane}.",
   "unasked_outside": "Das kam nicht von Ihnen, sondern von einem externen Tool.",
+  "instructed_before": "Sie haben diesem Bereich zuvor eine Anweisung gegeben, aber er hat seitdem etwas anderes erhalten. Es ist nicht sicher, ob das von Ihnen kommt.",
   "button_only": "Nur Sie können das bestätigen, per Tippen.",
   "irreversible": "Einmal gelöscht, lässt sich das nicht rückgängig machen.",
   "card_title": "{pane} möchte diese Änderung vornehmen. Ausführen?",
@@ -1354,6 +1363,7 @@
   "decided_ok": "Ausgeführt.",
   "decided_no": "Abgebrochen.",
   "spent": "Diese Schaltfläche wurde bereits verwendet oder ist abgelaufen.",
+  "expired": "Diese Bestätigungskarte blieb zu lange unbeantwortet und ist nicht mehr gültig. Falls Sie die Änderung noch möchten, sagen Sie es bitte noch einmal.",
   "press_in_dm": "Tippen Sie diese Karte in Ihrem Direktchat mit dem Bot an.",
   "press_not_listed": "Nur Personen auf der Zulassungsliste können diese Karte antippen.",
   "wrong_chat": "Diese Karte gehört nicht zu diesem Chat.",
@@ -1367,6 +1377,11 @@
   "elsewhere_rejected": "Diese Änderung wurde am Computer abgelehnt.",
   "still_working": "Der Computer arbeitet noch daran; Sie erhalten das Ergebnis, sobald es fertig ist.",
   "no_record": "Übernommen, aber es wurde kein Änderungsprotokoll gespeichert.",
+  "read_outside": "Dieser Bereich hatte zuvor externe Inhalte gelesen.",
+  "plugin_high_risk": "Das Plugin hat dies als hohes Risiko eingestuft.",
+  "cannot_undo": "Nicht rückgängig zu machen",
+  "not_all_kept": "Der vorherige Inhalt wurde nicht vollständig aufbewahrt und lässt sich nicht wiederherstellen.",
+  "last_kept": "Der vorherige Inhalt lässt sich unter Einstellungen → Gedächtnis wiederherstellen, aufbewahrt wird aber nur die letzte vorherige Version.",
   "resend_word": "erneut",
   "security_warning": "🔴 Sicherheitswarnung: {text}",
   "warn_line": "⚠️ {text}",
@@ -1496,6 +1511,7 @@
  "_BUILTIN_KEEPS_SECRETS": "Ein in Navide integriertes Plug-in behält seine geheimen Schlüssel",
  "_BIND_ON_APPROVE": "Nach dem Zulassen wird der Chat dieser Person auch mit dem Bereich „{pane}“ verknüpft (angefragt von {asker})",
  "_RESTART_NOTE": "Bereits geöffnete Bereiche übernehmen es nach einem Neustart.",
+ "_NOT_SENT_YET": "Navide nimmt diese Daten noch nicht entgegen, daher wird derzeit nichts gesendet.",
  "_SETTING_ADDED": "Hinzugefügt: ",
  "_APPLICATION_FIELDS": {
   "applicant_type": "Bewerbung als",
@@ -1784,6 +1800,10 @@
    "guard.commands_enabled": "Gefährliche Befehle prüfen",
    "agentTeam.yolo": "Berechtigungsabfragen standardmäßig überspringen",
    "agentTeam.cliPermission": "Berechtigungen umgehen",
+   "guard.recheck_enabled": "Nach einer anderen Nachricht erneut fragen",
+   "guard.mask_enabled": "Schlüssel und Passwörter unkenntlich machen",
+   "guard.review_enabled": "AI-Reviews nutzen Ihre eigenen Einstellungen",
+   "guard.git_enabled": "Beim Ansehen von Git keine Programme des Projekts ausführen",
    "guard.allow_prefixes": "Guard-Ausnahmen (erlaubt)",
    "agentTeam.limits.arenaMaxCandidates": "Höchstzahl Modelle im Vergleich",
    "agentTeam.resources.autoReclaim": "Untätige Bereiche bei Speicherknappheit zurückholen",
@@ -1824,6 +1844,7 @@
    "agentTeam.resumeConcurrency": "Limit für gleichzeitiges Fortsetzen",
    "agentTeam.quotaResetResume": "Weitermachen, wenn das Kontingent zurück ist",
    "agentTeam.paneRescue.auto": "Angehaltene Bereiche automatisch zurückholen",
+   "agentTeam.browser.autoReturn": "Browserseiten automatisch an den Agent zurückgeben",
    "channels.share_open_notify": "Hinweise beim Öffnen von Freigabelinks",
    "quota_failover.policy": "Kontowechsel, wenn das Kontingent aufgebraucht ist",
    "agentTeam.loopFailoverResume": "Loop direkt nach dem Wechsel fortsetzen, wenn das Kontingent aufgebraucht ist",
@@ -1950,5 +1971,22 @@
    "Nicht erlauben",
    ""
   ]
+ },
+ "_FOLDER_START": {
+  "folder.start": [
+   "In diesem Ordner starten?",
+   "Navide hat auf diesem Computer in diesem Ordner noch keine KI gestartet. Nach dem Start kann sie die Dateien hier lesen und ändern und möglicherweise Programme darin ausführen.",
+   "Drücke „Starten“ nur, wenn du der Herkunft vertraust.",
+   "Starten",
+   "Abbrechen",
+   "Erlaubt. Wird gestartet."
+  ]
+ },
+ "_FOLDER_KINDS": {
+  "runs": "führt Befehle aus",
+  "address": "ändert die Verbindungsadresse",
+  "tools": "bindet Werkzeuge ein",
+  "unsure": "was die Einstellungen darin tun, lässt sich nicht feststellen",
+  "none": "Keine bekannten Einstellungen gefunden. Das heißt nicht, dass es keine gibt."
  }
 }

@@ -10,6 +10,7 @@
 
 import { modelArgsFor, type AgentKey, type CliModelCapability, type CliModelRefusal } from '@navide/plugin-shell'
 import { normalizeMessagingName, type ParsedSpawnRequest } from './agentMessaging'
+import { isPaidCommand } from './paidOption'
 
 /** Advisory threshold for live child panes one pane has spawned — crossing it
  *  does not block the spawn, it just adds a note to the result. */
@@ -191,6 +192,9 @@ export function evaluateSpawnRequest(
   // task is an optional first command, and a bare shell prompt is a pane.
   if (!req.task && !req.resumesSession && req.agent !== 'terminal') {
     return { ok: false, reason: 'task 欄位不可為空' }
+  }
+  if (req.agent !== 'terminal' && isPaidCommand(req.task, req.agent)) {
+    return { ok: false, reason: 'task 開頭是付費指令，只能由使用者在電腦上輸入' }
   }
 
   const model = (req.model ?? '').trim()

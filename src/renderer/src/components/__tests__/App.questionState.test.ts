@@ -21,7 +21,7 @@ function activityHandler(): string {
 describe('agent.activity → QUESTION badge adapter', () => {
   it('routes the decision through questionActionFor instead of re-deciding inline', () => {
     const body = activityHandler()
-    expect(body).toContain('questionActionFor(ev)')
+    expect(body).toContain('questionActionFor(markerPane?.markerTurnOpen ? { ...ev, text: \'\' } : ev)')
     expect(body).toContain("=== 'raise'")
     expect(body).toContain("=== 'clear'")
   })
@@ -37,9 +37,28 @@ describe('agent.activity → QUESTION badge adapter', () => {
     expect(body.split('clearQuestion?.()').length - 1).toBe(1)
   })
 
+  it('keeps whether the question was asked in words, for a switch to another CLI (App.switchHandoff.behavior.test.ts)', () => {
+    const line = activityHandler().split('\n').find((l) => l.includes('.askedInWords ='))!
+    const after = (action: string | null, detail: string): unknown => {
+      const markerPane = { askedInWords: 'as before' }
+      new Function('questionAction', 'markerPane', 'ev', 'QUESTION_DETAIL', line)(action, markerPane, { detail }, 'assistant:question')
+      return markerPane.askedInWords
+    }
+    expect(after('raise', 'assistant')).toBe(true)
+    expect(after('raise', 'assistant:question')).toBeUndefined()
+    expect(after('clear', 'assistant')).toBeUndefined()
+    expect(after(null, 'step')).toBe('as before')
+  })
+
+  it('tells a CLI that asked for its own switch that the question was in words', () => {
+    const start = appSource.indexOf("registerCommand('ui.pane.getStatus'")
+    expect(appSource.slice(start, appSource.indexOf('\n})\n', start)))
+      .toContain("if (ref?.awaitingKind === 'question' && paneAsksInWords(paneId)) reply.askedInWords = true")
+  })
+
   it('decides before the branch split so both event types reach it', () => {
     const body = activityHandler()
-    const decision = body.indexOf('questionActionFor(ev)')
+    const decision = body.indexOf('questionActionFor(')
     const branchSplit = body.indexOf("if (ev.event_type === 'turn_complete')")
     expect(decision).toBeGreaterThan(-1)
     expect(branchSplit).toBeGreaterThan(-1)

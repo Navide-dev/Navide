@@ -232,13 +232,15 @@ def _source(item: dict[str, Any]) -> str:
 CHAT_TEXT_MAX = 80
 
 
-def chat_text(text: str) -> str:
+def chat_text(text: str, *, always: bool = False) -> str:
     """``text`` as a chat list shows it: anything credential-shaped masked
-    (the strict reading), then made safe on one line, then cut, in that order."""
+    (the strict reading; not while Guard is off unless ``always``), then made safe on one line,
+    then cut, in that order."""
     from agent_team_backend.change_gate_text import clean
-    from agent_team_backend.channels.redact import redact_secret_strict
+    from agent_team_backend.channels import redact, secret_values
 
-    shown = clean(redact_secret_strict(str(text or "")), None)
+    mask = redact.redact_secret_strict if always or secret_values.on() else redact.redact_outgoing
+    shown = clean(mask(str(text or "")), None)
     return shown if len(shown) <= CHAT_TEXT_MAX else shown[:CHAT_TEXT_MAX - 1] + "…"
 
 

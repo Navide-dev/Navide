@@ -1,4 +1,5 @@
 import { isReplayedTurnComplete, parseEventMs, turnTextFingerprint } from './completion'
+import type { TurnMsgItem, TurnSegment } from './agentMessaging'
 import type { EchoEvidence, SubmitEvidence } from './injectEcho'
 
 /** Attempts a kickoff always gets, however long they take. */
@@ -173,6 +174,13 @@ export function createTurnTextGate() {
       }
       return true
     },
+    /** A copied conversation starts with the turns already taken under the old id. */
+    rekey(oldId: string, newId: string): void {
+      const seen = timestamps.get(oldId)
+      if (!seen || oldId === newId) return
+      timestamps.set(newId, new Set([...seen, ...(timestamps.get(newId) ?? [])]))
+      timestamps.delete(oldId)
+    },
     delete(paneId: string): void {
       timestamps.delete(paneId)
       fingerprints.delete(paneId)
@@ -190,13 +198,37 @@ export function createTurnTextGate() {
  * reader lag up to 733 s). Repeats within the session are the text gate's. */
 export function createMessagingTurnGate(bootMs: number) {
   const gate = createTurnTextGate()
+  const earlierSeen = new Map<string, Set<string>>()
   return {
     accept(paneId: string, text: string, timestamp: string, toleranceMs: number): boolean {
       if (isReplayedTurnComplete(timestamp, bootMs, toleranceMs)) return false
       return gate.accept(paneId, text, timestamp)
     },
+    rekey(oldId: string, newId: string): void {
+      gate.rekey(oldId, newId)
+      const seen = earlierSeen.get(oldId)
+      if (!seen || oldId === newId) return
+      earlierSeen.set(newId, new Set([...seen, ...(earlierSeen.get(newId) ?? [])]))
+      earlierSeen.delete(oldId)
+    },
+    /** The turn's earlier messages, each marked fresh the first time only: a
+     * turn end written in two halves carries them on both. Whether the turn is
+     * a replay is judged by its end, not by when a message in it was written. */
+    acceptEarlier(paneId: string, items: TurnMsgItem[], endedAt: string, toleranceMs: number): TurnSegment[] {
+      const replayed = isReplayedTurnComplete(endedAt, bootMs, toleranceMs)
+      const seen = earlierSeen.get(paneId) ?? new Set<string>()
+      if (items.length) earlierSeen.set(paneId, seen)
+      return items.map(({ text, timestamp }) => {
+        const id = `${timestamp} ${turnTextFingerprint(text)}`
+        const fresh = !replayed && !seen.has(id)
+        seen.add(id)
+        if (seen.size > TURN_STAMPS_KEPT) seen.delete(seen.values().next().value as string)
+        return { text, fresh }
+      })
+    },
     delete(paneId: string): void {
       gate.delete(paneId)
+      earlierSeen.delete(paneId)
     },
   }
 }

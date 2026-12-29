@@ -671,6 +671,13 @@ describe('uniqueMessagingName', () => {
     expect(uniqueMessagingName('修正應聘到員工-2-2-2', [])).toBe('修正應聘到員工-2')
     expect(uniqueMessagingName('修正應聘到員工-2-2-2', ['修正應聘到員工-2'])).toBe('修正應聘到員工-3')
   })
+  it('keeps a date or number of three digits or more, and counts after it', () => {
+    expect(uniqueMessagingName('Demo-1225', ['Demo-1225'])).toBe('Demo-1225-2')
+    expect(uniqueMessagingName('Demo-1225', ['Demo-1225', 'Demo-1225-2'])).toBe('Demo-1225-3')
+    expect(uniqueMessagingName('Demo-1225-2', ['Demo-1225-2'])).toBe('Demo-1225-3')
+    expect(uniqueMessagingName('Demo-100', ['Demo-100'])).toBe('Demo-100-2')
+    expect(uniqueMessagingName('Demo-99', ['Demo-99'])).toBe('Demo-100')
+  })
   it('leaves differing numeric groups untouched (not a run)', () => {
     expect(uniqueMessagingName('v1-2-3', [])).toBe('v1-2-3')
     expect(uniqueMessagingName('v1-2-3', ['v1-2-3'])).toBe('v1-2-4')

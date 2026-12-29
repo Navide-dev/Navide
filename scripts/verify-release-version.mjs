@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
 const expectedTag = process.argv[2]
@@ -35,6 +36,24 @@ if (expectedTag) {
   if (expectedTag !== `v${packageVersion}`) {
     throw new Error(`Release tag ${expectedTag} does not match package version v${packageVersion}`)
   }
+}
+
+// A page that waits for the release date holds this mark until it is filled in.
+// Only a run with a tag, a real release, stops on it; without one it is a reminder.
+const DATE_MARK = 'TODO-RELEASE-DATE'
+const marks = spawnSync('git', ['grep', '-nF', DATE_MARK, '--', '*.md'], { encoding: 'utf8' })
+// git grep: 0 found, 1 none, anything else did not search: no Git, or a source
+// archive, which build.sh takes too.
+if (marks.status !== 0 && marks.status !== 1) {
+  const message = `Could not search the Markdown files for ${DATE_MARK}: ${marks.error?.message ?? marks.stderr.trim()}`
+  if (expectedTag) throw new Error(message)
+  console.warn(`WARNING: ${message}`)
+}
+if (marks.status === 0) {
+  const places = marks.stdout.trim().split('\n').map((line) => line.split(':', 2).join(':')).join('\n')
+  const message = `${DATE_MARK} is still to be filled in:\n${places}`
+  if (expectedTag) throw new Error(message)
+  console.warn(`WARNING: ${message}`)
 }
 
 console.log(`Release version verified: ${packageVersion}${expectedTag ? ` (${expectedTag})` : ''}`)

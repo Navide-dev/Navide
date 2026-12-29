@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AGENT_SPECS } from '../agents'
 import {
   acquirePaneRebuildLock,
@@ -10,9 +10,11 @@ import {
   paneCanRebuild,
   paneRebuildVisible,
   sessionHomeIdFor,
+  setResumeIdFormatDefault,
   shouldPreserveMissingSessionOnRestore,
   shouldWarnMissingResume,
   isShellSafeSessionId,
+  RESUME_ID_FORMAT,
 } from './resume-command'
 import { TERMINAL_CREATE_TIMEOUT_MS } from '@navide/terminal'
 
@@ -100,6 +102,16 @@ describe('shouldWarnMissingResume', () => {
   it('excludes fresh launches and Codex preservation', () => {
     expect(shouldWarnMissingResume('claude', 'saved-id', false, false)).toBe(false)
     expect(shouldWarnMissingResume('codex', 'saved-id', false, true)).toBe(false)
+  })
+
+  it('does not miss a conversation /clear began and nothing was said in', () => {
+    expect(shouldWarnMissingResume('claude', 'saved-id', false, true, 'saved-id')).toBe(false)
+  })
+
+  it('still warns for one that is gone when the record says nothing, or names another', () => {
+    expect(shouldWarnMissingResume('claude', 'saved-id', false, true, undefined)).toBe(true)
+    expect(shouldWarnMissingResume('claude', 'saved-id', false, true, '')).toBe(true)
+    expect(shouldWarnMissingResume('claude', 'saved-id', false, true, 'other-id')).toBe(true)
   })
 })
 
@@ -479,5 +491,150 @@ describe('isShellSafeSessionId — the renderer half of the shape guard', () => 
     ]) {
       expect(isShellSafeSessionId(real), real).toBe(true)
     }
+  })
+})
+
+describe('buildResumeCommand checks the id before it builds', () => {
+  // With the check on (the default), an id that is not in a shape every
+  // vendor's resume command accepts is treated as no id: the empty string
+  // tells the caller to open a fresh conversation on the standard command.
+  for (const bad of ['a;rm -rf x', 'a`id`', 'a b', 'a|b', 'a$(x)', 'a>b', "a'b"]) {
+    it(`gives "" for an id carrying ${JSON.stringify(bad)}`, () => {
+      expect(buildResumeCommand('claude', bad)).toBe('')
+    })
+  }
+
+  it('gives "" for an id that opens with a dash (a resume flag would read it as one)', () => {
+    expect(buildResumeCommand('claude', '-x9')).toBe('')
+    expect(buildResumeCommand('claude', '--resume')).toBe('')
+  })
+
+  it('still builds the command for an id in the accepted shape', () => {
+    expect(buildResumeCommand('claude', 'abc-123_4.5')).toBe('claude --resume abc-123_4.5')
+  })
+
+  it('passes the id through unchecked when the caller turns the check off', () => {
+    // The caller decides, so the prior behaviour stays reachable when the
+    // option is set to follow Guard and Guard is off.
+    expect(buildResumeCommand('claude', 'a;b', '', '', { model: '', effort: '' }, false)).toBe(
+      'claude --resume a;b'
+    )
+  })
+
+  it('ships following Guard by default', () => {
+    expect(RESUME_ID_FORMAT).toBe('follow-guard')
+  })
+})
+
+describe('setResumeIdFormatDefault — the omitted-arg default follows Guard', () => {
+  // The App wires this once at startup to a non-waiting Guard read. A resume
+  // call that passes no enforceSafeId takes this default, so EVERY call site —
+  // including the detached/only-group restore inside the frozen
+  // restoreWorkspacePanes, which cannot grow an argument — follows Guard: on (or
+  // not yet settled) => check, off => skip (the pre-0.2.60 baseline).
+  afterEach(() => setResumeIdFormatDefault(() => true)) // restore the birth default
+  const unsafe = 'a;rm -rf x'
+
+  it('checks when the source says Guard is on', () => {
+    setResumeIdFormatDefault(() => true)
+    expect(buildResumeCommand('claude', unsafe)).toBe('')
+    expect(buildResumeCommand('claude', 'abc-1')).toBe('claude --resume abc-1')
+  })
+
+  it('skips the check when the source says Guard is off (baseline, id passes through)', () => {
+    setResumeIdFormatDefault(() => false)
+    expect(buildResumeCommand('claude', unsafe)).toBe('claude --resume a;rm -rf x')
+  })
+
+  it('fails safe to checking before the App installs a source (unknown = treat as on)', () => {
+    // The module birth default (restored by afterEach): no source installed yet.
+    expect(buildResumeCommand('claude', unsafe)).toBe('')
+  })
+
+  it('still lets an explicit enforceSafeId override the source', () => {
+    setResumeIdFormatDefault(() => true)
+    expect(buildResumeCommand('claude', unsafe, '', '', { model: '', effort: '' }, false))
+      .toBe('claude --resume a;rm -rf x')
+  })
+})
+
+describe('no supported vendor\'s realistic resume id is falsely rejected with the check ON', () => {
+  // The format check must never reject an id a vendor actually produces, or a
+  // restore would silently open a FRESH conversation instead of resuming —
+  // breaking "resume me where I was". This is the case that matters most if
+  // RESUME_ID_FORMAT is ever flipped to 'always' (the check runs unconditionally).
+  //
+  // Example ids are FABRICATED to each vendor's documented/code shape — no real
+  // id or conversation log was read. `known` marks a shape pinned by code (a
+  // launch-pin regex, a normalizer, or a documented prefix); `guessed` marks a
+  // shape with no code constraint (the spec's pattern is just `\S+`), inferred
+  // from vendor docs or naming. Inventoried from platform/plugin-shell/agents/*
+  // and backend cli_vendors/*.
+  const BY_ID: Array<{ vendor: string; id: string; known: boolean }> = [
+    { vendor: 'claude', id: 'a1b2c3d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d', known: true },
+    { vendor: 'codex', id: '019a2b3c-4d5e-6f70-8192-a3b4c5d6e7f8', known: true },
+    { vendor: 'antigravity', id: 'c7e4a9b2-1f3d-4a5e-8b6c-9d0e1f2a3b4c', known: false },
+    { vendor: 'grok', id: '0193f4a2-7b3c-7def-8a1b-2c3d4e5f6a7b', known: true },
+    { vendor: 'kimi', id: 'session_4f8a1c2b-9d3e-4a5f-8b6c-7d0e1f2a3b4c', known: true },
+    { vendor: 'opencode', id: 'ses_7Hn2Kp9qLm3RtVx4', known: true },
+    { vendor: 'qwen', id: 'b2c3d4e5-6f70-4a8b-9c1d-2e3f4a5b6c7d', known: true },
+    { vendor: 'kilo', id: 'ses_Qw8Er5Ty2Ui9Op3A', known: true },
+    { vendor: 'pi', id: 'd4e5f6a7-8b9c-4d0e-1f2a-3b4c5d6e7f80', known: true },
+    { vendor: 'copilot', id: 'e5f6a7b8-9c0d-4e1f-2a3b-4c5d6e7f8091', known: false },
+    { vendor: 'cursor', id: 'f6a7b8c9-0d1e-4f2a-3b4c-5d6e7f809112', known: false },
+    { vendor: 'muse', id: 'a9b8c7d6-5e4f-4a3b-2c1d-0e9f8a7b6c5d', known: true },
+    { vendor: 'droid', id: 'b8c7d6e5-4f3a-4b2c-1d0e-9f8a7b6c5d4e', known: true },
+    { vendor: 'goose', id: '20261224_143052', known: false },
+    { vendor: 'openclaw', id: 'agent:main:navide-c3d4e5f6-7a8b-4c9d-0e1f-2a3b4c5d6e7f', known: true },
+    { vendor: 'hermes', id: 'navide-d4e5f6a7-8b9c-4d0e-1f2a-3b4c5d6e7f80', known: true },
+  ]
+  // These resume with no id the check would ever see: the first three have no
+  // resume support at all, aider resumes by a chat-history PATH, not an id.
+  const NO_ID_RESUME = ['devin', 'kiro', 'mcode', 'aider']
+
+  it.each(BY_ID)('$vendor keeps its id when the check is ON', ({ vendor, id }) => {
+    expect(isShellSafeSessionId(id), `${vendor}: ${id}`).toBe(true)
+    // enforceSafeId = true is the Guard-on state, and also exactly what
+    // RESUME_ID_FORMAT: 'always' would make every call do.
+    const cmd = buildResumeCommand(vendor, id, '', '', { model: '', effort: '' }, true)
+    expect(cmd, vendor).not.toBe('')
+    expect(cmd, vendor).toContain(id)
+  })
+
+  it('covers every CLI vendor, so adding one forces a decision here', () => {
+    const all = AGENT_SPECS.map((s) => s.agentKey).filter((k) => k !== 'terminal')
+    const covered = new Set<string>([...BY_ID.map((v) => v.vendor), ...NO_ID_RESUME])
+    const missing = all.filter((k) => !covered.has(k))
+    expect(missing, `uncovered vendors: ${missing.join(', ')}`).toEqual([])
+  })
+})
+
+describe('the baseline interpolates the id bare, so a spaced id word-splits', () => {
+  // Evidence for the review note: with the check OFF (= the v0.2.59 behaviour),
+  // an id containing a space is interpolated UNQUOTED into the resume command,
+  // which the backend runs through a shell ([shell,'-ilc',cmd]). A POSIX shell
+  // then splits it into two words — the resume flag gets only the first, and the
+  // rest is a stray positional. So the baseline never resumed a spaced id
+  // correctly; the format check replaces a silent word-split-and-fail (which
+  // reads like a successful resume until the transcript is opened) with an
+  // explicit fresh-conversation fallback. It removes no working behaviour.
+  const spaced = 'aaaa bbbb'
+  const tokensOf = (cmd: string): string[] => cmd.split(/\s+/)
+  it.each([
+    { vendor: 'goose', flag: '--session-id' },
+    { vendor: 'hermes', flag: '--continue' },
+  ])('$vendor: the flag keeps only the first word, the rest is a stray token', ({ vendor, flag }) => {
+    const tokens = tokensOf(buildResumeCommand(vendor, spaced, '', '', { model: '', effort: '' }, false))
+    const i = tokens.indexOf(flag)
+    expect(i, vendor).toBeGreaterThan(-1)
+    expect(tokens[i + 1], vendor).toBe('aaaa')
+    expect(tokens.filter((t) => t === 'bbbb').length, vendor).toBe(1)
+  })
+
+  it('copilot (= form): the flag token carries only the first word, the rest strays', () => {
+    const tokens = tokensOf(buildResumeCommand('copilot', spaced, '', '', { model: '', effort: '' }, false))
+    expect(tokens).toContain('--resume=aaaa')
+    expect(tokens).toContain('bbbb')
+    expect(tokens).not.toContain('--resume=aaaa bbbb')
   })
 })

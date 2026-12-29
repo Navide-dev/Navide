@@ -17,6 +17,8 @@ import ssl
 
 import httpx
 
+_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
 _context: ssl.SSLContext | None = None
 # Serialises the first build so concurrent first callers (the health poll and
 # a pane-name request landing together) share one context instead of each
@@ -32,3 +34,12 @@ async def default_ssl_context() -> ssl.SSLContext:
             if _context is None:
                 _context = await asyncio.to_thread(httpx.create_ssl_context)
     return _context
+
+
+def local_mounts(url: str) -> dict[str, None] | None:
+    """httpx ``mounts=`` that connects directly to this machine; None (httpx's defaults) for any other host."""
+    try:
+        local = httpx.URL(url).host in _LOCAL_HOSTS
+    except httpx.InvalidURL:
+        local = False
+    return {"http://": None, "https://": None} if local else None

@@ -81,6 +81,8 @@ export interface ImportPreviewRow {
   summary?: Record<string, unknown>
   /** For an MCP overwrite: the url / command / args it would replace here. */
   local?: Record<string, unknown>
+  /** Why it is skipped, when the window has its own words for it. */
+  code?: string
 }
 
 function readAction(value: unknown): ImportAction {
@@ -98,6 +100,7 @@ export function readPreviewRows(payload: unknown): ImportPreviewRow[] {
       reason: str(row.reason),
       ...(isRecord(row.summary) ? { summary: row.summary } : {}),
       ...(isRecord(row.local) ? { local: row.local } : {}),
+      ...(typeof row.code === 'string' ? { code: row.code } : {}),
     }))
     .filter((row) => row.scope !== '' && row.id !== '')
 }

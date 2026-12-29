@@ -975,6 +975,15 @@ describe('backendResponseToCapability', () => {
     expect(cap.error).toEqual({ code: 'BACKEND_ERROR', message: 'no such file' })
   })
 
+  it('says which folder a start waits for the user in', () => {
+    const details = { path: '/w/new', state: 'waiting' }
+    const refused = (code: string) => backendResponseToCapability('r1', resp({
+      ok: false, payload: null, error: { code, message: 'waiting', details },
+    })).error
+    expect(refused('FOLDER_NEEDS_CONFIRM')).toEqual({ code: 'BACKEND_ERROR', message: 'waiting', folderStart: details })
+    expect(refused('ENOENT')).toEqual({ code: 'BACKEND_ERROR', message: 'waiting' })
+  })
+
   it('preserves a stable resource-limit code from the backend', () => {
     const cap = backendResponseToCapability('r1', resp({
       ok: false,

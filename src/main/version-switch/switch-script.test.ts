@@ -216,9 +216,11 @@ describe('post-quit switch script', { timeout: 30_000 }, () => {
 
   it('writes the outcome before it starts the installed version', async () => {
     const seen = join(root, 'seen.json')
+    // Renamed once it is whole: a copy is there before its content is.
+    const partial = `${seen}.part`
     const copy = WINDOWS
-      ? ['powershell.exe', '-NoProfile', '-Command', `Copy-Item -LiteralPath '${join(root, 'outcome.json')}' -Destination '${seen}'`]
-      : ['/bin/sh', '-c', `cp '${join(root, 'outcome.json')}' '${seen}'`]
+      ? ['powershell.exe', '-NoProfile', '-Command', `Copy-Item -LiteralPath '${join(root, 'outcome.json')}' -Destination '${partial}'; Move-Item -LiteralPath '${partial}' -Destination '${seen}'`]
+      : ['/bin/sh', '-c', `cp '${join(root, 'outcome.json')}' '${partial}' && mv '${partial}' '${seen}'`]
     expect(await run(job({ launchAfter: copy }))).toBe(0)
     expect(await eventually(seen)).toBe(true)
     expect(parseScriptOutcome(readFileSync(seen, 'utf-8'))).toMatchObject({ status: 'ok' })

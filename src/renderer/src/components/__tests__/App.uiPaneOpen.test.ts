@@ -46,7 +46,7 @@ describe('ui.pane.open', () => {
     // itself is unit-tested in lib/__tests__/paneOpenAnswer.test.ts.
     const body = command('ui.pane.open')
     expect(body).toContain('const required = requireResume === true')
-    expect(body).toContain('{ explicit: true, requireResume: required }')
+    expect(body).toContain('{ explicit: true, requireResume: required, byNavide: byUser !== true && evenIfRunning !== true }')
     expect(body).toContain('launchedSessionId: opened?.launchedSessionId')
   })
 
@@ -55,6 +55,10 @@ describe('ui.pane.open', () => {
     const answer = body.indexOf("paneOpenAnswer({ paneId, reason: 'already-open', realized: true")
     expect(answer).toBeGreaterThan(-1)
     expect(answer).toBeLessThan(body.indexOf('realizeRestoredPane('))
+  })
+
+  it('answers an already-open pane with the conversation it is on now', () => {
+    expect(command('ui.pane.open')).toContain('launchedSessionId: openPaneSessionId(pane, paneResumeSessionId(pane))')
   })
 
   it('waits out a realize still running before answering an already-open pane', () => {
@@ -113,6 +117,18 @@ describe('performRealizeRestoredPane', () => {
   it('never repoints the saved conversation for a caller that requires it', () => {
     expect(fn('performRealizeRestoredPane')).toContain(
       'if (ghostConfirmed && supportsGhostReconnect(saved.agent) && !opts?.requireResume)')
+  })
+
+  it('looks for another conversation, and says one is missing, only past the /clear check', () => {
+    const body = fn('performRealizeRestoredPane')
+    expect(body).toContain("looksLikeResumeCommand(saved.agent, saved.command || ''), saved.started_over,\n    )")
+    expect(body).toContain('if (ghostConfirmed && !reconnectId) {')
+  })
+
+  it('asks the record again whether /clear began the conversation, for a pane put away in this run', () => {
+    expect(fn('newerLeftBehind')).toContain('if (answer && pane.deferredRestore) pane.deferredRestore.saved.started_over = answer.started_over')
+    const body = fn('performRealizeRestoredPane')
+    expect(body.indexOf('await newerLeftBehind(')).toBeLessThan(body.indexOf('saved.started_over'))
   })
 
   it('takes the explicit decision instead of asking the workspace-wide question', () => {

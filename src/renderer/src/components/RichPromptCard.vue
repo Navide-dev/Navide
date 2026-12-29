@@ -7,13 +7,15 @@
 // allows included, exactly as at the terminal. A menu on the idle screen (the
 // picker a slash command such as /model opens) gets the same card. A prompt it
 // cannot read shows as the screen card (RichScreenCard), keys going to the CLI.
-import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, getCurrentInstance, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { paneSendKey } from '../composables/usePaneSend'
-import { awaitingPromptText, moves, readMenu, stillOnMenu, typedText, withoutInvisible, writeAnswerSteps } from '../lib/paneAnswerKeys'
+import { awaitingPromptText, menuIsAsked, menuIsOpen, menuIsScrolled, moves, readMenu, stillOnMenu, typedText, withoutInvisible, writeAnswerSteps } from '../lib/paneAnswerKeys'
 import { readStartupPrompt } from '../lib/startupPrompts'
-import { EMPTY_INPUT_ROW, unframeScreen } from '../lib/richLiveScreen'
+import { CURSOR_ROW, EMPTY_INPUT_ROW, unframeScreen } from '../lib/richLiveScreen'
+import { boxHolds } from '../lib/terminalPaidMenu'
+import { waitsForDialog } from '../platform/terminal/lib/autoFocus'
 import RichScreenCard from './RichScreenCard.vue'
 
 // The awaiting-prompt watcher's window and step gap (App.vue).
@@ -53,21 +55,57 @@ function setTextInput(el: unknown): void {
   textInput.value = (el as HTMLInputElement | null) ?? null
 }
 
-const awaiting = computed(() => bridge?.displayStatus.value === 'awaiting')
-const idle = computed(() => bridge?.displayStatus.value === 'idle')
+// Waiting on a question asked in the text of a reply, the CLI has opened no
+// prompt: the screen is read as when idle, where only a menu is a prompt.
+const asksInText = (status: string | undefined): boolean => status === 'awaiting' && bridge?.awaitingKind?.value === 'question'
+const awaiting = computed(() => bridge?.displayStatus.value === 'awaiting' && !asksInText('awaiting'))
+const idle = computed(() => bridge?.displayStatus.value === 'idle' || asksInText(bridge?.displayStatus.value))
 
 // The screen's tail without the frame the CLI draws around its prompt, so a
 // boxed menu reads as the options it is.
 const readTail = (): string => (bridge ? unframeScreen(bridge.readScreenTail(SCREEN_LINES)) : '')
+
+/** What is written in this pane's input box, whole: the terminal tracks only
+ *  the last characters typed (draftText), and not an edit made further back.
+ *  The CLI's box is compared with both: the tracked line is the one that
+ *  matches while this box is ahead of the CLI (an input method composing) or
+ *  behind it (a line typed in the terminal view, taken in a moment later). */
+const self = getCurrentInstance()
+function written(): string {
+  const view = (self?.proxy?.$el as Node | null | undefined)?.parentElement?.closest('.rich-view')
+  return view?.parentElement?.querySelector<HTMLTextAreaElement>('[data-testid="rich-composer-input"]')?.value ?? ''
+}
+
+/** Whether the numbered rows on screen are the CLI's menu. Waiting, they may
+ *  be a list in the conversation above a prompt with no numbers; idle, such a
+ *  list too, or one being written in the input box. */
+const menuOpen = ref(false)
+function readMenuOpen(): boolean {
+  if (!bridge) return false
+  if (awaiting.value) return menuIsAsked(bridge.agentKey.value, readTail(), bridge.readScreenTail(SCREEN_LINES))
+  const screen = bridge.readVisibleLines?.().join('\n') ?? bridge.readVisibleScreen()
+  return menuIsOpen(bridge.readScreenTail(SCREEN_LINES), screen) && ![written(), bridge.draftText()].some((line) => boxHolds(screen, line))
+}
+
+/** Idle, Claude Code has a menu open whose rows are scrolled out of view: its
+ *  options cannot be listed, so the screen is shown, cursor and all. Seen in
+ *  Claude Code only; another CLI's reply may end on such rows. */
+const menuScrolled = ref(false)
+function readMenuScrolled(): boolean {
+  if (!bridge || awaiting.value || bridge.agentKey.value !== 'claude') return false
+  const screen = bridge.readVisibleLines?.().join('\n') ?? bridge.readVisibleScreen()
+  return menuIsScrolled(bridge.readScreenTail(SCREEN_LINES), screen)
+}
 
 function read(): void {
   if (!bridge || !(awaiting.value || idle.value)) {
     screen.value = ''
     return
   }
-  let now = readTail()
+  menuOpen.value = readMenuOpen()
+  menuScrolled.value = readMenuScrolled()
   // Idle, only a menu is a prompt: the rest of the screen is the CLI at rest.
-  if (!awaiting.value && !readMenu(now).options.length) now = ''
+  const now = awaiting.value || menuOpen.value || menuScrolled.value ? readTail() : ''
   if (now !== screen.value) screen.value = now
 }
 
@@ -92,7 +130,7 @@ onBeforeUnmount(() => {
 
 /** The idle menu the card shows is still up: the same options, still idle. */
 function sameIdleMenu(before: string, displayStatus: string | undefined, now: string): boolean {
-  if (displayStatus !== 'idle') return false
+  if (!(displayStatus === 'idle' || asksInText(displayStatus)) || !readMenuOpen()) return false
   const labels = (text: string) => readMenu(text).options.map((o) => o.label).join('\n')
   const was = labels(before)
   return !!was && was === labels(now)
@@ -113,8 +151,9 @@ const prompt = computed<Prompt | null>(() => {
     .filter((l) => !EMPTY_INPUT_ROW.test(l))
     .join('\n')
   const menu = readMenu(screen.value)
-  if (!awaiting.value && !menu.options.length) return null
-  if (menu.options.length) {
+  if (!awaiting.value && !menuOpen.value && !menuScrolled.value) return null
+  if (menuScrolled.value) return { kind: 'raw', text: tail }
+  if (menuOpen.value && menu.options.length) {
     return {
       kind: 'menu',
       heading: withoutInvisible(menu.heading),
@@ -142,6 +181,33 @@ const prompt = computed<Prompt | null>(() => {
   return { kind: 'raw', text: tail }
 })
 
+/** The screen is shown under a numbered list that is not the prompt: kept
+ *  short, so the input box stays in view, and resting on its last rows,
+ *  where the prompt is. */
+const underList = computed(() => prompt.value?.kind === 'raw' && !menuScrolled.value && readMenu(screen.value).options.length > 0)
+
+/** In a short pane the card scrolls: the row the CLI's cursor is on is brought
+ *  into view, with the row above it (the question, over the first option).
+ *  Only when the cursor or the card's height changed, so a repaint leaves the
+ *  card where the person scrolled it. */
+let shownFor: { scroller: HTMLElement; key: string } | null = null
+function keepCursorInView(): void {
+  const rows = [...(root.value?.querySelectorAll<HTMLElement>('.rpc-option, [data-testid="rich-screen-row"]') ?? [])]
+  let at = rows.length - 1
+  while (at >= 0 && !(rows[at].matches('.rpc-option') ? rows[at].matches('.current') : CURSOR_ROW.test(rows[at].textContent ?? ''))) at--
+  const scroller = rows[at]?.closest<HTMLElement>('.rpc-short, .rpc-screen:not(.under-list), .rpc-body')
+  if (!scroller) return
+  const key = `${at} ${scroller.clientHeight} ${rows[at].textContent}`
+  if (shownFor?.scroller === scroller && shownFor.key === key) return
+  shownFor = { scroller, key }
+  const view = scroller.getBoundingClientRect()
+  const below = rows[at].getBoundingClientRect().bottom - view.bottom
+  const above = (rows[at - 1] ?? rows[at]).getBoundingClientRect().top - view.top
+  if (below > 0) scroller.scrollTop += below
+  else if (above < 0) scroller.scrollTop += Math.max(above, below)
+}
+onMounted(keepCursorInView)
+
 // A new prompt takes the keyboard, as the terminal's menu had it — but only
 // from this pane (its input box, its terminal, its header) or from nowhere,
 // never from another pane or another part of the window. It goes after the
@@ -150,6 +216,7 @@ const prompt = computed<Prompt | null>(() => {
 // the card, the keyboard goes back to this pane's input box.
 const COMPOSER_INPUT = '[data-testid="rich-composer-input"]'
 const identity = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.heading + '\n' + prompt.value.rows.map((r) => r.label).join('\n') : prompt.value?.kind ?? ''))
+watch(() => (prompt.value?.kind === 'menu' ? `${prompt.value.cursor} ${identity.value}` : ''), keepCursorInView, { flush: 'post' })
 
 function paneEl(): HTMLElement | null {
   return (root.value?.closest('.rich-view')?.parentElement as HTMLElement | null | undefined) ?? null
@@ -157,9 +224,14 @@ function paneEl(): HTMLElement | null {
 
 function takeKeyboard(): void {
   const el = root.value
+  if (waitsForDialog(takeKeyboard, el)) return
   const pane = paneEl()
   const active = document.activeElement as HTMLElement | null
   if (!el || !pane) return
+  // A menu read off an idle screen leaves the keyboard with what is being
+  // written in this pane's input box (an input method's characters are in it).
+  const composer = pane.querySelector<HTMLTextAreaElement>(COMPOSER_INPUT)
+  if (!awaiting.value && active && active === composer && composer.value.trim()) return
   if (!active || active === document.body || pane.contains(active)) el.focus({ preventScroll: true })
 }
 
@@ -482,6 +554,7 @@ function onKeydown(e: KeyboardEvent): void {
     @keydown="onKeydown"
   >
     <div class="rpc-title">{{ $t('pane.rich.prompt.title') }}</div>
+    <div class="rpc-body">
     <template v-if="prompt.kind === 'menu'">
       <div v-if="permissionCard" class="rpc-permission" data-testid="rich-prompt-permission">
         <div class="rpc-question" data-testid="rich-prompt-question">{{ permissionCard.title }}</div>
@@ -588,16 +661,27 @@ function onKeydown(e: KeyboardEvent): void {
       </div>
     </template>
     <template v-else>
-      <RichScreenCard class="rpc-screen" data-testid="rich-prompt-raw" />
+      <div v-if="underList" class="rpc-short" data-testid="rich-prompt-short">
+        <RichScreenCard class="rpc-screen under-list" data-testid="rich-prompt-raw" @drawn="keepCursorInView" />
+      </div>
+      <RichScreenCard v-else class="rpc-screen" data-testid="rich-prompt-raw" @drawn="keepCursorInView" />
     </template>
     <p v-if="prompt.kind !== 'raw'" class="rpc-hint">{{ $t(awaiting ? 'pane.rich.prompt.hint' : 'pane.rich.prompt.hint-menu') }}</p>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .rich-prompt-card {
   position: relative;
-  max-width: 880px;
+  /* Gives way to the input box in a short pane: the title stays, the rest scrolls. */
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 96px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 914px;
   margin: 8px auto;
   padding: 12px 14px 12px 18px;
   border: 1px solid color-mix(in srgb, var(--accent-fg) 22%, var(--bg-base));
@@ -620,6 +704,7 @@ function onKeydown(e: KeyboardEvent): void {
 .rich-prompt-card:focus-visible,
 .rich-prompt-card:focus { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-focus) 35%, transparent); }
 .rpc-title {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -646,6 +731,19 @@ function onKeydown(e: KeyboardEvent): void {
   100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand-indigo) 0%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) { .rpc-title::before { animation: none; } }
+/* The margin and the padding cancel out: room for the focus rings inside. */
+.rpc-body {
+  min-height: 0;
+  overflow-y: auto;
+  margin: -4px -6px;
+  padding: 4px 6px;
+}
+/* The screen scrolls by itself. */
+.kind-raw > .rpc-body {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
 .rpc-text {
   unicode-bidi: isolate;
   margin: 0 0 8px;
@@ -657,12 +755,27 @@ function onKeydown(e: KeyboardEvent): void {
 }
 /* The screen card inside the prompt card: the prompt card is its frame. */
 .rpc-screen {
+  min-height: 0;
   max-height: 320px;
   overflow-y: auto;
   margin: 0;
   padding: 0;
   border: 0;
   background: none;
+}
+/* Laid out from its end, a scrolling box rests on its last rows however it
+   came to be shown. */
+.rpc-short {
+  display: flex;
+  flex-direction: column-reverse;
+  min-height: 0;
+  max-height: 190px;
+  overflow-y: auto;
+}
+.rpc-screen.under-list {
+  flex: none;
+  max-height: none;
+  overflow: visible;
 }
 .rpc-options { display: flex; flex-direction: column; gap: 4px; }
 .rpc-option {
@@ -744,7 +857,15 @@ function onKeydown(e: KeyboardEvent): void {
 .rpc-warning-warn { border-color: var(--attention-muted); background: var(--attention-subtle); color: var(--attention-fg); }
 /* Info is a plain grey line, no box. */
 .rpc-warning-info { padding: 0; color: var(--text-muted); }
-.rpc-decide { display: flex; align-items: center; gap: 10px; }
+/* The buttons stay in sight while what they decide scrolls above them. */
+.rpc-decide {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: color-mix(in srgb, var(--accent-fg) 3%, var(--bg-base));
+}
 .rpc-big {
   flex: 1 1 0;
   min-width: 0;

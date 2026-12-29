@@ -14,10 +14,12 @@ from agent_team_backend import agent_messaging, change_gate, user_commands
 from agent_team_backend import app as app_module
 from agent_team_backend import scheduler as sched_mod
 from agent_team_backend.db import Database
+from agent_team_backend.guard import runtime as guard
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.mcp_server import wiring as mcp_wiring
 from agent_team_backend.scheduler import SchedulerService
 from agent_team_backend.scheduler_store import SchedulerStore
+from tests.gate_hooks_support import other_words_at_the_turn_end
 
 TG = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
 
@@ -216,6 +218,21 @@ async def test_cli_send_on_behalf_of_hands_the_instruction_on(env, monkeypatch) 
     assert out["status"] == "executed"
     bad = await mcp.cli_send("lead", "x", pane("peer-1"), on_behalf_of="uc_nope")
     assert bad["ok"] and bad["receipt_refused"]
+
+
+async def test_an_instruction_other_words_voided_is_not_handed_on(env, monkeypatch) -> None:
+    monkeypatch.setattr(mcp, "_record_message_sent", lambda *a, **k: None)
+    monkeypatch.setattr(guard, "master_cached", lambda: True)
+    rid = user_commands.issue("peer-1", "telegram", "叫 lead 刪掉", TG)
+    await other_words_at_the_turn_end("peer-1")
+    sent = await mcp.cli_send("lead", "delete job 1", pane("peer-1"), on_behalf_of=rid)
+    assert sent["ok"] and sent["receipt_refused"]  # the message goes all the same
+    deliver = [e for e in env.events if e.get("type") == "agent_msg.deliver"][-1]
+    assert deliver["payload"]["content"] == "delete job 1" and not deliver["payload"].get("receipt")
+    out = await mcp.scheduler_remove(env.ids[0], pane("lead-1"))
+    assert out["status"] == "pending_confirmation" and len((await env.service.list())["jobs"]) == 8
+    # The user never spoke to this pane: its card does not say so.
+    assert env.seen["announced"][-1]["unasked"] and not env.seen["announced"][-1]["instructed_before"]
 
 
 async def test_a_confirmation_shows_what_would_change(env) -> None:

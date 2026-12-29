@@ -116,6 +116,7 @@
     "stop-failed": "Impossible d’arrêter la session de CLI IA.",
     "interrupt-failed": "Impossible d’interrompre la session de CLI IA.",
     "send-failed": "Impossible d’envoyer la saisie à la session de CLI IA.",
+    "left-in-box": "Rien n’a été envoyé. Le texte est peut-être encore dans la zone de saisie. Veuillez vérifier.",
     "resize-failed": "Impossible de redimensionner la session de CLI IA."
   },
   "confirm-close": {

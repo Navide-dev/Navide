@@ -137,6 +137,36 @@ describe('OllamaSetup', () => {
     })
   })
 
+  describe('cancelling the Ollama service start', () => {
+    async function startAndCancel(mock: ReturnType<typeof createMockBackend>): Promise<VueWrapper> {
+      mock.setResponse('onboarding.run', { ok: true, run_id: 'run-1', command: 'brew services start ollama' })
+      const { w } = await open(status(ollama('ok'), false), mock)
+      await w.findAll('button').find((b) => b.text() === i18n.global.t('action.start-ollama'))!.trigger('click')
+      await flushPromises()
+      await w.get('[data-testid="install-terminal-cancel"]').trigger('click')
+      await flushPromises()
+      return w
+    }
+
+    it('says it was cancelled, not that the service could not start', async () => {
+      const w = await startAndCancel(createMockBackend('connected'))
+
+      expect(w.get('[data-testid="install-terminal-status"]').text()).toBe(i18n.global.t('install-terminal.cancelled'))
+      expect(w.find('.os-error').exists()).toBe(false)
+    })
+
+    it('still reports the failure when the cancel timed out and the start then failed', async () => {
+      const mock = createMockBackend('connected')
+      mock.setRejection('terminal.kill', 'request terminal.kill timeout')
+      const w = await startAndCancel(mock)
+      expect(w.get('[data-testid="install-terminal-status"]').text()).toBe(i18n.global.t('install-terminal.running'))
+      mock.emit('terminal.exit', { terminal_session_id: 'run-1', exit_code: 1 })
+      await flushPromises()
+
+      expect(w.get('.os-error').text()).toBe(i18n.global.t('onboard.ollama-start-failed'))
+    })
+  })
+
   it('downloads the recommended model when the service is up with none', async () => {
     const mock = createMockBackend('connected')
     mock.setResponse('onboarding.run', { ok: true, run_id: 'run-1', command: 'ollama pull qwen2.5-coder:7b' })

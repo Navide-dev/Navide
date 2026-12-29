@@ -101,7 +101,7 @@ async function runSiteWhereTheRunFailsMidInjection(site: string) {
   const run = new Function(
     'runPipelineKickoff', 'injectPane', 'sleep', 'paneAlive', 'pipelineLog',
     'pane', 'stage', 'kickoff', 'tag', 'MAX_KICKOFF_ATTEMPTS', 'heldKickoffCopy', 'kickoffCopyInBox', 'paneParkedOnPrompt',
-    'slotStillWanted', 'pipeline', 'roleParked', 'kickoffAttempt', 'logInjectEvidence', 'runEnding', 'runPaneSentAt', 'kickoffPacing', 'KICKOFF_ECHO_WAIT_MS', code,
+    'slotStillWanted', 'pipeline', 'roleParked', 'kickoffAttempt', 'logInjectEvidence', 'runEnding', 'runPaneSentAt', 'kickoffPacing', 'KICKOFF_ECHO_WAIT_MS', 'paneHoldsTyping', code,
   )(
     runPipelineKickoff, injectPane, sleep, () => true, () => {},
     { id: 'pane', stageId: 'stage', kickoffPrompt: 'kickoff', origin: 'pipeline' }, { id: 'stage' },
@@ -110,7 +110,7 @@ async function runSiteWhereTheRunFailsMidInjection(site: string) {
     () => ({ holds: () => false, submit: async () => false }), () => false,
     () => pipeline.state === 'running' && pipeline.stageIndex === 0, pipeline, false, 0, () => {}, () => false, new Map(),
     () => ({}),
-    KICKOFF_ECHO_WAIT_MS,
+    KICKOFF_ECHO_WAIT_MS, () => false,
   ) as () => ReturnType<typeof runPipelineKickoff>
   return { result: await run(), injectPane, sleep }
 }

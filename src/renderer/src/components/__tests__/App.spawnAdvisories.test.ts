@@ -128,10 +128,10 @@ describe('spawn feedback is a system notice, not a message', () => {
 
   it('every caller classifies the outcome, so the two prefixes stay accurate', () => {
     const calls = [...appSource.matchAll(/sendSpawnFeedback\(\s*parentName,\s*'(failed|partial)'/g)]
-    expect(calls.length).toBe(6)
+    expect(calls.length).toBe(8)
     // A pane that exists but never got its task must not be reported as a
     // failed spawn — retrying that one collides with the open pane.
-    expect(calls.filter((c) => c[1] === 'partial').length).toBe(4)
+    expect(calls.filter((c) => c[1] === 'partial').length).toBe(5)
   })
 
   it('tells the bare-line SPAWN path apart the same way the MCP path does', () => {
@@ -146,7 +146,7 @@ describe('spawn feedback is a system notice, not a message', () => {
     const spawn = block('async function spawnRequestedPane(', '\n/** The spawn-gate context')
     // Nothing was created → failed. Created but not kicked off → partial.
     expect(spawn).toContain("return { outcome: 'failed', name: req.name }")
-    expect(spawn).toContain("return { outcome: kicked ? 'ok' : 'partial', name: childName }")
+    expect(spawn).toContain("return { outcome: !kicked ? 'partial' : messaging.openingWaits(paneId) ? 'queued' : 'ok', name: childName }")
   })
 
   it('reports a kickoff that threw as partial too, not as silence', () => {

@@ -20,7 +20,7 @@ function body(name: string): string {
 describe('cold restore holds a slot until the pane is ready', () => {
   it('waits for the realized pane prep to settle, bounded', () => {
     const settled = body('realizeRestoredPaneSettled')
-    expect(settled).toContain('await realizeRestoredPane(paneId, true)')
+    expect(settled).toContain('await realizeRestoredPane(paneId, true, { named, byNavide, batch: byNavide })')
     expect(settled).toContain('realizedPaneIds.get(paneId)')
     expect(settled).toContain('await waitForPanePrepSettled(newId)')
     const wait = body('waitForPanePrepSettled')
@@ -41,13 +41,13 @@ describe('cold restore holds a slot until the pane is ready', () => {
     // all/fresh, auto, interrupted, and a cold restore under the remaining scopes.
     expect(limited.length).toBe(4)
     // realizeAndNote is the settled realize, noting the id for the F retry.
-    expect(advance).toContain('const newId = await realizeRestoredPaneSettled(paneId)')
+    expect(advance).toContain('const newId = await realizeRestoredPaneSettled(paneId, undefined, trigger === \'cold\')')
     expect(advance).not.toContain('ALL_SCOPE_RESTORE_CONCURRENCY')
   })
 
   it('leaves a restore the user triggers from the UI unthrottled', () => {
     expect(body('advanceRestoreSession')).toContain(
-      "} else if (trigger !== 'cold') {\n      await Promise.all(ids.map((paneId) => realizeRestoredPane(paneId, true)))",
+      "} else if (trigger !== 'cold') {\n      await Promise.all(ids.map(async (paneId) => {\n        if (await realizeRestoredPane(paneId, true, { batch: true })",
     )
   })
 })

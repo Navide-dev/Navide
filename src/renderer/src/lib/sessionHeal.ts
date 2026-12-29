@@ -65,8 +65,12 @@ export interface GhostHealGate {
    *  (ghost) and this call won the adoption race. Calls arriving while a check
    *  is in flight resolve false; after one confirmed adoption the pane is
    *  marked healed and every later divergent attribution is refused — first
-   *  confirmed adoption wins. */
-  shouldAdopt(paneId: string, pinnedSessionId: string): Promise<boolean>
+   *  confirmed adoption wins. `stillFree` is asked once the check is back: a
+   *  session another pane took meanwhile is refused, and the pane is not marked
+   *  healed by it, so its own session can still be adopted later. */
+  shouldAdopt(paneId: string, pinnedSessionId: string, stillFree?: () => boolean): Promise<boolean>
+  /** The session the pane was healed with was taken back: it may be healed again. */
+  forget(paneId: string): void
 }
 
 /** `pinnedIdHasTranscript` is the tri-state resumability probe
@@ -81,17 +85,20 @@ export function createGhostHealGate(
   const inFlight = new Set<string>()
   const healed = new Set<string>()
   return {
-    async shouldAdopt(paneId: string, pinnedSessionId: string): Promise<boolean> {
+    async shouldAdopt(paneId: string, pinnedSessionId: string, stillFree: () => boolean = () => true): Promise<boolean> {
       if (healed.has(paneId) || inFlight.has(paneId)) return false
       inFlight.add(paneId)
       try {
         if ((await pinnedIdHasTranscript(paneId, pinnedSessionId)) !== false) return false
-        if (healed.has(paneId)) return false
+        if (healed.has(paneId) || !stillFree()) return false
         healed.add(paneId)
         return true
       } finally {
         inFlight.delete(paneId)
       }
+    },
+    forget(paneId: string): void {
+      healed.delete(paneId)
     },
   }
 }

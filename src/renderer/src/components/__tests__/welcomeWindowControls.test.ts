@@ -58,6 +58,25 @@ describe('W1: Welcome window controls on Windows/Linux', () => {
     expect(welcome).toMatch(/html\[data-window-controls=['"]drawn['"]\]\s+\.welcome-overlay\s*\{\s*top:\s*var\(--titlebar-height/)
   })
 
+  it('the first-run language menu stays clear of the drawn buttons, and only where they are drawn', () => {
+    const wizard = read('components/OnboardingWizard.vue')
+    const controls = read('components/WindowControls.vue')
+    const [, count, width] = /html\[data-window-controls='drawn'\] \.ob-lang-btn \{\s*right: calc\((\d) \* (\d+px) \+ 22px\);/.exec(wizard)!
+    expect(Number(count)).toBe(controls.match(/class="win-control(?: |")/g)!.length)
+    expect(controls).toMatch(new RegExp(`\\.win-control \\{\\s*width: ${width};`))
+    // Everywhere else it stays where it was, under centred steps.
+    expect(wizard).toMatch(/\n\.ob-lang-btn \{\s*position: absolute;\s*right: 22px;/)
+    expect(wizard).toMatch(/\n\.ob-top \{[^}]*justify-content: center;/)
+    expect(wizard.match(/justify-content: flex-start;/g)).toHaveLength(1)
+    expect(wizard).toMatch(/html\[data-window-controls='drawn'\] \.ob-top \{\s*justify-content: flex-start;/)
+  })
+
+  it('the first-run list scrolls with a bar of the theme, and macOS keeps its own', () => {
+    const wizard = read('components/OnboardingWizard.vue')
+    expect(wizard).toMatch(/html\[data-window-controls='drawn'\] \.ob-main \{\s*color-scheme: var\(--nv-color-scheme\);/)
+    expect(wizard.match(/color-scheme:/g)).toHaveLength(1)
+  })
+
   it('titlebar height has a single source of truth', () => {
     // Defined with the tokens, which every window loads — not in one window's
     // stylesheet. It lived in App.vue, and that made it a single source only

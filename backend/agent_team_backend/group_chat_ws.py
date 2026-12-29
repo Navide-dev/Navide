@@ -102,9 +102,10 @@ async def _deliver(pane_id: str, text: str, from_display: str, *, plugin: str = 
     return {"ok": True, "msg_key": msg_key, "pane_id": target.pane_id}
 
 
-async def _open(pane_id: str) -> bool:
+async def _open(pane_id: str, by_user: bool = False) -> bool:
     """Open an @-mentioned restore placeholder the way cli_send opens one: queued
-    behind the window's starting limit with the other opens for messages."""
+    behind the window's starting limit with the other opens for messages. ``by_user``:
+    the user named it, so it opens also while another pane runs its conversation."""
     from . import agent_messaging
     from .mcp_server import server as mcp
 
@@ -113,7 +114,7 @@ async def _open(pane_id: str) -> bool:
         return False
     if pane.realized:
         return True
-    opened = await mcp._open_placeholder(pane, throttle=True)
+    opened = await mcp._open_placeholder(pane, throttle=True, **({"even_if_running": True} if by_user else {}))
     return bool(opened["ok"])
 
 

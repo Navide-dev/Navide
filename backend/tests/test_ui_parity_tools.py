@@ -221,6 +221,38 @@ async def test_workspace_set_display_name_with_a_receipt_runs_at_once(gate, work
     assert [e["type"] for e in workspace["sent"]] == ["project.ui_state_changed", "workspace.recent_changed"]
 
 
+@pytest.mark.parametrize("side", ["before", "after"])
+async def test_a_name_the_record_does_not_hold_is_never_put_back_as_an_empty_one(
+        gate, accounts, workspace, side: str) -> None:
+    """The undo itself is run: whatever the page offers, no name is emptied."""
+    from agent_team_backend import change_log
+
+    said = "tok" + "en: " + "a1B2" * 5
+    first, then = (said, "Now") if side == "before" else ("Then", said)
+    pid = accounts["profile"]["id"]
+    accounts["store"].rename(pid, first)
+    app.project_store.set_display_name(str(gate["ws"]), first)
+    await tools.cli_account_rename(agent="claude", profile_id=pid, name=then, ctx=None, user_instruction=_receipt())
+    await tools.workspace_set_display_name(display_name=then, ctx=None, user_instruction=_receipt())
+    rows = change_gate.audit().recent()
+    assert {r["kind"] for r in rows} == {"account.rename", "workspace.rename"} and said not in str(rows)
+    for row in rows:
+        assert (await change_log.undo("gate", row["id"]))["ok"] is False
+    assert (accounts["store"].get(pid)["name"], _display_name(gate["ws"])) == (then, then)
+
+
+async def test_a_name_goes_back_to_what_it_was(gate, accounts, workspace) -> None:
+    from agent_team_backend import change_log
+
+    pid = accounts["profile"]["id"]
+    app.project_store.set_display_name(str(gate["ws"]), "Then")
+    await tools.cli_account_rename(agent="claude", profile_id=pid, name="Now", ctx=None, user_instruction=_receipt())
+    await tools.workspace_set_display_name(display_name="Now", ctx=None, user_instruction=_receipt())
+    for row in change_gate.audit().recent():
+        assert await change_log.undo("gate", row["id"]) == {"ok": True}
+    assert (accounts["store"].get(pid)["name"], _display_name(gate["ws"])) == ("Work", "Then")
+
+
 async def test_workspace_set_display_name_without_a_receipt_asks(gate, workspace) -> None:
     out = await tools.workspace_set_display_name(display_name="Client Portal", ctx=None)
     _pending(out, gate)

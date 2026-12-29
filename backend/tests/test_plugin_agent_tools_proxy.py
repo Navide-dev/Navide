@@ -291,7 +291,26 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.59 placeholder status (previous pin 0fc7e7c6…): the
 #: cli_get_status description documents `realized: false` for a restore
 #: placeholder (busy false, ui.status "not-opened"). No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "e1c4ae9cbe27af7f08b48ac35da08212393f6fa380cdaa6cad1cae0a40b7fe2d"
+#: Re-pinned for 0.2.60 submodules (previous pin e1c4ae9c…): the
+#: cli_list_targets description documents `notLooked`, the submodules whose
+#: uncommitted changes `dirty` does not count. With its old text the list
+#: still hashes to the previous pin, so no other tool changed.
+#: Re-pinned for 0.2.60 account switch follow-up (previous pin eb85dd92…): the
+#: cli_get_status description documents `account.switch_pending`, true while a
+#: following pane still runs on another account. No other tool changed.
+#: Re-pinned for 0.2.60 Guard off (previous pin eb85dd92…): the cli_send and
+#: cli_answer_prompt descriptions say what changes while Guard is off (8cfd27818,
+#: 114e0f598, a2bc38ad6). In
+#: data/mcp_core_tools_main.json no other tool changed.
+#: Re-pinned for the merged 0.2.60 (previous pin 794952ba…, taken at a2bc38ad6
+#: and outdated since: later 0.2.60 changes reworded tools without re-pinning).
+#: Compared tool by tool with the list at a2bc38ad6: same tools, same order,
+#: only five descriptions differ — cli_send (an ack does not open a pane),
+#: cli_check_message (`paid-menu`), cli_cancel_message (how long a message can
+#: be withdrawn, and "queued" right after a restart), cli_get_status
+#: (`account.switch_pending`), cli_answer_prompt (`paid-option-refused`).
+#: The same script over 0.2.59 (3fcfcdaa6) gives that release's own two pins.
+MAIN_TOOLS_LIST_SHA256 = "034593b1f23049a68630d2d5349584ea44900e929f42cd2760c4a34c14374c5b"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -697,7 +716,11 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.57 item 46 cli_permission_settings (previous pin 9ae17a13…).
 #: Re-pinned with MAIN for 0.2.58 share_create / share_revoke user_instruction (previous pin 14af951f…).
 #: Re-pinned with MAIN for 0.2.59 cli_get_status `realized: false` (previous pin 0d7595df…).
-ACP_ON_TOOLS_LIST_SHA256 = "18417c8dc40b7201981b81038b23d00b07e85978579b742109b8c4b55c00a44b"
+#: Re-pinned with MAIN for 0.2.60 cli_list_targets `notLooked` (previous pin 18417c8d…).
+#: Re-pinned with MAIN for 0.2.60 cli_get_status `switch_pending` (previous pin 16241a26…).
+#: Re-pinned with MAIN for 0.2.60 Guard off, cli_send and cli_answer_prompt (previous pin 16241a26…).
+#: Re-pinned with MAIN for the merged 0.2.60, the same five descriptions (previous pin db1dc330…).
+ACP_ON_TOOLS_LIST_SHA256 = "17a53489da420b0358abed09fc55a43a28ad104f6e2ac9ea33322d92f6b82b17"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

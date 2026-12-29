@@ -131,3 +131,46 @@ async def test_reattach_reports_nothing_for_a_dead_session() -> None:
     assert payload["alive"] == []
     assert payload["dead"] == ["term-gone"]
     assert payload["logs"] == {}
+
+
+@pytest.mark.asyncio
+async def test_a_window_reattaching_learns_which_account_each_claude_pane_runs_on() -> None:
+    # A following pane is restored without a pin, so a reloaded window could
+    # not tell the panes an account switch had not reached yet.
+    session = make_session(["t-old", "t-codex", "t-login"])
+    stored = session.terminals._sessions  # noqa: SLF001
+    for tid, agent_key, metadata in (
+        ("t-old", "claude", {"profile_id": "a14"}),
+        ("t-codex", "codex", {"profile_id": "c1"}),
+        ("t-login", "claude", {"profile_id": "a15", "login_profile_id": "a15"}),
+    ):
+        stored[tid].metadata, stored[tid].agent_key, stored[tid].cwd = metadata, agent_key, "/ws"
+    payload = await reattach(session, ["t-old", "t-codex", "t-login", "t-gone"])
+    assert payload["profiles"] == {"t-old": "a14"}
+    assert payload["background_tasks"] == {"t-old": []}
+    # A plugin's requests come over the Host connection, and it has no use for them.
+    session.host_authenticated = True
+    hosted = await reattach(session, ["t-old"])
+    assert hosted["alive"] == ["t-old"]
+    assert "profiles" not in hosted and "background_tasks" not in hosted
+
+
+@pytest.mark.asyncio
+async def test_a_window_reattaching_learns_of_background_work_quiet_for_over_half_an_hour(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = make_session(["t-old"])
+    stored = session.terminals._sessions["t-old"]  # noqa: SLF001
+    stored.metadata, stored.agent_key, stored.cwd = {"profile_id": "a14"}, "claude", "/ws"
+    stored.pane_id = "pane-quiet"
+    started = app.time.monotonic() - 31 * 60
+    monkeypatch.setitem(app._pane_background_tasks, "pane-quiet", {"b1": started})  # noqa: SLF001
+    # The badge's list has let it go; a restart would still stop it.
+    assert app.pane_background_tasks("pane-quiet") == []
+    assert (await reattach(session, ["t-old"]))["background_tasks"] == {"t-old": ["b1"]}
+    # The reloaded window's pane has a new id; the old window may not be gone yet,
+    # and then its tasks are still under the old one.
+    monkeypatch.setattr(app, "_current_pane_id", lambda _pane_id: "pane-new")
+    assert (await reattach(session, ["t-old"]))["background_tasks"] == {"t-old": ["b1"]}
+    monkeypatch.setitem(app._pane_background_tasks, "pane-new", {"b2": started})  # noqa: SLF001
+    assert (await reattach(session, ["t-old"]))["background_tasks"] == {"t-old": ["b1", "b2"]}

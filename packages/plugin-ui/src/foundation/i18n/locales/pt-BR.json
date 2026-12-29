@@ -116,6 +116,7 @@
     "stop-failed": "Não foi possível parar a session da CLI de AI",
     "interrupt-failed": "Não foi possível interromper a session da CLI de AI",
     "send-failed": "Não foi possível enviar entrada para a session da CLI de AI",
+    "left-in-box": "Nada foi enviado. O texto ainda pode estar na caixa de entrada. Confira.",
     "resize-failed": "Não foi possível redimensionar a session da CLI de AI"
   },
   "confirm-close": {

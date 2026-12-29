@@ -182,6 +182,13 @@ async def test_test_box_matches_enforcement_exactly(guard_store, monkeypatch, cm
         assert box["refusal"] == enforced.as_dict()
 
 
+async def test_with_guard_off_the_test_box_says_the_line_is_typed_as_enforcement_does(guard_store):
+    guard_store.set_enabled(False)
+    box = (await raw("guard.terminal.test", {"command": "rm -rf ~", "workspace": "/Users/tester/proj"}))["payload"]
+    assert (box["refused"], box["refusal"]) == (False, None)
+    assert terminal_policy.enforce("rm -rf ~", workspace="/Users/tester/proj", pane_id="p", via="test") is None
+
+
 async def test_test_box_writes_no_audit(guard_store):
     await raw("guard.terminal.test", {"command": "rm -rf ~"})
     assert guard_store.audit_list() == []

@@ -20,6 +20,10 @@ export interface IdentityNotice {
   days?: number
   /** When a sign-in nearing its end stops working (ms): days left are counted from it. */
   endsAt?: number
+  /** Which reminder of a login's end this is; sent back when its card is closed. */
+  stage?: string
+  /** The user already closed this one's card: keep the marks, show no card. */
+  dismissed?: boolean
 }
 
 interface Backend {
@@ -31,7 +35,7 @@ interface Toasts {
   toasts: { readonly value: readonly { id: number }[] }
   toast: (
     message: string,
-    opts: { type?: 'success' | 'error' | 'info'; duration?: number; action?: { label: string; run: () => void } }
+    opts: { type?: 'success' | 'error' | 'info'; duration?: number; action?: { label: string; run: () => void }; onClose?: () => void }
   ) => void
   dismissToast: (id: number) => void
 }
@@ -102,7 +106,7 @@ export function cliNoticeAccount(key: string): { agentKey: string; profileId: st
 
 /** Sign-ins nearing their end, by `<agent>:<profile id>` (the built-in
  *  Default is `__default__`): what Settings → Accounts and the usage badge
- *  show for as long as the notice is open. */
+ *  show until the notice clears, its card closed or not. */
 export const expiringLogins = reactive(new Map<string, { days?: number; endsAt?: number }>())
 
 /** The account a login-end notice names (`cli:<agent>:<profile id>:expiry`). */
@@ -141,12 +145,17 @@ export function installIdentityNotices(
     const account = expiryNoticeAccount(ev.key)
     if (account && ev.status === 'expiring') expiringLogins.set(account, { days: ev.days, endsAt: ev.endsAt })
     dismiss(ev.key)
+    if (ev.dismissed) return
     notify.toast(
       t(`identity.notice.${ev.kind}-${ev.status}`, { name: ev.label ?? '', days: ev.days ?? '' }),
       {
         type: ev.status === 'expiring' ? 'info' : 'error',
         duration: 0,
         action: { label: t('identity.notice.sign-in-again'), run: () => open(ev.kind as IdentityKind, ev as IdentityNotice) },
+        // Closing a CLI login's reminder closes it in every window, until its next stage.
+        ...(ev.kind === 'cli' && ev.status === 'expiring'
+          ? { onClose: () => void backend.send('identity.dismiss', { key: ev.key, stage: ev.stage }).catch(() => undefined) }
+          : {}),
       }
     )
     const last = notify.toasts.value[notify.toasts.value.length - 1]
@@ -159,8 +168,13 @@ export function installIdentityNotices(
     if (account) expiringLogins.delete(account)
     dismiss(key)
   })
+  const offDismissed = backend.on('identity.notice_dismissed', (raw) => {
+    const key = (raw as { key?: string })?.key
+    if (key) dismiss(key)
+  })
   return () => {
     offNotice?.()
     offCleared?.()
+    offDismissed?.()
   }
 }

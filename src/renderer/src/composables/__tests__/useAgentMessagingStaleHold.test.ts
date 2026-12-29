@@ -69,6 +69,39 @@ describe('useAgentMessaging — still-held notices', () => {
     expect(notice.content).not.toContain(MSG_START)
   })
 
+  it('waits as long as the user has yet to pick a conversation, tells the sender at once, then goes in in order, once', async () => {
+    let hold: string | null = 'session-choice'
+    const typed: string[] = []
+    m.configureMessaging({
+      ...deps, isPaneIdle: () => hold === null, idleHoldKey: () => hold, stopHeld: () => hold !== null,
+      deliver: async (paneId, text) => { if (paneId === 'p2') typed.push(text); return true },
+    })
+    const sent = ['first', 'second', 'third'].map((text) => m.sendMessage('sender', 'target', text))
+    m.pump()
+    m.pump()
+    expect(sent[0].hold).toEqual({ key: 'session-choice' })
+    expect(notices()[0].content).toContain('Waiting for the user to pick which conversation')
+    clock += 5 * 3_600_000
+    m.pump()
+    expect(m.drainForHook('p2')).toBeNull()
+    expect(sent.map((x) => x.status)).toEqual(['queued', 'queued', 'queued'])
+
+    hold = null
+    for (let i = 0; i < 5; i++) { m.pump(); await new Promise((r) => setTimeout(r, 0)) }
+    expect(typed.map((text) => ['first', 'second', 'third'].find((word) => text.includes(word)))).toEqual(['first', 'second', 'third'])
+  })
+
+  it('tells the sender the target is on a dialog only the user can answer', () => {
+    m.configureMessaging({ ...deps, isPaneIdle: () => false, idleHoldKey: () => 'user-dialog' })
+    const sent = m.sendMessage('sender', 'target', 'hi')
+    m.pump()
+    expect(sent.hold).toEqual({ key: 'user-dialog' })
+    expect(notices()).toHaveLength(0)
+    clock += STALE_HOLD_MS
+    m.pump()
+    expect(notices()[0].content).toContain('sign-in, payment or other dialog only the user can answer')
+  })
+
   it('says it once, not once per tick', () => {
     m.sendMessage('sender', 'target', 'hi')
     clock += STALE_HOLD_MS

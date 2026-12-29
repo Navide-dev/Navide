@@ -93,6 +93,7 @@ describe('useTerminal — the activity clock a reattached pane comes back with',
     expect(result.reattached.value).toBe(false)
     expect(await result.tryReattach()).toBe(true)
     expect(result.reattached.value).toBe(true)
+    expect(result.reattachedAt.value).toBeGreaterThan(0)
     scope.stop()
   })
 

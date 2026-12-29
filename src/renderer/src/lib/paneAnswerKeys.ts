@@ -73,6 +73,10 @@
  *   allowlist in startupPrompts.ts): adding any other folder trusts it for the
  *   session and is refused here. "deny" (option 1) is Esc, the dialog's own
  *   "No, exit", which ends the CLI.
+ * - claude's folder-trust dialog at launch ("No, exit" / "Yes, I trust this
+ *   folder", in either order, numbered or not) is read by its rows' words, not
+ *   their position: "No, exit" is Esc. Yes is the user's own answer only
+ *   (`byUser`), since the folder stays trusted.
  *
  * Free text is the only input the remote sender shapes, and it is typed into
  * the text box the question offered, as one line with no control characters.
@@ -83,8 +87,12 @@
  */
 
 
+import { readAccountMismatch } from './accountMismatch'
 import { matchAwaitingInput } from './cliAwaitingInput'
-import { ADD_DIR_OPTIONS, decideStartupPrompt, readStartupPrompt, type StartupPrompt } from './startupPrompts'
+import { claudePickerLabel } from './liveModelSwitch'
+import { isPaidOption, paidMenuRows } from './paidOption'
+import { inputBoxRows, unframeScreen } from './richLiveScreen'
+import { ADD_DIR_OPTIONS, CLAUDE_TRUST_YES, claudeTrustDialog, claudeTrustShowsFolder, decideStartupPrompt, drawsRows, readStartupPrompt, type StartupPrompt } from './startupPrompts'
 import { AGENT_SPECS } from '../platform/plugin-shell/agents'
 import type { OptionScope } from '../platform/plugin-shell/agents/types'
 export type PaneAnswer =
@@ -110,7 +118,7 @@ export type AnswerKeys =
   /** `selected`: for opencode/kilo's choice row, the highlighted choice
    *  (CHOICE_ROW_LABELS) each step expects before it goes in. */
   | { ok: true; keys: string; steps?: string[]; selected?: number[]; checks?: (StepCheck | null)[] }
-  | { ok: false; error: string; errorCode?: 'prompt-changed' | 'other-alone' }
+  | { ok: false; error: string; errorCode?: 'prompt-changed' | 'other-alone' | 'computer-only' }
 
 const MENU_VENDORS = new Set(['claude', 'codex'])
 // Vendors whose menus take free text and multi-select answers (see above).
@@ -174,7 +182,9 @@ const ESC = '\x1b'
 const UP = '\x1b[A'
 const DOWN = '\x1b[B'
 // A box frame ("│ ❯ 1. Yes … │", copilot and qwen) is not part of the row.
-const MENU_LINE = /^\s*(?:│\s*)?(?:[❯›>▶⟩]\s*)?(\d)\.\s+(.+?)\s*(?:│\s*)?$/
+// "↓": more rows are out of view below it (Claude Code in a short pane). An "↑"
+// row is left out: row 1 is out of view then, and an older list's would take its place.
+const MENU_LINE = /^\s*(?:│\s*)?(?:[❯›>▶⟩↓]\s*)?(\d)\.\s+(.+?)\s*(?:│\s*)?$/
 const CURSOR_LINE = /^\s*(?:│\s*)?[❯›>▶⟩]/
 const MENU_HEADING_LINES = 3
 // Keep in sync with _MULTI_SELECT_RE and _FREE_TEXT_RE in backend/agent_team_backend/channels/relay.py.
@@ -201,6 +211,19 @@ const PERMANENT_ALLOW = new RegExp(
   ].join('|'),
   'i'
 )
+
+/** True when the menu on screen is claude's AskUserQuestion, not an approval:
+ *  only that one has a row for an answer of one's own. */
+export function asksQuestionMenu(screen: string): boolean {
+  return parseMenuOptions(screen).some((option) => /^(?:\[.\]\s*)?(?:Type something\b|Chat about this$)/.test(option.trim()))
+}
+
+/** asksQuestionMenu with no part of an answer in it: no row is ticked, and the
+ *  row for the user's own words still shows its placeholder. */
+export function asksUntouchedQuestion(screen: string): boolean {
+  const options = parseMenuOptions(screen)
+  return options.some((option) => /^(?:\[.\]\s*)?Type something\b/.test(option.trim())) && !options.some((option) => CHECKED.test(option))
+}
 
 /** True for an option that allows more than this one prompt. */
 export function isPermanentAllow(option: string): boolean {
@@ -238,6 +261,256 @@ export function parseMenuOptions(screen: string): string[] {
   if (classic.length) return classic
   // goose's approval is a select with no numbers: its rows, top to bottom.
   return readSelect(screen).rows
+}
+
+// Copied into menuShown() in platform/terminal/composables/useTerminal.ts: change both.
+const MENU_CURSOR_ROW = /^\s*(?:│\s*)?[❯›>▶⟩→]/
+
+/** The line under a menu that says which keys work it. */
+const MENU_KEYS = /(?:[↑↓↵]|\b(?:enter|return|esc)\b).{0,40}?(?:確認|确认|確定|确定|選|选|択|決定|移動|移动|取消|キャンセル|선택|확인|이동|취소|confirm|s[eé]lec|valid[ae]r|bestätig|auswähl|abbrech|выб[ио]?р|подтверд|отмен|chọn|xác nhận|hủy)|(?:[↑↓↵]|\b(?:enter|return|arrows?)\b).{0,40}?\b(?:navigate|move|select|choose|confirm|continue|open|submit)\b|\besc\b(?: to)? (?:close|cancel|dismiss|exit|skip|(?:go )?back)\b/i
+/** An input box, or what an agent says: the menu above it is over. */
+const AFTER_MENU = /^\s*(?:[╭╰]─{8,}|(?:│\s*)?[❯›>](?:\s|$)|[┃⏺✻])/
+/** The keys of an input box, which looks like a cursor and a row when it has no frame. */
+const INPUT_KEYS = /\b(?:send|new ?line|history|shortcuts)\b/i
+/** A row by its number, past nine too, where MENU_LINE stops: no key answers those. */
+const NUMBERED_ROW = /^\s*(?:│\s*)?(?:[❯›>▶⟩→↑↓]\s*)?(\d+)\.\s+(.+?)\s*(?:│\s*)?$/
+
+/** The first key a line names, and what comes before it in its own part of the line. */
+const FIRST_KEY = /^(.*?)(?:[↑↓↵]|\b(?:enter|return|esc|arrows?)\b)/i
+/** A sentence that mentions keys, where a menu's own line is a list of them. */
+function tellsOfKeys(line: string): boolean {
+  const before = FIRST_KEY.exec(line)?.[1].split(/[·•|:?]|\s{2,}/).at(-1) ?? ''
+  const words = (s: string): number => s.match(/\p{L}+/gu)?.length ?? 0
+  return (words(before) > 3 && !/^\s*(?:select|choose|pick|use|type|press)\b/i.test(before)) || /\b(?:you|users?|can|will|should|could|may|might|must|when|if|it|they|we)\b/i.test(before)
+    || (words(line) > 20 && !/·|\s{2,}/.test(line))
+    || /[\p{L}\d]{2}[.。]\s+(?!(?:press|hit|use|tap|enter|return|esc|tab|space)\b|[↑↓←→↵⏎])\S/iu.test(line)
+}
+
+/** The line that names a menu's keys, or the first of the two a narrow pane
+ *  folds it into (`folded`); at -1 when there is none. Under a cursor any line
+ *  that names keys will do (`loose`) when none reads as a list of them. */
+function menuKeysAt(lines: string[], loose = false): { at: number; folded: boolean } {
+  const namesMenuKeys = (line: string): boolean => MENU_KEYS.test(line) && (loose || !tellsOfKeys(line))
+  const words = lines.map((l) => l.replace(/│/g, ' ').trim())
+  const joined = (i: number): string => `${words[i]} ${words[i + 1] ?? ''}`
+  const at = words.findLastIndex((l, i) => l !== '' && (namesMenuKeys(l) || (!MENU_KEYS.test(l) && !MENU_KEYS.test(words[i + 1] ?? '') && namesMenuKeys(joined(i)))))
+  return { at, folded: at >= 0 && !namesMenuKeys(words[at]) }
+}
+
+/** A line of a text, where a status line is a few words or parts set apart. */
+function readsAsText(line: string): boolean {
+  const l = line.trim()
+  const words = l.split(/\s+/).length
+  return /[.!?。！？]$/.test(l) ? words > 3 || /[぀-鿿가-힯]{6}/.test(l) : words > 8 && !/[·•|]|\s{2,}/.test(l)
+}
+
+/** The screen without the status lines a CLI draws under a live menu's keys
+ *  (model, mode, a plugin's note, a rule on top of them): what is left ends on
+ *  the menu. Two rules are the frame of an input box, and a text means the
+ *  menu is over: any line of one when no cursor marks a row, else two,
+ *  past the few lines that can be notices. */
+function withoutStatusLines(screen: string, cursorless: boolean): string {
+  const lines = screen.split('\n')
+  let { at, folded } = menuKeysAt(lines)
+  // The keys of a menu are under its cursor: a list of them higher up is an older one's.
+  const loose = cursorless ? { at, folded } : menuKeysAt(lines, true)
+  if (lines.slice(at + 1, Math.max(loose.at, 0)).some((l) => MENU_CURSOR_ROW.test(l))) ({ at, folded } = loose)
+  const below = lines.slice(at + (folded ? 2 : 1)).filter((l) => l.trim())
+  const text = cursorless || !lines.slice(0, at).some((l) => MENU_CURSOR_ROW.test(l)) ? 1 : 2
+  const live = at >= 0 && below.length <= STATUS_LINES_MAX && !below.some((l) => AFTER_MENU.test(l))
+    && below.filter((l) => PROMPT_RULE.test(l)).length < 2 && ((text === 2 && below.length <= CURSOR_NOTES_MAX) || below.filter(readsAsText).length < text)
+  return live ? [...lines.slice(0, at), folded ? `${lines[at]} ${lines[at + 1].replace(/│/g, ' ').trim()}` : lines[at]].join('\n') : screen
+}
+const STATUS_LINES_MAX = 10
+/** Lines under a menu with a cursor that are taken for notices, however long each is. */
+const CURSOR_NOTES_MAX = 5
+/** The most lines between a menu's last row and its keys: what that row says of itself. */
+const ROW_NOTE_LINES = 4
+
+const MORE_ABOVE = /^\s*(?:│\s*)?↑/
+
+/** The last run 1, 2, 3 … on screen, however long it is. */
+function numberedRows(screen: string): string[] {
+  let run: string[] = []
+  for (const line of screen.split('\n')) {
+    const m = NUMBERED_ROW.exec(line)
+    // Row 1 is out of view above an "↑" row: what was read so far is an older list.
+    if (m && MORE_ABOVE.test(line)) run = []
+    else if (m && Number(m[1]) === 1) run = [m[2]]
+    else if (m && Number(m[1]) === run.length + 1) run.push(m[2])
+  }
+  return run
+}
+
+/** The rows of an unnumbered menu: the lowest cursor's and those above and
+ *  below it, no less indented, or past a blank line lined up with its words.
+ *  [] for a lone one or an input box. */
+function cursorRows(screen: string): string[] {
+  const lines = screen.split('\n').map((l) => l.replace(/│/g, ' ').trimEnd())
+  const at = lines.findLastIndex((l) => MENU_CURSOR_ROW.test(l))
+  if (at < 0) return []
+  if (PROMPT_RULE.test(lines[at - 1] ?? '') || PROMPT_RULE.test(lines[at + 1] ?? '')) return []
+  // A numbered list above an input box with no frame is not the box's.
+  const listed = NUMBERED_ROW.test(lines[at] ?? '')
+  const isRow = (l: string | undefined): boolean => !!l && l.search(/\S/) >= lines[at].search(/\S/) && (listed || !NUMBERED_ROW.test(l))
+  const words = lines[at].search(/[^\s❯›>▶⟩→]/)
+  // The last line is the CLI's own, not a row.
+  const last = lines.findLastIndex((l) => l !== '')
+  const next = (from: number, step: 1 | -1): number => {
+    if (isRow(lines[from + step])) return from + step
+    const past = lines[from + 2 * step]
+    return lines[from + step] === '' && from + 2 * step !== last && isRow(past) && past.search(/\S/) === words ? from + 2 * step : from
+  }
+  let [start, end] = [at, at]
+  for (let to = next(start, -1); to !== start; to = next(start, -1)) start = to
+  for (let to = next(end, 1); to !== end; to = next(end, 1)) end = to
+  return end > start ? lines.slice(start, end + 1).filter(Boolean).map((l) => l.replace(/^[\s❯›>▶⟩→↑↓]+(?:\d+\.\s+)?/, '')) : []
+}
+
+const MENU_KEY_HINT = /[↑↓].*\b(?:navigate|select|move)\b|\benter\b.*\b(?:select|confirm|continue)\b|\besc\b.*\b(?:close|cancel|exit|go back)\b/i
+const MENU_HINT_LINES = 6
+
+/** Whether a menu may be up, numbered or not: rows around the lowest cursor, or
+ *  a menu's key hint near the bottom, whatever status line is under it. Wider
+ *  than the readers above, so only for holding back, never for answering. */
+export function screenShowsCursorMenu(screen: string): boolean {
+  return cursorRows(screen).length > 0
+    || screen.split('\n').filter((l) => l.trim()).slice(-MENU_HINT_LINES).some((l) => MENU_KEY_HINT.test(l))
+}
+
+/** Whether the live thing at the bottom of the screen is a menu with a row that
+ *  spends the user's money (lib/paidOption): the lowest cursor on screen is on
+ *  one of its rows, not in an input box below it, or, on a menu that draws none,
+ *  a key hint ends the screen, status lines aside. The same words higher up
+ *  are only text. */
+export function screenShowsPaidMenu(drawn: string): boolean {
+  // The lines left out can be a menu too: the screen counts as drawn as well.
+  // Bounded, as it is read again and again and a line can be of any length.
+  const screen = drawn.split('\n').slice(-SCREEN_LINES_MAX).map((l) => l.slice(0, SCREEN_COLS_MAX)).join('\n')
+  return [false, true].some((cursorless) => endsOnPaidMenu(screen, cursorless, true) || endsOnPaidMenu(withoutStatusLines(screen, cursorless), cursorless, false))
+}
+
+const SCREEN_LINES_MAX = 200
+const SCREEN_COLS_MAX = 500
+
+/** `cursorless`: a numbered menu under every cursor on screen, so none of them is its own.
+ *  `whole`: nothing was taken off the screen, so its last line names the keys however it puts them. */
+function endsOnPaidMenu(screen: string, cursorless: boolean, whole: boolean): boolean {
+  const lines = screen.split('\n').map((l) => l.replace(/│/g, ' ').trimEnd()).filter((l) => l.trim())
+  let options = parseMenuOptions(screen)
+  const all = numberedRows(screen)
+  if (all.length > options.length && options.every((o, i) => o === all[i])) options = all
+  const lastCursor = lines.findLastIndex((l) => MENU_CURSOR_ROW.test(l))
+  const last = lines.at(-1) ?? ''
+  const namesKeys = /\benter\b|\besc\b(?! (?:to )?interrupt)|↵|↑(?!\s*\d)/i.test(last) && !INPUT_KEYS.test(last)
+  if (cursorless && (lastCursor < 0 || (!(whole && namesKeys) && menuKeysAt(lines, whole).at < lines.length - 1)
+    || lastCursor >= lines.findLastIndex((l) => NUMBERED_ROW.exec(l)?.[1] === '1'))) return false
+  const cursorAt = cursorless ? -1 : lastCursor
+  const cursor = lines[cursorAt]
+  const keyHint = (MENU_KEYS.test(last) || namesKeys) && (!!cursor || whole || !tellsOfKeys(last))
+  const numbered = !cursor || options.some((o) => cursor.includes(o))
+  if (!numbered) options = keyHint ? cursorRows(screen) : []
+  if (!options.length || (!cursor && !keyHint)) return false
+  // Told by its keys, not by a cursor on a numbered row: they come right under it.
+  if ((!cursor || !numbered) && lines.length - 2 - lines.findLastIndex((l) => l.includes(options.at(-1)!)) > ROW_NOTE_LINES) return false
+  // The question: the three lines above the first row. Without numbers it can
+  // sit right on the rows and be read as one, so all down to the cursor count.
+  const label = (l: string): string => l.replace(/^[^\p{L}\p{N}]*(?:1[.)\]]?\s+[^\p{L}\p{N}]*)?/u, '')
+  const row = lines.findLastIndex((l) => /^[^\p{L}\p{N}]*1[.)\]]\s/u.test(l) || label(l) === label(options[0]))
+  const first = row < 0 ? Math.max(cursorAt, 0) : row
+  const question = lines.slice(Math.max(0, first - (row < 0 ? options.length : 0) - MENU_HEADING_LINES), numbered ? first : cursorAt).map((l) => l.trim()).join('\n')
+  const below = (option: string): string => lines[lines.findLastIndex((l) => l.includes(option)) + 1] ?? ''
+  return paidMenuRows(question, options.map((o) => [o, NUMBERED_ROW.test(below(o)) ? '' : below(o).trim()])).length > 0
+}
+
+const NAMES_PAYING = new RegExp([
+  /[$€£¥￥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|twd|jpy)\b/,
+  /\bpay(?:s|ing|ments?)?\b|\bpurchas(?:e|es|ing)\b|\bbilling\b|\bbuy(?:ing)?\b|\bsubscri(?:be|bing|ptions?)\b|\bcheckout\b|\btrial\b/,
+  /\badd (?:(?:a|your|another|new|credit|debit|payment|bank) )*card\b|\b(?:choose|select|pick|change) (?:(?:a|your|another|the|new) )*(?:plan|subscription)\b|\bhow much\b[^\n]*\badd\b/,
+  /付款|付費|付费|購買|购买|訂閱|订阅|試用|试用|信用卡|支払|購入|결제|구매|구독/,
+].map((sign) => sign.source).join('|'), 'i')
+/** An approval that asks to pay, in the line that asks: its command and the files it names are not read. */
+const ASKS_TO_PAY = /(?:^|[\s(])(?:pay(?:ing|ments?)?|purchas(?:e|es|ing)|buy(?:ing)?|subscri(?:be|bing|ptions?)|upgrade to|trial|charge)(?=[\s?？,]|$)|(?:^|\s)[$€£¥]\d|付款|付費|付费|購買|购买|訂閱|订阅/i
+/** A row of an approval that names what it lets through: a command or a path, not a price. */
+const ROW_NAMES_A_TOOL = /\b(?:don['’]?t|do not) ask\b|\b(?:always|allow)\b|`|(?:^|[\s("'])(?:~|\.{1,2})?[\\/]\w/i
+const BOX_SIDES = /^\s*[│┃║|]|[│┃║|]\s*$/g
+const RULE_LINE = /^[\s\p{P}\p{S}]*[─━═╌┄-]{3}[\s\p{P}\p{S}]*$/u
+
+/** The line of a row: the one of that text; else, wherever a vendor puts it, one with the text in it. */
+function rowAt(lines: readonly string[], option: string): number {
+  const label = (l: string): string => l.replace(/^[^\p{L}\p{N}]*(?:\d+[.)\]]?\s+[^\p{L}\p{N}]*)?/u, '')
+  return [
+    (l: string) => label(l) === label(option), (l: string) => l.includes(option),
+  ].reduce((found, is) => (found >= 0 ? found : lines.findLastIndex((l) => !!l.trim() && is(l))), -1)
+}
+
+/** Whether anything on screen names a price or paying. */
+export const namesPaying = (screen: string): boolean => [NAMES_PAYING, ASKS_TO_PAY].some((words) => words.test(screen.replace(/\s+/g, ' ')))
+
+/** Whether a menu speaks of paying, in its own question or rows, whatever it is that
+ *  pays. The question is what stands right above the rows, up to a blank line or, where
+ *  a rule or a box starts it, up to that; the talk further up is no part of it.
+ *  `approval`: it is drawn as an approval box, of which only the line right above
+ *  the rows counts, when it asks, and the rows that name no command or path. */
+export function menuSpeaksOfPaying(screen: string, options: readonly string[], approval = false): boolean {
+  if (!options.length) return false
+  const lines = screen.split('\n').map((l) => l.replace(BOX_SIDES, '').trimEnd())
+  const at = (option: string): number => rowAt(lines, option)
+  const first = at(options[0])
+  if (first < 0) return NAMES_PAYING.test(options.join('\n'))
+  let from = first
+  while (from > 0 && !lines[from - 1].trim()) from--
+  const rule = lines.findLastIndex((l, i) => i < from - 1 && i >= first - 12 && RULE_LINE.test(l))
+  if (rule >= 0) from = rule + 1
+  else while (from > 0 && lines[from - 1].trim()) from--
+  if (approval) {
+    if (options.some((o) => ASKS_TO_PAY.test(o) && !ROW_NAMES_A_TOOL.test(o))) return true
+    const asked = lines.slice(from, first).findLast((l) => l.trim()) ?? ''
+    return /[?？]\s*$/.test(asked) && ASKS_TO_PAY.test(asked)
+  }
+  const last = Math.max(first, at(options[options.length - 1]))
+  // What a row says of itself can stand on the line below it; the key hint and a status line do not count.
+  const under = lines[last + 1] ?? ''
+  const own = [...lines.slice(from, last + 1), ...(MENU_KEY_HINT.test(under) || !/^\s{2}/.test(under) ? [] : [under]), ...options]
+  return own.some((l) => NAMES_PAYING.test(l)) || NAMES_PAYING.test(own.join(' ').replace(/\s+/g, ' '))
+}
+
+const PRICE = /[$€£¥￥]\s?\d|\d\s?(?:usd|eur|gbp|twd|jpy)\b|\d\s?元/i
+/** Beside a paid row only: too common in an approval or a menu of its own (ASKS_TO_PAY). */
+const ASKS_TO_PAY_TOO = /\bupgrad(?:e|ing)\b|\b(?:charged|billed|paid|subscribed)\b|\badd (?:\d[\d,]* )?(?:more )?(?:funds|credits?)\b|升級|升级|加值|儲值|储值|充值/i
+const IS_CHARGED = /\b(?:be|get) (?:charged|billed)\b|\bcharge you/i
+const QUESTION_MARK = /\?(?=[\s)\]*"'”’]|$)|？/
+/** Asks what to do, not whether to: what was spent so far may stand above it. */
+const OPEN_QUESTION = /^\W*(?:what|how|which)\b|什麼|什么|怎麼|怎么|如何/i
+
+/** Whether the question above a menu's rows asks to pay: the nearest words with a
+ *  question in them, on however many lines, when their last question speaks of paying
+ *  or a price or a charge stands with them. Of a question to say yes to, the words
+ *  before and after it count too. A "Select an option:" or a rule may stand below it. */
+function asksToPay(above: readonly string[]): boolean {
+  const parts = above.map((l) => (RULE_LINE.test(l) ? '' : l)).join('\n').split(/\n\s*\n/).map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const at = parts.findLastIndex((part) => QUESTION_MARK.test(part))
+  if (at < 0) return false
+  // No sentence ends at "$20.50", "example.com", "Inc. now" or "? (y/n)".
+  const asked = parts[at].split(/(?<=[.!?])\s+(?![a-z(])|(?<=[。！？])/).findLast((sentence) => QUESTION_MARK.test(sentence)) ?? parts[at]
+  const told = OPEN_QUESTION.test(asked) ? parts[at] : parts.slice(Math.max(0, at - 1), at + 2).join(' ')
+  return PRICE.test(told) || IS_CHARGED.test(told) || [NAMES_PAYING, ASKS_TO_PAY, ASKS_TO_PAY_TOO].some((sign) => sign.test(asked))
+}
+
+/** Whether a row that is not known to spend money speaks of paying, in the row or
+ *  in what stands under it, or answers a question that asks to pay. */
+export function otherRowsSpeakOfPaying(screen: string, options: readonly string[]): boolean {
+  const lines = screen.split('\n').map((l) => l.replace(BOX_SIDES, '').trimEnd())
+  const starts = options.map((option) => rowAt(lines, option))
+  // A first row that is not found is looked for by the next: never taken for no question.
+  const first = starts.find((at) => at >= 0) ?? lines.length
+  if (asksToPay(lines.slice(Math.max(0, first - 12), first))) return true
+  return options.some((option, i) => {
+    if (isPaidOption(option)) return false
+    const row = [option]
+    for (let at = starts[i] + 1; starts[i] >= 0 && /^\s{2}/.test(lines[at] ?? '') && !starts.includes(at) && !MENU_KEY_HINT.test(lines[at]); at++) row.push(lines[at])
+    return NAMES_PAYING.test(row.join(' ').replace(/\s+/g, ' '))
+  })
 }
 
 /** claude's and codex's menus: the last numbered run, or Claude's unnumbered
@@ -825,6 +1098,8 @@ function parseMenu(screen: string): { options: string[]; cursor: number; heading
   let cursor = -1
   let start = 0
   for (const [at, line] of lines.entries()) {
+    // Row 1 is out of view above an "↑" row: what was read so far is an older list.
+    if (MORE_ABOVE.test(line) && NUMBERED_ROW.test(line)) [run, best, cursor] = [[], [], -1]
     const m = MENU_LINE.exec(line)
     if (!m) continue
     const n = Number(m[1])
@@ -875,6 +1150,80 @@ export function readMenu(screen: string): {
     cursor,
     heading,
   }
+}
+
+/** "↑ 3 more", "↓ 1 more": how many rows of a menu are out of view. */
+const MORE_ROWS = /^\s*[↑↓]\s*\d+\s+more\b/
+
+/** Whether the numbered rows at the bottom of the screen are a menu the CLI has
+ *  open with rows scrolled out of view (Claude Code's model picker in a pane
+ *  too short for it), for a pane whose status names no box: how many rows are
+ *  out of view is written right above the rows in view or right under them,
+ *  and the menu took the input box's place. With row 1 out of view `readMenu`
+ *  reads no options and `menuIsOpen` no menu; the cursor's row may be out of
+ *  view too. `screen` is the visible screen, frame rows included. */
+export function menuIsScrolled(tail: string, screen: string): boolean {
+  const lines = unframeScreen(tail).split('\n')
+  const at = lines.findLastIndex((line) => NUMBERED_ROW.test(line))
+  if (at < 0 || inputBoxRows(screen.split('\n')).size) return false
+  // A row's own note is written under it, further in than its number.
+  const indent = (line: string): number => line.search(/\S/)
+  const number = lines[at].search(/\d/)
+  const ofMenu = (line: string): boolean => !line.trim() || NUMBERED_ROW.test(line) || indent(line) > number
+  const above = lines.slice(0, at).findLast((line) => !ofMenu(line))
+  const below = lines.slice(at + 1).find((line) => !ofMenu(line))
+  return [above, below].some((line) => !!line && MORE_ROWS.test(line))
+}
+
+/** Whether the numbered rows at the bottom of the screen are a menu the CLI has
+ *  open, for a pane whose status names no box (/model reads as idle): its
+ *  cursor is on one of them, no cursor is drawn below that, and it took the
+ *  input box's place. A list in a reply has no cursor; one the user sent has
+ *  the input line, or another menu's cursor, under it.
+ *  `screen` is the visible screen, frame rows included. */
+export function menuIsOpen(tail: string, screen: string): boolean {
+  const shown = unframeScreen(tail)
+  const { options, cursor } = readMenu(shown)
+  const lowest = shown.split('\n').findLast((line) => CURSOR_LINE.test(line)) ?? ''
+  return options.length > 1 && cursor >= 0 && MENU_LINE.test(lowest) && inputBoxRows(screen.split('\n')).size === 0
+}
+
+// Vendors that never ask with a numbered list: a row of choices, a select, a
+// line taking y/n, a hotkey, a box whose row is bold, arrows on a "→" row.
+const UNNUMBERED_PROMPT_VENDORS = new Set([
+  ...CHOICE_ROW_VENDORS, ...SELECT_VENDORS, ...LINE_PROMPT_VENDORS, ...HOTKEY_VENDORS, ...BOXED_ROW_VENDORS, ...ARROW_ROW_VENDORS,
+])
+// The mark a CLI draws on the row its cursor is on, in or out of a box.
+const ROW_MARK = /^\s*(?:[│┃║]\s*)?[❯›>▶⟩→❭▸]/
+/** Whether the numbered rows `readMenu` finds on a waiting pane's screen are
+ *  what `agentKey` asks with, not a list left in the conversation above the
+ *  box it does ask with. That box is another one when the vendor never draws
+ *  numbers, when one of the shaped menus is on screen, or when under the list
+ *  sit rows of boxes, a marked row `readMenu` does not read ("▸ 1. Allow"), a
+ *  marked row among options or, the list having no cursor, more text past an
+ *  empty line. With the CLI's own input box up (`screen`, the
+ *  frames still on it) there is no such box: it asked in words, and the list
+ *  is still what it offers. */
+export function menuIsAsked(agentKey: string, tail: string, screen: string): boolean {
+  if (!readMenu(tail).options.length) return false
+  if (vendorShapedMenu(tail).length) return false
+  const lines = tail.split('\n')
+  const first = lines.findLastIndex((line) => MENU_LINE.exec(line)?.[1] === '1')
+  const last = lines.findLastIndex((line) => MENU_LINE.test(line))
+  const under = (test: (line: string, at: number) => boolean): boolean => lines.some((line, at) => at > first && !MENU_LINE.test(line) && test(line, at))
+  if (under((line) => ROW_MARK.test(line) && /^[^\p{L}\d]*\d[.)\]]?\s/u.test(line))) return false
+  if (inputBoxRows(screen.split('\n')).size) return true
+  if (UNNUMBERED_PROMPT_VENDORS.has(agentKey)) return false
+  // A menu whose first row is marked with a dot is read from its second row,
+  // onto the end of the list above it.
+  if (under((line) => /^\s*(?:[│┃║]\s*)?[●◉•]\s*\d[.)]?\s/.test(line))) return false
+  // No cursor on the list, and past an empty line under it more is written:
+  // a prompt of some other shape (rows marked by colour, a code to paste, a
+  // line taking y/n).
+  const gap = lines.findIndex((line, at) => at > last && !line.trim())
+  if (readMenu(tail).cursor < 0 && gap >= 0 && lines.slice(gap).some((line) => line.trim())) return false
+  const option = (line: string | undefined): boolean => !!line?.trim() && !RULE_LINE.test(line) && !ROW_MARK.test(line)
+  return !under((line, at) => at > last && (CHECKBOX.test(line) || (ROW_MARK.test(line) && (option(lines[at - 1]) || option(lines[at + 1])))))
 }
 
 // Bidi controls and zero-width characters. Keep in sync with _INVISIBLE_RE in
@@ -1042,6 +1391,7 @@ export function onModelPicker(screen: string): boolean {
 // and below it (an older boxed prompt draws the rules with ╭ ╰ and the row
 // with │). First-run screens have no such frame: the text-style picker's
 // dashed ╌ lines enclose a code preview, not the cursor row.
+// Copied into menuShown() in platform/terminal/composables/useTerminal.ts: change both.
 export const PROMPT_RULE = /^\s*[╭╰]?─{8,}/
 export const PROMPT_ROW = /^\s*(?:│\s*)?[❯>](?:\s|$)/
 
@@ -1086,6 +1436,26 @@ export function modelPickerKeys(screen: string, label: string): string[] | null 
   const newest = hits.reduce((a, b) => (newerVersion(names[b], names[a]) ? b : a))
   if (hits.length > 1 && /\d/.test(label)) return null
   return [...moves(cursor, newest), 's']
+}
+
+/** Text that says a model draws on extra usage or credits. */
+export const marksExtraUsage = (text: string): boolean => /(?<!\b(?:no|without) )\b(?:extra usage|usage credits?|credits)\b/i.test(squash(text))
+
+/** The picker marks the row `model` names so: that one is the user's to pick, at
+ *  the computer. A "[1m]" id is the "1M context" row, a bare family its newest
+ *  not named 1M, the row modelPickerKeys picks (its text may still say 1M),
+ *  and the date on an id is left out. A model with no row of its own counts when
+ *  the picker marks any, as it may be one of those. */
+export function modelCostsExtra(picker: string, model: string): boolean {
+  const label = claudePickerLabel(model.replace(/(?:[-@]\d{8})?(?:\[1m\])?\s*$/i, ''))
+  // Each row with what a narrow pane wrapped under it.
+  const rows = picker.split(/\n(?=[^\w\n]*\d\.\s)/).slice(1).map((r) => r.split(/\n\s*(?:\n|▸)/)[0])
+    .map((row) => ({ row, name: pickerName(row.split('\n')[0].replace(/^\W*\d\.\s+/, '')) }))
+  const oneM = /\[1m\]\s*$/i.test(model)
+  const own = rows.filter(({ name }) => label && namesModel(name.replace(/ (?:\(1m|with 1m|·).*$/, ''), label))
+    .filter(({ row, name }) => name.startsWith('default') ? !oneM : oneM ? /1m context/i.test(squash(row)) : !/\b1m\b/i.test(name))
+  if (!own.length) return rows.some(({ row }) => marksExtraUsage(row))
+  return marksExtraUsage(own.reduce((a, b) => (newerVersion(b.name, a.name) ? b : a)).row)
 }
 
 /** A lowercased model name ("sonnet 5.5") is `label`, a version of a bare
@@ -1324,6 +1694,26 @@ export function awaitingPromptText(screen: string): string {
   return text.length > 800 ? text.slice(-800) : text
 }
 
+const TRUST_PROMPT_MAX = 3000
+
+/** The prompt an answer from away from the computer is shown and checked
+ *  against: awaitingPromptText, or Claude's folder-trust dialog whole, from its
+ *  title on: a narrow pane wraps it past 12 lines, and the folder is at its top. */
+export function answerPromptText(screen: string): string {
+  const trust = claudeTrustDialog(screen).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).join('\n')
+  return trust && trust.length <= TRUST_PROMPT_MAX ? trust : awaitingPromptText(screen)
+}
+
+/** Claude Code's account dialog by itself (lib/accountMismatch), as awaitingPromptText
+ *  tells it: without what stands above it. '' when none is up. */
+export function accountDialogText(agentKey: string, screen: string): string {
+  if (!readAccountMismatch(agentKey, screen)) return ''
+  const lines = screen.split('\n')
+  let from = lines.length - 1
+  while (!readAccountMismatch(agentKey, lines.slice(from).join('\n'))) from--
+  return awaitingPromptText(lines.slice(from).join('\n'))
+}
+
 /** Screen lines read for awaitingCommandText: enough for a long command's box. */
 export const AWAITING_COMMAND_LINES = 200
 const COMMAND_MAX = 8000
@@ -1367,15 +1757,22 @@ export function awaitingCommandText(agentKey: string | undefined, screen: string
   return { text, cut: start < 0 }
 }
 
+/** The box alone, without a line of what stands above it; '' when its start is
+ *  not in `screen`, or for a vendor that draws none. */
+export function approvalBoxText(agentKey: string | undefined, screen: string): string {
+  const box = awaitingCommandText(agentKey, screen)
+  return MENU_VENDORS.has(agentKey ?? '') && !box.cut ? box.text : ''
+}
+
 /** The prompt as shown to a person (the chat status card, the phone): for a
  *  menu vendor, its box from where it starts, so nothing above the box (the
- *  conversation, a dispatched message) reads as the prompt. awaitingPromptText
+ *  conversation, a dispatched message) reads as the prompt. answerPromptText
  *  when the start is not on screen or the box is longer than it allows, and
  *  for a vendor that draws no box. Display only: answers are still checked
- *  against awaitingPromptText. */
+ *  against answerPromptText. */
 export function awaitingPromptDisplay(agentKey: string | undefined, screen: string): string {
   const box = awaitingCommandText(agentKey, screen)
-  return box.cut || box.text.length > 800 ? awaitingPromptText(screen) : box.text
+  return box.cut || box.text.length > 800 ? answerPromptText(screen) : box.text
 }
 
 // Equal up to whitespace, as relay.same_prompt and the MCP prompt fingerprint
@@ -1389,6 +1786,14 @@ export interface ExpectedPrompt {
   options: string[]
   command?: string
   commandCut?: boolean
+  /** The terminal session the prompt was read in (getStatus's awaitingRun). */
+  run?: string
+}
+
+/** The prompt was read in another process than the pane runs now: a restarted
+ *  CLI may ask the same words again, and an old answer is not for those. */
+export function askedByFormerRun(expected: { run?: string } | undefined, sessionId: string): boolean {
+  return !!expected?.run && expected.run !== sessionId
 }
 
 function samePrompt(expected: ExpectedPrompt, screen: string, agentKey: string, commandScreen: string): boolean {
@@ -1399,7 +1804,7 @@ function samePrompt(expected: ExpectedPrompt, screen: string, agentKey: string, 
     if (squash(box.text) !== squash(expected.command) || box.cut !== (expected.commandCut === true)) return false
   }
   return (
-    squash(expected.prompt) === squash(awaitingPromptText(screen)) &&
+    squash(expected.prompt) === squash(answerPromptText(screen)) &&
     expected.options.length === options.length &&
     expected.options.every((o, i) => squash(o) === squash(options[i]))
   )
@@ -1424,6 +1829,12 @@ export function resolveAnswerKeys(input: {
   /** The user's own answer from a private chat: a permanent-allow option (and
    *  Grok's folder trust) may be pressed, as at the computer. */
   allowPermanent?: boolean
+  /** The answer is the user's own, from a private chat or the phone; never set
+   *  for an agent's, which may carry allowPermanent. Claude's folder trust
+   *  takes both. */
+  byUser?: boolean
+  /** The folder the pane was opened in, when known (drawsRows). */
+  folder?: string
   /** opencode/kilo: the highlighted choice (CHOICE_ROW_LABELS index), as read
    *  from the screen's colours; null when it cannot be told. */
   selectedChoice?: number | null
@@ -1475,6 +1886,8 @@ export function resolveAnswerKeys(input: {
     if (answer.kind === 'multi' || answer.kind === 'clear-draft' || (answer.kind === 'question' && answer.text !== undefined)) {
       return { ok: false, error: `unsupported for ${agentKey}` }
     }
+    const trust = agentKey === 'antigravity' ? readStartupPrompt(agentKey, input.screen) : null
+    if (trust?.kind === 'workspace-trust' && trust.fixedCursor) return trustDialogKeys(trust, answer, input.screen, false)
     if (agentKey === 'copilot' && !input.allowPermanent && COPILOT_FOLDER_TRUST.test(input.screen.replace(BOX_FRAME, ' ').replace(/\s+/g, ' '))) {
       const yes = answer.kind === 'permission'
         ? answer.choice === 'allow'
@@ -1505,10 +1918,16 @@ export function resolveAnswerKeys(input: {
 
   if (agentKey === 'claude') {
     const addDir = readStartupPrompt('claude', input.screen)
+    if (addDir?.kind === 'workspace-trust') {
+      return trustDialogKeys(addDir, answer, input.screen, input.allowPermanent === true && input.byUser === true, input.folder)
+    }
     if (addDir) return addDirKeys(addDir, answer, input.navideDirs ?? [])
   }
   const options = classicMenu(input.screen)
   if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  // The trust row with its dialog not read above: part of it is off screen.
+  const picked = answer.kind !== 'permission' ? answer.option : answer.choice === 'allow' ? 1 : 0
+  if (agentKey === 'claude' && options[picked - 1] === CLAUDE_TRUST_YES) return TRUST_UNREADABLE
   const scopes = optionScopesFor(agentKey, options)
   if (answer.kind === 'permission') {
     if (answer.choice === 'allow') {
@@ -1634,6 +2053,30 @@ function selectKeys(screen: string, choice: 'allow' | 'deny'): AnswerKeys {
   const target = rows.findIndex((r, i) => (choice === 'allow' ? /^allow\b/i.test(r) && !isPermanentAllow(raw[i]) : /^deny\b/i.test(r)))
   if (target < 0) return { ok: false, error: choice === 'allow' ? 'the select has no one-time "Allow"' : 'the select has no "Deny"' }
   return steps([...moves(cursor, target), '\r'])
+}
+
+const TRUST_UNREADABLE: AnswerKeys = {
+  ok: false, error: 'the folder or the cursor cannot be read; accept it at the computer', errorCode: 'computer-only',
+}
+const CLAUDE_TRUST_CURSOR = (row: string): RegExp =>
+  new RegExp(`❯ ?(?:\\d ?\\. ?)?${[...row.replace(/ /g, '')].join(' ?')}`)
+
+/** Keys for Claude's folder-trust dialog: Esc for "No, exit". Its Yes lasts, so
+ *  it takes the user's own answer (`own`), the folder within the lines they were
+ *  shown (answerPromptText) and a cursor that can be read: Down to it, then
+ *  Enter once the cursor is seen there. */
+function trustDialogKeys(prompt: StartupPrompt, answer: Exclude<PaneAnswer, { kind: 'multi' }>, screen: string, own: boolean, folder = ''): AnswerKeys {
+  const yes = answer.kind === 'permission' ? answer.choice === 'allow' : prompt.options[answer.option - 1] === CLAUDE_TRUST_YES
+  if (yes && !own) return { ok: false, error: 'trusting a folder lasts; accept it at the computer' }
+  if (yes) {
+    if (!prompt.cursorOn || drawsRows(folder) || !claudeTrustShowsFolder(answerPromptText(screen), screen)) return TRUST_UNREADABLE
+    if (prompt.cursorOn === CLAUDE_TRUST_YES) return steps(['\r'])
+    return steps([DOWN, '\r'], [null, { screen: CLAUDE_TRUST_CURSOR(CLAUDE_TRUST_YES), gone: CLAUDE_TRUST_CURSOR('No, exit') }])
+  }
+  if (answer.kind !== 'permission' && !prompt.options[answer.option - 1]) {
+    return { ok: false, error: `option ${answer.option} is not on the menu (1–${prompt.options.length})` }
+  }
+  return { ok: true, keys: ESC }
 }
 
 /** Keys for Claude's "Adding a new directory" dialog: Esc is its "No, exit";

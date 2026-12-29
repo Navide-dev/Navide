@@ -337,3 +337,37 @@ async def test_spawn_handler_refusal_does_not_erase_an_earlier_pick(
     })
 
     assert _pane(ProjectStore(), ws, "P1").model == "opus-4"
+
+
+# ── the pane moves to another CLI ────────────────────────────────────────────
+
+def test_another_cli_does_not_inherit_the_old_ones_conversation(store_ws: tuple[ProjectStore, str]) -> None:
+    """12-26: a pane switched from Claude Code to a CLI that names its session
+    later kept the Claude Code session id, so it could neither be resumed nor
+    be told apart from the conversation it had left."""
+    store, ws = store_ws
+    old = {"agent": "claude", "model": "opus-4", "effort": "high", "session_id": "s-claude", "profile_id": "acct"}
+    store.record_manual_pane_spawn(ws, pane_id="p1", **old)
+    store.record_manual_pane_spawn(ws, pane_id="p2", previous_pane_id="p1", agent="antigravity")
+    pane = _pane(store, ws, "p2")
+    assert (pane.agent, pane.session_id, pane.model, pane.effort, pane.profile_id) == ("antigravity", "", "", "", "")
+    # Its own, once known; and the old CLI coming back brings all of its own.
+    store.record_manual_pane_session(ws, pane_id="p2", session_id="s-agy")
+    assert _pane(store, ws, "p2").session_id == "s-agy"
+    store.record_manual_pane_spawn(ws, pane_id="p3", previous_pane_id="p2", **old)
+    pane = _pane(store, ws, "p3")
+    assert (pane.session_id, pane.model, pane.effort, pane.profile_id) == ("s-claude", "opus-4", "high", "acct")
+
+
+def test_a_pane_neither_cli_started_in_is_filed_under_its_first_conversation_again(store_ws: tuple[ProjectStore, str]) -> None:
+    """The window writes the record back under the same id before it parks the chat."""
+    store, ws = store_ws
+    old = {"agent": "claude", "model": "opus-4", "effort": "high", "session_id": "s-claude", "profile_id": "acct"}
+    store.record_manual_pane_spawn(ws, pane_id="p2", agent="codex", session_id="s-codex", model="gpt")
+    store.record_manual_pane_spawn(ws, pane_id="p2", previous_pane_id="p2", **old)
+    pane = _pane(store, ws, "p2")
+    assert (pane.agent, pane.session_id, pane.model, pane.effort, pane.profile_id) == ("claude", "s-claude", "opus-4", "high", "acct")
+    # Without the id it had, the other CLI's conversation is not told apart from one still wanted.
+    store.record_manual_pane_spawn(ws, pane_id="p4", agent="codex", session_id="s-codex-4")
+    store.record_manual_pane_spawn(ws, pane_id="p4", previous_pane_id="p4", agent="claude")
+    assert _pane(store, ws, "p4").session_id == ""

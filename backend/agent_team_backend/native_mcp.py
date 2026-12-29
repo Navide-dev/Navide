@@ -541,6 +541,60 @@ def _mask_args(args: tuple[str, ...], placeholder: str = REDACTED_SECRET) -> tup
     return tuple(masked)
 
 
+#: A shell's word, with the quotes in it, and what stands between two.
+_LINE_WORD_RE = re.compile(r"""((?:"[^"]*"|'[^']*'|[^\s"'|;&])+)|[\s|;&]+""")
+#: What is not read here: an escape, a comment, a command in a command, a text in the lines after.
+_LINE_UNREAD_RE = re.compile(r"[\\`#]|[$<>]\(|<<")
+_LINE_NAME_RE = re.compile(r"-{0,2}[A-Za-z0-9_.-]{1,64}[=:]?")
+#: The word between "Authorization:" and its value.
+_AUTH_SCHEME_RE = re.compile(r"(?i)[\"']?(?:basic|bearer|digest|token)")
+_LINE_MAX = 4000
+
+
+def mask_command_line(line: str, placeholder: str = REDACTED_SECRET) -> str:
+    """``line``, a command in one argument, with only the words masked that hold a
+    credential, look like one or come after the name of one. "" for a line that
+    is longer or written in more ways than are read here: it stays masked whole."""
+    from .channels import redact
+    from .guard import engine
+
+    def is_secret(name: str) -> bool:
+        return bool(_SECRET_FLAG_RE.match(name)) or _looks_secret(name) or "authorization" in name.lower()
+
+    def holds_one(word: str, before: str = "") -> bool:
+        said = f"{before} {word}"
+        return not engine.redact(redact.redact_secret_strict(redact.redact_always(said))).endswith(f" {word}")
+
+    if len(line) > _LINE_MAX or _LINE_UNREAD_RE.search(line):
+        return ""
+    out, at, before, take_next = [], 0, "", False
+    while at < len(line):
+        m = _LINE_WORD_RE.match(line, at)
+        if m is None:
+            return ""  # a quote with no end
+        at, word = m.end(), m.group(1)
+        if word is None:
+            out.append(m.group(0))
+            if m.group(0).strip():  # the next command
+                before, take_next = "", False
+            continue
+        named = any(map(is_secret, re.findall(r"[A-Za-z0-9_.-]+", word)))
+        alone = named and bool(_LINE_NAME_RE.fullmatch(word))
+        if take_next:
+            out.append(placeholder)
+            take_next = alone or bool(_AUTH_SCHEME_RE.fullmatch(word))
+        elif alone and not holds_one(word):
+            out.append(word)
+            take_next = True
+        elif named or "://" in word and "@" in word or holds_one(word) or holds_one(word, before):
+            out.append(_mask_named_value(word, placeholder) or placeholder)
+        else:
+            out.append(word)
+        before = word
+    shown = "".join(out)
+    return "" if _TOKEN_SHAPE_RE.search(shown) else shown
+
+
 def _mask_named_value(arg: str, placeholder: str = REDACTED_SECRET) -> str:
     """``"name=***"`` when ``arg`` is a secret-named pair, else ``""``."""
     for separator in ("=", ":"):

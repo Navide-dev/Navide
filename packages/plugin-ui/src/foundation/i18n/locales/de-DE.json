@@ -116,6 +116,7 @@
     "stop-failed": "Die AI-CLI-Session konnte nicht gestoppt werden",
     "interrupt-failed": "Die AI-CLI-Session konnte nicht unterbrochen werden",
     "send-failed": "Eingabe an die AI-CLI-Session konnte nicht gesendet werden",
+    "left-in-box": "Es wurde nichts abgeschickt. Der Text steht vielleicht noch im Eingabefeld. Bitte prüfen.",
     "resize-failed": "Die Größe der AI-CLI-Session konnte nicht geändert werden"
   },
   "confirm-close": {

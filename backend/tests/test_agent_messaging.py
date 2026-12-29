@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -1089,6 +1090,24 @@ async def test_log_append_then_snapshot_round_trip(message_log: Any) -> None:
 
 
 @pytest.mark.asyncio
+async def test_log_snapshot_of_one_pane_is_what_still_waits_for_it_however_old(message_log: Any) -> None:
+    message_log.append([
+        _log_row("w:1", 1, status="queued", recipient="worker", recipient_workspace="/w"),
+        _log_row("w:2", 2, status="delivered", recipient="worker", recipient_workspace="/w"),
+        _log_row("x:1", 3, status="queued", recipient="worker", recipient_workspace="/x"),
+        *[_log_row(f"n:{i}", 10 + i) for i in range(500)],
+    ])
+    message_log.update([{"uid": "w:1", "reason": '{"key":"session-choice"}'}])  # held for the user's pick
+    session = _session()
+    for i, payload in enumerate(({}, {"recipient": "worker", "workspace_path": "/w"})):
+        await app.handle_message(session, {"id": f"lw{i}", "type": "agent_msg.log_snapshot", "payload": payload})
+    everyone, worker = ([r["uid"] for r in sent["payload"]["rows"]] for sent in session.websocket.sent)  # type: ignore[attr-defined]
+    # What still waits is in the window's own snapshot too, past the newest 500; what went in is not.
+    assert set(everyone) - {f"n:{i}" for i in range(500)} == {"w:1", "x:1"} and worker == ["w:1"]
+    assert session.websocket.sent[1]["payload"]["rows"][0]["reason"] == '{"key":"session-choice"}'  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
 async def test_log_snapshot_clamps_the_limit(message_log: Any) -> None:
     message_log.append([_log_row(f"a:{i}", i) for i in range(1, 4)])
     session = _session()
@@ -1337,6 +1356,62 @@ async def test_hold_update_for_a_key_no_window_owns_is_not_an_error() -> None:
     sent = session.websocket.sent[0]  # type: ignore[attr-defined]
     assert sent["error"] is None
     assert sent["payload"]["tracked"] is False
+
+
+@pytest.mark.asyncio
+async def test_what_a_window_still_holds_is_told_to_every_window_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sending window gives up on a message nobody speaks for. One event for
+    the whole list, and how long a message has been held is left alone."""
+    from agent_team_backend.mcp_server import server as plan_mcp
+
+    events: list[dict[str, Any]] = []
+
+    async def fake_broadcast(event: dict[str, Any], **_kwargs: Any) -> None:
+        events.append(event)
+
+    monkeypatch.setattr(app, "broadcast", fake_broadcast)
+    keys = [f"ui-{i}" for i in range(120)] + ["mcp-key"]
+    plan_mcp._record_message_sent("mcp-key", "beta/reviewer", "pa", "hi")
+    plan_mcp.record_message_hold("mcp-key", {"key": "typing"})
+    entry = plan_mcp._mcp_message_status["mcp-key"]
+    entry["hold_since"] = entry["heard_at"] = 1.0
+    try:
+        session = _session()
+        await app.handle_message(session, {
+            "id": "h5", "type": "agent_msg.hold_update", "payload": {"still_held": keys},
+        })
+
+        assert session.websocket.sent[0]["error"] is None  # type: ignore[attr-defined]
+        assert [(e["type"], e["payload"]) for e in events] == [("agent_msg.still_held", {"msg_keys": keys})]
+        assert entry["heard_at"] > 1.0
+        assert (entry["hold"], entry["hold_since"]) == ({"key": "typing"}, 1.0)
+    finally:
+        plan_mcp._mcp_message_status.clear()
+
+
+@pytest.mark.asyncio
+async def test_a_message_still_held_is_tracked_again_after_a_backend_restart(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Without it a scheduled job no longer sees its last message waiting."""
+    from agent_team_backend.agent_message_status import AgentMessageStatus
+    from agent_team_backend.mcp_server import server as plan_mcp
+    from agent_team_backend.scheduler import LiveBridge
+
+    monkeypatch.setattr(app, "agent_message_status", AgentMessageStatus(db=Database(tmp_path / "navide.db")))
+    for key in ("waiting", "done"):
+        plan_mcp._record_message_sent(key, "beta/reviewer", "host", "hi")
+    plan_mcp.record_delivery_result("done", True, "")
+    plan_mcp._mcp_message_status.clear()  # what a restart leaves
+    try:
+        await app.handle_message(_session(), {
+            "id": "h6", "type": "agent_msg.hold_update", "payload": {"still_held": ["waiting", "done", "not-ours"]},
+        })
+
+        assert LiveBridge().still_queued("waiting") is True
+        assert list(plan_mcp._mcp_message_status) == ["waiting"]
+    finally:
+        plan_mcp._mcp_message_status.clear()
 
 
 @pytest.mark.asyncio

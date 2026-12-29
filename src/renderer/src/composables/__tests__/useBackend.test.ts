@@ -461,11 +461,80 @@ describe('useBackend window challenge (R3-M2)', () => {
     expect(proves(second)).toEqual([{ proof: 'proof-for-n2' }])
   })
 
-  it('sends nothing when main refuses to prove this window', async () => {
+  it('says it is not a main window when main refuses to prove it', async () => {
     proveWindow.mockResolvedValue(null)
     const socket = await connected()
     welcome(socket, 'n1')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(proves(socket)).toEqual([{ proof: null }])
+    expect(proveWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks again when signing the proof fails once, so this window does not stay refused', async () => {
+    proveWindow.mockRejectedValueOnce(new Error('no answer from main')).mockImplementation(async (nonce: string) => `proof-for-${nonce}`)
+    // The backend's rule: a key is taken from a proven window only.
+    const answers: unknown[] = []
+    scope = effectScope()
+    const backend = scope.run(() => useBackend())!
     await vi.advanceTimersByTimeAsync(0)
-    expect(proves(socket)).toEqual([])
+    const socket = FakeWebSocket.instances[0]
+    const send = socket.send.bind(socket)
+    socket.send = (raw: string) => {
+      send(raw)
+      const m = JSON.parse(raw)
+      if (m.type !== 'cli_profiles.api_key_create') return
+      const proven = proves(socket).some((p) => (p as { proof: unknown }).proof === 'proof-for-n1')
+      const payload = proven ? { ok: true } : { ok: false, error_code: 'main-window-only' }
+      socket.fire('message', { data: JSON.stringify({ id: m.id, type: m.type, ok: true, payload }) })
+    }
+    socket.open()
+    welcome(socket, 'n1')
+    for (let minute = 0; minute < 3; minute++) {
+      await vi.advanceTimersByTimeAsync(60_000)
+      window.dispatchEvent(new Event('focus'))
+      await vi.advanceTimersByTimeAsync(0)
+      answers.push((await backend.send('cli_profiles.api_key_create', {})).payload)
+    }
+    expect({ calls: proveWindow.mock.calls.length, sockets: FakeWebSocket.instances.length, answers })
+      .toEqual({ calls: 2, sockets: 1, answers: Array(3).fill({ ok: true }) })
+  })
+
+  it('stops asking about a connection that is gone', async () => {
+    proveWindow.mockRejectedValue(new Error('no answer from main'))
+    const first = await connected()
+    welcome(first, 'n1')
+    await vi.advanceTimersByTimeAsync(3_500)
+    expect(proveWindow.mock.calls.length).toBeGreaterThan(2)
+    first.close()
+    proveWindow.mockReset().mockImplementation(async (nonce: string) => `proof-for-${nonce}`)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(proveWindow).not.toHaveBeenCalled()
+    const second = FakeWebSocket.instances.at(-1)!
+    second.open()
+    welcome(second, 'n2')
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(proveWindow.mock.calls).toEqual([['n2']])
+    expect(proves(second)).toEqual([{ proof: 'proof-for-n2' }])
+  })
+
+  it('asks about the new connection only when the old one was replaced between two tries', async () => {
+    proveWindow.mockRejectedValue(new Error('no answer from main'))
+    const socket = await connected()
+    welcome(socket, 'n1')
+    await vi.advanceTimersByTimeAsync(0)
+    proveWindow.mockReset().mockImplementation(async (nonce: string) => `proof-for-${nonce}`)
+    welcome(socket, 'n2')
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(proves(socket)).toEqual([{ proof: 'proof-for-n2' }])
+  })
+
+  it('stops asking once the window is torn down', async () => {
+    proveWindow.mockRejectedValue(new Error('no answer from main'))
+    const socket = await connected()
+    welcome(socket, 'n1')
+    await vi.advanceTimersByTimeAsync(0)
+    scope.stop()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(proveWindow).toHaveBeenCalledTimes(1)
   })
 })

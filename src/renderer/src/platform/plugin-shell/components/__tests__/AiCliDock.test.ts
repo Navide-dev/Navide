@@ -27,6 +27,8 @@ const termSpies = vi.hoisted(() => ({
   // Returns true like the real one: pasteText reports whether the write left,
   // and a staged paste stops rather than send its CR when it did not.
   pasteText: vi.fn(() => true),
+  readVisibleScreen: vi.fn(() => ''),
+  readScreenTail: vi.fn((_lines: number) => ''),
   interrupt: vi.fn(async () => undefined),
   kill: vi.fn(async () => undefined),
   cancelPendingCreate: vi.fn(async () => undefined),
@@ -41,7 +43,7 @@ const terminalStub = defineComponent({
   name: 'AiCliTerminal',
   props: { paneId: String, terminalPort: Object, workspacePath: String },
   inheritAttrs: false,
-  setup(_, { expose }) {
+  setup(_, { attrs, expose }) {
     expose({
       ...termSpies,
       status: termState.status,
@@ -50,7 +52,8 @@ const terminalStub = defineComponent({
       sessionId: ref(''),
       error: ref(''),
     })
-    return () => h('div', { class: 'stub-AiCliTerminal' })
+    // The class and the key listener land on the root, as on the real one's.
+    return () => h('div', { class: ['stub-AiCliTerminal', attrs.class], onKeydownCapture: attrs.onKeydownCapture as () => void })
   },
 })
 
@@ -87,6 +90,8 @@ function mountDock(props: Record<string, unknown> = {}): VueWrapper {
       terminalPort: makeTerminalPort(),
       paneId: 'ab12cd34-test-cli-dock',
       origin: 'test-window',
+      paidMenuOnScreen: () => false,
+      leftInBox: { mayHold: () => false, takesEnter: () => false },
       ...props,
     },
     global: { plugins: [i18n], stubs: { AiCliTerminal: terminalStub } },
@@ -356,6 +361,8 @@ describe('AiCliDock — start guards and spawn path', () => {
     await flushPromises()
     const opts = (termSpies.spawn.mock.calls[0] as unknown as [{ metadata: Record<string, unknown> }])[0]
     expect(opts.metadata).not.toHaveProperty('explicit_session_id')
+    // Start opens a new conversation: the account chosen for new panes.
+    expect(opts.metadata).not.toHaveProperty('reopened_from')
   })
 
   it('lets the host port build the spawn argv when it offers to', async () => {
@@ -414,6 +421,156 @@ describe('AiCliDock — start guards and spawn path', () => {
 
     expect(termSpies.pasteText).toHaveBeenCalledWith(bracketedPaste('CONTEXT SNAPSHOT'))
     expect(termSpies.pasteText).not.toHaveBeenCalledWith('\r')
+  })
+
+  // Pasted text and its CR would go to the menu, and the CR picks a row.
+  const PAID_MENU = '  What do you want to do?\n\n› 1. Buy more credits\n  2. Wait\n\n  Press enter to confirm or esc to cancel'
+  it.each([
+    ['before the paste', [PAID_MENU], []],
+    ['between the paste and its CR', ['', PAID_MENU], [bracketedPaste('CONTEXT SNAPSHOT')]],
+  ])('presses nothing into a menu with a paid row that is up %s', async (_when, screens, sent) => {
+    for (const screen of screens) termSpies.readVisibleScreen.mockReturnValueOnce(screen)
+    termSpies.spawn.mockImplementation(async () => {
+      termState.status.value = 'running'
+      termState.lastRawActivityAt.value = Date.now() - 60000
+    })
+    const wrapper = mountDock({ buildContext: () => 'CONTEXT SNAPSHOT', paidMenuOnScreen: (screen: string) => screen === PAID_MENU })
+    await openDock(wrapper)
+    await wrapper.find('.ai-cli-btn.primary').trigger('click')
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 350))
+    expect(termSpies.pasteText.mock.calls.map((call) => (call as unknown[])[0])).toEqual(sent)
+  })
+
+  it.each([
+    ['a low dock shows only the end of it', 6, []],
+    ['there is room for all of one, and it is above', 25, [bracketedPaste('CONTEXT SNAPSHOT'), '\r']],
+  ])('reads above the screen for such a menu when %s', async (_when, rows, sent) => {
+    termSpies.readVisibleScreen.mockReturnValue(Array.from({ length: rows }, () => '').join('\n'))
+    termSpies.readScreenTail.mockReturnValue(PAID_MENU)
+    termSpies.spawn.mockImplementation(async () => {
+      termState.status.value = 'running'
+      termState.lastRawActivityAt.value = Date.now() - 60000
+    })
+    try {
+      const wrapper = mountDock({ buildContext: () => 'CONTEXT SNAPSHOT', paidMenuOnScreen: (screen: string) => screen === PAID_MENU })
+      await openDock(wrapper)
+      await wrapper.find('.ai-cli-btn.primary').trigger('click')
+      await flushPromises()
+      await new Promise((r) => setTimeout(r, 350))
+      expect(termSpies.pasteText.mock.calls.map((call) => (call as unknown[])[0])).toEqual(sent)
+    } finally {
+      termSpies.readVisibleScreen.mockReturnValue('')
+      termSpies.readScreenTail.mockReturnValue('')
+    }
+  })
+
+  describe('a text that is not seen in the box', () => {
+    const notice = '[data-testid="ai-cli-unsent"]'
+    let [shown, takes] = [false, true]
+    async function dock(text: () => string) {
+      ;[shown, takes] = [false, true]
+      vi.useFakeTimers()
+      termSpies.spawn.mockImplementation(async () => {
+        termState.status.value = 'running'
+        termState.lastRawActivityAt.value = Date.now() - 60000
+      })
+      const leftInBox = { mayHold: (_screen: string, left: { emptied: string }) => !left.emptied, takesEnter: () => takes }
+      const wrapper = mountDock({ buildContext: text, paidMenuOnScreen: (_screen: string, sent?: object) => !!sent && !shown, leftInBox })
+      await wrapper.find('.ai-dock-rail-btn').trigger('click')
+      await wrapper.find('.ai-cli-btn.primary').trigger('click')
+      await vi.advanceTimersByTimeAsync(10_000)
+      return wrapper
+    }
+    async function again(wrapper: VueWrapper) {
+      const done = (wrapper.vm as unknown as { injectNow: () => Promise<void> }).injectNow()
+      await vi.advanceTimersByTimeAsync(10_000)
+      await done
+    }
+    const typed = () => termSpies.pasteText.mock.calls.map((call) => (call as unknown[])[0])
+    afterEach(() => { vi.useRealTimers() })
+
+    it('gets no CR, and the panel says so until it has gone in', async () => {
+      const wrapper = await dock(() => 'ONE')
+      expect(typed()).toEqual([bracketedPaste('ONE')])
+      expect(wrapper.find(notice).exists()).toBe(true)
+      shown = true
+      await again(wrapper)
+      // The copy in the box is submitted, not pasted twice.
+      expect(typed()).toEqual([bracketedPaste('ONE'), '\r'])
+      expect(wrapper.find(notice).exists()).toBe(false)
+    })
+
+    it('is not sent as one with the next text', async () => {
+      let text = 'ONE'
+      const wrapper = await dock(() => text)
+      shown = true
+      text = 'TWO'
+      await again(wrapper)
+      expect(typed()).toEqual([bracketedPaste('ONE')])
+      expect(wrapper.find(notice).exists()).toBe(true)
+    })
+
+    it('is waited for in a CLI that is slow to draw it', async () => {
+      const wrapper = await dock(() => 'ONE')
+      const done = (wrapper.vm as unknown as { injectNow: () => Promise<void> }).injectNow()
+      await vi.advanceTimersByTimeAsync(4_000)
+      expect(typed()).toEqual([bracketedPaste('ONE')])
+      shown = true
+      await vi.advanceTimersByTimeAsync(1_000)
+      await done
+      expect(typed()).toEqual([bracketedPaste('ONE'), '\r'])
+    })
+
+    it('is not looked for in a CLI started after it', async () => {
+      let text = 'ONE'
+      const wrapper = await dock(() => text)
+      termState.status.value = 'exited'
+      await vi.advanceTimersByTimeAsync(10)
+      ;[shown, text] = [true, 'TWO']
+      await wrapper.find('.ai-cli-btn.primary').trigger('click')
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(typed()).toEqual([bracketedPaste('ONE'), bracketedPaste('TWO'), '\r'])
+      expect(wrapper.find(notice).exists()).toBe(false)
+    })
+
+    it('lets the next text in once the user has sent it, not when their Enter went into a menu', async () => {
+      let text = 'ONE'
+      const wrapper = await dock(() => text)
+      ;[shown, text] = [true, 'TWO']
+      termSpies.readVisibleScreen.mockReturnValue('a screen')
+      try {
+        takes = false
+        await wrapper.find('.ai-cli-term').trigger('keydown', { key: 'Enter' })
+        expect(wrapper.find(notice).exists()).toBe(false)
+        await again(wrapper)
+        expect(typed()).toEqual([bracketedPaste('ONE')])
+        takes = true
+        await wrapper.find('.ai-cli-term').trigger('keydown', { key: 'a' })
+        await again(wrapper)
+        expect(typed()).toEqual([bracketedPaste('ONE')])
+        await wrapper.find('.ai-cli-term').trigger('keydown', { key: 'Enter' })
+        await again(wrapper)
+        expect(typed()).toEqual([bracketedPaste('ONE'), bracketedPaste('TWO'), '\r'])
+      } finally {
+        termSpies.readVisibleScreen.mockReturnValue('')
+      }
+    })
+  })
+
+  it('pastes nothing in a window that gave it no check', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    termSpies.spawn.mockImplementation(async () => {
+      termState.status.value = 'running'
+      termState.lastRawActivityAt.value = Date.now() - 60000
+    })
+    const wrapper = mountDock({ buildContext: () => 'CONTEXT SNAPSHOT', paidMenuOnScreen: undefined })
+    await openDock(wrapper)
+    await wrapper.find('.ai-cli-btn.primary').trigger('click')
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 350))
+    expect(termSpies.pasteText).not.toHaveBeenCalled()
+    warned.mockRestore()
   })
 
   it('injects nothing when the host provides no buildContext', async () => {
@@ -981,6 +1138,8 @@ describe('AiCliDock — restore from the panel record', () => {
       window_kind: 'plans',
       cli_command: 'claude --resume sess-123 --dangerously-skip-permissions',
       explicit_session_id: 'sess-123',
+      reopened_from: '',
+      reopen_reason: 'dock-resume',
     })
     // A resume is not a fresh launch: no new pin.
     expect(pin).not.toHaveBeenCalled()

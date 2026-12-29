@@ -23,7 +23,7 @@ STRIDE as the checklist for "what can go wrong".
  │      │  PTYs for CLI agents      ▲ plugin broker (same socket)                      │
  │      │  hooks: CLI → HTTP /hooks (0600 header file)                                 │
  │      ▼                                                                             │
- │  server_link ──wss──▶ Navide Cloud relay ──▶ peer devices (signed, sealed, SAS-pinned)
+ │  server_link ──wss──▶ Navide Cloud relay ──▶ peer devices (signed; sealed when the peer's key is known; SAS-pinned)
  └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -49,7 +49,7 @@ on reads as off; there is no adapter for it.
 
 | # | Position | What they can reach | What must hold |
 |---|---|---|---|
-| 1 | **A controlled relay or a remote peer** — the Navide Cloud server, or a device on the same account, is hostile. | Every frame that crosses `server_link`; the directory of devices and keys; pairing frames; every synced record. | The relay is a dumb pipe: it never gains trust. Pins are made by two people comparing a SAS that covers both the signing and the X25519 encryption key; messages are signed by the sender's pinned key and sealed to the recipient; policy documents are signed and sequence-numbered; a paired device gets `RING_SELF`, an unpaired one gets the policy, an unknown one gets nothing. Synced records are ciphertext under the account key the relay never holds. |
+| 1 | **A controlled relay or a remote peer** — the Navide Cloud server, or a device on the same account, is hostile. | Every frame that crosses `server_link`; the directory of devices and keys; pairing frames; every synced record. | The relay is a dumb pipe: it never gains trust. Pins are made by two people comparing a SAS that covers both the signing and the X25519 encryption key; messages are signed by the sender's pinned key and sealed to the recipient when its encryption key is known; without that key the message is not encrypted and the server can read it; policy documents are signed and sequence-numbered; a paired device gets `RING_SELF`, an unpaired one gets the policy, an unknown one gets nothing. Synced records are ciphertext under the account key the relay never holds. |
 | 2 | **Another local OS account** on the same machine. | `127.0.0.1` ports; world-readable files (`~/.claude/settings.json` is 0644); `ps` output. | Nothing that authenticates may sit in a world-readable place or in argv. HTTP routes on the backend require the ws token or a per-workspace capability; hook endpoints require the 0600 header file. |
 | 3 | **A same-user process holding a token** — the MCP server driving a CLI agent (which may be taking instructions from position 1 or from repository content), or the plugin broker. Has the ws socket or a pane credential. | Every ws handler; every MCP tool; every `ui.*` renderer command. | Trust-changing actions need a confirmation only a window can mint (`confirm_token`, bound to action, device and subject). Pane-private data (an inbox) is served only to the pane it belongs to. Argument shapes that reach a command line are refused, not sanitised. Nothing reachable from here changes what a remote party may do. |
 | 4 | **Untrusted content inside a window** — a preview iframe, a plugin webview, a rendered message. | The renderer's DOM and whatever the preload exposes; IPC if the frame can reach `ipcRenderer`. | `contextIsolation` on, `nodeIntegration` off; sensitive IPC handlers accept only the top frame of a real BrowserWindow (`isAppWindowSender`); previews load through capability URLs the frame cannot forge; webview preferences are pinned in `will-attach-webview`. |
@@ -62,7 +62,7 @@ its reach, and the audits say so wherever a control stops there.
 
 | Boundary | Spoofing | Tampering | Repudiation | Info disclosure | Denial of service | Elevation |
 |---|---|---|---|---|---|---|
-| Relay ↔ device | pinned sign key, SAS at pairing | signature over frame incl. from/to device | message log with sender identity | sealed box to recipient key | policy caps, replay window (`seenMessages`) | ring from pin, never from a member id the relay states |
+| Relay ↔ device | pinned sign key, SAS at pairing | signature over frame incl. from/to device | message log with sender identity | sealed box to recipient key; not encrypted when that key is not known | policy caps, replay window (`seenMessages`) | ring from pin, never from a member id the relay states |
 | Backend ws | ws token (0600) | confirm token for trust writes | backend.log | fs routes need token / capability | idle reclaim, terminal caps | `_confirmed` on the nine trust actions |
 | MCP / pane | pane credential (one token per pane; readable by any process of the same user) | argument-shape refusal | message log `origin` | inbox bound to caller's pane | wait caps (120 s), list caps | no trust-changing ws type reachable (test-pinned) |
 | Renderer IPC | `isAppWindowSender` on sensitive handlers | preload exposes narrow functions | — | previews via capability URL | — | webview prefs pinned |

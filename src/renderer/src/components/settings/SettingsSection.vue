@@ -2,6 +2,7 @@
 /**
  * A titled sub-section: a small uppercase label above its default slot.
  * Without a label (the page title already names it) only the spacing stays.
+ * The label-note slot puts a short note on the label's line.
  */
 defineProps<{
   label?: string
@@ -10,7 +11,7 @@ defineProps<{
 
 <template>
   <section class="settings-section">
-    <div v-if="label" class="settings-section-label">{{ label }}</div>
+    <div v-if="label" class="settings-section-label">{{ label }}<slot name="label-note"></slot></div>
     <slot></slot>
   </section>
 </template>

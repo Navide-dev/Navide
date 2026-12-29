@@ -59,6 +59,7 @@ async def startup() -> None:
             pipeline=_pipeline_record,
             known_program=_known_program,
             project=app.project_store.peek,
+            agent_edited_at=lambda pipeline_id: app.stages_store.agent_edited_at(pipeline_id),
         )
 
     global _start_task
@@ -378,7 +379,7 @@ def weak_key(trigger: dict[str, Any]) -> bool:
 
 
 async def set_trigger_enabled(
-    trigger_id: str, enabled: bool, *, weak_key_acknowledged: bool = False,
+    trigger_id: str, enabled: bool, *, weak_key_acknowledged: bool = False, asked_at_ms: int = 0,
 ) -> tuple[str, str, dict[str, Any]] | None:
     """Turn a trigger on or off, the window's switch and a chat notice's Reopen alike.
     Turning one on needs a pipeline it may start. None when done,
@@ -396,6 +397,8 @@ async def set_trigger_enabled(
             return "WEAK_KEY_ACK_REQUIRED", "on Linux the secret's key is a file only permissions protect", {}
     try:
         await asyncio.to_thread(service.store.set_enabled, trigger_id, enabled)
+        if enabled:
+            await asyncio.to_thread(service.turned_on, trigger_id, asked_at_ms)
     except webhook_triggers.WebhookNotFound:
         return "NOT_FOUND", "no such trigger", {}
     await reconcile()

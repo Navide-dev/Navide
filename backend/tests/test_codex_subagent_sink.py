@@ -132,3 +132,16 @@ async def test_a_logged_turn_end_reports_the_output_still_on_its_way(
     done, active = [e["payload"] for e in sink["broadcast"]]
     assert done["output_backlog_bytes"] == 99
     assert "output_backlog_bytes" not in active
+
+
+@pytest.mark.asyncio
+async def test_a_turn_end_carries_its_earlier_messages_only_when_it_has_some(sink: dict[str, list]) -> None:
+    event = _event("turn_complete")
+    await app._on_log_activity(event)
+    assert "turn_msg_items" not in sink["broadcast"][0]["payload"]
+    long = "x" * (app._ACTIVITY_TEXT_MAX_CHARS + 10)
+    event.turn_msg_items = [{"text": "a", "timestamp": "t1"}, {"text": long, "timestamp": "t2"}]
+    await app._on_log_activity(event)
+    assert sink["broadcast"][1]["payload"]["turn_msg_items"] == [
+        {"text": "a", "timestamp": "t1"}, {"text": app._cap_activity_text(long), "timestamp": "t2"},
+    ]

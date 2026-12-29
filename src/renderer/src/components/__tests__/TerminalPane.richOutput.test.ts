@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { richPaneState } from '../../lib/richPaneState'
 import { nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import TerminalPane from '../TerminalPane.vue'
@@ -83,7 +84,10 @@ function mountPane(props: Record<string, unknown>, made = makeStore()): { wrappe
 describe('TerminalPane – rich output toggle', () => {
   let wrapper: VueWrapper
 
-  afterEach(() => wrapper.unmount())
+  afterEach(() => {
+    wrapper.unmount()
+    richPaneState.forget('pane-1')
+  })
 
   it('starts on the terminal and lays the formatted view over it', async () => {
     const pane = mountPane({ agentKey: 'claude' })

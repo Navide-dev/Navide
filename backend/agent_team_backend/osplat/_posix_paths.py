@@ -12,6 +12,7 @@ import logging
 import shlex
 import stat
 import sys
+import tempfile
 from pathlib import Path
 
 from . import spec
@@ -21,6 +22,13 @@ log = logging.getLogger(__name__)
 
 def home_env_var() -> str:
     return "HOME"
+
+
+def gathering_dirs() -> list[Path]:
+    """The names both systems use, and the temporary folders."""
+    home = Path.home()
+    return [*(home / name for name in ("Desktop", "Documents", "Downloads", "Public")),
+            Path("/tmp"), Path("/var/tmp"), Path(tempfile.gettempdir())]
 
 
 def roaming_app_data() -> Path | None:
@@ -379,7 +387,21 @@ def _bash_exchange(
     )
 
 
-_READ_BODY = f"LC_ALL=C; B=; IFS= read -r -d '' B; R=; [ ${{#B}} -le {_BUILTIN_MAX_BODY} ]"
+_BODY_FITS = f"[ ${{#B}} -le {_BUILTIN_MAX_BODY} ]"
+_READ_BODY = f"LC_ALL=C; B=; IFS= read -r -d '' B; R=; {_BODY_FITS}"
+#: The same for any shell: only bash has `read -d`.
+_MARK_READ_BODY = f"LC_ALL=C; B=; if {_IS_BASH}; then IFS= read -r -d '' B; else B=$(cat); fi"
+
+
+def _mark_clear(mark_env: str) -> str:
+    """Write the session id in `$B` to the file `$mark_env` names, when /clear began
+    it. Builtins only. An id is hex digits and dashes; anything else is not written."""
+    return (
+        "case $B in *'\"source\":\"clear\"'*|*'\"source\": \"clear\"'*) "
+        "V=${B#*'\"session_id\":'}; V=${V#*'\"'}; V=${V%%'\"'*}; "
+        "case $V in ''|*[!0-9a-fA-F-]*) ;; "
+        f"*) umask 077; {{ printf '%s\\n' \"$V\" > \"${mark_env}\"; }} 2>/dev/null;; esac;; esac"
+    )
 
 
 class PosixScripts:
@@ -435,6 +457,7 @@ class PosixScripts:
         exit_zero: bool = False,
         env_header: tuple[str, str] | None = None,
         bash_builtin: bool = False,
+        mark_env: str = "",
     ) -> str:
         tail = ' >/dev/null 2>&1; exit 0' if exit_zero else " || true"
         if exit_zero and keep_body:
@@ -457,8 +480,17 @@ class PosixScripts:
             keep_body=keep_body, env_header=env_header,
         )
         done = '{ printf %s "$R"; exit 0; }' if keep_body else "exit 0"
+        # The mark needs the payload before the request does, in any shell and
+        # with no backend to ask, so that branch reads stdin first.
+        mark = (
+            f'if [ -n "${{{mark_env}-}}" ]; then {_MARK_READ_BODY}; {_mark_clear(mark_env)}; '
+            f'{_read_port(port_file)}; [ -n "$PORT" ] || exit 0; '
+            f"if {_IS_BASH} && {_BODY_FITS}; then R=; {exchange} && {done}; fi; "
+            f'printf %s "$B" | {post}{tail}; exit 0; fi; '
+            if mark_env else ""
+        )
         return (
-            f'{_read_port(port_file)}; if [ -n "$PORT" ] && {_IS_BASH}; then '
+            f'{mark}{_read_port(port_file)}; if [ -n "$PORT" ] && {_IS_BASH}; then '
             f"{_READ_BODY} && {exchange} && {done}; "
             f'printf %s "$B" | {post}{tail}; exit 0; fi; '
             f'[ -n "$PORT" ] && {post}{tail}'

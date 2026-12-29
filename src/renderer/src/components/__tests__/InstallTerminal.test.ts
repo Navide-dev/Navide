@@ -205,6 +205,37 @@ describe('InstallTerminal', () => {
       return w
     }
 
+    it.each([
+      ['cancelled', true],
+      ['failed', false],
+    ] as const)('%s: only a real failure looks like one; the actions stay', async (_how, cancelled) => {
+      const writeText = vi.fn(() => Promise.resolve())
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+      mock.setResponse('onboarding.status', status(grok()))
+      await onboarding.refresh()
+      mock.setResponse('onboarding.run', { ok: true, run_id: 'run-1', command: 'install grok' })
+      void onboarding.install(onboarding.deps.value[0])
+      await flushPromises()
+      wrapper = mount(InstallTerminal, { props: { onboarding, onRetry: vi.fn() }, global: { plugins: [i18n] } })
+      await flushPromises()
+      mock.emit('terminal.output', { terminal_session_id: 'run-1', data: new TextEncoder().encode('fetching\r\n') })
+      if (cancelled) await wrapper.get('[data-testid="install-terminal-cancel"]').trigger('click')
+      else await exitRun({ exit_code: 1 })
+      await flushPromises()
+
+      expect(statusText(wrapper)).toBe(i18n.global.t(cancelled ? 'install-terminal.cancelled' : 'install-terminal.install-failed'))
+      const summary = wrapper.get('[data-testid="install-terminal-summary"]')
+      expect(summary.classes()).toContain(cancelled ? 'is-cancelled' : 'is-failed')
+      expect(summary.attributes('role')).toBe(cancelled ? 'status' : 'alert')
+      expect(summary.text().split('✕')).toHaveLength(cancelled ? 1 : 3)
+      expect(summary.findAll('.it-steps li')).toHaveLength(1)
+      expect(wrapper.find('[data-testid="install-terminal-tail"]').exists()).toBe(!cancelled)
+      expect(wrapper.find('[data-testid="install-terminal-toggle-output"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="install-terminal-retry"]').exists()).toBe(true)
+      await wrapper.get('[data-testid="install-terminal-copy"]').trigger('click')
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('fetching'))
+    })
+
     it('walks from the command to the version it found', async () => {
       wrapper = await install(grok({ status: 'ok', version: '0.9.4' }))
 
@@ -230,6 +261,14 @@ describe('InstallTerminal', () => {
 
   it('offers Cancel only while running, and Cancel kills the run', async () => {
     wrapper = await startRun()
+    let answerKill: () => void = () => {}
+    const held = new Promise<void>((resolve) => { answerKill = resolve })
+    const send = mock.backend.send
+    ;(mock.backend as { send: typeof send }).send = (async (type: string, payload?: Record<string, unknown>, t?: number) => {
+      const reply = await send(type, payload, t)
+      if (type === 'terminal.kill') await held
+      return reply
+    }) as typeof send
 
     await wrapper.get('[data-testid="install-terminal-cancel"]').trigger('click')
     await flushPromises()
@@ -240,7 +279,9 @@ describe('InstallTerminal', () => {
     // A second press cannot send a second kill.
     expect(wrapper.get('[data-testid="install-terminal-cancel"]').attributes('disabled')).toBeDefined()
 
-    await exitRun({ exit_code: null, signal: 'SIGTERM' })
+    // The reply ends the run; no exit event is needed.
+    answerKill()
+    await flushPromises()
 
     expect(statusText(wrapper)).toBe(i18n.global.t('install-terminal.cancelled'))
     expect(wrapper.find('[data-testid="install-terminal-cancel"]').exists()).toBe(false)

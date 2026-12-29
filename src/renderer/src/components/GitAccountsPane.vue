@@ -9,7 +9,7 @@ const props = defineProps<{
   api: ReturnType<typeof useGitAccounts>
 }>()
 
-const { accounts, available, error } = props.api
+const { accounts, available, weakEncryption, error } = props.api
 
 // ── Add / edit form ─────────────────────────────────────────────────────────
 const editingId = ref<string | null>(null) // null = closed, '' = adding new
@@ -93,7 +93,7 @@ async function remove(id: string): Promise<void> {
       <div class="ga-head">
         <div>
           <h3 class="ga-title">{{ $t('settings.accounts.title') }}</h3>
-          <p class="ga-hint">{{ $t('settings.accounts.encrypted-note') }}</p>
+          <p v-if="available && !weakEncryption" class="ga-hint">{{ $t('settings.accounts.encrypted-note') }}</p>
         </div>
         <button
           v-if="available"
@@ -107,6 +107,7 @@ async function remove(id: string): Promise<void> {
 
       <!-- safeStorage unavailable -->
       <SettingsNotice v-if="!available" class="ga-unavailable" tone="warning" :message="$t('settings.accounts.unavailable')" />
+      <SettingsNotice v-else-if="weakEncryption" class="ga-weak" tone="warning" :message="$t('settings.accounts.weak-encryption')" />
 
       <!-- Error surface -->
       <SettingsNotice v-if="error" class="ga-error" tone="danger" role="alert" :message="error" />
@@ -172,7 +173,7 @@ async function remove(id: string): Promise<void> {
             spellcheck="false"
             :placeholder="isEditing ? $t('settings.accounts.token-keep') : ''"
           />
-          <p class="ga-field-hint">{{ $t('settings.accounts.token-hint') }}</p>
+          <p v-if="!weakEncryption" class="ga-field-hint">{{ $t('settings.accounts.token-hint') }}</p>
         </div>
         <div class="ga-form-actions">
           <button class="ga-btn ghost sm" @click="closeForm">

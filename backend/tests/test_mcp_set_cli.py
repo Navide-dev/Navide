@@ -70,7 +70,7 @@ def told(monkeypatch: pytest.MonkeyPatch) -> Told:
 def switched(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
 
-    async def precheck(pane: Any, agent_key: str, account_id: str = "") -> dict[str, Any] | None:
+    async def precheck(pane: Any, agent_key: str, account_id: str = "", **kw: Any) -> dict[str, Any] | None:
         if agent_key == "nope":
             return {"ok": False, "error": "unknown CLI", "error_code": "unknown-cli"}
         return None
@@ -152,6 +152,30 @@ async def test_switching_yourself_waits_for_this_turn_to_end(
 
 
 @pytest.mark.asyncio
+async def test_a_self_switch_goes_when_the_turn_ends_on_a_question_in_words(
+    switched: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pane_cli_tool, "SELF_SWITCH_POLL_S", 0)
+    monkeypatch.setattr(pane_cli_tool, "SELF_SWITCH_WAIT_S", 0.5)
+    # A box the user must answer first, then only words.
+    states = [{"status": "awaiting", "awaitingKind": "question"},
+              {"status": "awaiting", "awaitingKind": "question", "askedInWords": True}]
+    looks = 0
+
+    async def window(workspace: str, kind: str, **kw: Any) -> dict[str, Any]:
+        nonlocal looks
+        looks += 1
+        await asyncio.sleep(0)
+        return {"ok": True, "result": states[min(looks, 2) - 1]}
+
+    monkeypatch.setattr(core, "_ui_request", window)
+    await pane_cli_tool.cli_set_cli("lead", "codex", _ctx())
+    await asyncio.gather(*pane_cli_tool._PENDING)
+    assert [s["pane_id"] for s in switched] == ["pa"]
+    assert looks == 2
+
+
+@pytest.mark.asyncio
 async def test_a_self_switch_is_dropped_if_the_turn_never_ends(
     switched: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -175,7 +199,7 @@ async def test_a_failed_self_switch_is_told_to_the_pane_and_its_chats(
     # The pane got {queued: true}; a log line alone would leave it waiting.
     monkeypatch.setattr(pane_cli_tool, "SELF_SWITCH_POLL_S", 0)
 
-    async def precheck(pane: Any, agent_key: str, account_id: str = "") -> None:
+    async def precheck(pane: Any, agent_key: str, account_id: str = "", **kw: Any) -> None:
         return None
 
     async def switch(pane: Any, agent_key: str, **kw: Any) -> dict[str, Any]:
@@ -190,7 +214,26 @@ async def test_a_failed_self_switch_is_told_to_the_pane_and_its_chats(
     await pane_cli_tool.cli_set_cli("lead", "codex", _ctx())
     await asyncio.gather(*pane_cli_tool._PENDING)
     assert told.panes[0]["pane_id"] == "pa" and "switch-spawn-failed" in told.panes[0]["text"]
-    assert told.chats == [{"pane_id": "pa", "code": "switch-spawn-failed", "restored": True, "current": "Claude Code"}]
+    assert told.chats == [{"pane_id": "pa", "code": "switch-spawn-failed", "restored": True, "current": "Claude Code",
+                           "workspace_path": "/ws/alpha", "parent_pane_id": ""}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("not_back", "old", "now"), [("itself", "claude", "codex"), ("asked", "codex", "claude")])
+async def test_a_self_switch_that_left_the_old_cli_out_says_which_cli_the_pane_is_on(
+    told: Told, not_back: str, old: str, now: str,
+) -> None:
+    pane = SimpleNamespace(pane_id="pa", agent_key="claude", workspace_path="/ws/alpha", spawned_by="")
+    await pane_cli_tool._tell_self_switch_failed(pane, "codex", {
+        "ok": False, "error": "x", "error_code": "switch-spawn-failed", "restored": False, "not_back": not_back})
+    text = told.panes[0]["text"]
+    assert text.startswith(f"{old} did not start") and f"on {now}." in text
+    assert text.endswith("The handoff follows by itself.")
+    assert told.chats == []  # the window told them
+    await pane_cli_tool._tell_self_switch_failed(pane, "codex", {
+        "ok": False, "error": "x", "error_code": "switch-spawn-failed", "restored": False,
+        "not_back": not_back, "handoff_unsure": True})
+    assert told.panes[1]["text"].endswith("it is not sent again.")
 
 
 @pytest.mark.asyncio
@@ -200,7 +243,7 @@ async def test_a_handoff_that_did_not_go_in_after_a_self_switch_is_told(
     # 2026-12-09 VM #17: switched, but the new CLI never got the handoff.
     monkeypatch.setattr(pane_cli_tool, "SELF_SWITCH_POLL_S", 0)
 
-    async def precheck(pane: Any, agent_key: str, account_id: str = "") -> None:
+    async def precheck(pane: Any, agent_key: str, account_id: str = "", **kw: Any) -> None:
         return None
 
     async def switch(pane: Any, agent_key: str, **kw: Any) -> dict[str, Any]:
@@ -216,5 +259,6 @@ async def test_a_handoff_that_did_not_go_in_after_a_self_switch_is_told(
     await pane_cli_tool.cli_set_cli("lead", "codex", _ctx())
     await asyncio.gather(*pane_cli_tool._PENDING)
     assert told.panes[0]["pane_id"] == "pa-new" and "/h/pa.md" in told.panes[0]["text"]
-    assert told.chats == [{"pane_id": "pa-new", "code": "kickoff-failed", "restored": False, "current": ""}]
+    assert told.chats == [{"pane_id": "pa-new", "code": "kickoff-failed", "restored": False, "current": "",
+                           "workspace_path": "/ws/alpha", "parent_pane_id": ""}]
 

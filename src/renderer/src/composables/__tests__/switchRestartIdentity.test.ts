@@ -97,9 +97,9 @@ describe('messaging identity across a switch restart', () => {
     expect(m.queuedCountFor('new-2')).toBe(1)
   })
 
-  it('the rebuild parks the queue before onKill and hands it to the replacement', () => {
+  it('the rebuild parks the queue across onKill and hands it to the replacement', () => {
     const rebuild = fnBody('rebuildPaneViaResume')
-    const park = rebuild.indexOf('messaging.handOverQueue(paneId, queueHold)')
+    const park = rebuild.indexOf('await messaging.parkWhileEnding(paneId, queueHold, async () => {')
     expect(park).toBeGreaterThan(0)
     expect(park).toBeLessThan(rebuild.indexOf('await onKill(paneId'))
     expect(rebuild).toContain('if (newId) messaging.handOverQueue(queueHold, newId)')

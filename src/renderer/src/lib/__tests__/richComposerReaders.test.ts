@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasComposerReader, readComposerLine, registerComposerReader } from '../richComposerReaders'
+import { hasComposerReader, inputBoxEmpty, readComposerLine, registerComposerReader } from '../richComposerReaders'
 
 const RULE = '─'.repeat(40)
 
@@ -49,5 +49,37 @@ describe('readComposerLine', () => {
     off()
     broken()
     expect(readComposerLine('kiro', 'k> hello')).toBeNull()
+  })
+})
+
+describe('inputBoxEmpty', () => {
+  const agy = (line: string, footer: string): string => ['─────────────', `> ${line}`, '─────────────', footer].join('\n')
+  const READY = '? for shortcuts      Gemini 3.8 Flash · medium'
+
+  it("sees Antigravity's empty box at rest, and leaves its reader list alone", () => {
+    expect(inputBoxEmpty('antigravity', agy('', READY))).toBe(true)
+    expect(hasComposerReader('antigravity')).toBe(false)
+  })
+
+  it.each([
+    ['text in the box', agy('half a line', READY)],
+    ['a turn going', agy('', 'esc to cancel   Gemini 3.8 Flash · medium')],
+    ['something under the box', `${agy('', READY)}\n  Allow this command?`],
+    ['a menu', `  1. Yes\n> 2. No\n${agy('', READY)}`],
+    ['no box', '  Allow this command?'],
+    ['the menu of a used-up quota, under an empty box', `${RULE}\n>\n${RULE}\nQuota limit reached\n\n> Upgrade to AI Ultra\n  Add AI credits\n  Not now\n\nKeyboard: ↑/↓ Navigate  enter Select  esc Close\n\n        auto · Gemini Neon · high`],
+  ])('does not on %s', (_name, screen) => {
+    expect(inputBoxEmpty('antigravity', screen)).toBe(false)
+  })
+
+  it.each([['claude', '❯'], ['qwen', '>']])('does not on a menu without numbers under an empty %s box', (agentKey, glyph) => {
+    const box = `${RULE}\n${glyph} \n${RULE}`
+    expect(inputBoxEmpty(agentKey, box)).toBe(true)
+    expect(inputBoxEmpty(agentKey, `${glyph} an earlier question\n${box}\n  model · high`)).toBe(true)
+    expect(inputBoxEmpty(agentKey, `${box}\n\n${glyph} Upgrade the plan\n  Not now\n\n  model · high`)).toBe(false)
+  })
+
+  it.each(['copilot', 'cursor', 'droid', 'goose', 'kilo', 'kimi', 'muse', 'opencode', 'pi'])('never for %s, whose box is not known', (agentKey) => {
+    expect(inputBoxEmpty(agentKey, agy('', READY))).toBe(false)
   })
 })

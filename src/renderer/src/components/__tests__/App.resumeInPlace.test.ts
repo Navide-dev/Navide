@@ -28,14 +28,14 @@ describe('resume in place', () => {
     expect(fn).toContain('const resumeHolder = cross ? null : spawnResumeHolder(')
     expect(block('function spawnResumeHolder(', '\n}\n')).toContain('return findResumeHolder(')
     expect(fn).toContain('name: resumeHolder ? resumeHolder.name : ev.name')
-    expect(fn).toContain("resumePaneInPlace(resumeHolder.id, { sessionId: spawnReq.sessionId, reason: 'cli_open_agent session_id' })")
+    expect(fn).toContain("resumePaneInPlace(resumeHolder.id, { sessionId: spawnReq.sessionId, reason: 'cli_open_agent session_id', byAgent: true })")
     // The holder keeps its name: the gate must not call it taken.
     expect(fn).toContain('name !== resumeHolder.name && gateContext.isNameTaken(name)')
   })
 
   it('goes through the replace path, which carries queue, binding, aliases and jobs', () => {
     const fn = block('async function resumePaneInPlace(', '\n}\n')
-    expect(fn).toContain('realizeRestoredPaneSettled(paneId)')
+    expect(fn).toContain('realizeRestoredPaneSettled(paneId, !!opts.sessionId)')
     expect(fn).toContain('rebuildPaneViaResume(paneId, {')
     // Never on its own say-so: a hand-off across conversations is the caller's to declare.
     expect(fn).not.toContain('succession: true')
@@ -43,7 +43,7 @@ describe('resume in place', () => {
 
   it('a rebuild onto another conversation says so to the backend, so jobs follow', () => {
     const fn = block('async function rebuildPaneViaResume(', '\n}\n')
-    expect(fn).toContain('const sessionId = opts?.sessionId || paneResumeSessionId(pane)')
+    expect(fn).toContain('let sessionId = (opts?.sessionId !== own && opts?.sessionId) || paneResumeSessionId(pane)')
     expect(fn).toContain('...(opts?.succession ? { succession: true } : {})')
     expect(fn).toContain('replacePaneId: paneId')
     expect(fn).toContain('formerPaneIds: [paneId]')
@@ -77,7 +77,7 @@ function harness(holder: { id: string; name: string } | null, resumed: { ok: boo
   const kickoffRequestedPane = vi.fn(async (_paneId: string, ..._rest: unknown[]) => true)
   const resumePaneInPlace = vi.fn(async () => resumed)
   const deps = {
-    panes, backend, spawnPane, sendQuiet: vi.fn(async () => ({})),
+    panes, backend, spawnPane, sendQuiet: vi.fn(async () => ({})), findNewerSessions: vi.fn(),
     injectStandaloneTask: vi.fn(async () => true), kickoffRequestedPane,
     runGroups: { value: [{ id: 'rg-parent' }] }, runGroupsByWorkspace: { value: {} },
     currentWorkspace: { value: '/alpha' }, workspaceOrder: { value: ['/alpha'] },

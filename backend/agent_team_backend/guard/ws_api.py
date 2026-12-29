@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MESSAGE_TYPES = (
-    "guard.status", "guard.set_enabled", "guard.set_commands_enabled", "guard.upgrade_notice.seen",
+    "guard.status", "guard.set_enabled", "guard.set_commands_enabled", "guard.set_switch", "guard.upgrade_notice.seen",
     "guard.rules.list", "guard.rules.add", "guard.rules.remove",
     "guard.audit.list", "guard.taint.list", "guard.taint.events", "guard.taint.clear", "guard.test",
     "guard.terminal.get", "guard.terminal.set_category", "guard.terminal.add_pattern",
@@ -133,7 +133,8 @@ def _terminal(msg_type: str, payload: dict, confirmed: bool = False) -> dict[str
         # The very function every enforcement path calls, minus the audit row
         # and the notice: what this box says is what enforcement does.
         workspace = str(payload.get("workspace") or "")
-        refusal = terminal_policy.check_with_store(str(payload.get("command") or ""), workspace=workspace)
+        refusal = (terminal_policy.check_with_store(str(payload.get("command") or ""), workspace=workspace)
+                   if runtime.store().master_enabled() else None)
         return {"ok": True, "refused": refusal is not None, "refusal": refusal.as_dict() if refusal else None}
     return {"ok": False, "error": f"unknown request {msg_type}"}
 _SOURCES = ("local", "relay", "remote", "agent")
@@ -189,7 +190,7 @@ def _builtin(msg_type: str, payload: dict, confirmed: bool = False) -> dict[str,
 
 # Requests that write the guard store; handle() runs these on the db thread.
 _WRITES = frozenset({
-    "guard.set_enabled", "guard.set_commands_enabled", "guard.upgrade_notice.seen",
+    "guard.set_enabled", "guard.set_commands_enabled", "guard.set_switch", "guard.upgrade_notice.seen",
     "guard.rules.add", "guard.rules.remove", "guard.taint.clear",
     "guard.terminal.set_category", "guard.terminal.add_pattern", "guard.terminal.remove_pattern",
     "guard.builtin.set_level", "guard.branches.add", "guard.branches.remove",
@@ -204,6 +205,7 @@ def _dispatch(msg_type: str, payload: dict, confirmed: bool = False) -> dict[str
             # The master switch; "commands_enabled" is the command check under it.
             "enabled": store.master_enabled(),
             "commands_enabled": store.commands_enabled(),
+            "switches": store.switches(),
             "upgrade_notice": store.upgrade_notice(),
             "counts": store.audit_counts(time.time() - 86400),
             "hook_support": dict(HOOK_SUPPORT),
@@ -217,6 +219,11 @@ def _dispatch(msg_type: str, payload: dict, confirmed: bool = False) -> dict[str
         if not isinstance(payload.get("enabled"), bool):
             raise ValueError("enabled must be a boolean")
         store.set_commands_enabled(payload["enabled"])
+        return {"ok": True}
+    if msg_type == "guard.set_switch":
+        if not isinstance(payload.get("enabled"), bool):
+            raise ValueError("enabled must be a boolean")
+        store.set_switch(str(payload.get("name") or ""), payload["enabled"])
         return {"ok": True}
     if msg_type == "guard.upgrade_notice.seen":
         store.clear_upgrade_notice()
@@ -321,7 +328,14 @@ async def handle(session: "Session", msg_id: str, msg_type: str, payload: dict) 
     try:
         if msg_type in _WRITES:
             # Commits on the db thread: a slow fsync must not stall the loop.
-            result = await run_in_db_thread(_dispatch, msg_type, payload or {})
+            if msg_type == "guard.set_enabled":
+                from .. import folder_start
+
+                result = await folder_start.switch_guard(
+                    (payload or {}).get("enabled") is True,
+                    lambda: run_in_db_thread(_dispatch, msg_type, payload or {}))
+            else:
+                result = await run_in_db_thread(_dispatch, msg_type, payload or {})
         elif msg_type == "guard.taint.list":
             # Polled by the window: the read goes to the db thread, the id
             # mapping (pane registry) stays on the loop.

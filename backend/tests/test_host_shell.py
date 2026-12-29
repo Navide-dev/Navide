@@ -854,8 +854,13 @@ async def test_public_glab_requires_a_validated_gitlab_origin(tmp_path, monkeypa
     assert "public shell policy" in stderr
 
 
+# glab only reads a config file whose mode is 0600, the mode it writes itself.
+# 0644 is the control: glab refuses it with or without isolation.
+@pytest.mark.parametrize("config_mode", [0o600, 0o644])
 @pytest.mark.asyncio
-async def test_public_glab_context_hides_local_config_from_installed_glab(tmp_path, monkeypatch) -> None:
+async def test_public_glab_context_hides_local_config_from_installed_glab(
+    tmp_path, monkeypatch, config_mode: int
+) -> None:
     real_glab = shutil.which("glab")
     if real_glab is None:
         pytest.skip("glab CLI is not installed")
@@ -884,6 +889,7 @@ async def test_public_glab_context_hides_local_config_from_installed_glab(tmp_pa
     (local_glab / "config.yml").write_text(
         "local_probe: GLAB_LOCAL_CONFIG_SHOULD_NOT_BE_SEEN\n", encoding="utf-8"
     )
+    (local_glab / "config.yml").chmod(config_mode)
     source_config = tmp_path / "source-glab"
     source_config.mkdir()
     (source_config / "config.yml").write_text("hosts: {}\n", encoding="utf-8")
@@ -895,6 +901,41 @@ async def test_public_glab_context_hides_local_config_from_installed_glab(tmp_pa
     assert rc == 0
     assert "GLAB_LOCAL_CONFIG_SHOULD_NOT_BE_SEEN" not in stdout
     assert "GLAB_LOCAL_CONFIG_SHOULD_NOT_BE_SEEN" not in stderr
+
+
+@pytest.mark.parametrize(
+    ("executable", "remote_url"),
+    [
+        ("gh", "https://github.com/acme/repo.git"),
+        ("glab", "https://gitlab.com/acme/repo.git"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_public_provider_runs_outside_the_repository(
+    tmp_path, monkeypatch, executable: str, remote_url: str
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _write_fake_cli(
+        bin_dir,
+        executable,
+        "if [ -e .git ]; then echo REPO_GIT_DIR_VISIBLE; else echo REPO_GIT_DIR_HIDDEN; fi\n"
+        "printf 'WORK_TREE=%s\\n' \"$GIT_WORK_TREE\"",
+    )
+    repo = tmp_path / "repo"
+    _init_repo_with_origin(repo, remote_url)
+    source_config = tmp_path / "source-config"
+    source_config.mkdir()
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}/usr/bin:/bin")
+    monkeypatch.setenv("GH_CONFIG_DIR", str(source_config))
+    monkeypatch.setenv("GLAB_CONFIG_DIR", str(source_config))
+
+    rc, stdout, stderr = await run_public_allowlisted_text(
+        [executable, "issue", "list"], str(repo)
+    )
+
+    assert (rc, stderr) == (0, "")
+    assert stdout.splitlines() == ["REPO_GIT_DIR_HIDDEN", f"WORK_TREE={repo.resolve()}"]
 
 
 @pytest.mark.asyncio

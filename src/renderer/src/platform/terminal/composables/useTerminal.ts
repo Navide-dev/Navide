@@ -22,6 +22,7 @@ import { extractClipboardImage } from '../lib/clipboardImage'
 import { readStyledScreen, type ScreenRow, type ScreenSource } from '../lib/liveScreenRows'
 import { stopWebglCursorBlink } from '../lib/webglCursorBlink'
 import { deferSelectionRedrawWhilePaused } from '../lib/pausedSelectionRedraw'
+import { claimAutoFocus } from '../lib/autoFocus'
 import { createThrottledDiag, diagLog } from '../lib/diagLog'
 import { TERMINAL_CREATE_MAX_MS, TERMINAL_CREATE_TIMEOUT_MS, withProgressDeadline, cliExitedAtStartup, formatTerminalExit, isTerminalCrashLoopOpen, recordTerminalExit, shellMissedCli, terminalCrashKey } from '../lib/terminalLifecycle'
 import { settingsGet, settingsSet, setContext } from '@navide/plugin-ui/shared'
@@ -60,7 +61,7 @@ import type {
   TerminalAgentProfileResolver,
   WrappedLineGroup,
 } from '@navide/plugin-ui'
-import type { TerminalDockPort, TerminalInputOptions, TerminalSpawnOptions } from '../ports/terminalDock'
+import { HELD_START_CODE, type HeldStart, type KeptRichInput, type TerminalDockPort, type TerminalInputOptions, type TerminalSpawnOptions } from '../ports/terminalDock'
 
 export { encodeShiftEnter }
 export type { TerminalAgentProfile, TerminalAgentProfileResolver }
@@ -314,6 +315,8 @@ interface TerminalSnapshotHooks {
   save: () => void
 }
 const _liveTerminals = new Set<TerminalSnapshotHooks>()
+/** PTYs a pane of this window shows (see holdEarlyOutput). */
+const _boundPtyIds = new Map<string, number>()
 
 /** Persist every live pane's scrollback snapshot.
  *
@@ -450,7 +453,7 @@ export function expandHomePath(fp: string, home: string): string {
 // frame — there by its position rather than to skip it — so the two cannot
 // drift apart.
 import { BOX_ONLY_LINE_RE } from '../../../lib/injectEcho'
-import { keysAnswerPermissionBox } from '../../../lib/cliAwaitingInput'
+import { keysAnswerPermissionBox, keysRefusePermissionBox } from '../../../lib/cliAwaitingInput'
 import { collapseHomePath } from '../lib/paths'
 export { collapseHomePath } from '../lib/paths'
 
@@ -938,6 +941,52 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // The tool that box is for, as the backend keyed it. Not reactive: only
   // App.vue's release decision reads it.
   let awaitingHeldKey = ''
+  // When the user turned a box down, 0 when none, and whether that box has left
+  // the screen since. A refused call has no result and its turn no end, so
+  // nothing else ends the wait the Notification hook raised for it.
+  let refusedAt = 0
+  let refusedBoxLeft = false
+  // The CLI announces each box with a PermissionRequest hook of its own. Without
+  // one, a notice can be all there is for the next box: no refusal is noted.
+  let announcesBoxes = false
+  // Copilot and Qwen announce none either, but their notice is their only
+  // signal and comes seconds after the box: a refusal of a box the screen
+  // watcher saw is noted for them too. The next box clears it once it is seen.
+  const notesRefusals = (): boolean => announcesBoxes || activeAgentKey === 'copilot' || activeAgentKey === 'qwen'
+  // The lowest cursor row on the visible screen, numbered, may be a box no
+  // pattern knows (another UI language, a new wording): a notice is not taken
+  // as the late one of a refused box then, so the pane waits and takes no
+  // message. The lowest only: a numbered message the user sent earlier is
+  // printed with the same cursor above the input box. Not numbered (an input
+  // prompt) or lined by a rule above or below (an input box): not a box.
+  // The cursor row and the rule are copies of MENU_CURSOR_ROW and PROMPT_RULE
+  // in lib/paneAnswerKeys.ts: change both.
+  const menuShown = (): boolean => {
+    const lines = readVisibleScreen().split('\n')
+    let at = lines.length - 1
+    while (at >= 0 && !/^[\s│]*[❯›>▶⟩→]/.test(lines[at])) at--
+    if (at < 0 || !/^[\s│]*[❯›>▶⟩→]\s*\d+\.\s+\S/.test(lines[at])) return false
+    const rule = (l: string | undefined): boolean => /^\s*[╭╰]?─{8,}/.test(l ?? '')
+    return !rule(lines[at - 1]) && !rule(lines[at + 1])
+  }
+  // Two requests were open at once this turn: what still waits after a refusal
+  // cannot be told, so none is noted until the turn ends.
+  let requestsOverlapped = false
+  // When the CLI's own record last said the user interrupted its turn (Claude
+  // writes one for a refused tool call), 0 once the pane went on. That turn is
+  // over, so nothing of it waits; said by the CLI, not read off the keys, so it
+  // holds for a CLI that announces no box too.
+  let interruptedAt = 0
+  // When the pane last did something else, by its records' own times: an
+  // interrupt recorded before that is of a turn left behind.
+  let wentOnAt = 0
+  // When a permission notice last raised a wait with no box on screen: the
+  // late notice of a box already answered, if its turn was interrupted.
+  let boxlessNoticeAt = 0
+  // The hook reports a box seconds after it opens: one refused by then is over.
+  const LATE_NOTICE_MS = 60_000
+  const REFUSED_BOX_LEAVES_MS = 10_000
+  const ANSWERED_BOX_LINES = 25
   // The prompt box the hook announces is itself clean output, and it can land
   // on either side of the hook (one arrives over HTTP, the other over the PTY).
   // Clean output inside this window is read as the prompt painting itself;
@@ -981,6 +1030,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // longer holds the badge; its id stays tracked so an end still clears it.
   const BACKGROUND_TASK_FUSE_MS = 30 * 60_000
   const backgroundTaskIds = ref<Map<string, number>>(new Map())
+  /** Unfinished tasks a reattached CLI came back with, those past the badge's
+   *  fuse included: hasTrackedBackgroundTasks counts them, the badge does not. */
+  const reattachedTaskIds = new Set<string>()
+  const endedWithTwin = ref(false)
   const endedBackgroundTaskIds = new Set<string>()
   // Tick so displayStatus re-evaluates after output goes quiet.
   const nowTick = ref<number>(Date.now())
@@ -1021,6 +1074,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // layout, or resume-semaphore wait. App uses this to unlock recovery at the
   // same deadline as terminal.create itself.
   const startingStartedAt = ref<number | null>(null)
+  /** Set while this start waits for the user to allow the folder, and once they
+   *  refused. Nothing runs and nothing was sent to a CLI. */
+  const startHeld = shallowRef<HeldStart | null>(null)
+  let heldOpts: SpawnOptions | null = null
   const startingAgeMs = computed<number | null>(() => (
     status.value === 'starting' && startingStartedAt.value != null
       ? Math.max(0, nowTick.value - startingStartedAt.value)
@@ -1107,6 +1164,18 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     isStopped.value = false
   }
 
+  /** A message of the person's went in from a phone or a chat, its delivery begun
+   *  at `startedAt`: an agent's STOP from before it is over. Not left to
+   *  markAgentTurnStart, which can miss the turn that message starts: its user
+   *  record falls in the settle window, and the Stop hook outruns the record of a
+   *  reply without tool calls. A STOP the user pressed, or one of unknown origin,
+   *  stays. Returns whether it lifted one. */
+  function liftAgentStop(startedAt: number): boolean {
+    if (!isStopped.value || stoppedBy.value !== 'agent' || stoppedAt > startedAt) return false
+    isStopped.value = false
+    return true
+  }
+
   /** A person typed into the pane: the STOP is over, badge and gate hold both. */
   function resumeFromStop(): void {
     if (!isStopped.value && !stopHeldForUser.value) return
@@ -1116,6 +1185,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   }
 
   const displayStatus = computed<DisplayStatus>(() => {
+    if (startHeld.value) return liveStatus.value
     if (status.value === 'exited' || status.value === 'error') return status.value
     if (isStopped.value && !stopIneffective.value) return 'stopped'
     return liveStatus.value
@@ -1127,6 +1197,8 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
    *  gate reads this instead, so an interrupted pane that settled at its prompt
    *  takes queued messages and one that kept working stays busy. */
   const liveStatus = computed<DisplayStatus>(() => {
+    // Not started yet: it waits for the user, or the user said no.
+    if (startHeld.value) return startHeld.value.state === 'waiting' ? 'awaiting' : 'stopped'
     if (status.value === 'exited' || status.value === 'error') return status.value
     // A resume parked for a hidden tab hasn't created its PTY yet — a resumed
     // agent comes up idle, so show 'idle' instead of a stuck 'starting' in the
@@ -1224,7 +1296,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
    *  See messagingHoldKey. Resolved in the same order displayStatus resolves
    *  them, so a pane with both flags lit reports the more restrictive one. */
   const awaitingKind = computed<'permission' | 'question' | null>(() => {
-    if (displayStatus.value !== 'awaiting') return null
+    if (displayStatus.value !== 'awaiting' || startHeld.value) return null
     return permissionWaitLive() ? 'permission' : 'question'
   })
   const BUFFER_CAP = 128 * 1024
@@ -1328,6 +1400,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     awaitingInputAt.value = 0
     boxOnScreen.value = false
     releaseNeedsInputHold()
+    requestsOverlapped = false
   }
 
   /** How the pane's output sits relative to its last turn end, for the
@@ -1353,9 +1426,39 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
    *  Notification hook (event-shaped — it fires once, so the settle window and
    *  markTurnComplete are what end it), and the prompt-pattern watcher for
    *  vendors with no hook (state-shaped — it re-asserts every poll while the
-   *  prompt is on screen, and calls clearNeedsInput when it goes away). */
-  function markNeedsInput(): void {
+   *  prompt is on screen, and calls clearNeedsInput when it goes away).
+   *  `notice` is the hook's type: a permission notice for a box already refused
+   *  and gone raises nothing. */
+  function markNeedsInput(notice?: string): void {
+    if (notice === 'permission_prompt' && notesRefusals() && refusedAt > 0 && refusedBoxLeft && Date.now() - refusedAt < LATE_NOTICE_MS && !menuShown()) return
+    // The late notice of a box whose turn the user has interrupted since.
+    if (notice === 'permission_prompt' && interruptedAt > 0 && !boxOnScreen.value && Date.now() - interruptedAt < LATE_NOTICE_MS && !menuShown()) return
     awaitingInputAt.value = Date.now()
+    // Not with a menu up: that may be a box no pattern knows, whose wait a record read late must not end.
+    if (notice === 'permission_prompt' && !boxOnScreen.value && !menuShown()) boxlessNoticeAt = awaitingInputAt.value
+  }
+
+  /** The CLI recorded that the user interrupted its turn (`on`), or did
+   *  something else since (`!on`), at `at`: the record's own time, which can
+   *  be seconds before it is read. An interrupted turn has no end record and a
+   *  refused call no result: the wait a notice raised for it ends here, once no
+   *  box is on screen. Only a wait from before the record is of that turn; one
+   *  raised after it is the next turn's, but for the late notice of the box
+   *  that was refused (no box on screen when it came, nothing done since). A
+   *  hold and a box on screen are left to their own rules. */
+  function markTurnInterrupted(on: boolean, at = Date.now()): void {
+    if (!on) {
+      wentOnAt = Math.max(wentOnAt, at)
+      if (at >= interruptedAt) interruptedAt = 0
+      return
+    }
+    // Read late: the pane has gone on since, and what waits now is not its.
+    if (at < wentOnAt) return
+    interruptedAt = at
+    if (boxOnScreen.value) return
+    const raisedAt = awaitingInputAt.value
+    const lateNotice = raisedAt === boxlessNoticeAt && raisedAt - at < LATE_NOTICE_MS
+    if (raisedAt <= at || lateNotice) awaitingInputAt.value = 0
   }
 
   /** The prompt is gone — the pattern watcher stopped matching. Only that
@@ -1366,9 +1469,20 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   }
 
   /** The screen watcher's view of the box: on screen (true) or not. Only that
-   *  watcher calls this, once per poll. It never touches the hook's wait. */
+   *  watcher calls this, once per poll. It never touches the hook's wait, but
+   *  for the one raised for a box the user refused, once that box is gone. */
   function markBoxOnScreen(onScreen: boolean): void {
     boxOnScreen.value = onScreen
+    // The box of an interrupted turn was still drawn when its record came.
+    if (!onScreen && interruptedAt > 0 && awaitingInputAt.value <= interruptedAt) awaitingInputAt.value = 0
+    if (refusedAt === 0) return
+    if (onScreen) {
+      // Another box: one that came after, or one that was behind it.
+      if (refusedBoxLeft || Date.now() - refusedAt > REFUSED_BOX_LEAVES_MS) refusedAt = 0
+    } else if (!refusedBoxLeft) {
+      refusedBoxLeft = true
+      awaitingInputAt.value = 0
+    }
   }
 
   /** A permission wait is on right now: held, or raised by the Notification hook
@@ -1389,8 +1503,11 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
    *  is answered. `toolKey` is the tool it is for. Leaves awaitingInputAt alone,
    *  so a wait the Notification hook raised keeps its own settle behaviour. */
   function holdNeedsInput(toolKey: string): void {
+    if (awaitingHeldAt.value > 0) requestsOverlapped = true
     awaitingHeldAt.value = Date.now()
     awaitingHeldKey = toolKey
+    announcesBoxes = true
+    refusedAt = 0
   }
 
   /** End the hold, and only the hold. Every way a hold ends comes through here:
@@ -1401,10 +1518,20 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     awaitingHeldKey = ''
   }
 
+  /** When keys last reached this pane by either way noteAnswerKeys is told of. */
+  const lastAnswerKeysAt = ref(0)
+
   /** Keys sent to this pane, typed (term.onData) or relayed (ui.pane.sendKeys
    *  writes to the PTY without going through onData). An answering key ends a
-   *  held wait. */
-  function noteAnswerKeys(data: string): void {
+   *  held wait. `screen`: the box they were for, when it can be gone by now. */
+  function noteAnswerKeys(data: string, screen?: string): void {
+    if (!isTerminalReport(data)) lastAnswerKeysAt.value = Date.now()
+    if ((screen !== undefined || displayStatus.value === 'awaiting') && !isTerminalReport(data)
+      && (keysAnswerPermissionBox(data) || /^[yn]$/i.test(data))) lastSubmittedAtMs = Date.now()
+    if (notesRefusals() && keysAnswerPermissionBox(data) && (screen !== undefined || awaitingHeldAt.value > 0 || boxOnScreen.value)) {
+      refusedAt = !requestsOverlapped && keysRefusePermissionBox(data, screen ?? readScreenTail(ANSWERED_BOX_LINES)) ? Date.now() : 0
+      refusedBoxLeft = false
+    }
     if (awaitingHeldAt.value > 0 && keysAnswerPermissionBox(data)) releaseNeedsInputHold()
   }
 
@@ -1452,6 +1579,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     for (const id of ids) {
       if (kind === 'end') {
         endedBackgroundTaskIds.add(id)
+        reattachedTaskIds.delete(id)
         next.delete(id)
       } else if (!endedBackgroundTaskIds.has(id)) {
         next.set(id, at ?? Date.now())
@@ -1470,6 +1598,16 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       if (now - Math.max(startedAt, lastSignOfLife) <= BACKGROUND_TASK_FUSE_MS) return true
     }
     return false
+  }
+
+  /** Whether a background task was started and not reported finished, however
+   *  long the pane has been quiet: restarting the pane would stop it. */
+  function hasTrackedBackgroundTasks(): boolean {
+    return backgroundTaskIds.value.size > 0 || reattachedTaskIds.size > 0
+  }
+
+  function trackedBackgroundTaskIds(): string[] {
+    return [...new Set([...backgroundTaskIds.value.keys(), ...reattachedTaskIds])]
   }
 
   function markBufferPosition(): number {
@@ -1541,6 +1679,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
 
   let inputDisposer: { dispose(): void } | null = null
   let outputUnsub: (() => void) | null = null
+  let boundPtyId = ''
   let exitUnsub: (() => void) | null = null
   let outputLostUnsub: (() => void) | null = null
   let firstOutputSeen = false
@@ -1629,7 +1768,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       // RUNNING badge: an idle CLI that merely repaints its footer/cursor emits
       // raw bytes too. The badge burst is built from CLEANED content, batched
       // by flushPendingClean.
-      if (chunks[i].length > 0) lastRawActivityAt.value = Date.now()
+      if (chunks[i].length > 0) {
+        if (lastRawActivityAt.value === 0) noteFirstOutput()
+        lastRawActivityAt.value = Date.now()
+      }
       _pendingClean.push(chunks[i])
     }
     if (immediateClean) flushPendingClean()
@@ -1745,7 +1887,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       // in the terminal the user left off in. focus() is a no-op on an element
       // that stopped being rendered while the window was away (pane hidden by a
       // layout change), so verify rather than assert focus we never received.
-      term.focus()
+      claimAutoFocus(() => term.focus(), mountedEl)
       if (document.activeElement !== term.textarea) {
         // Typing now goes nowhere the user can see until they click the pane,
         // which is indistinguishable from "the terminal became laggy".
@@ -1868,6 +2010,16 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // backend, so Claude's TUI clears the transient frame and repaints at the real
   // width instead of stranding a narrow one in scrollback.
   let pendingReattachRedraw = false
+  /** From when on the screen here is what the CLI shows: 0 always, Infinity while
+   *  it waits to be drawn again after it was taken back. */
+  const screenKnownAt = ref(0)
+  let redrawAskedAt = 0
+  let redrawTicks = 0
+  /** Taken back, in view and about to be drawn again: what is on screen may not be what
+   *  its CLI has. Not for ever, as a CLI can draw nothing; a pane out of view is drawn
+   *  only once it is looked at, and is not waited for. */
+  const awaitsRedraw = (): boolean => screenKnownAt.value === Infinity && redrawTicks < REDRAW_TICKS_MAX
+    && isOnScreen() && (containerRef.value?.clientWidth ?? 0) > 0
 
   // Declared here (assigned after createWhenMeasurable is defined below) so the
   // reconciler interval and other async closures can reference it safely.
@@ -1881,6 +2033,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // Every tick: refit if the container disagrees with xterm, re-send if the
   // backend may disagree with xterm. Heals any missed resize within seconds.
   const RECONCILE_MS = 2_000
+  const REDRAW_TICKS_MAX = 8
   const reconcileInterval = window.setInterval(() => {
     if (!mounted) return
     isAltBuffer.value = term.buffer.active.type === 'alternate'
@@ -1894,6 +2047,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     if (!isOnScreen()) return
     const el = containerRef.value
     if (!el || el.clientWidth === 0) return  // hidden — nothing to reconcile yet
+    if (screenKnownAt.value === Infinity) redrawTicks++
     const dims = fit.proposeDimensions()
     const sized = !!dims && Number.isFinite(dims.cols) && Number.isFinite(dims.rows)
     // Compare against the CAPPED width: while a cols cap is active the container
@@ -1912,7 +2066,11 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // raise SIGWINCH, so nudge the agent explicitly via force_redraw.
     if (sized && pendingReattachRedraw) {
       pendingReattachRedraw = false
+      redrawAskedAt = Date.now()
       void terminalPort.reattach([sessionId.value], term.cols, term.rows)
+    } else if (!pendingReattachRedraw && screenKnownAt.value === Infinity && lastRawActivityAt.value > redrawAskedAt) {
+      // A tick later: it drew since it was asked to.
+      screenKnownAt.value = Date.now()
     }
   }, RECONCILE_MS)
 
@@ -2254,9 +2412,15 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // what it guessed.
   const attachedOutputLogFile = ref('')
   const attachedBypassDropped = ref('')
+  /** The account a reattached claude CLI runs on; '' otherwise. */
+  const attachedProfileId = ref('')
+  /** What the pane's Formatted view held in the window that had this PTY before. */
+  const attachedRichInput = ref<KeptRichInput | null>(null)
   // This instance took over a PTY another window instance started (a reload):
   // whatever the user typed into it is in the CLI, not in this draft tracker.
   const reattached = ref(false)
+  /** When that was, 0 when it was not: keys from then on are known here. */
+  const reattachedAt = ref(0)
   // Previous PTY id snapshotted at spawn() time (before tryReattach can clear
   // it) — sent as replaces_terminal_id so the backend reaps the predecessor.
   let replacesPtyId = ''
@@ -2553,9 +2717,19 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
    *  the tracker, so without this it kept that text as a draft forever — and
    *  where no input box can be read, idle reclaim held the pane on it. */
   function noteLineSubmitted(): void {
+    lineSentAt = Date.now()
     inputBuffer = ''
     promptBuffer = ''
     syncDraft()
+  }
+
+  /** When the line was last sent with an Enter, the user's or Navide's. */
+  let lineSentAt = 0
+  /** Whether the input box is known to be empty: nothing was typed or pasted
+   *  since that Enter, by the user or (``injectedAt``) by Navide. A pane taken
+   *  over in a reload is not known until its next Enter. */
+  function inputKnownEmpty(injectedAt: number): boolean {
+    return lineSentAt >= Math.max(lastUserKeyAt.value, injectedAt) && (lineSentAt > 0 || !reattached.value)
   }
 
   /** The prompt being written, in full, line breaks included — inputBuffer
@@ -2569,6 +2743,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
    *  Shift+Enter of the person's own reach it — Navide's injections are
    *  written to the PTY without passing through here. */
   let lastSubmitted = ''
+  let lastSubmittedAtMs = 0
   /** Per pane; a longer prompt keeps its tail, which no box will match. */
   const PROMPT_BUFFER_MAX = 32 * 1024
 
@@ -2589,12 +2764,28 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       promptBuffer = promptBuffer.slice(0, -1) + '\n'
       return
     }
-    if (promptBuffer.trim() !== '') lastSubmitted = promptBuffer
+    if (promptBuffer.trim() !== '') {
+      lastSubmitted = promptBuffer
+      lastSubmittedAtMs = Date.now()
+    }
     promptBuffer = ''
+    lineSentAt = Date.now()
+  }
+
+  /** The unsent prompt as tracked, line breaks and pastes included; the line
+   *  alone when the prompt lost track of it (held keystrokes). */
+  function unsentPrompt(): string {
+    return promptBuffer.length >= inputBuffer.length ? promptBuffer : inputBuffer
   }
 
   function lastSubmittedPrompt(): string {
     return lastSubmitted
+  }
+
+  /** When the CLI last got something from the user, 0 for never: a line, or an
+   *  answer to a prompt, whether or not the prompt is really still there. */
+  function lastSubmittedAt(): number {
+    return lastSubmittedAtMs
   }
 
   /** Whether the program on the other end of this PTY has mode 2004 on right
@@ -2698,6 +2889,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // session that no longer exists.
     if (!sessionId.value || status.value === 'exited' || status.value === 'error') return
     noteUserInput(pending)
+    if (human && pending.includes('\r')) lastSubmittedAtMs = Date.now()
     // Held keystrokes, Enters and edits mixed: not tracked as a prompt.
     promptBuffer = ''
     void terminalPort.input(sessionId.value, pending, undefined, human ? { human: true } : undefined)
@@ -2741,9 +2933,12 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // Wire input/output/exit handlers for the current sessionId. Shared by a fresh
   // spawn and a reattach so both bind identically.
   function bindSessionHandlers(): void {
+    boundPtyId = sessionId.value
+    _boundPtyIds.set(boundPtyId, (_boundPtyIds.get(boundPtyId) ?? 0) + 1)
     inputBuffer = ''
     promptBuffer = ''
     lastSubmitted = ''
+    lastSubmittedAtMs = 0
     syncDraft()
     inputDisposer = term.onData((data) => {
       // Before the gates below: a keystroke held back for a preparing pane is
@@ -2763,10 +2958,13 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       // overlay already blocks the pointer, but focus can still be in the
       // terminal when the socket drops mid-keystroke.
       if (!inputTransportReady()) return
+      const answering = displayStatus.value === 'awaiting'
       noteAnswerKeys(data)
       if (data === '\r' || data === '\n' || data === '\r\n') {
         resumeFromStop()
         submitPrompt()
+        // It answered a prompt: a line written before that may still be in the box.
+        if (answering) lineSentAt = 0
         if (inputBuffer.trim() === '/clear' && opts?.onClear) {
           inputBuffer = ''
           syncDraft()
@@ -2958,12 +3156,16 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       // without one, and the caller then keeps whatever it derived.
       attachedOutputLogFile.value = resp.payload.logs?.[prev] ?? ''
       attachedBypassDropped.value = resp.payload.bypass_dropped?.[prev] ?? ''
+      for (const id of resp.payload.background_tasks?.[prev] ?? []) if (!endedBackgroundTaskIds.has(id)) reattachedTaskIds.add(id)
+      attachedProfileId.value = resp.payload.profiles?.[prev] ?? ''
+      attachedRichInput.value = resp.payload.rich_inputs?.[prev] ?? null
       // This fresh instance's activity clock starts at 0, which idle reclaim
       // reads as "never touched" and keeps the pane forever. Date it from how
       // long the PTY has been silent; a backend that does not say counts the
       // reattach itself as a touch.
       lastActivityAt.value = Date.now() - (resp.payload.output_idle_ms?.[prev] ?? 0)
       reattached.value = true
+      reattachedAt.value = Date.now()
     } catch {
       return false  // backend unreachable; let the caller decide (it will spawn)
     }
@@ -3011,8 +3213,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     if (reattachOpts?.agentKey) activeAgentKey = reattachOpts.agentKey
     bindSessionHandlers()
     pendingReattachRedraw = true      // reconciler repaints once the width is settled
+    screenKnownAt.value = Infinity
+    redrawTicks = 0
     resizeCtrl.applyFit()             // start syncing size (no-op while hidden)
-    queueMicrotask(() => focus())
+    queueMicrotask(() => claimAutoFocus(focus, mountedEl))
     return true
   }
 
@@ -3065,6 +3269,12 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // output resumes and the TUI repaints at the correct width.
   watch(() => terminalPort.status.value, (newStatus, oldStatus) => {
     if (newStatus === 'connected' && oldStatus !== 'connected') {
+      if (spawnAwaitsConnection && spawnRetryTimer !== null) {
+        clearTimeout(spawnRetryTimer)
+        spawnRetryTimer = null
+        spawnRetryWake?.()
+        spawnRetryWake = null
+      }
       // Held keys go only AFTER the reattach settles. Flushing alongside it
       // raced: reattachAfterReconnect yields at its first await, so a synchronous
       // flush wrote to a PTY this connection had not reclaimed yet — the CLI
@@ -3103,8 +3313,33 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   const EARLY_OUTPUT_CAP_BYTES = 512 * 1024
   let earlyOutput = new Map<string, (string | Uint8Array)[]>()
   let earlyOutputBytes = 0
+  /** PTYs whose output did not fit: other panes still being created share the
+   *  cap, and which PTY is this pane's is only known once its create answers. */
+  let earlyOutputLost = new Set<string>()
+  // Held from the first try until the create settles, waits between retries
+  // included: the backend may have started the PTY of a try that timed out, and
+  // the retry only gets that PTY's id back, not what it printed meanwhile.
+  let earlyUnsub: (() => void) | null = null
+  function startEarlyOutput(): void {
+    if (earlyUnsub) return
+    earlyOutput = new Map()
+    earlyOutputBytes = 0
+    earlyOutputLost = new Set()
+    earlyUnsub = terminalPort.onOutput((p) => holdEarlyOutput(p.terminal_session_id, p.data))
+  }
+  function stopEarlyOutput(): void {
+    earlyUnsub?.()
+    earlyUnsub = null
+  }
   function holdEarlyOutput(id: string, data: string | Uint8Array): void {
-    if (!id || earlyOutputBytes + data.length > EARLY_OUTPUT_CAP_BYTES) return
+    // Another pane's PTY: its output alone filled the cap while a create took
+    // minutes, and this pane's own was then dropped.
+    if (_boundPtyIds.has(id)) return
+    if (!id) return
+    if (earlyOutputBytes + data.length > EARLY_OUTPUT_CAP_BYTES) {
+      earlyOutputLost.add(id)
+      return
+    }
     earlyOutputBytes += data.length
     const held = earlyOutput.get(id)
     if (held) held.push(data)
@@ -3163,6 +3398,14 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // No retry starts once this long has passed since the first attempt, so the
   // whole sequence ends within it plus one create (TERMINAL_CREATE_MAX_MS).
   const SPAWN_RETRY_BUDGET_MS = 5 * 60_000
+  // How wsClient and useBackend reject a request when the connection carrying
+  // it goes away. The backend may have started the CLI all the same; it knows
+  // the repeated generation and hands that CLI over (ws_handlers _CREATES).
+  const CONNECTION_LOST = new Set(['ws not open', 'WebSocket closed', 'socket superseded', 'system resumed', 'backend changed'])
+  // Out of retries with the connection still down: one more try as soon as it
+  // is back, or five minutes on, the request's own deadline included.
+  const SPAWN_RECONNECT_WAIT_MS = 5 * 60_000 - TERMINAL_CREATE_TIMEOUT_MS
+  let spawnAwaitsConnection = false
   let spawnFirstAttemptAt = 0
   /** Set while an automatic retry is pending or running; null otherwise. */
   const spawnRetry = shallowRef<{ attempt: number; max: number; nextAt: number | null } | null>(null)
@@ -3182,6 +3425,8 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     spawnRetryWake?.()
     spawnRetryWake = null
     spawnRetryNext = null
+    spawnAwaitsConnection = false
+    stopEarlyOutput()
     spawnAttempt = 0
     spawnRetry.value = null
   }
@@ -3190,11 +3435,16 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
    *  or never got it, and the gap would drop the CLI's first output. */
   function scheduleSpawnRetry(opts: SpawnOptions, generation: string, reason: string, immediate: boolean): boolean {
     if (isDisposed || activeCreateGeneration !== generation) return false
-    if (spawnAttempt >= SPAWN_RETRY_DELAYS_MS.length) return false
     if (spawnAttempt === 0) spawnFirstAttemptAt = Date.now()
-    else if (Date.now() - spawnFirstAttemptAt > SPAWN_RETRY_BUDGET_MS) return false
-    const delay = immediate ? 0 : SPAWN_RETRY_DELAYS_MS[spawnAttempt]
-    spawnAttempt += 1
+    let delay: number
+    if (spawnAttempt >= SPAWN_RETRY_DELAYS_MS.length || Date.now() - spawnFirstAttemptAt > SPAWN_RETRY_BUDGET_MS) {
+      if (spawnAwaitsConnection || terminalPort.status.value === 'connected') return false
+      spawnAwaitsConnection = true
+      delay = SPAWN_RECONNECT_WAIT_MS
+    } else {
+      delay = immediate ? 0 : SPAWN_RETRY_DELAYS_MS[spawnAttempt]
+      spawnAttempt += 1
+    }
     spawnRetry.value = { attempt: spawnAttempt, max: SPAWN_RETRY_DELAYS_MS.length, nextAt: Date.now() + delay }
     startingStartedAt.value = Date.now()
     diagLog(terminalPort, 'spawn-retry', `pane=${paneId} attempt=${spawnAttempt}/${SPAWN_RETRY_DELAYS_MS.length} reason=${reason} delay=${delay}ms`, 'warning')
@@ -3388,11 +3638,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       // This pane's output handler is bound only once the response below names
       // its PTY; hold whatever arrives meanwhile (see replayEarlyOutput). A
       // retry of the same generation keeps what the first try already held.
-      if (spawnAttempt === 0) {
-        earlyOutput = new Map()
-        earlyOutputBytes = 0
-      }
-      const earlyUnsub = terminalPort.onOutput((p) => holdEarlyOutput(p.terminal_session_id, p.data))
+      startEarlyOutput()
       // A backend that reports its steps gets a deadline that counts from the
       // last one (see withProgressDeadline); the starting age App reads for
       // recovery moves with it, so a create that is moving is not "stale".
@@ -3419,6 +3665,8 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         replacesTerminalId: replacesPtyId || null,
         quotaTransactionId: opts.quotaTransactionId,
         quotaOriginalPaneId: opts.quotaOriginalPaneId,
+        ...(opts.userInitiated === undefined ? {} : { userInitiated: opts.userInitiated }),
+        ...(opts.openedByHand ? { openedByHand: true } : {}),
       }, onProgress ? TERMINAL_CREATE_MAX_MS : TERMINAL_CREATE_TIMEOUT_MS)
       let created: Promise<Awaited<typeof createCall>> = createCall
       if (onProgress) {
@@ -3430,10 +3678,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         })
         created = deadline.promise
       }
-      const resp = await created.finally(() => {
-        earlyUnsub()
-        progressUnsub()
-      })
+      const resp = await created.finally(() => progressUnsub())
       // A cancellation or replacement can land while the RPC is in flight.
       // The backend cancellation owns rollback; a late result must never bind
       // its PTY or overwrite the newer pane state.
@@ -3450,6 +3695,13 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         if (storageFault && scheduleSpawnRetry(opts, createGeneration, 'storage-unavailable', false)) return
         clearSpawnRetry()
         activeCreateGeneration = null
+        if (resp.error?.code === HELD_START_CODE) {
+          startingStartedAt.value = null
+          heldOpts = opts
+          startHeld.value = resp.error.details as unknown as HeldStart
+          if (startHeld.value.state === 'declined') status.value = 'error'
+          return
+        }
         void requestCreateCancel(createGeneration)
         status.value = 'error'
         const failureDetails = (resp.error?.details ?? {}) as Record<string, unknown>
@@ -3520,8 +3772,13 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       // The fit above can still have captured a pre-settle width — re-check
       // after the layout truly settles (see scheduleFreshSpawnRefit).
       scheduleFreshSpawnRefit()
-      queueMicrotask(() => focus())
+      queueMicrotask(() => claimAutoFocus(focus, mountedEl))
       bindSessionHandlers()
+      watchSilentStart()
+      if (earlyOutputLost.has(sessionId.value)) {
+        diagLog(terminalPort, 'early-output', `pane=${paneId} output lost while its create was slow, repainting`, 'warning')
+        void terminalPort.reattach([sessionId.value], term.cols, term.rows).catch(() => {})
+      }
     } catch (err) {
       if (activeCreateGeneration !== createGeneration) return
       // Throttled yet holding no slot can only mean acquireResumeSpawnSlot
@@ -3530,7 +3787,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       if (queueTimeout) stallReason.value = 'resume-queue-timeout'
       const message = String((err as Error).message ?? err)
       const timedOut = message === 'request terminal.create timeout'
-      const retryable = queueTimeout || timedOut || message === 'ws not open'
+      const retryable = queueTimeout || timedOut || CONNECTION_LOST.has(message)
       if (retryable && scheduleSpawnRetry(opts, createGeneration, queueTimeout ? 'resume-queue-timeout' : message, timedOut)) return
       clearSpawnRetry()
       activeCreateGeneration = null
@@ -3547,6 +3804,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       }
     } finally {
       createInFlight = false
+      if (!spawnRetryNext) stopEarlyOutput()
       if (slotHeld) releaseResumeSpawnSlot()
     }
   }
@@ -3574,6 +3832,53 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // a slower settle and rAF throttling in occluded/background windows.
     requestAnimationFrame(() => requestAnimationFrame(attempt))
     freshSpawnRefitTimer = setTimeout(() => { freshSpawnRefitTimer = null; attempt() }, 350)
+  }
+
+  // A started PTY this pane never got a byte from reads 'starting' (liveStatus)
+  // and is owed every message sent to it, with nothing left to end that
+  // (12-25: a pane sat there for three hours). Claim its output again and have
+  // the CLI repaint. Time alone never opens the pane: only output does, and a
+  // CLI that stays silent is reported (silentStart), not typed into.
+  const SILENT_START_MS = 90_000
+  const SILENT_START_RETRY_MS = 30_000
+  const SILENT_START_TRIES = 3
+  /** Started, and still not one byte after every repaint asked for. */
+  const silentStart = ref(false)
+  let silentStartTries = 0
+  let silentStartTimer: ReturnType<typeof setTimeout> | null = null
+  function stopSilentStartWatch(): void {
+    if (silentStartTimer !== null) clearTimeout(silentStartTimer)
+    silentStartTimer = null
+    silentStartTries = 0
+    silentStart.value = false
+  }
+  function watchSilentStart(): void {
+    stopSilentStartWatch()
+    if (lastRawActivityAt.value === 0) silentStartTimer = setTimeout(checkSilentStart, SILENT_START_MS)
+  }
+  function checkSilentStart(): void {
+    silentStartTimer = null
+    if (isDisposed || status.value !== 'running' || lastRawActivityAt.value !== 0) return
+    // Nothing can arrive while the socket is down: that wait is not a try.
+    if (terminalPort.status.value === 'connected') {
+      if (silentStartTries >= SILENT_START_TRIES) {
+        silentStart.value = true
+        diagLog(terminalPort, 'silent-start', `pane=${paneId} no output after ${SILENT_START_TRIES} repaints`, 'warning')
+        return
+      }
+      silentStartTries += 1
+      diagLog(terminalPort, 'silent-start', `pane=${paneId} repaint=${silentStartTries}/${SILENT_START_TRIES}`, 'warning')
+      // A real size, unlike the other reattaches: it repaints now, on a hidden
+      // tab too, where the reconciler's deferred redraw never runs.
+      void terminalPort.reattach([sessionId.value], term.cols, term.rows).catch(() => {})
+    }
+    silentStartTimer = setTimeout(checkSilentStart, SILENT_START_RETRY_MS)
+  }
+  /** The pane's first byte. One that had to be asked for says nothing about
+   *  how far the CLI got, so a resume's boot checks count from here. */
+  function noteFirstOutput(): void {
+    if (silentStartTries > 0 && resumeSpawnedAt.value > 0) resumeSpawnedAt.value = Date.now()
+    stopSilentStartWatch()
   }
 
   // Last resort for a pane that entered 'starting' and then went permanently
@@ -3610,7 +3915,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     if (status.value !== 'starting') { stopStartingWatchdog(); return }
     // Re-evaluated every tick rather than once at arm time: a pane can be
     // re-parked, or start its create, long after it entered 'starting'.
-    if (pendingSpawn.value || createInFlight || _creating || spawnRetryTimer !== null) return
+    if (pendingSpawn.value || createInFlight || _creating || spawnRetryTimer !== null || startHeld.value) return
     const startedAt = startingStartedAt.value
     if (startedAt === null || Date.now() - startedAt < STARTING_WATCHDOG_MS) return
     stopStartingWatchdog()
@@ -3619,6 +3924,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     term.writeln(`\r\n\x1b[31m[error] ${error.value}\x1b[0m`)
   }
   watch(status, (next) => {
+    if (next === 'exited' || next === 'error') stopSilentStartWatch()
     if (next !== 'starting') { stopStartingWatchdog(); return }
     if (startingWatchdogTimer === null) {
       startingWatchdogTimer = setInterval(checkStartingStall, 5_000)
@@ -3666,10 +3972,25 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     if (el) el.style.background = bg
   }, { immediate: true })
 
+  /** Start a held pane again, with everything it was started with. */
+  async function startHeldNow(byUser: boolean): Promise<void> {
+    if (!startHeld.value || !heldOpts || isDisposed) return
+    status.value = 'idle'
+    await spawn({ ...heldOpts, userInitiated: byUser, openedByHand: false })
+  }
+
+  /** The user refused the folder this start waits for. */
+  function declineHeldStart(): void {
+    if (startHeld.value?.state !== 'waiting') return
+    startHeld.value = { ...startHeld.value, state: 'declined' }
+    status.value = 'error'
+  }
+
   async function spawn(opts: SpawnOptions): Promise<void> {
     if (status.value === 'starting' || status.value === 'running') {
       throw new Error('terminal already running')
     }
+    startHeld.value = null
     isStopped.value = false
     stopHeldForUser.value = false
     runningLatched.value = false
@@ -3682,16 +4003,22 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // no longer exists.
     awaitingInputAt.value = 0
     boxOnScreen.value = false
+    refusedAt = 0
+    announcesBoxes = false
+    requestsOverlapped = false
     releaseNeedsInputHold()
     questionAt.value = 0
     deliveredPendingCount.value = 0
     // A new process has none of the old one's background tasks.
     backgroundTaskIds.value = new Map()
     endedBackgroundTaskIds.clear()
+    reattachedTaskIds.clear()
     error.value = ''
     stallReason.value = null  // a retry must not inherit the last attempt's exit
+    endedWithTwin.value = false
     clearSpawnRetry()
     spawnGaveUp.value = false
+    stopSilentStartWatch()
     lastSpawnOpts = opts
     status.value = 'starting'
     startingStartedAt.value = Date.now()
@@ -3818,7 +4145,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
    * Resolves true once every chunk is acked as written; false when anything
    * was dropped, refused or is still un-acked at the deadline.
    */
-  function pasteFromClipboard(text: string): Promise<boolean> {
+  function pasteFromClipboard(text: string, input: TerminalInputOptions | undefined = HUMAN_KEY): Promise<boolean> {
     // Both rejections below are silent by design, and that is what made "the
     // paste vanished" unanswerable: an empty clipboard (a copy that never
     // landed — see the Cmd+C path above and menu.ts) and a still-preparing
@@ -3878,7 +4205,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     const chunks = chunkForPty(payload, PASTE_CHUNK)
     // ⌘V and a file drop are the person at the keyboard; injection never
     // comes through here (App.vue's injectText has its own path).
-    const written = Promise.all(chunks.map((chunk) => _sendPasteChunk(chunk, HUMAN_KEY))).then((outcomes) => {
+    const written = Promise.all(chunks.map((chunk) => _sendPasteChunk(chunk, input))).then((outcomes) => {
       const lost = outcomes.filter((o) => o === 'transport' || o === 'refused').length
       const late = outcomes.filter((o) => o === 'timeout').length
       // A late ack is not a lost chunk: the backend writes the bytes into the
@@ -3918,15 +4245,19 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
    * acked and SUBMIT_AFTER_PASTE_MS has passed — so the CR arrives after the
    * bracketed-paste end, never inside it. A paste that lost a chunk, or is
    * not fully acked within SUBMIT_ACK_WAIT_MS, is left in the input box
-   * unsent. `onSubmit` hears which of the two happened.
+   * unsent. `onSubmit` hears which of the two happened. `canSubmit` is asked
+   * right before the Enter: false leaves the paste in the input box unsent too.
+   *
+   * `byNavide`: put there by Navide on its own, not at the person's click or
+   * key, so it must not count as something they told the pane.
    */
   function insertText(
     text: string,
-    { submit = false, onSubmit }: { submit?: boolean; onSubmit?: (sent: boolean) => void } = {}
+    { submit = false, onSubmit, canSubmit, byNavide = false }: { submit?: boolean; onSubmit?: (sent: boolean) => void; canSubmit?: () => boolean; byNavide?: boolean } = {}
   ): boolean {
     if (!text || _stdinGated || !inputTransportReady()) return false
     if (!sessionId.value || status.value === 'exited' || status.value === 'error') return false
-    const written = pasteFromClipboard(text)
+    const written = pasteFromClipboard(text, byNavide ? { human: false } : HUMAN_KEY)
     if (submit) {
       let timer: ReturnType<typeof setTimeout> | undefined
       const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), SUBMIT_ACK_WAIT_MS) })
@@ -3936,7 +4267,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
           onSubmit?.(false)
           return
         }
-        setTimeout(() => onSubmit?.(submitAsTyped()), SUBMIT_AFTER_PASTE_MS)
+        setTimeout(() => onSubmit?.((canSubmit?.() ?? true) && submitAsTyped()), SUBMIT_AFTER_PASTE_MS)
       })
     }
     return true
@@ -3985,6 +4316,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   }
 
   async function kill(opts?: { force?: boolean; retireRestore?: boolean }): Promise<void> {
+    if (startHeld.value) {  // no process: the start is simply off
+      startHeld.value = null
+      status.value = 'exited'
+    }
     if (!sessionId.value) return
     const killedId = sessionId.value
     rememberSessionId('')  // explicit kill — never reattach to this PTY
@@ -4002,6 +4337,27 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : error
       throw new Error(`terminal kill refused: ${String(code ?? 'unknown')}`)
     }
+  }
+
+  /** Stop showing a CLI another pane started and still shows; it runs on there. */
+  function letGo(): void {
+    cleanupSession()
+    sessionId.value = ''
+  }
+
+  /** Another pane ended the CLI this one shows too. The backend tells nobody of an
+   *  end the window asked for, so without this the pane reads running for good.
+   *  `reopened`: that pane stays, on a CLI of its own. */
+  function endedByTwin(reopened = false): void {
+    if (status.value !== 'running') return
+    status.value = 'exited'
+    endedWithTwin.value = reopened
+    // Its background work ended with it, and the pane that ended it passes the list on:
+    // kept here, a change of account would wait for that work for good.
+    backgroundTaskIds.value = new Map()
+    reattachedTaskIds.clear()
+    snapshotDiscarded = true  // as after any exit
+    cleanupSession()
   }
 
   // Pin this pane's width at its current column count, so a layout mode that
@@ -4075,6 +4431,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   }
 
   function cleanupSession(): void {
+    const stillShown = (_boundPtyIds.get(boundPtyId) ?? 0) - 1
+    if (stillShown > 0) _boundPtyIds.set(boundPtyId, stillShown)
+    else _boundPtyIds.delete(boundPtyId)
+    boundPtyId = ''
     inputDisposer?.dispose()
     inputDisposer = null
     outputUnsub?.()
@@ -4103,6 +4463,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     isDisposed = true
     promptBuffer = ''
     lastSubmitted = ''
+    lastSubmittedAtMs = 0
     void cancelPendingCreate().catch(() => {})
     saveScrollSnapshot()  // persist scrollback before the pane is torn down
     _liveTerminals.delete(_snapshotHooks)  // stop answering app-exit saves / key rotations
@@ -4111,6 +4472,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     clearInterval(reconcileInterval)
     detachWebgl()
     stopStartingWatchdog()
+    stopSilentStartWatch()
     clearStopEvidenceTimer()
     if (freshSpawnRefitTimer) clearTimeout(freshSpawnRefitTimer)
     if (_hintTimer) clearTimeout(_hintTimer)
@@ -4167,7 +4529,15 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     tryReattach,
     attachedOutputLogFile,
     attachedBypassDropped,
+    attachedProfileId,
+    attachedRichInput,
     reattached,
+    reattachedAt,
+    screenKnownAt,
+    awaitsRedraw,
+    endedByTwin,
+    endedWithTwin,
+    letGo,
     interrupt,
     kill,
     focus,
@@ -4187,6 +4557,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     noteInterruptEvidence,
     stopHeldForUser,
     markAgentTurnStart,
+    liftAgentStop,
     awaitingKind,
     startingStartedAt,
     startingAgeMs,
@@ -4194,6 +4565,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     cancelPendingCreate,
     spawnRetry,
     spawnGaveUp,
+    silentStart,
+    startHeld,
+    startHeldNow,
+    declineHeldStart,
     retrySpawn,
     createParkedNow,
     isStopped,
@@ -4209,7 +4584,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     hasDraft,
     draftText,
     noteLineSubmitted,
+    inputKnownEmpty,
+    unsentPrompt,
     lastSubmittedPrompt,
+    lastSubmittedAt,
     lastUserKeyAt,
     isBracketedPasteActive,
     terminalSize,
@@ -4222,13 +4600,17 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     releaseNeedsInputHold,
     awaitingHeld: (): { since: number; key: string } => ({ since: awaitingHeldAt.value, key: awaitingHeldKey }),
     noteAnswerKeys,
+    lastAnswerKeysAt,
     permissionWaitLive,
+    markTurnInterrupted,
     markQuestion,
     clearQuestion,
     markDeliveredPending,
     clearDeliveredPending,
     noteBackgroundTasks,
     hasLiveBackgroundTasks,
+    hasTrackedBackgroundTasks,
+    trackedBackgroundTaskIds,
     markBufferPosition,
     recleanBuffer,
     flushPendingClean,

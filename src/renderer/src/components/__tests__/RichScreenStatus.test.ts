@@ -29,7 +29,7 @@ const rowsOf = (text: string): ScreenRow[] =>
   text.split('\n').map((t) => ({ sig: t, runs: t ? [{ text: t, style: '' }] : [] }))
 
 function makeBridge(status = 'idle') {
-  const state = { screen: IDLE, app: false, listeners: [] as Array<() => void> }
+  const state = { screen: IDLE, draft: '', app: false, listeners: [] as Array<() => void> }
   const displayStatus = ref(status)
   const bridge = {
     paneId: 'pane-1',
@@ -39,6 +39,7 @@ function makeBridge(status = 'idle') {
     typeKeys: vi.fn(),
     typeNewline: vi.fn(),
     insertText: vi.fn(() => true),
+    draftText: () => state.draft,
     readVisibleScreen: () => state.screen,
     readScreenTail: () => state.screen,
     readStyledScreen: () => rowsOf(state.screen),
@@ -111,6 +112,40 @@ describe('RichScreenStatus', () => {
     await nextTick()
     await paint(MENU)
     expect(card(w).exists()).toBe(false)
+  })
+
+  it('shows a numbered menu that draws no cursor, which the prompt card leaves alone, as a card', async () => {
+    const { bridge, paint } = makeBridge('idle')
+    const w = mountStatus(bridge)
+    await nextTick()
+    await paint(MENU.replace('❯', ' '))
+    expect(card(w).exists()).toBe(true)
+  })
+
+  it('shows no card for a numbered line being written in the input box', async () => {
+    const { bridge, state, paint } = makeBridge('idle')
+    const w = mountStatus(bridge)
+    await nextTick()
+    await paint(IDLE)
+    state.draft = '1. Make it blue'
+    await paint(IDLE.replace(/^(\s*(?:│\s*)?[❯>]) .*$/m, '$1 1. Make it blue'))
+    expect(state.screen).toContain('1. Make it blue')
+    expect(card(w).exists()).toBe(false)
+  })
+
+  it('shows no card for a numbered line longer than the terminal tracks', async () => {
+    const { bridge, state, paint } = makeBridge('idle')
+    const line = '1. Make the button blue, keep the hover colour as it is now, and leave the border, the shadow and the label alone'
+    wrapper = mount(
+      { components: { RichScreenStatus }, template: '<div class="pane"><div class="rich-view"><RichScreenStatus /><textarea data-testid="rich-composer-input"></textarea></div></div>' },
+      { global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge } } }
+    )
+    await nextTick()
+    await paint(IDLE)
+    ;(wrapper.find('textarea').element as HTMLTextAreaElement).value = line
+    state.draft = line.slice(-100)
+    await paint(IDLE.replace('> ', '> ' + line))
+    expect(card(wrapper).exists()).toBe(false)
   })
 
   it('shows a panel the CLI opened over its input box as a card, and hides it when the box is back', async () => {
@@ -209,6 +244,26 @@ describe('RichScreenStatus', () => {
     })
     card(w).element.dispatchEvent(shot)
     await vi.waitFor(() => expect(bridge.insertText).toHaveBeenCalledWith('/data/clip-1.png'))
+  })
+
+  it('the card waits while a dialog covers the pane, and has the keyboard once it closes', async () => {
+    const { bridge, paint } = makeBridge()
+    wrapper = mount(
+      { components: { RichScreenStatus }, template: '<div class="pane"><div class="rich-view"><RichScreenStatus /></div></div>' },
+      { global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge } }, attachTo: document.body },
+    )
+    await nextTick()
+    const dialog = document.createElement('div')
+    dialog.className = 'nv-modal-overlay'
+    document.body.appendChild(dialog)
+    await paint(PANEL)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(card(wrapper).exists()).toBe(true)
+    ;(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    expect(typed(bridge)).toEqual([])
+    dialog.remove()
+    await vi.advanceTimersByTimeAsync(400)
+    expect(document.activeElement).toBe(card(wrapper).element)
   })
 
   it('stops listening when unmounted', () => {

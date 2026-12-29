@@ -95,7 +95,7 @@ async def _create(monkeypatch: pytest.MonkeyPatch, metadata: dict[str, Any], fin
     monkeypatch.setattr(app, "_probe_agent_cli_for_spawn", lambda _a, _c: None)
     monkeypatch.setattr(app, "attribution", FakeAttribution())
     monkeypatch.setattr(app, "_register_workspace_and_backfill", lambda _ws: None)
-    monkeypatch.setattr(app, "cli_profiles_store", SimpleNamespace(get_default_profile=lambda _a: None))
+    monkeypatch.setattr(app, "cli_profiles_store", SimpleNamespace(get_default_profile=lambda _a: None, get=lambda _id: None))
     monkeypatch.setattr(app.plugin_wiring, "apply_spawn_wiring", lambda _h, _a, command, *_rest: command)
     monkeypatch.setattr(pane_config_fingerprint, "fingerprint", fingerprint)
     session = app.Session(FakeWebSocket())  # type: ignore[arg-type]

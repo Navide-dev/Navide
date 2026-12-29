@@ -100,6 +100,29 @@ async def test_trash_lists_and_restores_for_a_day(env) -> None:
     assert _payload(main)["ok"] is False
 
 
+@pytest.mark.parametrize("schedule", [
+    {"kind": "every", "every_ms": 600_000}, {"kind": "daily", "at": "09:30", "tz": "Asia/Taipei"},
+    {"kind": "once", "at_ms": 1_800_003_600_000},
+], ids=["every", "daily", "once"])
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_a_restored_job_is_the_one_that_was_deleted(env, schedule: dict, enabled: bool) -> None:
+    """Its time, what it does, the pane it goes to and whose it is:
+    what lets an agent delete one unasked while Guard is off."""
+    job_id = (await env.service.upsert({
+        "name": "nightly", "schedule": schedule,
+        "action": {"kind": "message", "workspace": env.ws, "pane_name": "worker", "text": "go\nthen report"},
+    }))["job"]["id"]
+    if not enabled:
+        assert (await env.service.set_enabled(job_id, False))["ok"]
+    before = await env.service.store.get_job(job_id)
+    assert (await env.service.remove(job_id, trash=True))["ok"]
+    assert await env.service.store.get_job(job_id) is None
+    main = _Session(main=True)
+    await change_gate_ws.ws_trash_restore(main, "1", "scheduler.trash.restore", {"id": job_id})
+    assert _payload(main)["ok"]
+    assert await env.service.store.get_job(job_id) == before
+
+
 async def test_trash_forgets_after_a_day(env, monkeypatch) -> None:
     made = await env.service.upsert({
         "name": "old", "schedule": {"kind": "every", "every_ms": 600_000},

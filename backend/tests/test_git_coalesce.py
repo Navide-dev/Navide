@@ -183,7 +183,7 @@ def test_combined_rev_parse_fails_alike_outside_a_repository(tmp_path: Path) -> 
 @needs_git
 @pytest.mark.asyncio
 @pytest.mark.parametrize("marker", [None, "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "MERGE_HEAD"])
-async def test_get_status_runs_two_git_commands_and_still_finds_operations(
+async def test_get_status_runs_few_git_commands_and_still_finds_operations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, marker: str | None
 ) -> None:
     repo = tmp_path / "repo"
@@ -208,13 +208,14 @@ async def test_get_status_runs_two_git_commands_and_still_finds_operations(
     monkeypatch.setattr(git_service, "_run_capped", counting_capped)
     expected = {None: "", "rebase-merge": "rebase", "rebase-apply": "rebase",
                 "CHERRY_PICK_HEAD": "cherry-pick", "MERGE_HEAD": "merge"}[marker]
-    for cwd in (repo, repo / "sub"):
+    # The settings are listed for every read, the files only after the index changed.
+    for cwd, commands in ((repo, ["rev-parse", "config", "rev-parse", "ls-files", "status"]), (repo / "sub", ["rev-parse", "config", "rev-parse", "status"])):
         runs.clear()
         status = await git_service.get_status(str(cwd))
         assert _status_shape(status) == {
             "is_git_repo": True, "branch": "main", "operation_in_progress": expected, "ok": None,
         }
-        assert len(runs) == 2
+        assert [next(word for word in run if word in commands) for run in runs] == commands
 
 
 @needs_git

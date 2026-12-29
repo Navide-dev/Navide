@@ -13,6 +13,7 @@ so the tools/list order before it stays unchanged.
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any, Literal
 
 from mcp.server.fastmcp import Context
@@ -136,6 +137,6 @@ async def guard_rules_change(action: GuardAction, ctx: Context, reason: str = ""
         return {"ok": bool(out.get("ok")), **({} if out.get("ok") else {"error": str(out.get("error") or "")})}
 
     label = _label(action, payload)
-    target = {"id": f"{action}:{label}", "label": label}
+    target = {"id": f"{action}:{hashlib.sha256(label.encode()).hexdigest()[:16]}", "label": label}
     return await _gated(caller, f"guard_allow.{action}", reason or f"{action} {label}", target, "",
                         user_instruction, apply_one)

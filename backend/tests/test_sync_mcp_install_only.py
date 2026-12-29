@@ -10,8 +10,12 @@ from __future__ import annotations
 
 import json
 
-from agent_team_backend import sync_approvals, sync_keyring, sync_scopes
-from agent_team_backend.mcp_settings import MCPSettingsStore
+import pytest
+
+from agent_team_backend import sync_approvals, sync_engine, sync_keyring, sync_scopes
+from agent_team_backend.db import Database
+from agent_team_backend.mcp_settings import MCPSettingsError, MCPSettingsStore
+from agent_team_backend.ui_settings import UiSettingsStore
 from tests.test_sync_scope_adapters import Dev, StrictServer, _approve_everything, account_key  # noqa: F401
 
 # Built by concatenation so no scanner reads them as real tokens.
@@ -232,6 +236,150 @@ def test_a_settings_bundle_import_writes_the_values_it_was_given(tmp_path, monke
     scope = sync_scopes.McpScope(gate=False, keep_local_values=False)
     scope.apply("api", _api(env={"API_KEY": ""}))
     assert _named(store)["env"] == {"API_KEY": ""}
+
+
+def _import_without(dev, store, *names):
+    """Take *names* off this device the way a settings import does."""
+    dev.use()
+    with sync_scopes.mcp_removed_only_here(list(names)):
+        store.replace_servers([s for s in store.list_servers() if s["name"] not in names])
+
+
+async def _two_in_sync(tmp_path, monkeypatch):
+    server = StrictServer()
+    a, a_store = _dev(tmp_path, monkeypatch, server, "A")
+    b, b_store = _dev(tmp_path, monkeypatch, server, "B")
+    _set(a, a_store, _api(env={"API_KEY": SECRET_A}))
+    await a.sync(); await b.sync()
+    _set(b, b_store, _api(env={"API_KEY": SECRET_B}))
+    await b.sync()
+    return server, a, a_store, b, b_store
+
+
+async def test_a_server_an_import_removed_stays_on_the_other_device(tmp_path, account_key, monkeypatch):
+    server, a, a_store, b, b_store = await _two_in_sync(tmp_path, monkeypatch)
+    _import_without(a, a_store, "api")
+    await a.sync(); await a.sync(); await b.sync(); await a.sync()
+    assert not _row(server, "i:api")["deleted"]
+    b.use()
+    assert _named(b_store)["env"] == {"API_KEY": SECRET_B}
+    a.use()
+    assert _named(a_store) is None
+    assert not a.store.conflicts("mcp") and not b.store.conflicts("mcp")
+
+
+async def test_a_delete_made_before_the_import_still_goes_up(tmp_path, account_key, monkeypatch):
+    server, a, a_store, b, b_store = await _two_in_sync(tmp_path, monkeypatch)
+    _set(a, a_store, {**_api(), "name": "other"})  # "api" deleted by hand, not synced yet
+    _import_without(a, a_store, "other")
+    await a.sync(); await b.sync()
+    assert _row(server, "i:api")["deleted"]
+    b.use()
+    assert _named(b_store) is None
+
+
+async def test_a_server_added_back_is_deleted_everywhere_again(tmp_path, account_key, monkeypatch):
+    server, a, a_store, b, b_store = await _two_in_sync(tmp_path, monkeypatch)
+    _import_without(a, a_store, "api")
+    await a.sync()
+    _set(a, a_store, _api(env={"API_KEY": SECRET_A}))
+    await a.sync()
+    assert _kept_names(a) == []
+    a_store.replace_servers([])
+    await a.sync(); await b.sync()
+    assert _row(server, "i:api")["deleted"]
+    b.use()
+    assert _named(b_store) is None
+
+
+def _kept_names(dev):
+    return dev.stores["ui_settings_store"].get().get(sync_scopes.KEPT_ELSEWHERE_SETTING)
+
+
+async def test_a_write_that_fails_leaves_the_server_an_ordinary_one(tmp_path, account_key, monkeypatch):
+    server, a, a_store, b, b_store = await _two_in_sync(tmp_path, monkeypatch)
+    a.use()
+    with pytest.raises(OSError), sync_scopes.mcp_removed_only_here(["api"]):
+        # On record before the write: a crash here must not become a delete.
+        assert _kept_names(a) == ["api"]
+        raise OSError("disk full")
+    await a.sync()
+    assert _kept_names(a) == []
+    a_store.replace_servers([])
+    await a.sync(); await b.sync()
+    assert _row(server, "i:api")["deleted"]
+
+
+async def test_no_delete_goes_up_while_the_record_cannot_be_read(tmp_path, account_key, monkeypatch):
+    server, a, a_store, b, b_store = await _two_in_sync(tmp_path, monkeypatch)
+    _import_without(a, a_store, "api")
+
+    def unreadable():
+        raise OSError("locked")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(sync_scopes, "_kept_elsewhere", unreadable)
+        a.use()
+        with pytest.raises(sync_engine.KeptUnreadable):
+            await a.engine.sync("mcp")
+        failed = a.engine.last_results()["mcp"]
+        assert failed["ok"] is False and failed["nextSync"] is True
+    await a.sync(); await b.sync()
+    assert a.engine.last_results()["mcp"]["ok"] is True
+    assert not _row(server, "i:api")["deleted"]
+    b.use()
+    assert _named(b_store) is not None
+
+
+async def test_the_other_device_keeps_it_after_a_failed_round_and_a_restart(tmp_path, account_key, monkeypatch):
+    def reopened():
+        return UiSettingsStore(tmp_path / "a-ui.json", Database(tmp_path / "a-ui.db"))
+
+    server, a, a_store, b, b_store = await _two_in_sync(tmp_path, monkeypatch)
+    a.stores["ui_settings_store"] = reopened()
+    _import_without(a, a_store, "api")
+
+    def unreadable():
+        raise OSError("no")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(sync_scopes, "_kept_elsewhere", unreadable)
+        with pytest.raises(sync_engine.KeptUnreadable):
+            await a.engine.sync("mcp")
+    # The same machine started again: new engine and stores on the same files.
+    again, again_store = _dev(tmp_path, monkeypatch, server, "A")
+    again.stores["ui_settings_store"] = reopened()
+    again.use()
+    assert _named(again_store) is None and _kept_names(again) == ["api"]
+    await again.sync(); await b.sync()
+    assert not _row(server, "i:api")["deleted"]
+    b.use()
+    assert _named(b_store)["env"] == {"API_KEY": SECRET_B}
+
+
+async def test_a_server_that_comes_back_during_a_round_is_not_deleted_by_it(tmp_path, account_key, monkeypatch):
+    server, a, a_store, _b, _b_store = await _two_in_sync(tmp_path, monkeypatch)
+    _import_without(a, a_store, "api")
+    taken = a.adapter.snapshot
+
+    def then_it_comes_back():
+        snapshot = taken()
+        a_store.replace_servers([_api(env={"API_KEY": SECRET_A})])
+        return snapshot
+
+    monkeypatch.setattr(a.adapter, "snapshot", then_it_comes_back)
+    await a.sync()
+    assert not _row(server, "i:api")["deleted"]
+
+
+def test_a_removal_that_cannot_be_recorded_is_refused(tmp_path, monkeypatch):
+    dev, _store = _dev(tmp_path, monkeypatch, StrictServer(), "A")
+    dev.use()
+    monkeypatch.setattr(dev.stores["ui_settings_store"], "set", lambda _updates: {})
+    wrote = []
+    with pytest.raises(MCPSettingsError), sync_scopes.mcp_removed_only_here(["api"]):
+        wrote.append(True)
+    assert wrote == []
 
 
 # Credentials inside the url or the args (#659's value rules) stay local too.

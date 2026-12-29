@@ -90,6 +90,13 @@ CATCH_UP_SPACING_S = 5.0
 #: missed job as "no_window".
 CATCH_UP_WINDOW_WAIT_S = 120.0
 CATCH_UP_SETTLE_S = 10.0
+#: One catch-up run is waited for this long; one still trying to wake its pane
+#: then goes on beside the next.
+CATCH_UP_WAIT_S = 60.0
+#: Why a pane could not be woken when that may pass by itself, and how long
+#: after its start a scheduled run tries again.
+WAKE_RETRY_CODES = frozenset({"session-mismatch", "window-not-ready", "window-timeout", "ui_action_timeout"})
+WAKE_RETRY_AT_S = (60, 180, 300)
 #: What an agent hears when it saves a repeating job with no end.
 UNTIL_ADVISORY = (
     "this job repeats with no end; if it is meant to last only a while (a watch, "
@@ -505,6 +512,8 @@ def _initial_state() -> dict[str, Any]:
         # The failed run's reason ("no_window", "pipeline_not_found", ...), so a
         # window can say it in the UI language; last_error keeps the detail.
         "last_error_code": None,
+        # The names that go into those words, for a reason that has any.
+        "last_error_about": None,
         "last_duration_ms": None,
         "consecutive_errors": 0,
         "backoff_until": None,
@@ -597,7 +606,8 @@ def owner_of(actor: dict[str, Any]) -> dict[str, Any]:
         record = {key: actor.get(key, "") for key in ("kind", "pane_id", "pane_name", "workspace")}
         # An agent changing the user's job on the user's instruction or
         # confirmation (change_gate): still the agent's edit for Guard.
-        return {**record, "for_user": True} if actor.get("for_user") is True else record
+        # "unasked": the user neither agreed to that edit nor told the agent to.
+        return {**record, **{key: True for key in ("for_user", "unasked") if actor.get(key) is True}}
     if actor.get("kind") == SYSTEM:
         return {key: actor.get(key, "") for key in ("kind", "feature", "workspace")}
     return {"kind": actor.get("kind") or "external"}
@@ -616,6 +626,51 @@ def is_system(who: dict[str, Any] | None) -> bool:
 def is_agent(who: dict[str, Any] | None) -> bool:
     """Whether an owner or actor is an agent (anything but the user or Navide)."""
     return (who or USER).get("kind") not in ("user", SYSTEM)
+
+
+def user_said(who: dict[str, Any] | None) -> bool:
+    """Whether the user did it, or told or let an agent do it: what an agent did
+    on its own does not spend on an API key the user has not opened to agents."""
+    who = who or USER
+    return not is_agent(who) or (who.get("for_user") is True and who.get("unasked") is not True)
+
+
+def not_started_about(answer: dict[str, Any], pipeline_id: str) -> dict[str, str] | None:
+    """The names in the notice of a run not begun for the API key it would use."""
+    from . import app
+
+    if answer.get("error_code") != "agents-not-allowed" or not answer.get("account"):
+        return None
+    names = {p["id"]: p.get("name") for p in app.stages_store.list_pipelines()}
+    return {"pipeline": names.get(pipeline_id) or pipeline_id, "account": answer["account"]}
+
+
+async def tell_not_started(name: str, workspace: str, about: dict[str, str]) -> None:
+    """Tell the user, on the desktop, that a run was not begun and why.
+    ``name``: the schedule's or the webhook's."""
+    from . import app
+    from .ipc import make_event
+
+    await app.broadcast(make_event("pipeline.not_started", {"name": name, "workspace": workspace, "about": about}))
+
+
+def saved_by_agent(job: dict[str, Any]) -> bool:
+    """Whether the last to save the job was an agent on its own. The user takes
+    it over by saving it, changed or not."""
+    return not user_said(job.get("updated_by") or job.get("owner"))
+
+
+def _edited_by(actor: dict[str, Any], now: int) -> dict[str, Any]:
+    """What is kept of an edit: who, and when. One the user had to agree to is
+    of when they were asked: what changed while they decided was not on the card."""
+    return {**owner_of(actor), "at": int(actor.get("asked_at") or now)}
+
+
+def saved_at(job: dict[str, Any]) -> int:
+    """When (ms) ``updated_by`` saved it. ``updated_at`` also moves when Navide
+    pauses the job or puts one back. A save from before this was noted is older
+    than any change of a pipeline that is."""
+    return int((job.get("updated_by") or {}).get("at") or job["created_at"])
 
 
 def _owner_pane(owner: dict[str, Any]) -> str | None:
@@ -925,6 +980,7 @@ class LiveBridge:
             pane_id=action.get("pane_id") or "",
             open_target=True,
             taint_detail=action.get(TAINT_KEY) or "",
+            even_if_running=TAINT_KEY not in action,  # the user's own job, not an agent's
         )
         return outcome_of_send(answer)
 
@@ -938,7 +994,9 @@ class LiveBridge:
         The record found under that exact id gives the session; the wake opens
         the workspace and the pane onto that very session, and a pane it comes
         back as under a new id is the same conversation, so the job follows it
-        (``state.rebound_from``). A name is never used. Returns the action to
+        (``state.rebound_from``). A name is never used. A placeholder whose
+        conversation runs in one other pane keeps the job: only this run is sent
+        there, and the next one looks again. Returns the action to
         send, and an outcome instead when the pane could not be woken; with no
         record of the id the send path answers as it always has.
         """
@@ -947,19 +1005,23 @@ class LiveBridge:
         pane_id = str(action.get("pane_id") or "")
         workspace = str(action.get("workspace") or "")
         held = agent_messaging.current(pane_id)
-        if not workspace or (held is not None and not getattr(held, "offline", False)):
+        online = held is not None and not getattr(held, "offline", False)
+        if not workspace or (online and held.realized):
             return action, None
         session_id = await asyncio.to_thread(_recorded_session, workspace, pane_id)
         if not session_id:
             return action, None
-        result = await channels.wake_pane(pane_id, workspace, session_id)
+        # A placeholder is opened by the send, unless its conversation runs in another pane: sent there.
+        result = {"code": "session-open-elsewhere"} if online else await channels.wake_pane(pane_id, workspace, session_id)
         code = str(result.get("code") or "")
         woken = str(result.get("pane_id") or "") if result.get("ok") else ""
         if not woken and code == "session-open-elsewhere":
-            woken = await asyncio.to_thread(_sole_live_pane, workspace, session_id)
+            woken = await asyncio.to_thread(_sole_live_pane, workspace, session_id, skip_ended=online)
+        if not woken and online:
+            return action, None
         if not woken:
             if code == "no-window":
-                return action, {"status": "skipped", "reason": SKIP_NO_WINDOW,
+                return action, {"status": "skipped", "reason": SKIP_NO_WINDOW, "wake_code": code,
                                 "detail": "no Navide window is open to wake the target pane in"}
             return action, {
                 "status": "skipped", "reason": SKIP_TARGET_GONE, "wake_code": code or "?",
@@ -969,6 +1031,8 @@ class LiveBridge:
             # The target was closed and taken over by another pane: the job follows that pane.
             log.info("scheduler: target %s was taken over by %s", pane_id, woken)
             await get_service().rebind_after_rebuild(pane_id, woken, session_id, "", succession=True)
+        elif online:
+            log.info("scheduler: target %s is closed and its session %s runs in %s: this run goes there", pane_id, session_id, woken)
         elif woken != pane_id:
             log.info("scheduler: target %s woke as %s (session %s)", pane_id, woken, session_id)
             await get_service().rebind_after_rebuild(pane_id, woken, session_id, session_id)
@@ -1006,6 +1070,30 @@ class LiveBridge:
                 **({"model": str(notice["model"]), "resets_at": str(notice["resets_at"])}
                    if outcome.get("reason") == MODEL_QUOTA else {}),
             )
+        if outcome.get("wake_tries"):
+            await self._tell_owner_not_woken(job, int(outcome["wake_tries"]))
+
+    async def _tell_owner_not_woken(self, job: dict[str, Any], tries: int) -> None:
+        """Tell the pane that made ``job`` its target could not be woken, unless
+        that pane is the target itself."""
+        from .mcp_server import server as mcp
+
+        owner, action = job.get("owner") or USER, job.get("action") or {}
+        pane = _owner_pane(owner) if owner.get("kind") == "pane" else None
+        if pane is None or pane == _owner_pane(action):
+            return
+        # Another agent may have named it last: one line, and marked as its words.
+        name = " ".join("".join(c if c.isprintable() else " " for c in str(job.get("name") or "")).split())
+        text = (
+            f'[Navide scheduler] Your job "{name or job.get("id")}" (id {job.get("id")}) did not '
+            f'reach its target pane {action.get("pane_id")}: it could not be woken, tried again {tries} times.'
+        )
+        answer = await mcp._send(
+            mcp._Caller(kind="host"), "", text, pane_id=pane, open_target=False,
+            taint_detail=_with_origin(job).get(TAINT_KEY) or "",
+        )
+        if not answer.get("ok"):
+            log.warning("scheduler: could not tell owner pane %s: %s", pane, answer.get("error"))
 
     async def deliver_evolve(self, action: dict[str, Any], manual: bool) -> dict[str, Any]:
         """Start a workspace's self-evolution run; the evolve service answers
@@ -1038,17 +1126,25 @@ class LiveBridge:
             return {"status": "error", "reason": "pipeline_not_found", "detail": problem}
         if not await mcp._probe_window(workspace, PIPELINE_PROBE_S):
             return {"status": "error", "reason": SKIP_NO_WINDOW, "detail": _no_window_detail(workspace)}
+        by_agent = action.get(BY_AGENT_KEY) or (action.get(SAVED_AT_KEY) is not None and await asyncio.to_thread(
+            app.stages_store.agent_edited_at, pipeline_id) > action[SAVED_AT_KEY])
         answer = await mcp._start_pipeline_run(
             mcp._Caller(kind="host"), workspace, action["task"], pipeline_id,
             taint_detail=action.get(TAINT_KEY) or "", origin="schedule",
+            **({"by_agent": True} if by_agent else {}),
         )
         if answer.get("ok"):
             return {"status": "ok", "detail": f'started pipeline "{pipeline_id}"'}
+        about = not_started_about(answer, pipeline_id)
         return {
+            **({"about": about} if about else {}),
             "status": "error",
             "reason": str(answer.get("error_code") or "start_refused"),
             "detail": str(answer.get("error") or "the window did not start the run"),
         }
+
+    async def notify_not_started(self, job: dict[str, Any], about: dict[str, Any]) -> None:
+        await tell_not_started(str(job.get("name") or job.get("id")), str(job["action"].get("workspace") or ""), about)
 
     async def notify_disabled(self, job: dict[str, Any]) -> None:
         """Tell whoever should know that ``job`` stopped because its target is gone.
@@ -1074,7 +1170,7 @@ class LiveBridge:
                 "pane with scheduler_upsert and enable it again, or remove it."
             )
             answer = await mcp._send(
-                mcp._Caller(kind="host"), "", text, pane_id=pane, open_target=False,
+                mcp._Caller(kind="host"), "", text, pane_id=pane, open_target=False, notice=True,
             )
             if answer.get("ok"):
                 return
@@ -1097,7 +1193,7 @@ class LiveBridge:
             "user can see this in the Schedule panel. If a loop is creating (or deleting and "
             "re-creating) jobs, stop it and reuse one job with scheduler_upsert instead."
         )
-        answer = await mcp._send(mcp._Caller(kind="host"), "", text, pane_id=pane, open_target=False)
+        answer = await mcp._send(mcp._Caller(kind="host"), "", text, pane_id=pane, open_target=False, notice=True)
         if not answer.get("ok"):
             log.warning("scheduler: could not tell owner pane %s: %s", pane, answer.get("error"))
 
@@ -1118,7 +1214,7 @@ class LiveBridge:
             f"schedule, so it is held for {minutes} minutes; your other jobs keep running. "
             "If something keeps calling scheduler_run_now on it, stop that loop."
         )
-        answer = await mcp._send(mcp._Caller(kind="host"), "", text, pane_id=pane, open_target=False)
+        answer = await mcp._send(mcp._Caller(kind="host"), "", text, pane_id=pane, open_target=False, notice=True)
         if not answer.get("ok"):
             log.warning("scheduler: could not tell owner pane %s: %s", pane, answer.get("error"))
 
@@ -1327,6 +1423,11 @@ class CommanderJobs:
 
 #: Carries "scheduled by <agent>" from a job to LiveBridge.deliver; never stored.
 TAINT_KEY = "_guard_taint_detail"
+#: Carries "an agent's run" to LiveBridge.deliver_pipeline; never stored.
+BY_AGENT_KEY = "_by_agent"
+#: When (ms) the user last saved the job a due run is of: an agent's change of
+#: the pipeline since then makes the run an agent's.
+SAVED_AT_KEY = "_saved_at"
 
 
 def _with_origin(job: dict[str, Any]) -> dict[str, Any]:
@@ -1363,9 +1464,11 @@ def _recorded_session(workspace: str, pane_id: str) -> str:
     return ""
 
 
-def _sole_live_pane(workspace: str, session_id: str) -> str:
+def _sole_live_pane(workspace: str, session_id: str, *, skip_ended: bool) -> str:
     """The one open pane of ``workspace`` running ``session_id``, else "" (none, or more
-    than one: then which of them the job meant is not known)."""
+    than one: then which of them the job meant is not known). ``skip_ended`` leaves out a
+    pane whose CLI ended: only for a target the send can open itself. With no window
+    holding the target, leaving it out would read as target_gone and stop the job."""
     from . import agent_messaging, app
 
     project = app.project_store.peek(workspace)
@@ -1374,9 +1477,16 @@ def _sole_live_pane(workspace: str, session_id: str) -> str:
         if (record.session_id or "").strip() != session_id or record.spawn_status == "removed":
             continue
         entry = agent_messaging.current(record.pane_id)
-        if entry is not None and entry.realized and not getattr(entry, "offline", False):
+        if entry is None or not entry.realized or entry.offline:
+            continue
+        if not (skip_ended and entry.display_status in ("exited", "error")):
             live.add(entry.pane_id)
     return next(iter(live)) if len(live) == 1 else ""
+
+
+def _may_run_late(job: dict[str, Any]) -> bool:
+    """A once job has no next run to leave a missed one to."""
+    return job["schedule"]["kind"] == "once" and job["policy"].get("catch_up") != "skip"
 
 
 def outcome_of_send(answer: dict[str, Any]) -> dict[str, Any]:
@@ -1385,7 +1495,7 @@ def outcome_of_send(answer: dict[str, Any]) -> dict[str, Any]:
         code = str(answer.get("error_code") or "")
         detail = str(answer.get("error") or "send refused")
         if code == "target-offline":
-            return {"status": "skipped", "reason": SKIP_NO_WINDOW, "detail": detail}
+            return {"status": "skipped", "reason": SKIP_NO_WINDOW, "wake_code": "no-window", "detail": detail}
         if code == "unknown-pane-id":
             # Never fall back to another pane of the same name.
             return {"status": "skipped", "reason": SKIP_TARGET_GONE, "detail": detail}
@@ -1570,7 +1680,7 @@ class SchedulerService:
                     continue
                 task = await self._fire(job, self.now_ms())
                 if task is not None:
-                    await asyncio.shield(task)
+                    await asyncio.wait({task}, timeout=CATCH_UP_WAIT_S)
         finally:
             self._catch_up_pending.clear()
             self.wake()
@@ -1831,6 +1941,10 @@ class SchedulerService:
             await self._defer(job, now)
             return None
         reason = await self._gate(job, now)
+        # Still due: every tick asks again until a window is back or the CLI has quota.
+        if _may_run_late(job) and (reason == SKIP_NO_WINDOW or (
+                reason == SKIP_BUDGET and await self.bridge.budget_limited(job["action"]))):
+            return None
         if reason is not None:
             async with self._lock:
                 fresh = await self.store.get_job(job["id"])
@@ -1842,10 +1956,10 @@ class SchedulerService:
         if used is not None:
             await self._hold_runaway(job["id"], now, used)
             return None
-        return await self._start(job["id"], manual=False)
+        return await self._start(job["id"], manual=False, by_agent=saved_by_agent(job))
 
-    async def _start(self, job_id: str, *, manual: bool) -> asyncio.Task | None:
-        """Start a run."""
+    async def _start(self, job_id: str, *, manual: bool, by_agent: bool, asked_at: int = 0) -> asyncio.Task | None:
+        """Start a run. ``asked_at``: when (ms) the user was asked for one an agent wanted now."""
         async with self._lock:
             job = await self.store.get_job(job_id)
             if job is None or job["state"].get("running_at") is not None:
@@ -1862,32 +1976,66 @@ class SchedulerService:
                 job["state"]["deferred_at"] = None
             # Written before anything is dispatched: this is the reentry lock.
             await self.store.set_state(job_id, job["state"])
-            task = asyncio.create_task(self._execute(job, started, manual))
+            task = asyncio.create_task(self._execute(job, started, manual, by_agent, asked_at))
             self._runs[job_id] = (task, manual)
             plugin_host_events.on_schedule_fired(job, manual)
         await self._changed()
         return task
 
-    async def _execute(self, job: dict[str, Any], started: int, manual: bool) -> None:
+    async def _execute(self, job: dict[str, Any], started: int, manual: bool, by_agent: bool, asked_at: int = 0) -> None:
         try:
             if job["action"].get("kind") == "evolve":
                 outcome = await self.bridge.deliver_evolve(job["action"], manual)
             elif job["action"].get("kind") == "ship_digest":
                 outcome = await self.bridge.deliver_ship_digest(job["action"], manual)
             elif job["action"].get("kind") == "pipeline_start":
-                outcome = await self.bridge.deliver_pipeline(_with_origin(job))
+                agreed = asked_at if manual else saved_at(job)
+                whose = {BY_AGENT_KEY: True} if by_agent else {SAVED_AT_KEY: agreed} if agreed else {}
+                outcome = await self.bridge.deliver_pipeline({**_with_origin(job), **whose})
             else:
-                outcome = await self.bridge.deliver(_with_origin(job))
+                action, due = _with_origin(job), int(job["state"].get("next_run_at") or started)
+                held = not manual and _may_run_late(job) and started - due > MAX_SLEEP_S * 1000
+                outcome = await self.bridge.deliver(self._late(action, due) if held else action)
+                if not manual:
+                    outcome = await self._retry_wake(job, started, outcome)
         except asyncio.CancelledError:
             raise
         except Exception as err:  # noqa: BLE001 — a failed run is an error row
             outcome = {"status": "error", "detail": str(err) or type(err).__name__}
         await self._finish(job["id"], started, outcome, manual)
 
+    async def _retry_wake(self, job: dict[str, Any], started: int, outcome: dict[str, Any]) -> dict[str, Any]:
+        """Try again, within the same run, a pane that could not be woken for a
+        reason that may pass. Only then: nothing was sent to it yet, so the
+        message never goes out twice."""
+        due = int(job["state"].get("next_run_at") or started)
+        codes = WAKE_RETRY_CODES | {"no-window"} if _may_run_late(job) else WAKE_RETRY_CODES
+        tries = 0
+        for after in WAKE_RETRY_AT_S:
+            if outcome.get("wake_code") not in codes or after >= job["policy"].get("timeout_s", 1800):
+                break
+            await self._sleep(max(0.0, after - (self.now_ms() - started) / 1000))
+            fresh = await self.store.get_job(job["id"])
+            if (fresh is None or not fresh["enabled"] or fresh["schedule"] != job["schedule"]
+                    or fresh["action"].get("kind") != job["action"].get("kind")):
+                return outcome  # removed, stopped or changed into another run meanwhile
+            outcome = await self.bridge.deliver(self._late(_with_origin(fresh), due))
+            tries += 1
+        return {**outcome, "wake_tries": tries} if outcome.get("wake_code") and tries else outcome
+
+    def _late(self, action: dict[str, Any], due: int) -> dict[str, Any]:
+        """The message of a run sent after its time, saying so."""
+        if action["text"].lstrip().startswith(("/", "!")):  # a command takes no more text
+            return action
+        late = max(1, round((self.now_ms() - due) / 60_000))
+        return {**action, "text": f"{action['text']}\n\n[Navide scheduler] This run was due at "
+                f"{until_iso(due)} and is {late} min late. Check whether it was already done first."}
+
     async def _finish(
         self, job_id: str, started: int, outcome: dict[str, Any], manual: bool
     ) -> None:
         disabled = None
+        known = ((await self.store.get_job(job_id) or {}).get("state") or {}).get("last_error_about")
         try:
             disabled = await self._settle(job_id, started, outcome, manual)
         finally:
@@ -1900,7 +2048,15 @@ class SchedulerService:
                 await self.bridge.notify_disabled(disabled)
             except Exception as err:  # noqa: BLE001 — the job is disabled either way
                 log.warning("scheduler: disabled-job notice failed: %s", err)
-        elif outcome.get("status") == "skipped" and outcome.get("reason") == SKIP_TARGET_GONE:
+        elif outcome.get("about") and outcome["about"] != known:  # not again at every run
+            job = await self.store.get_job(job_id)
+            notify = getattr(self.bridge, "notify_not_started", None)
+            if job is not None and notify is not None:
+                try:
+                    await notify(job, outcome["about"])
+                except Exception as err:  # noqa: BLE001 — the run is recorded either way
+                    log.warning("scheduler: not-started notice failed: %s", err)
+        elif outcome.get("status") == "skipped" and (outcome.get("reason") == SKIP_TARGET_GONE or outcome.get("wake_tries")):
             # Not silently: the run that missed its target is told at once, not
             # only once the job stops after TARGET_GONE_DISABLE_AFTER of them.
             job = await self.store.get_job(job_id)
@@ -1935,12 +2091,14 @@ class SchedulerService:
                 state["backoff_until"] = None
                 state["last_error"] = None
                 state["last_error_code"] = None
+                state["last_error_about"] = None
             elif status == "error":
                 errors = int(state.get("consecutive_errors") or 0) + 1
                 state["consecutive_errors"] = errors
                 state["backoff_until"] = now + BACKOFF_S[min(errors, len(BACKOFF_S)) - 1] * 1000
                 state["last_error"] = outcome.get("detail") or outcome.get("reason") or "error"
                 state["last_error_code"] = outcome.get("reason") or None
+                state["last_error_about"] = outcome.get("about")
             if status == "skipped" and outcome.get("reason") == SKIP_TARGET_GONE:
                 state["consecutive_target_gone"] = int(state.get("consecutive_target_gone") or 0) + 1
             elif status != "skipped":
@@ -1953,9 +2111,12 @@ class SchedulerService:
             )
             if gone_out:
                 state["disabled_reason"] = SKIP_TARGET_GONE
+            # Sent by hand while it waited past its time: that was the run it waited for.
+            manual = manual and not (status == "ok" and _may_run_late(job) and (state.get("next_run_at") or now + 1) <= started)
             if not manual:
                 state["next_run_at"] = next_run_after(job["schedule"], now)
-            if gone_out or (not manual and job["schedule"]["kind"] == "once"):
+            # A once job whose time has passed has no next run; one moved to a later time does.
+            if gone_out or (not manual and state["next_run_at"] is None):
                 await self.store.set_enabled(job_id, False, state, now)
             else:
                 await self.store.set_state(job_id, state)
@@ -2032,6 +2193,7 @@ class SchedulerService:
                 state["last_status"] = "error"
                 state["last_error"] = detail
                 state["last_error_code"] = MODEL_QUOTA
+                state["last_error_about"] = None
                 state["model_quota_run"] = started
                 await self.store.set_state(job["id"], state)
                 await self.store.fail_run(job["id"], started, MODEL_QUOTA, detail)
@@ -2080,8 +2242,10 @@ class SchedulerService:
         }
         return {"ok": True, "jobs": jobs, "now": now, "limits": limits}
 
-    async def upsert(self, raw: Any, actor: dict[str, Any] = USER) -> dict[str, Any]:
-        """Create or update a job on behalf of ``actor``.
+    async def upsert(self, raw: Any, actor: dict[str, Any] = USER, *,
+                     author: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Create or update a job on behalf of ``actor``. ``author``: whose the
+        definition is when it is put back as it was, not the actor's.
 
         Raises :class:`JobInvalid` for a bad definition; a job ``actor`` may not
         change answers ``{ok: false, code: SCHEDULER_NOT_OWNER}``.
@@ -2122,7 +2286,8 @@ class SchedulerService:
                     "from the workspace's Shipped Log instead"
                 )
             job["owner"] = existing["owner"] if existing else owner_of(actor)
-            job["updated_by"] = owner_of(actor)
+            # "instructed": the user told the agent to; for_user in what is kept.
+            job["updated_by"] = author or _edited_by({**actor, "for_user": True} if actor.get("instructed") else actor, now)
             settings = await self.settings()
             # An unchanged schedule is not re-checked: lowering the setting
             # must not stop a rename of a job saved under the old one.
@@ -2222,13 +2387,13 @@ class SchedulerService:
             if is_system(job.get("owner")):
                 return _system_job(job)
             job["owner"] = dict(USER)
-            job["updated_by"] = dict(USER)
             job["updated_at"] = self.now_ms()
+            job["updated_by"] = {**USER, "at": job["updated_at"]}
             await self.store.put_job(job)
         return {"ok": True, "job": view(job)}
 
     async def set_enabled(
-        self, job_id: str, enabled: bool, actor: dict[str, Any] = USER
+        self, job_id: str, enabled: bool, actor: dict[str, Any] = USER, *, keep_author: bool = False
     ) -> dict[str, Any]:
         async with self._lock:
             job = await self.store.get_job(job_id)
@@ -2256,7 +2421,8 @@ class SchedulerService:
                 _clear_target_gone(state)
                 state["rebound_needs_enable"] = False
             await self.store.set_enabled(
-                job_id, enabled, state, self.now_ms(), updated_by=owner_of(actor)
+                job_id, enabled, state, self.now_ms(),
+                updated_by=None if keep_author else _edited_by(actor, self.now_ms()),
             )
         self.wake()
         return {"ok": True}
@@ -2327,7 +2493,9 @@ class SchedulerService:
                 "this job started far more often than its schedule, so it is held for "
                 f"{RUNAWAY_BACKOFF_MS // 60_000} minutes; the user's and other jobs keep running",
             )
-        task = await self._start(job_id, manual=True)
+        # Whoever runs it now, not whoever saved it.
+        task = await self._start(job_id, manual=True, by_agent=not user_said(actor),
+                                 asked_at=int(actor.get("asked_at") or 0))
         if task is None:
             return {"ok": False, "error": "that job is already running"}
         return {"ok": True, "enqueued": True}

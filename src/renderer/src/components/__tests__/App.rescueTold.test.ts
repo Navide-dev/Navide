@@ -25,7 +25,7 @@ describe('the rescue watch tells a finding once per pane, not once per pane id',
   it('sends every notice of its own through rescueTellDue', () => {
     const records = sweep.match(/recordPaneRescue\(pane, rescueOutcome\(row, false, [^)]*\), 'auto'\)/g) ?? []
     expect(records).toHaveLength(3)
-    const gated = sweep.match(/if \(rescueTellDue\(rescueTold, rescueIdentity\(pane\), [^\n]*\) \{\n\s*recordPaneRescue\(/g) ?? []
+    const gated = sweep.match(/if \(rescueTellDue\(rescueTold, (?:rescueIdentity\(pane\)|who), [^\n]*\) \{\n\s*recordPaneRescue\(/g) ?? []
     expect(gated).toHaveLength(3)
   })
 

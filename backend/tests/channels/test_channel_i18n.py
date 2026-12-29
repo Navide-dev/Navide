@@ -3,8 +3,10 @@ placeholders as zh-TW (the authored original)."""
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
+from pathlib import Path
 
 import pytest
 
@@ -106,3 +108,20 @@ def test_each_language_renders_with_its_own_text() -> None:
     # An unknown language still falls back to zh-TW.
     assert wake.text("it-IT", "button") == wake.STRINGS["zh-TW"]["button"]
     assert ps.language({"agent-team:language": "it-IT"}) == "zh-TW"
+
+
+@pytest.mark.parametrize("lang", ps.LANGUAGES)
+def test_a_key_agents_may_not_use_is_explained_in_every_language(lang: str) -> None:
+    """A chat answer with no text in its language is an error, so the chat gets
+    no answer at all. Each sentence, and the one of the window's CLI swap,
+    names the switch as that language's settings page does."""
+    locales = Path(__file__).resolve().parents[3] / "src" / "renderer" / "src" / "i18n" / "locales"
+    window = json.loads((locales / f"{lang}.json").read_text(encoding="utf-8"))
+    switch = window["settings"]["accounts"]["api-keys"]["detail"]["allow-agents"]
+    refused = {"ok": False, "code": "agents-not-allowed"}
+
+    assert switch in window["commander"]["swap"]["key-not-allowed"]
+    assert "{agent}" in window["commander"]["swap"]["key-not-allowed"]
+    assert switch in wake.outcome_text(lang, refused)
+    assert switch in wake.outcome_text(lang, {**refused, "fresh": True})
+    assert wake.outcome_text(lang, refused) != wake.outcome_text(lang, {**refused, "fresh": True})

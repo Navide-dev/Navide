@@ -272,6 +272,18 @@ describe('public plugin SDK adapters', () => {
     expect(removeEditorTargets).toHaveBeenCalledOnce()
   })
 
+  it('keeps a press for the start of an AI terminal, where the Host can', () => {
+    const letGo = vi.fn()
+    const nav = { callCapability: vi.fn(), on: vi.fn(), holdUserGesture: vi.fn(() => letGo) }
+    ;(globalThis as unknown as { nav: Partial<typeof nav> }).nav = nav
+    const { capabilities } = createPluginCapabilityClient()
+    expect(capabilities.holdUserGesture!('aiCli.startSession')).toBe(letGo)
+    expect(nav.holdUserGesture).toHaveBeenCalledWith('aiCli.startSession')
+
+    ;(globalThis as unknown as { nav: Partial<typeof nav> }).nav = { callCapability: vi.fn(), on: vi.fn() }
+    expect(() => capabilities.holdUserGesture!('aiCli.startSession')()).not.toThrow()
+  })
+
   it('suppresses detail-target callbacks and acknowledgements when disposed before the microtask', async () => {
     let targetListener: ((payload: unknown) => void) | undefined
     const callCapability = vi.fn(() => Promise.resolve(undefined))

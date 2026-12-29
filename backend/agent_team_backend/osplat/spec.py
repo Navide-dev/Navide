@@ -93,6 +93,12 @@ class Paths(Protocol):
         """
         ...
 
+    def gathering_dirs(self) -> list[Path]:
+        """Folders where things that do not belong together lie side by side:
+        downloads, the desktop, documents, what is shared, temporary files. Not
+        the home folder and the folders above it, which hold them."""
+        ...
+
     def system_dirs(self) -> list[Path]:
         """Folders that hold the OS, installed programs, or stored credentials and
         browser profiles; a chat attachment is never sent from inside one.
@@ -307,6 +313,14 @@ class Paths(Protocol):
         """
         ...
 
+    def git_program_dirs(self, exec_path: str) -> list[str]:
+        """Where git looks for a program before PATH, given `git --exec-path`.
+
+        Git for Windows also puts its own `bin` there, which is where it
+        brings Git LFS along.
+        """
+        ...
+
     def resolve_program(self, name_or_path: str, *, path: str | None = None) -> str | None:
         """Where a program called `name_or_path` actually is, or None.
 
@@ -338,6 +352,15 @@ class Paths(Protocol):
         and its flags in front of it otherwise. The result goes to
         `subprocess` unchanged — it is not a shell command line — so a caller
         never has to quote anything itself.
+        """
+        ...
+
+    def prompts_through_stdin(self) -> bool:
+        """Whether a CLI has to get a text through its standard input.
+
+        True on Windows: cmd.exe, which starts a CLI that is a batch file,
+        drops what follows a line break, and a command line has 32,767
+        characters in all.
         """
         ...
 
@@ -833,6 +856,12 @@ class Scheduler(Protocol):
         """Delete one job; `SchedulerError` on failure."""
         ...
 
+    async def restore(self, kind: str, content: str, path: str = "", loaded: bool = False) -> None:
+        """Put back a deleted job from its whole content (the crontab line, or
+        the plist and where it was); `SchedulerError` on failure, and when
+        something is there again."""
+        ...
+
 
 class Scripts(Protocol):
     """Text the platform's own shell runs: hook commands, and terminal prompts.
@@ -873,6 +902,7 @@ class Scripts(Protocol):
         exit_zero: bool = False,
         env_header: tuple[str, str] | None = None,
         bash_builtin: bool = False,
+        mark_env: str = "",
     ) -> str:
         """A one-liner that POSTs the hook's stdin JSON to the running backend.
 
@@ -897,6 +927,12 @@ class Scripts(Protocol):
         the hook runs under bash, so it costs no process beyond that shell;
         any other shell, and a connection bash cannot open, still use curl.
         Only for a CLI that does not trust a hook by its text.
+
+        `mark_env` names an environment variable holding a file path. Set when
+        the hook fires, and the payload is a SessionStart that /clear caused,
+        the new session id (nothing else) is written to that file before the
+        request, which goes out whether or not that worked. Unset, the hook is
+        what it is without `mark_env`.
         """
         ...
 

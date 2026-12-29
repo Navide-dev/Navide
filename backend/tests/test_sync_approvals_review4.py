@@ -154,7 +154,8 @@ def test_land_approved_acts_only_on_a_decision_made_by_decide(tmp_path, account_
 
 
 @pytest.mark.parametrize("key", [sync_scopes.DETACHED_KEY, sync_scopes.SECRET_DISMISSED_KEY,
-                                 sync_approvals.APPROVALS_KEY])
+                                 sync_approvals.APPROVALS_KEY, sync_scopes.KEPT_ELSEWHERE_SETTING,
+                                 sync_scopes.CONFIRMED_KEY])
 def test_the_window_cannot_write_sync_internal_settings(key):
     from agent_team_backend import ws_handlers
 
@@ -166,6 +167,7 @@ async def test_a_record_the_store_would_refuse_is_refused_not_held(tmp_path, acc
     server, a, b, a_store, b_store = _mcp_pair(tmp_path, monkeypatch)
     big = {**_mcp("dos"), "args": ["A" * 500] * 700}  # over the 64-argument schema limit
     a.adapter.local_snapshot = lambda: {"dos": big}
+    a.adapter.unconfirmed = lambda _snapshot: set()  # sent anyway: B's side is what is tested
     await a.sync(); await b.sync()
     b.use()
     assert _held("dos") == []

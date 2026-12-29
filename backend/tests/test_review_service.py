@@ -1,12 +1,13 @@
 """Tests for review_service.py — stream_review behaviour without real CLI calls."""
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
 import pytest
 
-from agent_team_backend import review_service
+from agent_team_backend import review_project, review_service
 from agent_team_backend import ai_chat_cli_engine
 
 
@@ -137,3 +138,18 @@ class TestStreamReview:
         short_diff = "+print('hello')\n"
         await _collect(review_service.stream_review(short_diff, truncated=False))
         assert "truncated" not in captured["prompt"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("over", "cut_before", "told"), [
+        (1, False, True), (0, True, True), (0, False, False)])
+    async def test_the_user_is_told_when_only_the_first_part_was_sent(
+        self, monkeypatch, over: int, cut_before: bool, told: bool,
+    ):
+        monkeypatch.setattr(review_project, "_language", lambda: "zh-TW")
+        found = {"summary": "fine", "verdict": "approve", "findings": []}
+        _capture_cli(monkeypatch, {}, result=f"```json\n{json.dumps(found)}\n```")
+
+        diff = "+" * (review_service._MAX_REVIEW_DIFF_CHARS + over)
+        text = await _collect(review_service.stream_review(diff, truncated=cut_before))
+        note = "變更太長，只送了前面的部分給 AI，後面的可能沒有審查到。\n" if told else ""
+        assert _extract_review_json(text) == {**found, "summary": f"{note}fine"}

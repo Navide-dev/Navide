@@ -21,6 +21,7 @@ vi.mock('electron', () => ({
 
 vi.mock('./pluginWebViewHost', () => ({
   setPluginWebViewChangedHook: () => {},
+  setPluginWebViewReturnedHook: () => {},
   pluginWebViewRegistry: () => ({ list: () => [], destroyPlugin: () => {}, clearData: async () => {} }),
 }))
 

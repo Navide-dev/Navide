@@ -192,6 +192,10 @@ describe('eventNamespace', () => {
     expect(eventNamespace('terminal.exit')).toBe('terminal')
   })
 
+  it('tells a panel that waits for the user about their answer for a folder', () => {
+    expect(eventNamespace('folder_start.changed')).toBe('terminal')
+  })
+
   it('gates every CAP_EVENTS entry on a granted capability namespace', () => {
     const known = new Set(['fs', 'git', 'terminal', 'search', 'chat', 'ui', 'plans'])
     for (const ns of Object.values(CAP_EVENTS)) expect(known.has(ns)).toBe(true)

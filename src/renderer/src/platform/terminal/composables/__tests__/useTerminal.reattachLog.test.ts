@@ -70,6 +70,41 @@ describe('useTerminal — the transcript a reattached pane adopts', () => {
     scope.stop()
   })
 
+  it('takes over what the pane held in its Formatted view, and nothing from a backend that does not say', async () => {
+    const kept = { text: 'half a line', in_cli: '', formatted: true }
+    const { result, scope } = pane({ alive: ['sess-old'], dead: [], logs: {}, rich_inputs: { 'sess-old': kept, other: { ...kept, text: 'of another pane' } } })
+    expect(await result.tryReattach()).toBe(true)
+    expect(result.attachedRichInput.value).toEqual(kept)
+    scope.stop()
+    const older = pane({ alive: ['sess-old'], dead: [], logs: {} })
+    expect(await older.result.tryReattach()).toBe(true)
+    expect(older.result.attachedRichInput.value).toBeNull()
+    older.scope.stop()
+  })
+
+  it('learns the account the surviving PTY runs on, and nothing from a backend that does not say', async () => {
+    const { result, scope } = pane({ alive: ['sess-old'], dead: [], logs: {}, profiles: { 'sess-old': 'a14' } })
+    expect(await result.tryReattach()).toBe(true)
+    expect(result.attachedProfileId.value).toBe('a14')
+    scope.stop()
+    const older = pane({ alive: ['sess-old'], dead: [], logs: {} })
+    expect(await older.result.tryReattach()).toBe(true)
+    expect(older.result.attachedProfileId.value).toBe('')
+    older.scope.stop()
+  })
+
+  // The backend's other list leaves out work quiet for 30 minutes: an account
+  // switch read none after a reload and restarted the pane over it.
+  it('still knows of background work past the badge fuse, until it ends', async () => {
+    const { result, scope } = pane({ alive: ['sess-old'], dead: [], logs: {}, background_tasks: { 'sess-old': ['b1'] } })
+    expect(await result.tryReattach()).toBe(true)
+    expect(result.hasTrackedBackgroundTasks()).toBe(true)
+    expect(result.hasLiveBackgroundTasks()).toBe(false)
+    result.noteBackgroundTasks('end', ['b1'])
+    expect(result.hasTrackedBackgroundTasks()).toBe(false)
+    scope.stop()
+  })
+
   it('adopts the surviving PTY\'s real transcript path', async () => {
     const { result, scope } = pane({ alive: ['sess-old'], dead: [], logs: { 'sess-old': REAL_LOG } })
     expect(await result.tryReattach()).toBe(true)

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, change_gate, prompt_skills, user_commands
+from agent_team_backend import agent_messaging, change_gate, change_gate_text, prompt_skills, user_commands
 from agent_team_backend.db import Database
 
 
@@ -325,6 +325,63 @@ async def test_chat_button_is_single_use_and_allowlist_only(gate) -> None:
     second = await change_gate.decide_by_button(approve, presser_is_allowed=True, pressed_in=TG)
     assert second["error_code"] == "spent" and len(applied) == 21
     assert out["status"] == "pending_confirmation"
+
+
+async def _handed_on(gate, key: str, where: str, kind: str = "plugin.remove") -> None:
+    """A plugin's removal, approved on its card (``typed``: asked for in the pane) and handed to a main window."""
+    async def apply(items: list[dict]) -> list[dict]:
+        change_gate.defer(key, "acme.a")
+        return [{"id": "acme.a", "ok": True, "deferred": key}]
+
+    out = await change_gate.run(_actor("p-1", gate["ws"]), kind, "x",
+                                [{"id": "acme.a", "label": "Notes"}], gate["ws"],
+                                user_commands.issue("p-1", "local", "remove it") if where == "typed" else "", apply)
+    button = await _chat_approve_button(out["request_id"])
+    pressed = (await change_gate.decide_by_button(button, presser_is_allowed=True, pressed_in=TG) if where in ("chat", "typed")
+               else await change_gate.decide(out["request_id"], True, decided_by=where))
+    assert pressed["status"] == "completed"
+
+
+@pytest.mark.parametrize(("where", "told"), [("chat", 1), ("typed", 1), ("desktop", 0), ("mobile:ph-1", 0)])
+async def test_a_removal_that_failed_later_is_told_in_the_chat_its_card_was_pressed_in(gate, where, told) -> None:
+    await _handed_on(gate, "plugin:one", where)
+    await change_gate.finish_deferred("plugin:one", "failed", "no")
+    await change_gate.finish_deferred("plugin:one", "failed", "no")  # reported again: not told again
+    await change_gate.flush_all_summaries()
+    said = gate["seen"]["summary"]
+    assert len(said) == told
+    assert all(ref["chat_id"] == "42" and "Notes" in text for ref, text, _items in said)
+
+
+@pytest.mark.parametrize("kind", ["plugin.install", "plugin.update", "plugin.remove", "plugin.purge"])
+async def test_one_that_went_well_is_not_told_there_again(gate, kind) -> None:
+    await _handed_on(gate, "plugin:one", "chat", kind)
+    await change_gate.finish_deferred("plugin:one", "completed")
+    await change_gate.flush_all_summaries()
+    assert gate["seen"]["summary"] == []
+
+
+async def test_so_is_the_report_that_corrects_it(gate) -> None:
+    await _handed_on(gate, "plugin:one", "chat")
+    await change_gate.finish_deferred("plugin:one", "completed", recovered=True)
+    await change_gate.finish_deferred("plugin:one", "failed", "no", late=True)
+    (ref, text, _items), = gate["seen"]["summary"]
+    assert ref["chat_id"] == "42" and "Notes" in text
+
+
+@pytest.mark.parametrize(("kind", "off", "says"), [
+    ("plugin.purge", True, True), ("plugin.purge", False, False), ("plugin.install", True, False)])
+async def test_a_correction_says_what_cannot_be_undone(gate, monkeypatch, kind: str, off: bool, says: bool) -> None:
+    await _handed_on(gate, "plugin:one", "chat", kind)
+
+    async def is_off() -> bool:
+        return off
+
+    monkeypatch.setattr(change_gate.guard_off, "is_off", is_off)
+    await change_gate.finish_deferred("plugin:one", "failed", "no", recovered=True)
+    await change_gate.finish_deferred("plugin:one", "completed", late=True)
+    texts = [text.splitlines() for _ref, text, _items in gate["seen"]["summary"]]
+    assert [bool({"不能復原", "Can't be undone"} & set(lines)) for lines in texts] == [False, says]
 
 
 async def test_summary_without_a_chat_goes_to_the_window(gate) -> None:
@@ -750,3 +807,48 @@ async def test_the_pane_that_asked_is_told_when_its_request_expires(gate, monkey
     await asyncio.sleep(0.3)
     assert [p for p, _ in told] == ["p-1"]
     assert lapsing["request_id"] in told[0][1] and "expired" in told[0][1]
+
+
+async def test_the_chat_a_card_went_to_is_told_when_nobody_answers_it(gate, monkeypatch) -> None:
+    import asyncio
+
+    monkeypatch.setattr(change_gate, "REQUEST_TTL_S", 0.05)
+
+    async def ask(pane: str, label: str, **over: Any) -> str:
+        out = await change_gate.run(_actor(pane, gate["ws"]), "scheduler.remove", "x", [{"id": label, "label": label}],
+                                    gate["ws"], "", _applier([]), **over)
+        return out["request_id"]
+
+    await ask("p-1", "nightly", chat_ref=TG)
+    await change_gate.decide(await ask("p-2", "weekly", chat_ref=TG), False)
+    await ask("p-3", "monthly")  # its card went to no chat
+    busy = change_gate.requests.get(await ask("p-4", "yearly", chat_ref=TG))
+    busy.awaiting_outcome = True  # approved there; the computer still carries it out
+    # Another device's request: that device asks again, not the user.
+    await change_gate.run({"kind": "device", "pane_name": "laptop"}, "device.knock", "x", [{"id": "d"}], "", "",
+                          _applier([]), chat_ref=TG)
+    await asyncio.sleep(0.3)
+    ((ref, text, items),) = gate["seen"]["summary"]
+    assert ref == TG and [i["id"] for i in items] == ["nightly"]
+    question, said = text.split("\n")
+    assert "p-1" in question and said == change_gate_text.s("expired", TG.get("lang", ""))
+
+
+async def test_a_chat_that_cannot_be_told_does_not_keep_it_from_the_pane(gate, monkeypatch) -> None:
+    import asyncio
+
+    told: list[str] = []
+
+    async def tell(pane_id: str, _text: str) -> None:
+        told.append(pane_id)
+
+    async def broken_chat(*_args: Any) -> None:
+        raise RuntimeError("chat down")
+
+    monkeypatch.setattr(change_gate, "REQUEST_TTL_S", 0.05)
+    monkeypatch.setattr(change_gate, "post_summary_to_chat", broken_chat)
+    change_gate.notify_requester = tell
+    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x", [{"id": "j"}], gate["ws"], "",
+                          _applier([]), chat_ref=TG)
+    await asyncio.sleep(0.3)
+    assert told == ["p-1"]

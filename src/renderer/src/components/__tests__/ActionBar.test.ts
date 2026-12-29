@@ -59,7 +59,8 @@ describe('a button', () => {
     registerCommand('a.b', run)
     set([button('a.b')])
     await bar().find('button').trigger('click')
-    await vi.waitFor(() => expect(run).toHaveBeenCalled())
+    // With the click: a command an agent can run as well goes by it.
+    await vi.waitFor(() => expect(run).toHaveBeenCalledWith(undefined, expect.any(MouseEvent)))
   })
 
   it('is disabled and does nothing when its action is gone', async () => {

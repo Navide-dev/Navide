@@ -352,9 +352,14 @@ def test_logins_come_before_keys(store: CliProfilesStore) -> None:
     login = store.create(agent_key="claude", name="Work")["id"]
     rows = [{"slotId": key}, {"slotId": "__default__"}, {"slotId": login}]
     assert [r["slotId"] for r in ak.logins_first(rows)] == ["__default__", login, key]
+    # Swapping a claude key in would make it the active account.
+    assert [r["slotId"] for r in ak.switch_targets("claude", rows)] == ["__default__", login]
+    assert [r["slotId"] for r in ak.switch_targets("codex", rows)] == ["__default__", login, key]
 
 
 class _Service:
+    _key_stops_here = staticmethod(quota_failover.QuotaFailoverService._key_stops_here)
+
     def __init__(self, tmp_path: Path, panes: list[dict] | None = None) -> None:
         self.stopped: list[str] = []
         self.store = quota_failover.QuotaFailoverStore(Database(tmp_path / "failover.db"))
@@ -365,11 +370,51 @@ class _Service:
         ]
         self.ranked: list[dict] = []
         self.vetoed: set[str] = set()
+        self.tiers: dict[str, str] = {}
+        self.waiting_on: list[dict] | None = None
+        self.looks_again = False
+        self.policy = "auto"
+
+    def _wait_for_reset(self, incident: object, ranked: list[dict]) -> None:
+        self.waiting_on = ranked
+
+    def _look_again(self, incident: object) -> None:
+        self.looks_again = True
+
+    def _slot_tier(self, agent_key: str, slot_id: str) -> str:
+        return self.tiers.get(slot_id, "unknown")
+
+    def known_spent(self, agent_key: str, slot_id: str) -> bool:
+        return self._slot_tier(agent_key, slot_id) == "exhausted"
+
+    def _spent_since(self, agent_key: str, slot_id: str) -> bool:
+        return slot_id in self.vetoed
+
+    def surely_ran_out(self, agent_key: str, slot_id: str) -> bool:
+        return self.known_spent(agent_key, slot_id)
+
+    def signing_in(self, agent_key: str, slot_id: str) -> bool:
+        return False
+
+    def policy_mode(self) -> str:
+        return self.policy
+
+    def _settle_stopped(self, incident: object, reason: str, now: float) -> None:
+        self.stopped.append(reason)
 
     async def candidates(self, agent_key: str) -> list[dict]:
         return self.ranked
 
-    def _ledger_vetoes(self, agent_key: str, slot_ids: list[str]) -> set[str]:
+    async def candidates_for_start(self, stale: object = None) -> tuple[None, list[dict]]:
+        return None, await self.candidates("claude")
+
+    def login_signs(self) -> None:
+        return None
+
+    def out_for_key(self, incident: object) -> bool:
+        return True
+
+    def _ledger_vetoes(self, agent_key: str, slot_ids: list[str], snapshots: dict | None = None) -> set[str]:
         return self.vetoed & set(slot_ids)
 
     def _current_slot(self, agent_key: str) -> str:
@@ -388,7 +433,8 @@ class _Service:
 
 def _incident(agent: str = "claude", number: int = 1, outgoing: str = "__default__") -> SimpleNamespace:
     return SimpleNamespace(
-        id=f"i{number}", agent_key=agent, auth_scope=agent, outgoing_slot_id=outgoing, epoch=0,
+        id=f"i{number}", agent_key=agent, auth_scope=agent, outgoing_slot_id=outgoing, epoch=0, told_left=None,
+        open=True, state="detected", failed=set(), no_key=False,
     )
 
 
@@ -1000,7 +1046,18 @@ def _folder_login(
 
 
 def _row(slot: str, tier: str = "fresh-headroom", excluded: str | None = "signed-out", headroom: float = 40.0) -> dict:
-    return {"slotId": slot, "tier": tier, "excluded": excluded, "headroom": headroom}
+    # As rank_candidates writes it: a sign-in problem is the row's own state,
+    # any other exclusion says nothing about the sign-in.
+    login = excluded if excluded in ("signed-out", "expired", "login-pending") else "ok"
+    return {"slotId": slot, "tier": tier, "loginState": login, "excluded": excluded, "headroom": headroom}
+
+
+#: A candidate row whose sign-in state is missing or not understood.
+UNCLEAR = {"missing": None, "empty": {"loginState": None}, "unheard-of": {"loginState": "half-signed-in"}}
+
+
+def _unclear(row: dict, how: str) -> dict:
+    return {**{k: v for k, v in row.items() if k != "loginState"}, **(UNCLEAR[how] or {})}
 
 
 def test_a_folder_login_with_quota_comes_before_the_key(
@@ -1033,13 +1090,43 @@ def test_a_folder_login_with_quota_comes_before_the_key(
     assert env_set == {"CLAUDE_CONFIG_DIR": str(vault.account_dir_path(login))}
 
 
+@pytest.mark.parametrize("how", ["new panes follow the login", "switched accounts"])
+def test_a_user_who_left_the_key_still_gets_a_folder_login_but_not_the_key(
+    store: CliProfilesStore, vault: CredentialVault, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, how: str,
+) -> None:
+    key = _opened_key(store)
+    login = _folder_login(store, vault, monkeypatch)
+    events = _capture_events(monkeypatch)
+    service = _Service(tmp_path)
+    assert asyncio.run(ak.take_over(service, _incident())) is True
+    assert store.get_pane_default("claude") == key
+    store.set_pane_default("claude", None)
+    if how == "switched accounts":
+        service.store.set_key_takeover("claude", "", now=service._now())
+
+    service.ranked = [_row(login)]
+    service._now = lambda: 1_000_000.0 + 1 * quota_failover.AUTO_MIN_GAP_S
+    assert asyncio.run(ak.take_over(service, _incident(number=2))) is True
+    assert store.get_pane_default("claude") == login
+
+    # That one runs out as well, and nothing has had quota in between.
+    service.ranked, service.tiers = [_row(login, tier="exhausted")], {login: "exhausted"}
+    service._now = lambda: 1_000_000.0 + 2 * quota_failover.AUTO_MIN_GAP_S
+    assert asyncio.run(ak.take_over(service, _incident(number=3))) is False
+    assert store.get_pane_default("claude") == login
+    assert [e["payload"]["paid"] for e in events if e["type"] == ak.TAKEOVER_EVENT] == [True, False]
+
+
 def test_the_move_to_a_key_says_it_is_paid(
     store: CliProfilesStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     _opened_key(store)
     events = _capture_events(monkeypatch)
+    chats: list[tuple] = []
+    monkeypatch.setattr(ak.failover_notice, "panes_moved", lambda run, panes, *, paid: chats.append((run.id, panes, paid)))
     assert asyncio.run(ak.take_over(_Service(tmp_path), _incident())) is True
     assert next(e for e in events if e["type"] == ak.TAKEOVER_EVENT)["payload"]["paid"] is True
+    assert chats == [("i1", ["p1", "p2"], True)]
 
 
 def test_the_folder_login_with_the_most_quota_wins(
@@ -1056,55 +1143,200 @@ def test_the_folder_login_with_the_most_quota_wins(
 
 
 @pytest.mark.parametrize("tier", ["stale-headroom", "reset-expected", "unknown"])
-def test_quota_that_is_not_confirmed_leaves_the_key(
+def test_a_login_whose_quota_is_not_known_keeps_the_key_from_being_paid(
     store: CliProfilesStore, vault: CredentialVault, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tier: str,
 ) -> None:
-    key = _opened_key(store)
+    _opened_key(store)
     login = _folder_login(store, vault, monkeypatch)
-    _capture_events(monkeypatch)
+    events = _capture_events(monkeypatch)
     service = _Service(tmp_path)
     service.ranked = [_row(login, tier=tier)]
+    service.tiers = {login: tier}
     assert asyncio.run(ak.take_over(service, _incident())) is True
-    assert service.stopped == ["api-key-takeover"]
-    assert store.get_pane_default("claude") == key
+    assert service.stopped == ["no-candidate"] and events == []
+    assert store.get_pane_default("claude") is None
 
 
 @pytest.mark.parametrize("excluded", ["tried", "expired", "login-pending", "exhausted", "current"])
-def test_a_row_refused_for_another_reason_leaves_the_key(
+def test_a_spent_login_refused_for_another_reason_leaves_the_key(
     store: CliProfilesStore, vault: CredentialVault, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, excluded: str,
 ) -> None:
     key = _opened_key(store)
     login = _folder_login(store, vault, monkeypatch)
     _capture_events(monkeypatch)
     service = _Service(tmp_path)
-    service.ranked = [_row(login, excluded=excluded)]
+    service.ranked = [_row(login, excluded=excluded, tier="unknown")]
+    service.tiers = {login: "exhausted"}
     assert asyncio.run(ak.take_over(service, _incident())) is True
-    assert store.get_pane_default("claude") == key
+    # One being signed in to holds the key back: its reading is from before that.
+    assert store.get_pane_default("claude") == (None if excluded == "login-pending" else key)
 
 
-def test_a_login_with_no_folder_sign_in_leaves_the_key(
+@pytest.mark.parametrize("known_by", ["reading", "ledger", ""])
+def test_a_login_the_run_already_tried_keeps_the_key_unused_unless_it_is_known_to_be_out(
+    store: CliProfilesStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, known_by: str,
+) -> None:
+    """Until 0.2.59 "tried" was enough to use the key. It is only for when every
+    login is known to be out (the user's condition of 12-20)."""
+    key = _opened_key(store)
+    other = store.create(agent_key="claude", name="Work")["id"]
+    _capture_events(monkeypatch)
+    service = _Service(tmp_path)
+    service.ranked = [_row(other, tier="unknown", excluded="tried")]
+    if known_by == "reading":
+        service.tiers[other] = "exhausted"
+    elif known_by == "ledger":
+        service.vetoed = {other}  # stamped by what a pane showed: not enough for a charge
+
+    assert asyncio.run(ak.take_over(service, _incident())) is True
+    assert store.get_pane_default("claude") == (key if known_by == "reading" else None)
+    assert service.stopped == ["api-key-takeover" if known_by == "reading" else "no-candidate"]
+
+
+@pytest.mark.parametrize("excluded", [None, "login-pending"])
+def test_a_login_that_may_have_quota_keeps_the_key_unused(
+    store: CliProfilesStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, excluded: str | None,
+) -> None:
+    _opened_key(store)
+    other = store.create(agent_key="claude", name="Work")["id"]
+    _capture_events(monkeypatch)
+    service = _Service(tmp_path)
+    service.ranked = [_row(other, tier="unknown", excluded=excluded)]
+
+    assert asyncio.run(ak.take_over(service, _incident())) is True
+    assert (service.stopped, service.looks_again) == (["no-candidate"], True)
+    assert store.get_pane_default("claude") is None
+
+
+@pytest.mark.parametrize("how", list(UNCLEAR))
+@pytest.mark.parametrize("excluded", ["signed-out", "tried", "exhausted"])
+def test_an_account_whose_sign_in_state_is_not_known_keeps_the_key_unused(
+    store: CliProfilesStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, how: str, excluded: str,
+) -> None:
+    """The key charges: it is used only when every login is known to be out."""
+    _opened_key(store)
+    other = store.create(agent_key="claude", name="Work")["id"]
+    events = _capture_events(monkeypatch)
+    service = _Service(tmp_path)
+    service.ranked = [_unclear(_row(other, excluded=excluded), how)]
+
+    assert asyncio.run(ak.take_over(service, _incident())) is True
+
+    assert service.stopped == ["no-candidate"]
+    assert service.waiting_on == service.ranked
+    assert store.get_pane_default("claude") is None
+    assert events == []
+    assert service.store.automatic_swaps("claude", "claude", since=0.0) == []
+
+
+def test_a_sign_in_check_that_fails_keeps_the_key_unused(
+    store: CliProfilesStore, vault: CredentialVault, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    _opened_key(store)
+    other = store.create(agent_key="claude", name="Work")["id"]
+    events = _capture_events(monkeypatch)
+
+    def broken(slot: str) -> bool:
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(vault, "account_dir_signed_in", broken)
+    service = _Service(tmp_path)
+    service.ranked = [_row(other)]
+
+    assert asyncio.run(ak.take_over(service, _incident())) is True
+    assert service.stopped == ["no-candidate"]
+    assert store.get_pane_default("claude") is None
+    assert events == []
+
+
+def test_an_unclear_account_does_not_hide_a_folder_login_with_quota(
+    store: CliProfilesStore, vault: CredentialVault, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    _opened_key(store)
+    unclear = store.create(agent_key="claude", name="Work")["id"]
+    login = _folder_login(store, vault, monkeypatch, "Other")
+    _capture_events(monkeypatch)
+    service = _Service(tmp_path)
+    service.ranked = [_unclear(_row(unclear), "missing"), _row(login)]
+
+    assert asyncio.run(ak.take_over(service, _incident())) is True
+    assert store.get_pane_default("claude") == login
+
+
+@pytest.mark.parametrize("state", [None, *ak.LOGIN_STATES])
+def test_every_ranked_row_says_its_sign_in_state(state: str | None) -> None:
+    rows = quota_failover.rank_candidates(
+        slot_ids=["live", "tried", "other", "unlisted"], current_slot_id="live", snapshots={},
+        login_states={"live": state, "tried": state, "other": state}, tried={"tried"}, now=1_000_000.0,
+    )
+    assert len(rows) == 4
+    assert all(row["loginState"] in ak.LOGIN_STATES for row in rows)
+
+
+def test_a_signed_out_login_with_quota_keeps_the_key_from_being_paid(
     store: CliProfilesStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    key = _opened_key(store)
+    _opened_key(store)
     login = store.create(agent_key="claude", name="Work")["id"]
     _capture_events(monkeypatch)
     service = _Service(tmp_path)
     service.ranked = [_row(login)]
+    service.tiers = {login: "fresh-headroom"}
     assert asyncio.run(ak.take_over(service, _incident())) is True
-    assert store.get_pane_default("claude") == key
+    assert service.stopped == ["no-candidate"] and store.get_pane_default("claude") is None
 
 
-def test_a_ledger_that_says_spent_leaves_the_key(
+@pytest.mark.parametrize("meanwhile", ["switched", "ended", "stopped", "automatic turned off"])
+def test_no_key_is_paid_for_when_the_user_acted_while_the_accounts_were_looked_at(
+    store: CliProfilesStore, vault: CredentialVault, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, meanwhile: str,
+) -> None:
+    _opened_key(store)
+    _capture_events(monkeypatch)
+    service, incident = _Service(tmp_path), _incident()
+
+    async def candidates(agent_key: str) -> list[dict]:
+        if meanwhile == "switched":
+            monkeypatch.setattr(service, "_current_slot", lambda _agent: "other")
+        elif meanwhile == "ended":
+            incident.open = False
+        elif meanwhile == "stopped":
+            incident.state = "notify-stopped"
+        else:
+            service.policy = "notify"
+        return []
+
+    monkeypatch.setattr(service, "candidates", candidates)
+    assert asyncio.run(ak.take_over(service, incident)) is (meanwhile != "switched")
+    assert store.get_pane_default("claude") is None
+    assert service.stopped == (["policy-changed"] if meanwhile == "automatic turned off" else [])
+
+
+def test_a_signed_out_account_without_a_reading_keeps_the_key_from_being_paid(
     store: CliProfilesStore, vault: CredentialVault, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    key = _opened_key(store)
+    _opened_key(store)
+    login = store.create(agent_key="claude", name="Work")["id"]
+    _capture_events(monkeypatch)
+    service = _Service(tmp_path)
+    service.ranked = [{**_row(login, tier="unknown"), "excluded": "signed-out", "loginState": "signed-out"}]
+    assert asyncio.run(ak.take_over(service, _incident())) is True
+    assert service.stopped == ["no-candidate"]
+    assert store.get_pane_default("claude") is None
+
+
+def test_a_login_with_quota_the_ledger_calls_spent_keeps_the_key_from_being_paid(
+    store: CliProfilesStore, vault: CredentialVault, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    _opened_key(store)
     login = _folder_login(store, vault, monkeypatch)
     _capture_events(monkeypatch)
     service = _Service(tmp_path)
     service.ranked = [_row(login)]
+    service.tiers = {login: "fresh-headroom"}
     service.vetoed = {login}
     assert asyncio.run(ak.take_over(service, _incident())) is True
-    assert store.get_pane_default("claude") == key
+    assert service.stopped == ["no-candidate"]
+    assert store.get_pane_default("claude") is None
 
 
 def test_the_account_that_ran_out_is_not_its_own_rescue(
@@ -1145,11 +1377,14 @@ def test_with_no_key_opened_a_folder_login_changes_nothing(
     assert events == []
 
 
-def test_a_failed_candidate_read_leaves_the_key(
+def test_a_failed_candidate_read_does_not_use_the_key(
     store: CliProfilesStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    key = _opened_key(store)
-    _capture_events(monkeypatch)
+    """The key was used here until 0.2.59. It is only for when every login is
+    known to be out (the user's condition of 12-20): this run waits and looks
+    again."""
+    _opened_key(store)
+    events = _capture_events(monkeypatch)
     service = _Service(tmp_path)
 
     async def broken(agent_key: str) -> list[dict]:
@@ -1157,7 +1392,8 @@ def test_a_failed_candidate_read_leaves_the_key(
 
     monkeypatch.setattr(service, "candidates", broken)
     assert asyncio.run(ak.take_over(service, _incident())) is True
-    assert store.get_pane_default("claude") == key
+    assert not store.get_pane_default("claude") and events == []
+    assert service.stopped == ["no-candidate"] and service.looks_again
 
 
 def test_a_folder_move_that_cannot_be_recorded_is_not_made(
@@ -1235,7 +1471,7 @@ def test_a_failed_default_write_stops_cleanly(
     events = _capture_events(monkeypatch)
     service = _Service(tmp_path)
 
-    def broken(*args: object) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
         raise OSError("disk full")
 
     monkeypatch.setattr(store, "set_pane_default", broken)

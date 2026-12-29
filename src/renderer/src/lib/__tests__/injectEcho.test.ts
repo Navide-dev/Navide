@@ -158,6 +158,41 @@ describe('echoEvidence', () => {
     expect(echoEvidence('unrelated repaint output', 'nowherenearthis', 400, 40)).toBe('growth')
   })
 
+  it("names Codex's, whole, wrapped, drawn with column moves or clipped", () => {
+    for (const shown of ['[Pasted Content 2706 chars]', '[Pasted Content 2706\n  chars]', '[PastedContent2706chars]', '[Pasted Content 27']) {
+      expect(echoEvidence(`› ${shown}`, 'nomatch', shown.length + 2, 400), shown).toBe('placeholder')
+    }
+    for (const shown of ['[Pasted content is fine]', 'Pasted Content 2706 chars']) {
+      expect(echoEvidence(shown, 'nomatch', 5, 400), shown).toBeNull()
+    }
+  })
+
+  it("a paste in Codex's box is not let go of, nor known to be ours", () => {
+    const banner = '╭────╮\n│ >_ │\n╰────╯\n\n'
+    for (const top of ['', banner]) {
+      expect(framedComposerHolds(`${top}› [Pasted Content 2706\n  chars]\n\n  100% left`, 'nomatch')).toBeNull()
+    }
+    // What was submitted, above the empty box, is not in it.
+    expect(framedComposerHolds(`${banner}› [Pasted Content 2706 chars]\n\n› Ask Codex to do anything`, 'nomatch')).toBe(false)
+  })
+
+  it("a very narrow pane folds Codex's before its number", () => {
+    for (const top of ['', '╭────╮\n│ >_ │\n╰────╯\n\n']) {
+      const held = `${top}› [Pasted Content\n  2706 chars]\n\n  100% left`
+      expect(framedComposerHolds(held, 'nomatch')).toBeNull()
+      expect(submitEvidence({ screen: held, tail: 'nomatch', tailWasOnScreen: false, grownBy: 500 })).toBeNull()
+    }
+  })
+
+  it("Codex's summary quoted in Claude's transcript says nothing of Claude's own box", () => {
+    const claude = (box: string): string => `⏺ Codex shows:\n› [Pasted Content 2706 chars]\n\n${'─'.repeat(40)}\n❯ ${box}\n${'─'.repeat(40)}\n  ? for shortcuts`
+    const sent = (screen: string) => submitEvidence({ screen, tail: 'nomatch', tailWasOnScreen: false, grownBy: 500 })
+    expect(framedComposerHolds(claude('[Pasted text #1 +40 lines]'), 'nomatch')).toBe(true)
+    expect(framedComposerHolds(claude(''), 'nomatch')).toBe(false)
+    expect(sent(claude('[Pasted text #1 +40 lines]'))).toBeNull()
+    expect(sent(claude(''))).toBe('growth')
+  })
+
   it('names the collapsed-paste placeholder', () => {
     // Below the growth threshold, so the placeholder is the only signal left.
     expect(echoEvidence('[Pasted text #1 +40 lines]', 'nomatch', 5, 400)).toBe('placeholder')

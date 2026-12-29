@@ -38,7 +38,7 @@ from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import InvalidStatus
 
 from . import proxy
-from .adapter_runtime import ReceiveLoop, error_text, send_request, ws_keepalive
+from .adapter_runtime import ReceiveLoop, SentTimes, epoch, error_text, refused, send_request, ws_keepalive
 from .base import (
     STALL_WATCHDOG_S,
     AdapterStatus,
@@ -96,6 +96,7 @@ class MattermostAdapter:
         self._seq = 0
         self._known: dict[str, dict[str, Any]] = {}
         self._ws_lock = asyncio.Lock()
+        self._sent_times = SentTimes()
 
     # --- lifecycle ------------------------------------------------------------
 
@@ -197,7 +198,7 @@ class MattermostAdapter:
             chat_id=channel_id, thread_id=str(post.get("root_id") or ""),
             sender_id=user_id, sender_name=str(data.get("sender_name") or user_id).lstrip("@"),
             text=str(post.get("message") or ""), message_id=str(post.get("id") or ""),
-            is_direct=data.get("channel_type") == "D", ts=time.time(),
+            is_direct=data.get("channel_type") == "D", ts=epoch(post.get("create_at"), 1000),
             # A Mattermost reply is a thread reply: its parent is the thread root.
             reply_to_id=str(post.get("root_id") or ""),
             # Files are reported, not fetched: this adapter has no media support yet.
@@ -214,9 +215,9 @@ class MattermostAdapter:
         try:
             resp = await send_request(self._http(), method, path, json=body)
         except ChannelAuthError as exc:
-            raise ChannelSendError(str(exc)) from exc
+            raise ChannelSendError(str(exc), refused=True) from exc
         if resp.status_code >= 400:
-            raise ChannelSendError(error_text(resp))
+            raise ChannelSendError(error_text(resp), refused=refused(resp.status_code))
         return resp
 
     async def send_text(
@@ -227,8 +228,14 @@ class MattermostAdapter:
             body = {"channel_id": loc.chat_id, "message": chunk}
             if loc.thread_id:
                 body["root_id"] = loc.thread_id
-            ids.append(str((await self._write("POST", "/posts", body)).json().get("id") or ""))
+            post = (await self._write("POST", "/posts", body)).json()
+            ids.append(str(post.get("id") or ""))
+            self._sent_times.remember(ids[-1], epoch(post.get("create_at"), 1000))
         return ids
+
+    def written_after(self, message_id: str, msg: InboundMessage) -> bool | None:
+        """adapter_runtime.OrderedAdapter: both are the server's ``create_at``."""
+        return self._sent_times.after(message_id, msg.ts)
 
     async def send_file(self, loc: Location, fh: BinaryIO, filename: str,
                         caption: Caption | None = None) -> list[str]:

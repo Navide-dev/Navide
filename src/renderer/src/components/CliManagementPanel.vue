@@ -159,7 +159,8 @@ async function run(dep: OnboardDep, action: MaintenanceAction): Promise<void> {
     message.value = gateReason(dep, result.gate)
     return
   }
-  if (result.ok) message.value = t('cli-manage.run-finished', { command: result.command })
+  if (result.cancelled) message.value = t('install-terminal.cancelled')
+  else if (result.ok) message.value = t('cli-manage.run-finished', { command: result.command })
   else if (result.run_id) message.value = t('cli-manage.run-failed', { command: result.command, error: result.error })
   // An install refusal carries the reason (e.g. a missing prerequisite); the
   // generic text below fits only an action the vendor never shipped.

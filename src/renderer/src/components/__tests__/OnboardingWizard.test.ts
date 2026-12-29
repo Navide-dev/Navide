@@ -740,6 +740,29 @@ describe('OnboardingWizard', () => {
       expect(terminalOwners(wrapper)).toEqual(['codex'])
     })
 
+    it.each([
+      ['a cancelled install leaves no failure on the card or in the log', false],
+      ['an install that fails after its cancel timed out is still a failure', true],
+    ])('%s', async (_what, timedOut) => {
+      const mock = createMockBackend('connected')
+      mock.setResponse('onboarding.status', twoClis())
+      mock.setResponse('onboarding.run', { ok: true, run_id: 'run-1', command: 'npm install -g codex' })
+      if (timedOut) mock.setRejection('terminal.kill', 'request terminal.kill timeout')
+      wrapper = await open(mock)
+      await installFrom(wrapper, 'codex')
+      await wrapper.get('[data-testid="install-terminal-cancel"]').trigger('click')
+      await flushPromises()
+      if (timedOut) await exitRun(mock, { exit_code: 2 })
+
+      expect(wrapper.get('[data-testid="install-terminal-status"]').text()).toBe(
+        i18n.global.t(timedOut ? 'install-terminal.install-failed' : 'install-terminal.cancelled'))
+      // With its terminal closed, the open card has to carry any failure itself.
+      await wrapper.get('[data-testid="install-terminal-close"]').trigger('click')
+      expect(wrapper.find('.oc-error').exists()).toBe(timedOut)
+      expect(wrapper.get('.ob-log').text().includes('✗ codex')).toBe(timedOut)
+      expect(installButton(wrapper).attributes('disabled')).toBeUndefined()
+    })
+
     it('folds a successful card\'s terminal away when another card starts installing', async () => {
       const mock = createMockBackend('connected')
       mock.setResponse('onboarding.status', twoClis())

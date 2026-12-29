@@ -295,7 +295,10 @@ class SkillsStore:
         fields: dict[str, Any],
         body: str,
         expected_revision: str,
+        *,
+        replace: bool = False,
     ) -> dict[str, Any]:
+        """``replace``: ``fields`` are all of them, so one not named goes."""
         self._ensure_safe_root()
         if not isinstance(fields, dict):
             raise SkillValidationError("fields must be an object")
@@ -312,7 +315,7 @@ class SkillsStore:
         if current["revision"] != expected_revision:
             raise SkillConflictError("skill changed on disk; reload before saving")
 
-        merged_fields = dict(current["fields"])
+        merged_fields = {} if replace else dict(current["fields"])
         merged_fields.update(fields)
         merged_fields["name"] = current["name"]
         self._validate_fields(merged_fields)

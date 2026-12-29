@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { matchAwaitingInput } from '../cliAwaitingInput'
-import { parseMenuOptions, resolveAnswerKeys } from '../paneAnswerKeys'
+import { answerPromptText, awaitingCommandText, parseMenuOptions, resolveAnswerKeys, type PaneAnswer } from '../paneAnswerKeys'
 import { createKickoffReporter } from '../spawnKickoff'
 import {
   answerStartupPrompt, decideStartupPrompt, readContinueNotice, readStartupPrompt, settleStartupPrompts, waitStartupPromptGone,
@@ -415,6 +417,105 @@ describe('the workspace trust dialog at launch', () => {
   })
 })
 
+// What cli_answer_prompt reaches in the window: the box as ui.pane.getStatus
+// reads it, then ui.pane.sendKeys. `lasting` is what it passes on with Guard
+// off for a row it knows to last.
+describe('an agent answering for the user never trusts a folder', () => {
+  const answerAs = (agentKey: string, screen: string, answer: PaneAnswer, lasting: boolean) => {
+    const box = awaitingCommandText(agentKey, screen)
+    const keys = resolveAnswerKeys({
+      agentKey, displayStatus: 'awaiting', awaitingKind: 'permission', screen, commandScreen: screen, answer, allowPermanent: lasting,
+      expected: { prompt: answerPromptText(screen), options: parseMenuOptions(screen), command: box.text, commandCut: box.cut },
+    })
+    return keys.ok ? keys.keys : keys.error
+  }
+  const whole = (screen: string): string => `${'─'.repeat(120)}\n${screen}`
+
+  it.each([
+    ['Guard on, cut', false, true], ['Guard on, whole', false, false],
+    ['Guard off, cut', true, true], ['Guard off, whole', true, false],
+  ])('Claude Code: %s', (_name, lasting, cut) => {
+    for (const dialog of [claudeTrust(WORKSPACE), claudeTrustLive(WORKSPACE, 0), claudeTrustLive(WORKSPACE, 1)]) {
+      const screen = cut ? dialog : whole(dialog)
+      expect(awaitingCommandText('claude', screen).cut).toBe(cut)
+      // The pane does not even read as waiting on this dialog.
+      expect(matchAwaitingInput('claude', screen)).toBe(false)
+      expect(answerAs('claude', screen, { kind: 'permission', choice: 'allow' }, lasting)).toContain('accept it at the computer')
+      const trust = parseMenuOptions(screen).indexOf('Yes, I trust this folder') + 1
+      expect(trust).toBeGreaterThan(0)
+      // Its rows are read by their words: the one that trusts is refused in either order.
+      expect(answerAs('claude', screen, { kind: 'question', option: trust }, lasting)).toContain('accept it at the computer')
+    }
+  })
+
+  it('Codex: the row that trusts is refused, the restricted one can be picked', () => {
+    // The backend never passes a trust row on as lasting (test_plan_mcp_answer_prompt.py).
+    for (const screen of [codexTrust(WORKSPACE), whole(codexTrust(WORKSPACE))]) {
+      expect(parseMenuOptions(screen)).toEqual(['Trust and continue', 'Open restricted'])
+      expect(answerAs('codex', screen, { kind: 'permission', choice: 'allow' }, false)).toContain('not "Yes"')
+      expect(answerAs('codex', screen, { kind: 'question', option: 1 }, false)).toContain('allows permanently')
+      expect(answerAs('codex', screen, { kind: 'question', option: 2 }, false)).toBe('2')
+    }
+  })
+})
+
+describe('Claude Code\'s trust dialog with its folder out of sight', () => {
+  const live = claudeTrustLive('/work/hidden', 1)
+  const old = claudeTrust('/work/hidden')
+  const cut = (screen: string): string => screen.slice(screen.indexOf(' Quick safety check'))
+  it.each([
+    ['the folder missing', live.replace('/work/hidden', '')],
+    ['the folder missing, older menu', old.replace('/work/hidden', '')],
+    ['the top cut off', cut(live)],
+    ['the top cut off, older menu', cut(old)],
+  ])('is never accepted for an agent: %s', (_name, screen) => {
+    expect(screen).not.toContain('hidden')
+    const answers = [{ kind: 'permission', choice: 'allow' }, { kind: 'question', option: 1 }, { kind: 'question', option: 2 }] as const
+    for (const answer of answers) {
+      const keys = resolveAnswerKeys({ agentKey: 'claude', displayStatus: 'awaiting', awaitingKind: 'permission', screen, answer, navideDirs: [] })
+      // Esc is its "No, exit".
+      if (keys.ok) expect(keys.keys).toBe('\x1b')
+      else expect(keys.error).toContain('accept it at the computer')
+    }
+  })
+})
+
+// What pi and Copilot really draw at launch, for the pane's own workspace. With
+// Guard off nothing has to be allowed first (mayTrust says yes), and Navide has
+// no rule for either menu: it is the user's to answer.
+describe('a folder question Navide has no rule for, with Guard off', () => {
+  it.each([
+    ['pi', 'pi-0.84.0-project-trust.txt', `${WORKSPACE}/pitrust`],
+    ['copilot', 'cli-prompts/copilot-folder-trust.txt', WORKSPACE],
+  ])('%s: nothing is pressed, and the task is held for the user', async (agentKey, file, workspace) => {
+    const screen = readFileSync(resolve(process.cwd(), 'src/renderer/src/lib/__tests__/fixtures', file), 'utf8')
+      .replaceAll('{{TMP}}', WORKSPACE).replaceAll('{{WORKSPACE}}', WORKSPACE)
+    expect(screen).toContain(workspace)
+    expect(readStartupPrompt(agentKey, screen)).toBeNull()
+    expect(readContinueNotice(agentKey, screen)).toBe('')
+    const sent: string[] = []
+    let t = 0
+    const watch = await settleStartupPrompts({
+      agentKey,
+      readScreen: () => screen,
+      navideDirs: () => [],
+      workspace: () => workspace,
+      awaiting: () => matchAwaitingInput(agentKey, screen),
+      ready: () => false,
+      alive: () => true,
+      send: async (keys) => { sent.push(keys); return true },
+      sleep: async () => { t += 250 },
+      now: () => t,
+      settleMs: 0,
+      mayTrust: async () => true,
+      timeoutMs: 15_000,
+      record: () => {},
+    })
+    expect(watch).toMatchObject({ outcome: 'blocked', prompt: null })
+    expect(sent).toEqual([])
+  })
+})
+
 describe('Claude Code\'s trust menu, in either order', () => {
   // A pane on the 2.1.329 dialog: Down/Up move the cursor, Enter on Yes
   // trusts, Enter on No exits the CLI (as the real one does).
@@ -439,7 +540,7 @@ describe('Claude Code\'s trust menu, in either order', () => {
       },
     }
   }
-  const settle = (pane: ReturnType<typeof trustPane>) => {
+  const settle = (pane: ReturnType<typeof trustPane>, mayTrust?: () => Promise<boolean>) => {
     let t = 0
     return settleStartupPrompts({
       agentKey: 'claude',
@@ -455,6 +556,7 @@ describe('Claude Code\'s trust menu, in either order', () => {
       settleMs: 0,
       timeoutMs: 15_000,
       record: () => {},
+      mayTrust,
     })
   }
 
@@ -466,6 +568,20 @@ describe('Claude Code\'s trust menu, in either order', () => {
     expect(readStartupPrompt('claude', claudeTrust(WORKSPACE))).toMatchObject({
       options: ['Yes, I trust this folder', 'No, exit'], cursorOn: 'Yes, I trust this folder',
     })
+  })
+
+  it('presses nothing while the user has to be asked about the folder first', async () => {
+    const pane = trustPane('live')
+    expect((await settle(pane, async () => false)).outcome).not.toBe('clear')
+    expect(pane.state.sent).toEqual([])
+    expect(await settle(pane, async () => true)).toEqual({ outcome: 'clear' })
+    expect(pane.state.sent).toEqual(['\x1b[B', '\r'])
+  })
+
+  it('presses nothing when a person answered while the folder was looked up', async () => {
+    const pane = trustPane('older' as never)
+    await settle(pane, async () => { pane.state.open = false; return true })
+    expect(pane.state.sent).toEqual([])
   })
 
   it('moves onto "Yes, I trust this folder" before Enter on the 2.1.329 menu', async () => {

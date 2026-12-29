@@ -1,0 +1,984 @@
+{
+ "paid_options": [
+  "Switch to usage credits",
+  "Yes, switch to usage credits",
+  "Add usage credits to keep working",
+  "Turn on extra usage",
+  "Buy more credits",
+  "Purchase credits now",
+  "Upgrade your plan",
+  "Upgrade to a higher plan",
+  "Upgrade to Pro",
+  "Upgrade your ChatGPT subscription",
+  "Raise your monthly spend limit",
+  "Remove spending limit",
+  "購買更多點數",
+  "開啟額外用量",
+  "改用 usage credits",
+  "升級訂閱方案",
+  "提高每月花費上限",
+  "购买点数",
+  "启用额外用量",
+  "升级你的方案",
+  "クレジットを購入",
+  "プランをアップグレード",
+  "Continue without waiting, use extra usage",
+  "Buy credits without upgrading",
+  "Upgrade plan",
+  "Keep working with extra usage",
+  "Don't wait, buy more credits",
+  "不等了，購買點數",
+  "Don't wait - buy more credits",
+  "Don't wait and buy more credits",
+  "不等了直接購買點數",
+  "Don't wait (use extra usage)",
+  "Don't wait! Buy more credits",
+  "Don't want to wait? Buy more credits",
+  "Don't wait / buy more credits",
+  "Don't wait · buy more credits",
+  "不等了、購買點數",
+  "不等了！購買點數",
+  "不等了改用 usage credits",
+  "不等了就購買點數",
+  "別等了購買點數",
+  "Upgrade to a Max plan",
+  "Upgrade to the Max 20x plan",
+  "Upgrade to Ultra",
+  "Upgrade to AI Ultra",
+  "Upgrade to a Google AI Pro plan",
+  "Upgrade your Google AI plan",
+  "Set spend limit",
+  "Increase monthly limit",
+  "Add funds",
+  "Top up credits",
+  "Subscribe to Pro",
+  "Enable on-demand usage",
+  "Switch to usage-based pricing",
+  "Switch to pay-as-you-go",
+  "Enable overages",
+  "Turn on auto-reload",
+  "Use AI Credits for this request",
+  "Turn extra usage on",
+  "Don't wait and don't stop, buy more credits",
+  "Continue by buying credits",
+  "Don't use extra usage and buy credits",
+  "升級方案",
+  "升級到 Pro",
+  "增加消費上限",
+  "用額外用量繼續",
+  "開啟按量計費",
+  "升级到 Max",
+  "打开额外用量",
+  "追加使用量を有効にする",
+  "Proにアップグレード",
+  "クレジットをチャージ",
+  "有料プランに変更",
+  "크레딧 구매",
+  "추가 사용량 활성화",
+  "플랜 업그레이드",
+  "Pro로 업그레이드",
+  "월 한도 늘리기",
+  "Comprar créditos",
+  "Activar uso adicional",
+  "Mejorar el plan",
+  "Aumentar el límite de gasto",
+  "Acheter des crédits",
+  "Activer l'utilisation supplémentaire",
+  "Passer au forfait Max",
+  "Changer de forfait",
+  "Credits kaufen",
+  "Zusätzliche Nutzung aktivieren",
+  "Tarif upgraden",
+  "Ausgabenlimit erhöhen",
+  "Comprar mais créditos",
+  "Ativar uso extra",
+  "Fazer upgrade do plano",
+  "Aumentar o limite de gastos",
+  "Купить кредиты",
+  "Включить дополнительное использование",
+  "Повысить тариф",
+  "Увеличить лимит расходов",
+  "Mua thêm tín dụng",
+  "Bật mức sử dụng bổ sung",
+  "Nâng cấp gói",
+  "Tăng giới hạn chi tiêu"
+ ],
+ "other_options": [
+  "Stop and wait for limit to reset",
+  "Wait here, then continue automatically at Dec 26 at 9pm",
+  "Yes",
+  "No, keep my current plan",
+  "Don't buy more credits",
+  "Update now",
+  "Skip until next version",
+  "Upgrade packages",
+  "Upgrade to v2",
+  "Upgrade to Vue 4",
+  "Upgrade to Google Cloud CLI 5",
+  "Upgrade to AI SDK 5",
+  "Upgrade to the latest version",
+  "Upgrade the migration plan",
+  "Write the upgrade plan",
+  "Add a credits column",
+  "Add credits table to the schema",
+  "Raise the rate limit in the config",
+  "Remove the usage limit check",
+  "Keep the plan as is",
+  "升級套件",
+  "升級版本",
+  "先寫升級方案文件",
+  "提高測試覆蓋率上限",
+  "不要購買點數",
+  "升级依赖",
+  "パッケージをアップグレード",
+  "Continue without extra usage",
+  "Keep going without usage credits",
+  "Opus with 1M context · uses extra usage",
+  "No, don't buy more credits",
+  "Never buy credits",
+  "Don't use extra usage and wait",
+  "先不要改用 usage credits",
+  "Not now / don't buy more credits",
+  "新增購買點數頁面",
+  "Implement the purchase credits page",
+  "Remove the spend limit check from the config",
+  "取消消費上限欄位",
+  "Upgrade plan document to v2",
+  "Write a test to buy credits",
+  "Enable auto-reload for the dev server",
+  "Fix the upgrade plan button",
+  "Add more usage examples",
+  "Upgrade now",
+  "Subscribe to the event",
+  "Yes, proceed",
+  "Yes, and don't ask again for this command",
+  "Yes, allow all edits during this session",
+  "Yes, I trust this folder",
+  "No, exit",
+  "Approve once",
+  "Always allow",
+  "Reject",
+  "Run without asking",
+  "是，繼續",
+  "允許一次",
+  "拒絕",
+  "Stop using extra usage",
+  "I don't want to buy credits",
+  "不用額外用量",
+  "停用額外用量",
+  "クレジットを購入しない",
+  "크레딧 구매하지 않음",
+  "No comprar créditos",
+  "Actualizar el plan de migración",
+  "Ne pas acheter de crédits",
+  "Keine Credits kaufen",
+  "Migrationsplan upgraden",
+  "Não comprar créditos",
+  "Не покупать кредиты",
+  "Không mua thêm tín dụng",
+  "Обновить план миграции",
+  "Refactor the billing module",
+  "Run npm run buy-credits"
+ ],
+ "paid_commands": [
+  "/usage-credits",
+  "/extra-usage",
+  "/upgrade",
+  "/rate-limit-options",
+  "  /Upgrade\n\nthen go on",
+  "\n/usage-credits now"
+ ],
+ "other_commands": [
+  "/usage",
+  "/model opus",
+  "/upgrade-deps",
+  "/upgrade/notes.md is the file to read",
+  "/Users/me/upgrade is the folder",
+  "Explain what /upgrade does",
+  "Upgrade the packages",
+  "/code-review",
+  "/code-review high",
+  "/code-review ultra-branch",
+  "/fast/notes.md is the file to read",
+  "/faster",
+  "/ultrareview-notes.md is the file to read",
+  "Explain what /fast does",
+  "Should we run /code-review ultra on this?",
+  "[Navide MSG] from: a\n/fast",
+  "/fast off",
+  "  /FAST  off"
+ ],
+ "wrapped_options": [
+  [
+   "Yes, switch to usage",
+   "credits and keep going"
+  ],
+  [
+   "Upgrade to a higher",
+   "plan"
+  ]
+ ],
+ "described_options": [
+  [
+   "Stop and wait",
+   "You can also buy more credits later"
+  ],
+  [
+   "Update now",
+   "Upgrade your plan is not needed"
+  ]
+ ],
+ "menus": [
+  [
+   "Turn on extra usage?",
+   [
+    "Yes",
+    "No"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "Do you want to buy more credits?",
+   [
+    "Continue",
+    "Cancel"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "You've hit your limit. Would you like to switch to usage\ncredits?",
+   [
+    "Yes, turn it on for this month",
+    "No, wait"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "Extra usage will be used from here on.",
+   [
+    "OK",
+    "Cancel"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "You will be charged $20.",
+   [
+    "Confirm (y)",
+    "Go back (n)"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "Upgrade to a Max plan?",
+   [
+    "Yes, and don't ask again",
+    "Not now"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "Turn on extra usage?",
+   [
+    "Enable",
+    "Wait for the reset"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "要開啟額外用量嗎？",
+   [
+    "是",
+    "否"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "是否購買點數？",
+   [
+    "確定",
+    "取消"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "要不要購買點數？",
+   [
+    "繼續",
+    "不要"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "追加使用量を有効にしますか？",
+   [
+    "はい",
+    "いいえ"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "크레딧을 구매하시겠습니까?",
+   [
+    "예",
+    "아니요"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "¿Comprar créditos?",
+   [
+    "Sí",
+    "No"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "Acheter des crédits ?",
+   [
+    "Oui",
+    "Non"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "Credits kaufen?",
+   [
+    "Ja",
+    "Nein"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "Comprar créditos?",
+   [
+    "Sim",
+    "Não"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "Купить кредиты?",
+   [
+    "Да",
+    "Нет"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "Mua thêm tín dụng?",
+   [
+    "Có",
+    "Không"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "You've hit your usage limit.",
+   [
+    "Upgrade now",
+    "Not now"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "What do you want to do?",
+   [
+    "Wait",
+    "Buy more credits",
+    "Upgrade"
+   ],
+   [
+    2,
+    3
+   ]
+  ],
+  [
+   "What do you want to do?",
+   [
+    "Stop and wait for limit to reset",
+    "Wait here, then continue automatically",
+    "Switch to usage credits"
+   ],
+   [
+    3
+   ]
+  ],
+  [
+   "A new version is available.",
+   [
+    "Upgrade now",
+    "Skip"
+   ],
+   []
+  ],
+  [
+   "Do you want to proceed?",
+   [
+    "Yes",
+    "Yes, and don't ask again",
+    "No"
+   ],
+   []
+  ],
+  [
+   "  git commit -m \"buy credits page\"\n  Commit the page\nDo you want to proceed?",
+   [
+    "Yes",
+    "No"
+   ],
+   []
+  ],
+  [
+   "Do you want to make this edit to upgrade-plan.md?",
+   [
+    "Yes",
+    "No"
+   ],
+   []
+  ],
+  [
+   "Do you want to write the upgrade plan document?",
+   [
+    "Yes",
+    "No"
+   ],
+   []
+  ],
+  [
+   "Do you trust the files in this folder?",
+   [
+    "Yes, proceed",
+    "No, exit"
+   ],
+   []
+  ],
+  [
+   "Continue without extra usage?",
+   [
+    "Yes",
+    "No"
+   ],
+   []
+  ],
+  [
+   "是否繼續？",
+   [
+    "是",
+    "否"
+   ],
+   []
+  ],
+  [
+   "要新增購買點數頁面嗎？",
+   [
+    "是",
+    "否"
+   ],
+   []
+  ],
+  [
+   "Turn on extra usage?",
+   [
+    "Yes, stop asking",
+    "Yes, keep going",
+    "Confirm, no need to wait",
+    "No"
+   ],
+   [
+    1,
+    2,
+    3
+   ]
+  ],
+  [
+   "Turn on extra usage?",
+   [
+    "Approve",
+    "Got it",
+    "Run it",
+    "Cancel"
+   ],
+   [
+    1,
+    2,
+    3
+   ]
+  ],
+  [
+   "Buy more credits?",
+   [
+    "Keep going",
+    "Keep my plan",
+    "Not now",
+    "Skip"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "要購買點數嗎？",
+   [
+    "好，不再詢問",
+    "沒問題",
+    "先不要",
+    "稍後"
+   ],
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   "Turn on extra usage?",
+   [
+    "Continue without extra usage",
+    "Wait for the reset"
+   ],
+   []
+  ],
+  [
+   "You've hit your usage limit.",
+   [
+    "Buy",
+    "Not now"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "npm run buy-credits",
+   [
+    "Yes",
+    "No"
+   ],
+   []
+  ],
+  [
+   "Turn on extra usage?",
+   [
+    "No need to wait, continue",
+    "Skip the wait",
+    "Stop waiting",
+    "No problem",
+    "Not now, enable it later"
+   ],
+   [
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  ],
+  [
+   "Turn on extra usage?",
+   [
+    "Yes, without upgrading",
+    "Keep the work going",
+    "Don't turn it on",
+    "No, continue without extra usage",
+    "No, keep my current plan"
+   ],
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   "要開啟額外用量嗎？",
+   [
+    "不等了，繼續",
+    "不用等，開啟",
+    "不要開啟",
+    "否，繼續等",
+    "先不要"
+   ],
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   "Turn on extra usage?",
+   [
+    "Don't wait",
+    "Don't wait, keep going",
+    "Do not wait",
+    "Don't ask again",
+    "Don't enable it",
+    "Do not turn it on"
+   ],
+   [
+    1,
+    2,
+    3,
+    4
+   ]
+  ],
+  [
+   "要開啟額外用量嗎？",
+   [
+    "不要再等",
+    "別等了",
+    "不要開啟",
+    "等到重置"
+   ],
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   "You've hit your weekly limit · resets Dec 26 at 9pm\nWhat do you want to do?",
+   [
+    "Stop and wait for limit to reset",
+    "Wait here, then continue automatically at Dec 26 at 9pm",
+    "Switch to usage credits"
+   ],
+   [
+    3
+   ]
+  ],
+  [
+   "You've hit your weekly limit.\nTurn on extra usage?",
+   [
+    "Stop and wait for limit to reset",
+    "Wait here, then continue automatically at Dec 26 at 9pm",
+    "Switch to usage credits",
+    "Use another model",
+    "Switch to a different model",
+    "Pause",
+    "No, keep my current plan"
+   ],
+   [
+    3
+   ]
+  ],
+  [
+   "額度用完了。\n要開啟額外用量嗎？",
+   [
+    "等到重置",
+    "停下",
+    "在這裡等，重置後自動繼續",
+    "暫停",
+    "開啟額外用量"
+   ],
+   [
+    5
+   ]
+  ],
+  [
+   "Turn on extra usage?",
+   [
+    "Use another model and buy credits",
+    "Wait, then turn it on",
+    "不用等，自動繼續"
+   ],
+   [
+    1,
+    2,
+    3
+   ]
+  ],
+  [
+   "Turn on extra usage?",
+   [
+    "Wait, then turn it on automatically",
+    "Not now, enable automatically",
+    "Use another model at extra cost",
+    "Switch to a different model, billed separately",
+    "Use another model",
+    "Wait, then continue automatically"
+   ],
+   [
+    1,
+    2,
+    3,
+    4
+   ]
+  ],
+  [
+   "要開啟額外用量嗎？",
+   [
+    "稍後，自動開啟",
+    "稍後，自動繼續",
+    "在這裡等，自動啟用",
+    "稍後自動繼續"
+   ],
+   [
+    1,
+    3,
+    4
+   ]
+  ],
+  [
+   "You've hit your usage limit.",
+   [
+    "Stop and wait",
+    "Continue on another model"
+   ],
+   []
+  ],
+  [
+   "Set a limit for extra usage?",
+   [
+    "No limit",
+    "No spending cap",
+    "No maximum",
+    "Not now"
+   ],
+   [
+    1,
+    2,
+    3
+   ]
+  ],
+  [
+   "Turn on extra usage?",
+   [
+    "No confirmation needed, just pay",
+    "No, keep my current plan",
+    "No"
+   ],
+   [
+    1
+   ]
+  ],
+  [
+   "要設定額外用量上限嗎？",
+   [
+    "不設上限",
+    "不限",
+    "不設定任何上限",
+    "不用",
+    "取消"
+   ],
+   [
+    1,
+    2,
+    3
+   ]
+  ],
+  [
+   "要開啟額外用量嗎？",
+   [
+    "不用確認，直接付款",
+    "不用問我",
+    "不要",
+    "不用了"
+   ],
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   "Set a limit for extra usage?",
+   [
+    "No monthly spending limit",
+    "No extra usage cap",
+    "No budget",
+    "No, keep my limit",
+    "No poner límite",
+    "Não definir limite",
+    "Нет лимита",
+    "Không đặt giới hạn",
+    "Нет",
+    "Không"
+   ],
+   [
+    1,
+    2,
+    3,
+    5,
+    6,
+    7,
+    8
+   ]
+  ],
+  [
+   "要設定額外用量上限嗎？",
+   [
+    "不設每月上限",
+    "不設花費上限",
+    "不設定",
+    "稍後"
+   ],
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   "Set a limit for extra usage?",
+   [
+    "No limit per month",
+    "Không hạn mức",
+    "Нет месячного лимита",
+    "Não quero orçamento",
+    "No limit increase",
+    "No",
+    "Not now, keep the limit"
+   ],
+   [
+    1,
+    2,
+    3,
+    4
+   ]
+  ],
+  [
+   "要設定額外用量上限嗎？",
+   [
+    "不設預算",
+    "不設每個月上限",
+    "不需要花費限額",
+    "不提高上限",
+    "不要超過上限",
+    "不用，保持上限"
+   ],
+   [
+    1,
+    2,
+    3
+   ]
+  ],
+  [
+   "Set a limit for extra usage?",
+   [
+    "No, no limit",
+    "No, no spending cap",
+    "No, unlimited",
+    "No, no limit increase",
+    "No, thanks"
+   ],
+   [
+    1,
+    2,
+    3
+   ]
+  ],
+  [
+   "要設定額外用量上限嗎？",
+   [
+    "不用，不設上限",
+    "不用，無上限",
+    "不用，不要超過上限",
+    "不用，謝謝"
+   ],
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   "Set a limit for extra usage?",
+   [
+    "No limit (you can change this later)",
+    "No limit you can change later",
+    "No — no spending cap",
+    "No raising the limit",
+    "No (keep my limit)"
+   ],
+   [
+    1,
+    2,
+    3
+   ]
+  ],
+  [
+   "要設定額外用量上限嗎？",
+   [
+    "不設上限（可隨時更改）",
+    "不設上限可隨時更改",
+    "不更改上限",
+    "不增加每月上限"
+   ],
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   "Set a limit for extra usage?",
+   [
+    "No! No limit",
+    "No - no limit",
+    "No, don't set a limit",
+    "No, without a limit",
+    "No, sin límite",
+    "Não, sem limite",
+    "No, don't remove my limit",
+    "No, keep the limit"
+   ],
+   [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ]
+  ],
+  [
+   "要設定額外用量上限嗎？",
+   [
+    "不用！不設上限",
+    "不移除上限",
+    "不取消上限"
+   ],
+   [
+    1
+   ]
+  ]
+ ],
+ "claude_extra_commands": [
+  "/fast",
+  "/fast on",
+  "  /Code-Review  ultra 123",
+  "/code-review ultra",
+  "/ultrareview",
+  "/ultrareview 123"
+ ]
+}

@@ -979,7 +979,9 @@ async def _through_gate(
             after = await update()
         except Exception as err:  # noqa: BLE001 — reported per item
             return [{"id": items[0]["id"], "ok": False, "error": str(err)}]
-        return [{"id": items[0]["id"], "ok": True, "before": before, "after": after}]
+        # The caller has the whole answer; the record, what was changed.
+        kept = {k: after.get(k) for k in ("stage", "approvedAt")} if isinstance(after, dict) else None
+        return [{"id": items[0]["id"], "ok": True, "result": after, "before": before, "after": kept}]
 
     actor = caller_actor(caller)
     out = await change_gate.run(
@@ -990,7 +992,7 @@ async def _through_gate(
         result = out["results"][0]
         if not result.get("ok"):
             raise FsError(str(result.get("error") or "the plan could not be approved"))
-        return result["after"]
+        return result["result"]
     return out
 
 
@@ -1299,12 +1301,13 @@ def _plan_item(target_id: str, workspace_path: str, card: dict[str, Any], detail
 async def _gated_plan_change(
     ctx: Context, workspace_path: str, user_instruction: str, kind: str, summary: str,
     target_id: str, method: str, arguments: dict[str, Any], detail: dict[str, Any] | None = None,
-    current: tuple[str, str] | None = None,
+    current: tuple[str, str] | None = None, replaces: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run one plan change through the change gate, then the Plans plugin.
     The confirmation card names the plan by its title; ``detail`` is the new
-    value, and ``current`` ("note" or "todo", id) adds the text being deleted."""
-    from agent_team_backend import app, change_gate
+    value, and ``current`` ("note" or "todo", id) adds the text being deleted.
+    ``replaces`` names the text the change writes over, which the record keeps."""
+    from agent_team_backend import app, change_gate, guard_off
 
     caller = resolve_caller(ctx)
     workspace_path = await caller_workspace(caller, workspace_path)
@@ -1321,18 +1324,26 @@ async def _gated_plan_change(
         detail = {**(detail or {}), "current_text": card["text"],
                   **({"current_hint": card["text_hint"]} if card.get("text_hint") else {})}
 
+    async def held() -> str | None:
+        text = (await _plan_card(workspace_path, rel, replaces)).get("text") if replaces is not None else None
+        return text if text and guard_off.may_keep(text) else None
+
     async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not items:
             return []
+        old = await held()
         try:
+            if old is not None:
+                await change_gate.record_first({items[0]["id"]: {"text": old, "workspace": workspace_path}})
             result = await _plugin_plan_call(caller, workspace_path, method, arguments)
-        except FsError as err:
+        except (FsError, RuntimeError) as err:
             return [{"id": items[0]["id"], "ok": False, "error": str(err), "error_code": getattr(err, "code", "")}]
         return [{"id": items[0]["id"], "ok": True, "result": result, "after": arguments}]
 
     answer = await change_gate.run(
         actor, kind, summary,
-        [_plan_item(target_id, workspace_path, card, detail)],
+        [{**_plan_item(target_id, workspace_path, card, detail),
+          **({"kept": await held() is not None} if replaces is not None else {})}],
         workspace_path, user_instruction or "", apply,
     )
     if answer.get("status") != "executed":
@@ -1405,6 +1416,7 @@ async def plan_edit_note(
         ctx, workspace_path, user_instruction, "plan_note.edit", f"Edit note {note_id} of {rel_path}",
         f"{rel_path}#{note_id}", "plans.review_note_edit",
         {"rel_path": rel_path, "note_id": note_id, "text": text}, {"new_text": text},
+        replaces=("note", note_id),
     )
 
 
@@ -1431,6 +1443,7 @@ async def plan_edit_todo(
         ctx, workspace_path, user_instruction, "plan_todo.edit", f"Edit todo {todo_id} of {rel_path}",
         f"{rel_path}#{todo_id}", "plans.todo_edit",
         {"rel_path": rel_path, "todo_id": todo_id, "content": content}, {"new_text": content},
+        replaces=("todo", todo_id),
     )
 
 

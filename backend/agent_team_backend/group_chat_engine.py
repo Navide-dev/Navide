@@ -142,8 +142,9 @@ class Seams:
     #: an event for the windows
     emit: Callable[[dict[str, Any]], Awaitable[None]]
     clock: Callable[[], float] = time.time
-    #: pane_id -> whether the restore placeholder came up (opened as a message's open)
-    open: Callable[[str], Awaitable[bool]] | None = None
+    #: (pane_id, named by the user) -> whether the restore placeholder came up (opened as a
+    #: message's open)
+    open: Callable[[str, bool], Awaitable[bool]] | None = None
 
 
 @dataclass
@@ -584,17 +585,17 @@ class GroupChatEngine:
                 # (as cli_send does) and hand it everything it missed once up.
                 if m.pane_id not in st.opening:
                     st.opening.add(m.pane_id)
-                    self._spawn(self._open_then_deliver(chat_id, m.pane_id))
+                    self._spawn(self._open_then_deliver(chat_id, m.pane_id, msg.sender == USER_SENDER))
                 continue
             if m.pane_id in st.pending:
                 st.dirty.add(m.pane_id)
                 continue
             await self._deliver_new(chat_id, m.pane_id, force=mentioned or hinted)
 
-    async def _open_then_deliver(self, chat_id: str, pane_id: str) -> None:
+    async def _open_then_deliver(self, chat_id: str, pane_id: str, by_user: bool) -> None:
         st = self._st(chat_id)
         try:
-            opened = await self.seams.open(pane_id) if self.seams.open is not None else False
+            opened = await self.seams.open(pane_id, by_user) if self.seams.open is not None else False
         except Exception:  # noqa: BLE001 — a failed open leaves the member as it was
             log.exception("group chat %s: opening %s failed", chat_id, pane_id)
             opened = False

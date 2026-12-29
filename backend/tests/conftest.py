@@ -28,10 +28,23 @@ def _argv0(args) -> str:
     return os.path.basename(first)
 
 
+def _backend_without_setting(args, env) -> bool:
+    """A real backend, started without the setting that keeps it in HOME."""
+    if isinstance(args, (str, bytes, os.PathLike)):
+        return False
+    words = [os.fsdecode(arg) for arg in args]
+    module = words[words.index("-m") + 1:][:1] if "-m" in words else []
+    return (module in (["agent_team_backend"], ["tests.cli_regression.support.backend_entry"])
+            and (os.environ if env is None else env).get("AGENT_TEAM_ISOLATED_HOME") != "1")
+
+
 class _NoKeychainPopen(subprocess.Popen):
     def __init__(self, args, *rest, **kwargs):
         if _argv0(args) == "security" or _argv0(kwargs.get("executable") or "x") == "security":
             raise AssertionError(f"a test reached the real Keychain: {args!r}"[:200])
+        if _backend_without_setting(args, kwargs.get("env")):
+            raise RuntimeError("a test started a backend without AGENT_TEAM_ISOLATED_HOME=1; "
+                               "it would use files in the account's own home")
         super().__init__(args, *rest, **kwargs)
 
 
@@ -43,7 +56,12 @@ os.environ["PYTHONPATH"] = os.pathsep.join(
     filter(None, [str(Path(__file__).resolve().parent / "child_guard"), os.environ.get("PYTHONPATH")])
 )
 
-from tests.cli_regression.support.isolation import isolated_environment, real_cli_in  # noqa: E402
+from tests.cli_regression.support.isolation import (  # noqa: E402
+    backend_locations,
+    isolated_environment,
+    outside,
+    real_cli_in,
+)
 
 pytest_plugins = ["tests.cli_regression.catalog"]
 
@@ -51,7 +69,7 @@ pytest_plugins = ["tests.cli_regression.catalog"]
 # process-wide stores. Per-test fixtures may override these isolated paths.
 _TEST_ROOT = Path(tempfile.mkdtemp(prefix="navide-test-home-"))
 _isolated_env = isolated_environment(_TEST_ROOT)
-for _key in ("HOME", "USERPROFILE", "ZDOTDIR", "APPDATA", "LOCALAPPDATA"):
+for _key in ("HOME", "USERPROFILE", "ZDOTDIR", "APPDATA", "LOCALAPPDATA", "AGENT_TEAM_ISOLATED_HOME"):
     os.environ[_key] = _isolated_env[_key]
 # Default XDG paths follow the isolated HOME. Keeping an explicit process-wide
 # XDG override would supersede a test's own home argument (for example a vault
@@ -95,6 +113,17 @@ for _spec in VENDORS.values():
             os.environ.pop(_key, None)
 for _key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
     os.environ.pop(_key, None)
+
+# Asked of the backend itself, before `app` opens anything: starting a Claude
+# pane writes to the settings file it names. Every way to run these tests loads
+# this file (plain pytest, the isolated runners, CI, xdist workers).
+_locations = backend_locations()
+_astray = outside(_locations, Path(tempfile.gettempdir()))
+if _astray:
+    raise RuntimeError(
+        "backend tests refused, nothing was run: the backend would use files outside the temporary folder:\n"
+        + "\n".join(f"  {name}: {path}" for name, path in _astray.items())
+    )
 
 from agent_team_backend import app, ws_handlers
 from agent_team_backend.credential_vault import CredentialVault
@@ -200,6 +229,40 @@ def _isolated_data_dir(tmp_path):
     # ``monkeypatch.undo()`` must not undo the isolation along with its own.
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path))
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _no_window_queue_left_over():
+    """The queues per window and the park of a window that went away outlive
+    their test: a later test's new window would first wait for that one."""
+    from agent_team_backend import window_queue
+
+    yield
+    for table in (window_queue._LINES, window_queue._PARKS, window_queue._SENT):
+        table.clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_sign_in_left_over():
+    """The app's quota_failover keeps a sign-in until its terminal ends, which a
+    test's fake terminal never does: the next test to end a pane would settle it."""
+    service = app.quota_failover  # the shared one: a test may have put its own in its place
+
+    yield
+    for table in (service._sign_ins, service._sign_ins_over, service._ending):
+        table.clear()
+
+
+@pytest.fixture(autouse=True)
+def _folders_start_without_a_card():
+    """A test's folder is a new one each time, so every CLI started in it would
+    wait for the user first (``folder_start``). Only a folder that carries CLI
+    settings still does; ``test_folder_start.py`` tests the shipped choice."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        from agent_team_backend import folder_start
+
+        monkeypatch.setattr(folder_start, "ASK", "known-settings")
         yield
 
 
@@ -494,6 +557,10 @@ def setsid_grandchild():
             parent.wait(timeout=2)
         except Exception:
             pass
+
+
+def pytest_report_header(config):
+    return [f"backend {name}: {path}" for name, path in _locations.items()]
 
 
 def pytest_addoption(parser):

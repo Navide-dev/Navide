@@ -656,6 +656,8 @@ describe('CliAccountsPane', () => {
     expect(w.emitted('login')).toBeUndefined()
     expect(notify.toast).toHaveBeenCalledTimes(1)
     expect(notify.toast.mock.calls[0][0]).toContain('Open a workspace first')
+    // Easy to miss in the window's corner: it stays longer than the usual 4 s.
+    expect(notify.toast.mock.calls[0][1]).toEqual({ type: 'error', duration: 15_000 })
   })
 
   it('signIn without a workspace blocks up front (no switch, no login emit)', async () => {
@@ -1054,6 +1056,92 @@ describe('CliAccountsPane', () => {
     expect(cards[1].findAll('.cli-win-name').map((e) => e.text())).toEqual(['Session', 'Weekly'])
     expect(cards[1].findAll('.cli-win-pct').map((e) => e.text())).toEqual(['70% left', '15% left'])
     expect(cards[1].find('.cli-card-foot').exists()).toBe(false)
+  })
+
+  describe('used-up accounts', () => {
+    const inTwoHours = () => new Date(Date.now() + 2 * 3_600_000).toISOString()
+
+    function mountTwoAccounts(opts: {
+      p1Used: number
+      activeUsed?: number
+      resetsAt?: string | null
+      p1SignedIn?: boolean
+      switchHandler?: CliAccountSwitchHandler
+    }) {
+      usage.accountUsageFor.mockImplementation((key, profileId) => {
+        if (key !== 'claude') return undefined
+        const usedPercent = profileId === 'p1' ? opts.p1Used : (opts.activeUsed ?? 10)
+        const resetsAt = opts.resetsAt === undefined ? inTwoHours() : opts.resetsAt
+        return usageSnapshot({ windows: [{ kind: 'session', label: 'Session', usedPercent, resetsAt }] })
+      })
+      const api = makeApi({
+        profiles: [profile('p1', 'claude', 'Account 2')],
+        identities: {
+          claude: {
+            __default__: { email: 'default@example.com', signedIn: true },
+            p1: { email: 'work@example.com', signedIn: opts.p1SignedIn ?? true },
+          },
+        },
+      })
+      const w = mountPane(api, { switchHandler: opts.switchHandler })
+      const rows = w.findAll('.acct-row').filter((r) => (r.attributes('data-account') ?? '').startsWith('claude'))
+      return { rows, cards: section(w, 0).findAll('.cli-card') }
+    }
+
+    it('marks the list row and names the recovery right after the switch button', () => {
+      const { rows, cards } = mountTwoAccounts({ p1Used: 100 })
+      expect(rows[1].get('.acct-row-used-up').text()).toBe('· Used up')
+      expect(rows[0].find('.acct-row-used-up').exists()).toBe(false)
+      const label = cards[1].get('.cli-card-used-up')
+      expect(label.text()).toBe('Used up, back in about 2h')
+      expect(label.element.previousElementSibling?.textContent?.trim()).toBe(
+        i18n.global.t('settings.accounts.cli.set-default'),
+      )
+      expect(cards[0].find('.cli-card-used-up').exists()).toBe(false)
+    })
+
+    it('leaves out the time when it is unknown', () => {
+      const { cards } = mountTwoAccounts({ p1Used: 100, resetsAt: null })
+      expect(cards[1].get('.cli-card-used-up').text()).toBe('Used up')
+    })
+
+    it('marks the active account in the list only: it has no switch button', () => {
+      const { rows, cards } = mountTwoAccounts({ p1Used: 10, activeUsed: 100 })
+      expect(rows[0].get('.acct-row-used-up').text()).toBe('· Used up')
+      expect(cards[0].find('.cli-card-used-up').exists()).toBe(false)
+    })
+
+    it('says nothing under 1% left or on a signed-out account', () => {
+      const low = mountTwoAccounts({ p1Used: 99.6 })
+      expect(low.rows[1].find('.acct-row-used-up').exists()).toBe(false)
+      expect(low.cards[1].find('.cli-card-used-up').exists()).toBe(false)
+      wrapper?.unmount()
+      const out = mountTwoAccounts({ p1Used: 100, p1SignedIn: false })
+      expect(out.rows[1].find('.acct-row-used-up').exists()).toBe(false)
+      expect(out.cards[1].find('.cli-card-used-up').exists()).toBe(false)
+    })
+
+    it('says nothing where the row reads not signed in and offers no switch', () => {
+      usage.accountUsageFor.mockImplementation((key, profileId) =>
+        key === 'claude' && profileId === null
+          ? usageSnapshot({ windows: [{ kind: 'session', label: 'Session', usedPercent: 100, resetsAt: inTwoHours() }] })
+          : undefined,
+      )
+      const w = mountPane(makeApi({ profiles: [profile('p1', 'claude', 'Account 2')], defaults: { claude: 'p1' } }))
+      expect(w.find('.cli-card-used-up').exists()).toBe(false)
+      expect(w.find('.acct-row-used-up').exists()).toBe(false)
+    })
+
+    it('still switches in one click, without asking', async () => {
+      const switchHandler = vi.fn<CliAccountSwitchHandler>(async () => ({ ok: true }))
+      const { cards } = mountTwoAccounts({ p1Used: 100, switchHandler })
+      const button = buttonByText(cards[1], i18n.global.t('settings.accounts.cli.set-default'))!
+      expect(button.attributes('disabled')).toBeUndefined()
+      await button.trigger('click')
+      await flushPromises()
+      expect(switchHandler).toHaveBeenCalledTimes(1)
+      expect(notify.confirm).not.toHaveBeenCalled()
+    })
   })
 
   it('says a confirmed account has no 5H limit, without inventing a bar', () => {

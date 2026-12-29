@@ -254,6 +254,7 @@ def test_seal_refuses_an_inner_over_the_cap():
 def test_ct_limits_match_the_spec():
     assert {k: e2e.ct_chars_max(k) for k in e2e.INNER_MAX} == {
         "prompt": 32790, "reply": 87744, "dispatch": 87744, "answer": 12310,
+        **dict.fromkeys(e2e.SETTINGS_KINDS, 15040), "settings.catalog": 259435,
     }
 
 

@@ -86,3 +86,31 @@ describe('TerminalPane – account follow flag', () => {
     expect(wrapper.emitted('toggle-account-follow')).toHaveLength(2)
   })
 })
+
+describe('TerminalPane – an account switch that has not reached the pane', () => {
+  it.each([
+    ['queued', 'pending-label', 'pending-queued'],
+    ['waiting-turn', 'pending-label', 'pending-turn'],
+    ['background', 'pending-label', 'pending-background'],
+    ['needs-user', 'pending-label', 'pending-needs-user'],
+    ['failed', 'pending-label', 'pending-failed'],
+    ['no-resume', 'pending-label', 'pending-no-resume'],
+    ['newer-conversation', 'pending-label', 'pending-newer-conversation'],
+    ['background-stopped', 'pending-stopped-label', 'pending-background-stopped'],
+  ])('%s is said in the header, and a press is handed on', async (state, label, title) => {
+    const press = vi.fn()
+    const wrapper = mountPane({ agentKey: 'claude', switchPending: { state, account: 'Work', press } })
+    const mark = wrapper.get('[data-testid="account-pending-indicator"]')
+    expect(mark.text()).toBe(`cli-account.${label}`)
+    expect(mark.attributes('title')).toBe(`cli-account.${title}`)
+    await mark.trigger('click')
+    expect(press).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('shows nothing without one', () => {
+    const wrapper = mountPane({ agentKey: 'claude' })
+    expect(wrapper.find('[data-testid="account-pending-indicator"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})

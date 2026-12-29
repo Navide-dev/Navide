@@ -190,7 +190,7 @@ describe('EditorAiCapability dispatch boundary', () => {
     // execute() checks admission once; the backend seam receives and rechecks
     // the same original guard immediately before dispatch.
     expect(canDispatch).toHaveBeenCalledTimes(2)
-    expect(request).toHaveBeenCalledWith('editor.rewrite', rewriteArgs, canDispatch)
+    expect(request).toHaveBeenCalledWith('editor.rewrite', { ...rewriteArgs, workspace_path: '/workspace' }, canDispatch)
   })
 
   it('projects model preferences without returning provider secrets or extra fields', async () => {

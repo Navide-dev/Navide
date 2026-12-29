@@ -419,6 +419,8 @@
     "hold-busy": "Target is not ready to receive",
     "hold-paused": "Delivery is paused",
     "hold-behind": "Waiting in line — messages ahead: {n}",
+    "hold-folder-ask": "Waiting for your OK to start in this folder",
+    "hold-session-choice": "Waiting for you to pick a conversation",
     "hold-gone": "Target pane no longer exists",
     "hold-not-ready": "Target pane is not running",
     "hold-starting": "Target pane is still starting up",
@@ -429,6 +431,8 @@
     "hold-composer": "Input box still holds the last push",
     "hold-model-switch": "Target pane is switching its model",
     "hold-quota": "Target pane is on its usage-limit menu; it goes in once the menu is gone",
+    "hold-paid-menu": "Target pane is on a paid-option menu; it goes in once the menu is gone",
+    "left-to-user": "Nothing was sent in “{pane}”. The text may still be in its input box. Open that pane to check.",
     "hold-pty-blocked": "Written — waiting for the target to read its input",
     "hold-remote-ack": "Sent — awaiting the target window's report",
     "hold-cancelling": "Withdrawing — awaiting the target window's answer",
@@ -442,6 +446,7 @@
     "loop-paused-body": "{a} and {b} kept sending each other the same messages. Repeats between them are held for {minutes} min.",
     "reason-pane-closed": "The target pane closed before delivery",
     "reason-pane-exited": "The target pane's CLI has exited — reopen that pane, then resend",
+    "reason-folder-start-declined": "You did not allow starting in this folder",
     "reason-dropped": "Dropped from the log before it could be delivered",
     "reason-inject-failed": "Injection failed — the target CLI never echoed the message",
     "reason-inject-timeout": "Delivery timed out — Navide's backend did not answer in time, even after retries",
@@ -454,6 +459,7 @@
     "reason-delivery-failed": "Delivery failed",
     "reason-read": "Read by the recipient agent instead of being typed into its pane",
     "reason-window-reloaded": "The window reloaded before delivery",
+    "reason-choice-expired": "Waited over 3 days, not sent — choose which conversation to use, then resend",
     "reason-empty-target": "No target given",
     "reason-missing-pane-name": "No pane name in “{to}”",
     "reason-unknown-workspace": "No open workspace named “{ws}”",
@@ -495,6 +501,8 @@
     "cross-workspace-badge": "cross-workspace",
     "reply-badge": "reply",
     "notice-badge": "system notice",
+    "notice-unsure-title": "delivery unconfirmed",
+    "notice-unsure": "Could not confirm whether “{name}” received this message. Check that pane first, then decide whether to send it again.",
     "ack-badge": "ack only",
     "delivered-while-busy": "Recipient was busy; delivered anyway",
     "hook-badge": "via hook",
@@ -549,6 +557,17 @@
     "open-workspace": "Open a workspace to use Git."
   },
   "pane": {
+    "restoreWithheld": {
+      "retry-confirm": "Retrying ends the current conversation and reruns your launch command. The conversation won't be carried over.",
+      "copied-warning": "Command copied — it contains hidden or control characters; check it before pasting.",
+      "note": "The launch command that came with this folder was not run automatically.",
+      "note-retry": "This launch command couldn't be checked just now, so it wasn't run automatically. Try again first; if you trust it, you can also copy it into a terminal pane to run.",
+      "retry": "Try again",
+      "copy": "Copy command",
+      "dismiss": "Dismiss",
+      "copied": "Command copied",
+      "copy-failed": "Copy failed"
+    },
     "acp": {
       "picked": "Picked: {label}",
       "unconfirmed": "Not confirmed",
@@ -563,6 +582,7 @@
       "resumed": "Picked up the earlier conversation.",
       "resume-unsupported": "This agent can't reopen earlier conversations, so a new one was started.",
       "resume-failed": "The earlier conversation couldn't be reopened, so a new one was started.",
+      "handed-over": "This is a new conversation, with the earlier work handed over to it.",
       "reconnect": "Reconnect",
       "guard-denied": "{why}. Blocked.",
       "guard-ask": "{why}. Check it before you decide.",
@@ -655,6 +675,8 @@
       "session-resumed": "Resumed {count} session after the backend restarted | Resumed {count} sessions after the backend restarted",
       "session-resume-failed": "Could not resume {count} session after the backend restarted — use Rebuild to retry | Could not resume {count} sessions after the backend restarted — use Rebuild to retry",
       "spawn-retrying": "Starting again (try {attempt} of {max})…",
+      "start-waiting": "Waiting for your OK to start in this folder",
+      "start-declined": "Not started",
       "spawn-failed-title": "The CLI did not start",
       "spawn-failed-body": "The computer is busy right now, and the CLI still did not start after 3 tries.",
       "spawn-restart": "Restart",
@@ -689,6 +711,7 @@
       "rebuild-busy-skipped-batch": "{count} CLI busy — kept running work, skipped rebuild | {count} CLIs busy — kept running work, skipped rebuild",
       "rebuild-no-session": "No resumable session for this pane",
       "rebuild-in-progress": "Rebuild already in progress",
+      "rebuild-shared-terminal": "\"{a}\" and \"{b}\" share one terminal, so it was not reopened. Close one of them first, then reopen the other.",
       "rebuild-not-resumable": "Session not found on disk — cannot rebuild via resume",
       "rebuild-probe-failed": "Could not verify the session — the service isn't responding, try again",
       "rebuild-running-confirm-title": "CLI is running",
@@ -731,6 +754,7 @@
       "skill-cast-failed": "Could not send the skill \"{name}\" to this pane",
       "skill-cast-busy": "The loop is sending its next prompt — cast \"{name}\" again in a moment",
       "loop-start-failed": "Could not start the loop with \"{name}\" in this pane",
+      "paid-command-refused": "\"{name}\" was not sent: it starts with a paid command. Please type it yourself on your computer.",
       "loop-badge-tooltip": "Loop prompt was sent to this pane — click to turn the loop off",
       "loop-waiting-tooltip": "Loop paused — session limit hit; auto-resume at {time}. Click to resume now",
       "loop-badge-estimate": "∞ Loop · ~{time}",
@@ -812,6 +836,34 @@
       "ready": "ready",
       "failed": "setup failed"
     },
+    "newer": {
+      "title": "Newer conversation available",
+      "badge-tooltip": "This pane is not on its newer conversation, so replies may not be sent. Click to choose which one to use.",
+      "continue": "Continue This One",
+      "pick": "Choose One",
+      "keep": "Keep Current",
+      "pick-title": "This pane has {count} conversations. Which one do you want to use?",
+      "current": "Current",
+      "kept": "Switching does not delete or merge the other conversations.",
+      "when-free": "This pane switches on its own once it is no longer busy.",
+      "use-selected": "Use Selected",
+      "switch": "Switch Conversation",
+      "none": "There is no other conversation to switch to.",
+      "moved": "{name} switched to the selected conversation. To switch back, use ⋯ in its title bar.",
+      "chosen-badge": "Switches when no longer busy",
+      "error-held": "That conversation is open in another pane. Choose a different one.",
+      "error-held-by": "That conversation is open in “{name}”. Choose a different one.",
+      "error-failed": "Could not switch. Try again.",
+      "failed": "{name} could not switch. Try again.",
+      "bar": "Panes with a newer conversation: {count}",
+      "bar-left": "Panes left to choose for: {count}",
+      "take-all": "Continue All",
+      "look-each": "View One by One",
+      "look": "View",
+      "taken": "Panes now on their newer conversation: {count}",
+      "account-moved": "Panes now on their conversation from the account switch: {count}",
+      "account-moved-one": "{name} is now on its conversation from the account switch."
+    },
     "rich": {
       "group": "Output view",
       "terminal": "Terminal",
@@ -847,8 +899,13 @@
       "input": {
         "placeholder": "Message the CLI — Enter sends, Shift+Enter adds a line",
         "placeholder-files-commands": "Message the CLI — {'@'} for files, / for commands, Enter sends, Shift+Enter adds a line",
+        "answer-on-card": "Choose on the card, or switch to Terminal",
+        "sign-in-in-terminal": "Switch to Terminal to paste the sign-in code",
+        "partly-sent": "The first part is in the Terminal input line. Switch to Terminal to finish",
         "placeholder-commands": "Message the CLI — / for commands, Enter sends, Shift+Enter adds a line",
         "label": "Input to the CLI",
+        "send": "Send",
+        "send-title": "Send to the CLI",
         "closed": "This pane's CLI has exited; there is nothing to type into."
       },
       "prompt": {
@@ -1561,6 +1618,9 @@
         "task-routing": {
           "summary": "Choose which CLI, model and account each kind of task opens on, in order."
         },
+        "change-log": {
+          "summary": "See what agents changed, and undo it if needed."
+        },
         "appearance-pane-text": {
           "title": "Pane text",
           "summary": "Size, font and colors of conversation text, and of code and the terminal."
@@ -1575,14 +1635,39 @@
       "title": "Settings management",
       "export-bundle": "Export Settings Bundle",
       "import-bundle": "Import Settings Bundle",
-      "bundle-hint": "Exports Roles, Pipelines, MCP, Analyzer, AI Chat and appearance settings, with API keys and tokens redacted.",
+      "bundle-hint": "Exports Roles, Pipelines, MCP, Analyzer, AI Chat and appearance settings. Common forms of API keys and tokens are masked; not every kind is recognized. Check the file before you share it.",
       "export-dialog-title": "Export Settings Bundle",
       "exported": "Settings bundle exported",
       "export-failed": "Export failed",
       "import-dialog-title": "Import Settings Bundle JSON",
       "imported": "Imported: {items}",
       "mcp-needs-secrets": "MCP secrets to fill in on this machine: {items}",
-      "import-failed": "Import failed"
+      "import-failed": "Import failed",
+      "import-incomplete": "The import did not finish. Some settings have already been replaced with the ones in the file. Check your settings, or import the file again.",
+      "import-confirm": {
+        "title": "Import settings bundle?",
+        "intro": "The settings on this computer will be replaced with the ones in the file.",
+        "removed": "Will be removed (not in the file)",
+        "replaced": "Will be replaced (different in the file)",
+        "refill": "Keys to fill in again",
+        "roles": "Roles: {items}",
+        "pipelines": "Pipelines: {items}",
+        "mcp": "MCP servers: {items}",
+        "mcp-all": "All MCP servers will be removed ({count}): {items}",
+        "sync-kept": "These MCP servers will stay on your other computers.",
+        "other": "Analyzer, AI Chat and appearance settings in the file are applied too.",
+        "none": "Your existing roles, pipelines and MCP servers will not be removed or replaced.",
+        "turned-on": "MCP servers that will be turned on",
+        "incoming": "MCP servers that will be added or changed",
+        "incoming-runs": "MCP servers that have a command will run it on this computer.",
+        "incoming-names": "Only the names of environment variables and headers are listed. Their values are not shown.",
+        "incoming-trust": "Only import files you trust.",
+        "analyzer-program": "After import, Analyzer will use this program or model: {path}",
+        "analyzer-url": "After import, Analyzer will connect to this address: {url}",
+        "changed": "Your settings just changed. Please check again.",
+        "ok": "Import and Replace",
+        "cancel": "Cancel"
+      }
     },
     "executionPolicy": {
       "unavailable": "Execution Policy is unavailable. Check the Navide host and try again.",
@@ -2187,7 +2272,8 @@
           "share": "Publish plan documents of this project through your Navide Cloud account and post their links to your chats; Navide asks you before every publish.",
           "secrets": "Keep its own API keys and tokens encrypted on this computer; Navide never uploads or shows them.",
           "shell": "Run commands on your computer.",
-          "terminal": "Open and control Navide terminals."
+          "terminal": "Open and control Navide terminals.",
+          "ui": "Read and change every Navide setting, including skipping AI CLI permission prompts and the remote hosts Navide trusts."
         }
       },
       "getPrereleases": "Get pre-releases",
@@ -2419,6 +2505,8 @@
       "confirm-close-workspace-hint": "Ask before the sidebar closes a workspace and ends its CLI panes.",
       "idle-reclaim": "Reclaim idle CLIs",
       "idle-reclaim-hint": "Ends idle CLIs to free memory, leaving each pane as a click-to-resume placeholder (never the focused pane, one awaiting your answer, or one with unsent text).",
+      "browser-return": "Give browser pages back to the agent automatically",
+      "browser-return-hint": "A page you took over goes back when you stop using it, close the browser panel or message the agent. Pages with a password, a code or a payment wait for you.",
       "idle-reclaim-moved": "Set under “Reclaim idle panes automatically” in Resource limits.",
       "idle-reclaim-open": "Open setting",
       "idle-reclaim-after": "Reclaim after",
@@ -2485,7 +2573,7 @@
       "resume-behavior-never": "Always start fresh",
       "resume-behavior-ask": "Ask each time",
       "resume-menu-auto": "When a pane is woken automatically",
-      "resume-menu-auto-hint": "What to do when a pane woken by a message, a schedule or a chat asks whether to resume from a summary or the full session. Panes you open yourself always ask.",
+      "resume-menu-auto-hint": "What to do when a pane woken by a message, a schedule or a chat asks whether to resume from a summary or the full session. Panes you open yourself always ask. Panes moved in a bulk account switch, or moved automatically because the quota ran out, also resume as chosen here, or from the summary when this is \"Ask me each time\". If only the full session can be resumed after an account switch, you are asked, unless this is \"Resume the full session\". On Windows, and for panes using an API key, you are always asked after an account switch.",
       "resume-menu-auto-ask": "Ask me each time",
       "resume-menu-auto-summary": "Resume from the summary",
       "resume-menu-auto-full": "Resume the full session",
@@ -2685,7 +2773,7 @@
             "title": "The search index is not exhaustive",
             "text": "The index is a hand-maintained list, and <strong>the {agents}, {layout}, {notifications}, {security} and {channels} tabs have no entries at all</strong>, so nothing inside them is searchable — you have to open them yourself. A CLI Agents entry opens one CLI's settings drawer directly (see the \"CLI Agents & Accounts\" topic)."
           },
-          "h2": "The twenty-eight tabs",
+          "h2": "The twenty-nine tabs",
           "tabTable": {
             "group": "Group",
             "tab": "Tab",
@@ -2756,6 +2844,10 @@
             "security": {
               "what": "Navide Guard's rules and levels, protected branches, custom rules, and command protection for plain terminals",
               "more": "Chapter 9 of this page"
+            },
+            "changeLog": {
+              "what": "The settings, schedules, skills, plans and more that agents changed, each with what it was and what it is now",
+              "more": "Those that can be undone have an “Undo” button"
             },
             "channels": {
               "what": "Connect chat-app bots such as Telegram or Slack to CLI panes: bots, pairing, allowlist, account linking",
@@ -2886,7 +2978,7 @@
               "fallback": "—"
             },
             "settingsBundle": {
-              "desc": "Two buttons, Export Settings Bundle and Import Settings Bundle, with a scope badge and the config file path beside them. The bundle carries Roles, Pipelines, MCP, Analyzer and appearance preferences; API keys and tokens are redacted, and an import never overwrites a value you already have. It is a plain local file exchange — no share code, no sign-in, no connection needed.",
+              "desc": "Two buttons, Export Settings Bundle and Import Settings Bundle, with a scope badge and the config file path beside them. The bundle carries Roles, Pipelines, MCP, Analyzer and appearance preferences. The roles, pipelines and MCP servers in the imported file replace all of your current ones; any you have that are not in the file are removed. A masked MCP key is kept only when this computer already has an MCP server with the same name and settings, otherwise you fill it in again. Common forms of API keys and tokens are masked; not every kind is recognized. Check the file before you share it. It is a plain local file exchange — no share code, no sign-in, no connection needed.",
               "fallback": "—"
             }
           },
@@ -3099,7 +3191,7 @@
           "title": "Navide Cloud",
           "p1": "Navide Cloud links your machines into a <strong>private network</strong> so that an agent on this one can send a message to an agent on another. The two entry points have clearly separate jobs:",
           "entries": {
-            "account": "<strong>The account window</strong> — the cloud icon to the left of the gear in the title bar, or the menu <strong>Window ▸ Navide Cloud</strong>. Signing in, pasting a token, signing out, pairing and trust management all live here.",
+            "account": "<strong>The account window</strong> — the cloud icon to the left of the gear in the title bar, or the menu <strong>Window ▸ Navide Cloud</strong>. Signing in, pasting a token, signing out, pairing and trust management all live here. After you sign out, this computer still counts toward your limit until you remove it.",
             "settings": "<strong>Settings ▸ Navide Cloud</strong> — link status, this machine's fingerprint, and the authorization rules. <strong>Everything to do with signing in is read-only on this page</strong>, and the page itself points you at that title-bar button."
           },
           "h1": "Signing in",
@@ -3155,7 +3247,7 @@
             "shape": "A rule is \"<em>From</em> (which account, which device) → <em>May reach</em> (which workspace, which pane)\", and <strong>a blank field means no restriction</strong>.",
             "ownDevices": "There is a ready-made toggle, <strong>Allow my own other devices</strong>: any device signed in to the same account may reach any pane here, including ones added later.",
             "online": "The rules live on the server and <strong>can only be changed while connected</strong>; offline, what you see is the last copy received.",
-            "signed": "The rules are signed with this device's key. If \"Your rules could not be verified\" appears, nothing is accepted until they are verified — press <em>Sign Rules Now</em> to re-sign them."
+            "signed": "The rules are signed with this device's key. If \"Your rules could not be verified\" appears, nothing is accepted until they are verified. Pressing <em>Sign Rules Now</em> at that point clears your existing rules, so report it on GitHub first."
           },
           "h5": "Cross-device messaging",
           "p10": "An address has three parts, <code>&lt;device&gt;/&lt;workspace&gt;/&lt;pane&gt;</code>. Two parts, <code>&lt;workspace&gt;/&lt;pane&gt;</code>, means the same machine, and one part is a pane name in your own workspace. <strong>Local resolution always wins</strong>; only when nothing local matches is the cross-device roster consulted. The device part may be a device ID or its name; if a name matches more than one, it reports the ambiguity rather than guessing.",
@@ -3166,7 +3258,7 @@
           "h6": "Sync (keeping several machines the same)",
           "p11": "The first block on Settings ▸ Navide Cloud is called Sync. While Navide Cloud is connected, the page has three sub-tabs — <strong>{sync}</strong>, <strong>{share}</strong> and <strong>{devices}</strong> — and Sync is the first; while it is not connected, the page shows the Sync content alone. Each syncable scope gets a row with a toggle; turn one on and that scope stays the same on every device signed in to the <strong>same account</strong>. Records are <strong>encrypted on this machine</strong>, and the server only stores ciphertext it has no key for.",
           "sync": {
-            "scopes": "<strong>Five rows, one per Agent Assets page and in the sidebar's order; three can be turned on</strong>: <em>MCP</em> (the servers you added in Navide; their secrets are encrypted before they leave), <em>Skills</em> (which skills are on and which CLIs each one goes to, plus the files of skills created in Navide; skills you put in the folder yourself sync their settings only) and <em>Prompts</em> (prompt skills and the loop prompt).",
+            "scopes": "<strong>Five rows, one per Agent Assets page and in the sidebar's order; three can be turned on</strong>: <em>MCP</em> (the servers you added in Navide; environment variable and header values are not synced, and items that may hold a key sync only after you confirm, but not every kind is recognized), <em>Skills</em> (which skills are on and which CLIs each one goes to, plus the files of skills created in Navide; skills you put in the folder yourself sync their settings only) and <em>Prompts</em> (prompt skills and the loop prompt).",
             "credentials": "<em>Memory</em> and <em>Extensions</em> are <strong>listed but greyed out</strong>, and their line reads \"not syncable yet\". This is not \"off by default, waiting for you to turn it on\" — the toggle does not move. A Memory switch an older build left on can still be turned off. <em>Credentials &amp; Keys</em> has no row at all: account credentials and keys never leave this machine. A Credentials &amp; Keys switch an older build left on is treated as off. MCP settings, when their sync is on, are encrypted on this machine before they are uploaded, and the server has no key to decrypt them.",
             "states": "Two states are spelled out under the block: <em>not connected</em> (scopes you turned on catch up once the link is back) and <em>this device has no sync key yet</em> (nothing is uploaded until it has one). There is also a <em>Sync Now</em> button, enabled only while connected.",
             "key": "<strong>The sync key is shown as the first 8 characters of its id</strong>, never as the key itself. <em>Rotate Key</em> takes <strong>two clicks</strong>: the first turns it into <em>Rotate Now</em> and adds a <em>Cancel</em> beside it. Rotating retires the current key, re-seals every synced record under a new one, and hands the new key to your other devices the next time they exchange keys — it is the move for a key you think has leaked.",
@@ -3307,7 +3399,7 @@
             "text": "An idle CLI still holds the memory it needed to start, <strong>often 200–300 MB each</strong>. That is a startup cost and it does not shrink because you \"restart it periodically\" — a restart simply pays the same floor again. The only thing that actually gets the memory back is <strong>reclaim</strong>: end the process, the pane becomes a placeholder card that continues on one click, and the conversation is picked back up from the CLI's own transcript (see section 3 of the \"Workspaces & panes\" topic)."
           },
           "h2": "Storage (disk usage and cleanup)",
-          "p2": "The <strong>Storage</strong> section below the process table in the Resource Manager (click the heading to expand or collapse it). It scans how much disk this app, each CLI's home directory, and the workspaces you have opened take up — <strong>25 items in four categories</strong>, 17 of which can be cleaned.",
+          "p2": "The <strong>Storage</strong> section below the process table in the Resource Manager (click the heading to expand or collapse it). It scans how much disk this app, each CLI's home directory, and the workspaces you have opened take up — <strong>25 items in four categories</strong>, 17 of which can be cleaned. <strong>Pane temporary files</strong> are listed separately, by project.",
           "storageTable": {
             "category": "Category",
             "examples": "Examples of what is in it"
@@ -3330,7 +3422,7 @@
           "p4": "Two cleanup buttons in the header: <em>Clean Safe Items</em> clears every safe item at once; <em>Clean Selected</em> clears the ones you ticked. Both show a confirmation stating roughly how much space will be freed, with an extra warning when a Danger item is ticked.",
           "callout2": {
             "title": "Deleted is deleted",
-            "text": "The confirmation button reads <em>Delete Permanently</em> — not \"move to Trash\". There is exactly one item that really needs <em>Clean Selected</em>: <strong>CLI conversation history</strong> (each CLI's conversation history), the only item that is both marked Danger and cleanable. Once it is gone, those conversations cannot be resumed."
+            "text": "The confirmation button reads <em>Delete Permanently</em> — not \"move to Trash\". Among the items that can be cleaned, those marked Caution or Danger, and <strong>Pane temporary files</strong>, have to be checked first and then cleaned with <em>Clean Selected</em>. Pane temporary files cannot be recovered once deleted. <strong>CLI conversation history</strong> (each CLI's conversation history) is the only item that is both marked Danger and cleanable. Once it is gone, those conversations cannot be resumed."
           },
           "h3": "Orphaned processes and the backend",
           "orphans": {
@@ -3459,7 +3551,7 @@
             "audit": "<strong>{audit}</strong>: the decisions Guard made most recently."
           },
           "h2": "{terminal}",
-          "p3": "Plain terminal panes (not CLI agents) refuse destructive commands such as <code>rm -rf /</code> or <code>format C:</code>, reading each line the way every shell would. Here you can switch categories on and off (turning one off needs a confirmation, turning one on does not), add \"{block}\" and \"{allowEx}\", and try a command in \"{termTest}\"."
+          "p3": "While Guard is on, plain terminal panes (not CLI agents) refuse destructive commands such as <code>rm -rf /</code> or <code>format C:</code>, reading each line the way every shell would. Here you can switch categories on and off (turning one off needs a confirmation, turning one on does not), add \"{block}\" and \"{allowEx}\", and try a command in \"{termTest}\"."
         }
       },
       "codeWorkflow": {
@@ -4446,7 +4538,7 @@
           "apiKeys": {
             "title": "API key accounts",
             "p1": "<strong>Claude Code and Codex</strong> can also run on an API key, billed by usage instead of your subscription quota. Choose <strong>+ Add account</strong>, then <strong>Paste an API key</strong>. After saving, only the last four characters are shown. Claude API key accounts do not support Windows in this first version. Codex API key accounts have not been tested with a real key yet, so please report any problems.",
-            "p2": "For Claude Code, <strong>Use for new panes</strong> starts new panes on the key; panes already open keep their account until they restart. Codex has one live credential, so switching to its key restarts every Codex pane. Agents cannot pick an API key account themselves, but panes they open follow your API key default, and so do their child panes.",
+            "p2": "For Claude Code and Codex, <strong>Use for new panes</strong> starts new panes on the key; panes already open keep their account, even after a restart. Making a key the active Codex account restarts every Codex pane. When “Let agents open panes with this key” is on for the key, a commander or agent opening a new pane can pick this key, panes agents open follow your API key default, and their child panes inherit it; when it is off, agents cannot open panes with this key.",
             "p3": "<strong>The real spending limit is the one in the vendor's console.</strong> The monthly budget note is not a hard limit, and in this version it only saves the amount: Navide does not track spending or alert you. Automatic switching is off until you turn it on for that account, and when subscription quota returns Navide only tells you. A subscription account signed in only in its own folder is not a candidate when quota runs out, so Navide may still switch to an API key.",
             "p4": "The key stays on this computer and does not go through Navide Cloud. It goes only to the vendor that issued it. A program running in a pane can obtain the key, so treat a pane as able to use it. After going back to an older Navide, clicking an API key account clears the current login; switching back to your original account restores it. Delete API key accounts before you downgrade."
           },
@@ -4964,7 +5056,7 @@
             "standard": "<strong>{standard}</strong>: also adds notices of local commands, progress and the full results of child panes.",
             "full": "<strong>{full}</strong>: sends everything."
           },
-          "p3": "A pane that was bound to the same chat before reuses its last level. Redaction only masks this bot's own credentials; everything else is sent as is, and the dialog says so. Once bound, the header shows a chip with the level, whose menu changes the level and lists child panes. Child panes it opens get their own topic under the same chat automatically, and moving the pane to another chat moves its child topics with it.",
+          "p3": "A pane that was bound to the same chat before reuses its last level. While Guard is on, the keys and passwords it recognizes are hidden; while it is off, they are sent as they are, and the dialog says so. Once bound, the header shows a chip with the level, whose menu changes the level and lists child panes. Child panes it opens get their own topic under the same chat automatically, and moving the pane to another chat moves its child topics with it.",
           "h3": "Answering CLI prompts from the chat",
           "answer": {
             "bare": "Permission prompts and questions are posted to the chat one at a time. When only one is open, a bare <code>1</code>–<code>9</code>, <code>yes</code> or <code>no</code> answers it; with several open, add the id after the answer (for example <code>yes &lt;id&gt;</code>). Any other text gets an immediate hint instead of waiting in a queue.",
@@ -5540,7 +5632,7 @@
             "p1": "<strong>Servers configured here never appear in a CLI agent's tool list.</strong> They serve one thing — \"read context → inject into the opening prompt\" — and fire <strong>only while a pipeline runs</strong>; panes you open by hand never touch them.",
             "p2": "To let Claude Code or Codex use an MCP server itself (to query GitHub directly, say), configure it in that CLI's own MCP config, not here."
           },
-          "p3": "Each server row shows its status and tool count, and the last lines it printed when it fails to start. A server started through Node.js is marked \"Needs Node.js\" when Node.js is missing, with a guided install. Values left empty, such as environment variables and headers, are filled in on this machine and never sync between devices. \"Compare\" shows a matrix of which CLI has which server."
+          "p3": "Each server row shows its status and tool count, and the last lines it printed when it fails to start. A server started through Node.js is marked \"Needs Node.js\" when Node.js is missing, with a guided install. Values left empty, such as environment variables and headers, are filled in on this machine and do not sync between devices. \"Compare\" shows a matrix of which CLI has which server."
         },
         "s3": {
           "title": "Direction 3: external clients controlling Navide",
@@ -6910,8 +7002,8 @@
         "desktop": "This server can read what other apps show on screen and control your mouse and keyboard, so it can act in any app you are signed in to.",
         "guard": "Navide does not block it. Navide Guard grades its command, file, registry and process tools with the same rules as the built-in shell."
       },
-      "fill-locally": "Some values are empty. Fill them in on this machine — env and header values never sync between devices.",
-      "fill-credentials-locally": "Some values in the URL or arguments are empty. If one held a credential, fill it in on this machine — credentials in the URL and arguments never sync between devices.",
+      "fill-locally": "Some values are empty. Fill them in on this machine — env and header values are not synced between devices.",
+      "fill-credentials-locally": "Some values in the URL or arguments are empty. If one held a credential, fill it in on this machine. Credentials recognized in the URL and arguments are not synced; those that are not recognized are encrypted and synced, so check them first.",
       "headers": "Headers",
       "no-headers": "No headers",
       "show": "Show",
@@ -7404,6 +7496,10 @@
       "approval-executable": "executable: {files}",
       "approve": "Approve",
       "reject": "Reject",
+      "confirm-title": "Confirm before syncing ({count})",
+      "confirm-hint": "These items may hold a key, so their latest content has not been synced. If one does, remove the key first (for MCP, move it to an environment variable or header). If not, click “Confirm and Sync”.",
+      "confirm-uploaded": "The cloud already has this item. If it holds a key, replace that key with a new one.",
+      "confirm-button": "Confirm and Sync",
       "secret-warnings-title": "May contain a secret ({count})",
       "secret-warnings-hint": "These items read like they hold a key or token. They still sync, encrypted; check them, then dismiss.",
       "secret-warning-fields": "in {fields}",
@@ -7415,7 +7511,7 @@
       "scope-memory": "Memory",
       "scope-hint-prompts": "Saved prompts and which one is the default.",
       "error-load": "Sync settings could not be read.",
-      "scope-hint-mcp": "MCP servers you added in Navide. Their secrets are encrypted before they leave.",
+      "scope-hint-mcp": "MCP servers you added in Navide. Environment variable and header values are not synced. Items that may hold a key sync only after you confirm, but not every kind is recognized.",
       "scope-hint-skills": "Which skills are on and which CLIs each one goes to, plus the files of skills created in Navide (large ones travel as encrypted blobs). Skills you put in the folder yourself sync their settings only.",
       "scope-hint-memory": "Global instruction files such as ~/.claude/CLAUDE.md. Files inside a project stay with git.",
       "scope-credentials": "Credentials & Keys",
@@ -7442,6 +7538,7 @@
       "scope-skill-files": "Skill files",
       "result-gave-up": "Stuck, still retrying: {items}",
       "result-reset-throttled": "The server's state looks wrong, so re-syncing this section is paused; it retries in an hour.",
+      "result-mcp-next-sync": "MCP was not synced this time. It will be tried again at the next sync.",
       "secrets-title": "Hidden values — keeping a side changes the ones that differ:",
       "secret-same": "same",
       "secret-differs": "differs",
@@ -7504,7 +7601,8 @@
         "applied": "{count} of {total} items were written.",
         "needs-credentials": "Needs credentials",
         "needs-credentials-hint": "Its secret values were left out of the bundle: {fields}. They keep this machine's values only if the server runs the same command or URL as this machine's; otherwise they stay empty and must be filled in.",
-        "replaces-here": "Replaces here: {what}"
+        "replaces-here": "Replaces here: {what}",
+        "unreadable-here": "The file on this computer can't be read, so it's skipped and won't be replaced."
       },
       "cloud": {
         "title": "What is in the cloud",
@@ -7745,7 +7843,7 @@
         "readonly-short": "These rules can only be changed while connected.",
         "readonly": "These rules live on the server, so they change only while connected. This is the last set received.",
         "resign": "Sign Rules Now",
-        "resign-hint": "Only needed when a \"rules could not be verified\" warning is showing.",
+        "resign-hint": "Do not press this when a \"rules could not be verified\" warning is showing: it clears your existing rules. Report it on GitHub first.",
         "resigned": "Rules signed with this device's key.",
         "own-devices": "Allow my own other devices",
         "own-devices-hint": "Any device signed in to this account may message any pane here, including ones added later.",
@@ -7870,9 +7968,9 @@
         "fp-offered": "Offered",
         "key-changed-what-to-do": "Compare these two with that device's owner first. There is deliberately no button here.",
         "policy-unverified": "Your rules could not be verified",
-        "policy-unverified-body": "Nothing is accepted from other devices until they verify. Open the rules and sign them again.",
+        "policy-unverified-body": "Nothing is accepted from other devices until they verify. Report it on GitHub first, and do not sign them again.",
         "policy-sign": "Sign Rules Now",
-        "policy-sign-when": "Only needed when this warning is showing.",
+        "policy-sign-when": "Do not press this for now: it clears your existing rules.",
         "policy-open-rules": "Open Rules",
         "policy-signed-default": "There were no rules to re-sign, so the default was signed: nothing is allowed yet.",
         "locked-title": "Navide Cloud is stopped",
@@ -7908,7 +8006,7 @@
         "title": "Mobile App",
         "intro": "Pair a phone with this machine to follow your panes from the Navide app.",
         "sees-title": "What this phone can see",
-        "sees": "Pane names, which CLI runs in each pane, its status, whether it is waiting for you (a permission or a question) and the workspace name. Never terminal output, file paths, credentials or API keys.",
+        "sees": "The names of the computer, workspaces and panes, which CLI each pane runs, its status, and whether it is waiting for you (an approval or a question). The phone also sees what questions, confirmation cards and replies say, which can include text from the terminal screen, commands and file paths. While Guard is on, the keys and passwords it recognizes are masked; not every kind is recognized. While Guard is off, they are sent as they are. When you open Settings on the phone, it also sees what is in them, such as account names or emails, the names of bots and chats, and the titles of shared documents.",
         "add": "Add Phone",
         "scan": "Open the Navide app on your phone and scan this code.",
         "expires-in": "Expires in {time}",
@@ -7927,10 +8025,10 @@
         "never-seen": "Not connected yet",
         "remove": "Remove This Phone",
         "remove-hint": "A removed phone stops seeing this machine at once. You can pair it again any time.",
-        "legacy-banner": "Phones that need a Navide app update: {n}. Until they update, prompts and replies sent to them are not encrypted.",
-        "unencrypted": "Not encrypted",
-        "unencrypted-hint": "Update the Navide app on this phone",
-        "e2e-paused": "This phone is encrypted and the connected server can't carry encrypted messages, so nothing is sent to it for now",
+        "server-no-encryption": "The current server doesn't support content encryption yet, so questions, replies, settings and confirmation cards aren't sent, and this computer doesn't accept messages, answers or setting changes from your phone. The pane list is still sent, and the server can read it.",
+        "legacy-banner": "Phones that can't get questions and replies yet, or answer or send messages: {n}. Open the Navide app on the phone. If this doesn't change, update the app.",
+        "unencrypted": "Can't send content yet",
+        "unencrypted-hint": "Open the Navide app on this phone. If this doesn't change, update the app.",
         "needs-repair": "This phone needs to be paired again.",
         "pairing-rebuilt": "Your phone pairing data couldn't be read and has been rebuilt. If a phone stops receiving anything, pair it again.",
         "pairing-rebuilt-dismiss": "Got it",
@@ -8224,7 +8322,7 @@
           "in-use": "New panes use this",
           "use-for-new-panes": "Use for new panes",
           "stop-using": "Stop using for new panes",
-          "switch-hint": "New panes start on this account. Panes already open keep their account until they restart.",
+          "switch-hint": "New panes start on this account. Panes already open do not switch to it, not even when reopened.",
           "pane-unavailable": "Panes cannot use this account yet.",
           "allow-agents": "Let agents open panes with this key",
           "allow-agents-hint": "When on, a commander or agent opening a new pane can pick this key. Usage is billed to this key.",
@@ -8246,7 +8344,7 @@
           "store-failed": "Could not save on this computer.",
           "secret-missing": "This key is no longer on this computer. Paste it again.",
           "not-found": "This API key no longer exists.",
-          "main-window-only": "API keys can only be managed in Settings.",
+          "main-window-only": "This can’t be done yet. Try again in a moment.",
           "internal-error": "Something went wrong. Try again.",
           "unsupported-platform": "Claude Code API key accounts are not available on Windows yet.",
           "login-policy": "Your organization requires a specific sign-in method, so API key accounts cannot be added.",
@@ -8257,6 +8355,7 @@
       "title": "Git accounts",
       "encrypted-note": "Tokens are encrypted with your system keychain and stored only on this computer.",
       "unavailable": "Encryption is unavailable on this system, so accounts cannot be added. This usually means the OS keychain is not accessible.",
+      "weak-encryption": "The system keyring is locked or unavailable, so Git tokens are saved without strong encryption. Unlock the keyring and restart Navide.",
       "empty": "No accounts yet.",
       "new-account": "+ New Account",
       "edit": "Edit",
@@ -8576,7 +8675,8 @@
       "save-failed": "Couldn't save the pipeline setting"
     },
     "privacy": {
-      "intro": "Navide doesn't collect your usage data by default. Below is every place the app connects to, and each one can be turned off.",
+      "intro": "Navide doesn't collect your usage data by default. The main places the app connects to are listed below.",
+      "not-sent-yet": "Navide isn't receiving this data yet, so nothing is sent for now.",
       "section": {
         "share": "Share with Navide (off by default)",
         "connections": "Connections",
@@ -8594,7 +8694,8 @@
         "title": "Data already sent",
         "last": "Last sent: {date} ({kind})",
         "none": "No data has been sent yet.",
-        "pending": "Deleting. It finishes the next time you're online."
+        "pending": "Deleting. It finishes the next time you're online.",
+        "kept": "The delete request is kept on this computer and hasn't been sent yet."
       },
       "preview-button": "Preview Content",
       "delete-button": "Delete Sent Data",
@@ -9138,7 +9239,8 @@
     "done-title": "CLI finished",
     "done-body": "{label} completed its turn",
     "attention-title": "CLI needs your input",
-    "attention-body": "{label} is waiting for your reply"
+    "attention-body": "{label} is waiting for your reply",
+    "opening-lost-body": "The task for pane “{name}” did not go in. Please give it again."
   },
   "updater": {
     "section-hint": "Keep Navide up to date. Updates apply to all workspaces.",
@@ -9231,7 +9333,11 @@
       },
       "impact": {
         "relogin-claude": "Sign in to Claude again",
-        "finished-schedules-may-rerun": "Ended schedules may run again"
+        "finished-schedules-may-rerun": "Ended schedules may run again",
+        "relogin-other-clis": "Sign in again to non-Claude CLI accounts",
+        "unbind-group-channels": "Disconnect group chats first",
+        "minimax-chats-deleted": "Some MiniMax Code chats are deleted",
+        "claude-panes-to-api-key": "Claude panes may switch to an API key"
       },
       "show-all": "Show all {count} versions",
       "show-recent": "Show the latest {count}",
@@ -9295,7 +9401,11 @@
         "red-reattach": "When you update back to a newer version, you can reattach your original data in one click. Data added in {version} is kept separately, not merged.",
         "impact": {
           "relogin-claude": "This version needs you to sign in to Claude again.",
-          "finished-schedules-may-rerun": "Ended schedules may run again. Turn off the ones you don't need first."
+          "finished-schedules-may-rerun": "Ended schedules may run again. Turn off the ones you don't need first.",
+          "relogin-other-clis": "This version needs you to sign in again to Codex, Gemini and other non-Claude accounts.",
+          "unbind-group-channels": "Before switching, disconnect your group chats in Channels. This version cannot use those connections.",
+          "minimax-chats-deleted": "For some MiniMax Code panes opened with an API key, the conversation is deleted and cannot be recovered, so save what you need first.",
+          "claude-panes-to-api-key": "If a Claude API key is set to “Use for new panes”, Claude panes on your subscription account may switch to the key, billed by usage, and stay on it after you update again; to avoid this, choose “Stop using for new panes” before you go back."
         },
         "manual-backup": "Your current data is fully backed up first.",
         "manual-current-data": "You install this version yourself, and it then uses your current data directly.",
@@ -9324,6 +9434,7 @@
     "whats-new-none": "No release notes are available for this version.",
     "load-more": "Load More ({count} Left)",
     "mcp-tools-changed": "MCP tools may have changed",
+    "unshown": "Some notices could not be shown.",
     "mcp-tools-changed-note": "A CLI agent reads Navide's MCP tool list once, when it starts. Anything still connected from the previous version ({from}) — a CLI pane, or an external MCP client — keeps the tools it saw then; reopen the pane or reconnect the client to pick up new ones.",
     "backend-restart": {
       "title": "Backend restarted at {time}",
@@ -9374,8 +9485,8 @@
         "folder-login-takeover-unrecorded": "The move to the other subscription account could not be recorded, so nothing moved.",
         "folder-login-takeover-failed": "The move to the other subscription account failed. Nothing moved. It still counts toward the automatic switch limit.",
         "no-candidate": "No account to switch to. Sign in to another account or wait for the reset.",
-        "auto_budget_exhausted": "Automatic switches are at least 10 minutes apart. Switch manually or try again in a few minutes.",
-        "chained-exhaustion": "{target} ran out as well. Nothing else was tried.",
+        "auto_budget_exhausted": "The account was just switched. It is tried again automatically within 10 minutes.",
+        "chained-exhaustion": "{target} ran out as well.",
         "current-usable": "The active account still has quota, so it was not switched.",
         "pane-unowned": "A pane in this switch belongs to no open window.",
         "pane-no-session": "A pane has no session to resume, so nothing was switched.",
@@ -9409,10 +9520,11 @@
         "target-signed-out": "{target} is not signed in.",
         "target-expired": "{target}'s sign-in has expired.",
         "target-login-pending": "{target} is still signing in.",
-        "swap-failed": "Switching to {target} failed; {source} is still active. Nothing else was tried.",
+        "swap-failed": "Switching to {target} failed; {source} is still in use.",
+        "swap-failed-next": "Switching to {target} failed; another account is tried next.",
         "default-persist-failed": "Credentials were switched but the default could not be saved; check Settings before continuing.",
         "resume-failed": "Switched to {target}, but resuming failed. Panes keep their state; nothing was replayed.",
-        "target-exhausted": "{target} is out of quota too. Nothing else was tried.",
+        "target-exhausted": "{target} ran out as well.",
         "quota-unconfirmed": "Switched to {target}, but no reading confirmed its quota within 120 s. Later readings only update this row.",
         "manual-switch": "A manual switch took over.",
         "policy-changed": "Automatic switching was turned off during the switch.",
@@ -9450,13 +9562,15 @@
         "limit-not-reset": "a limit has not reset",
         "exhausted": "a limit has not reset",
         "tried": "already tried this round",
-        "wrong-scope": "different authentication scope"
+        "wrong-scope": "different authentication scope",
+        "api-key-auto-off": "automatic switching is off"
       },
       "scope": "Affected workspaces: {workspaces}, panes: {panes} · {scope}",
       "candidate": "{label} — {tier}",
       "candidate-detail": "{label} — {tier} · {detail}",
       "excluded-line": "{label} — {reason}",
       "reset-expected": "{source} is expected back around {time} (not verified). No automatic switch back.",
+      "recovered": "{agent}: {source} has quota again",
       "actions-withdrawn": "These options are no longer current.",
       "untrusted": "Not verified: no switch was started.",
       "not-switched": "{count} pane not switched: its credential comes from the environment. | {count} panes not switched: their credential comes from the environment.",
@@ -9468,12 +9582,22 @@
       "switch-back": "Switch Back to {label}",
       "switch-refused": "Account switch refused ({code}): {message}",
       "pane-not-switched": "Pane \"{pane}\" was not switched: its credential comes from the environment. Handle it by hand.",
-      "stuck": "Automatic continuation for {agent} stopped ({reason}) and has waited {minutes} min. Switch accounts.",
+      "stuck": "{agent} ran out of quota and no account was switched: {reason}",
+      "stuck-plain": "{agent} ran out of quota and no account was switched. Switch accounts manually.",
+      "key-held": "Quota of {account} could not be read, so an API key is not used automatically. Sign in to this account again or remove it in Settings → Accounts, or choose an API key yourself in the account list of the quota badge.",
+      "key-held-default": "Quota of {account} could not be read, so an API key is not used automatically. Sign in to this account again in Settings → Accounts, or choose an API key yourself in the account list of the quota badge.",
+      "key-held-signing-in": "{account} is being signed in to, so an API key is not used automatically for now. When the sign-in is done, close the sign-in pane and Navide checks again.",
+      "key-held-signed-out": "{account} is signed out, so an API key is not used automatically. Sign in to it again in Settings → Accounts, or remove this account. You can also switch to an API key in the account list of the quota badge.",
+      "key-held-signed-out-default": "{account} is signed out, so an API key is not used automatically. Sign in to it again in Settings → Accounts. You can also switch to an API key in the account list of the quota badge.",
+      "key-held-reads-off": "Quota reading is switched off, so Navide cannot tell whether the subscription accounts have run out of quota, and an API key is not used for now. Turn on “CLI quota badge” in Settings → General.",
+      "all-spent-until": "Every {agent} account is out of quota. The first is back at {time}.",
+      "all-spent": "Every {agent} account is out of quota.",
       "stuck-awaiting": "Automatic continuation for {agent} is on hold: pane \"{pane}\" is waiting for your answer. It has waited {minutes} min. Answer it in that pane, or switch accounts.",
+      "stuck-busy": "{agent} is out of quota and has not switched accounts: after 30 min, {panes} still looked busy. Switch accounts.\n\nSwitching restarts these panes, resumes their conversations and interrupts anything still running.",
       "held-unanswered": "Pane \"{pane}\" was never answered, so it stays on its account. After you answer it, switch accounts in the account window.",
       "held-no-account": "No account is available to switch to, so pane \"{pane}\" stays on its account.",
       "held-failed": "The account switch failed, so pane \"{pane}\" stays on its account. Switch it by hand in the account window.",
-      "stuck-expired": "The stopped continuation for {agent} expired ({reason}); the next time the quota runs out it continues automatically again.",
+      "stuck-expired": "The automatic account switch for {agent} waited too long and has stopped. To continue right away, switch accounts.",
       "confirm-new-conversation-title": "Open a new conversation?",
       "confirm-new-conversation-body": "{agent} cannot resume its conversation on another account. Switching to {target} keeps this pane as it is (on the old account, not resumed) and opens a new conversation on {target}. Credentials change only if you confirm.",
       "confirm-new-conversation-confirm": "Keep This Pane and Open a New Conversation",
@@ -9632,7 +9756,11 @@
       "take-over": "Take over",
       "give-back": "Give back",
       "live": "Live · updates every second",
-      "taken-hint": "You are using this page; choose Give back to let the agent continue"
+      "taken-hint": "You are using this page; choose Give back to let the agent continue",
+      "returning-idle": "You stopped. Giving back to the agent in {n} s",
+      "returning-asked": "The agent wants to continue. Giving back in {n} s",
+      "returning-asked-note": "The agent wants to continue: {note} (giving back in {n} s)",
+      "hold": "Not yet"
     }
   },
   "restore": {
@@ -9657,7 +9785,9 @@
     "scope-fresh": "Start All Fresh",
     "session-not-found": "Couldn't find {agent}'s previous conversation — opened a new one instead.",
     "session-unavailable": "{agent}'s saved conversation is unavailable, so its placeholder was kept.",
-    "session-unknown": "Couldn't verify {agent}'s saved conversation, so its placeholder was kept."
+    "session-unknown": "Couldn't verify {agent}'s saved conversation, so its placeholder was kept.",
+    "same-conversation": "\"{a}\" and \"{b}\" are the same conversation, so only \"{a}\" was opened.",
+    "twin-closed": "The other pane on this conversation was closed. This one is connected again."
   },
   "backfill": {
     "title": "Backfilling historical token usage in the background",
@@ -9722,9 +9852,16 @@
     "failed": "Could not reconnect that conversation — its transcript may no longer exist"
   },
   "cli-account": {
-    "api-key-takeover-partial": "Quota used up. New panes use {name}, billed by usage. Panes that stayed where they were: {count}.",
-    "api-key-login-back": "Your subscription quota is back. Panes stay on the API key until you switch back in Accounts.",
-    "api-key-takeover": "Quota used up. Panes moved to {name}, billed by usage. Switch back in Accounts after the quota resets.",
+    "api-key-takeover-partial": "Every signed-in account is out of quota. New panes use {name}, billed by usage, until the quota is back. Panes that stayed where they were: {count}. Panes that moved do not switch back on their own: press “Make All Follow” in a pane's account list.",
+    "api-key-login-back": "Your subscription quota is back. Panes that moved to an API key are still billed by usage. To switch them back, press “Make All Follow” in a pane's account list.",
+    "api-key-login-back-active": "Your subscription quota is back. The active account is still an API key, so new panes and panes that follow keep being billed by usage. To switch back, open the account list of a pane that has “Follow account switch” on and choose a signed-in account.",
+    "api-key-login-back-codex": "Your subscription quota is back. New Codex panes still use an API key, billed by usage. To stop that, select the key in Settings → Accounts and press “Stop using for new panes”. Panes already on the key do not change.",
+    "api-key-login-back-codex-active": "Your subscription quota is back. The active Codex account is still an API key, so panes keep being billed by usage. To switch back, choose a signed-in account in a Codex pane's account list.",
+    "api-key-takeover": "Every signed-in account is out of quota. Panes moved to {name}, billed by usage. New panes use it too until the quota is back. Panes that moved do not switch back on their own: press “Make All Follow” in a pane's account list.",
+    "api-key-takeover-chosen": "Every signed-in account is out of quota. Panes moved to {name}, billed by usage. You set it to be used for new panes, so new panes keep using it. Panes that moved do not switch back on their own: press “Make All Follow” in a pane's account list.",
+    "api-key-takeover-chosen-partial": "Every signed-in account is out of quota. Panes move to {name}, billed by usage. You set it to be used for new panes, so new panes keep using it. Panes that stayed where they were: {count}. Panes that moved do not switch back on their own: press “Make All Follow” in a pane's account list.",
+    "api-key-takeover-active": "Every signed-in account is out of quota. Panes moved to {name}, billed by usage. It is the active account you chose, so new panes and panes that follow keep using it after the quota is back. To switch back, open the account list of a pane that has “Follow account switch” on and choose a signed-in account.",
+    "api-key-takeover-active-partial": "Every signed-in account is out of quota. Panes move to {name}, billed by usage. It is the active account you chose, so new panes and panes that follow keep using it after the quota is back. Panes that stayed where they were: {count}. To switch back, open the account list of a pane that has “Follow account switch” on and choose a signed-in account.",
     "folder-login-takeover": "Quota used up. Panes moved to {name}, a subscription account with quota left.",
     "folder-login-takeover-partial": "Quota used up. New panes use {name}, a subscription account with quota left. Panes that stayed where they were: {count}.",
     "default": "Original login",
@@ -9735,6 +9872,26 @@
     "switch-rate-limited": "Too many account switches — try again in {seconds}s.",
     "switch-restart-partial": "Panes not restarted after the account switch: {failed} of {total} — see the log for details.",
     "switch-interrupted": "Switching accounts interrupted the turn pane \"{pane}\" was running; it now runs on {account} and resumed its conversation.",
+    "pending-label": "Not switched yet",
+    "pending-stopped-label": "Background work stopped",
+    "pending-queued": "Not on {account} yet; it switches by itself shortly",
+    "pending-turn": "Switches to {account} when this turn ends",
+    "carry-switched": "The account is now {account}. This pane was reopened and its conversation resumed.",
+    "carry-rebuilt": "This pane was reopened and its conversation resumed.",
+    "carry-question": "A question or confirmation waiting for the user went unanswered. Ask it again exactly as it was; do not assume an answer.",
+    "carry-background": "These background tasks were stopped: {tasks}. Check how far each one got before deciding whether to run it again; do not simply rerun them.",
+    "carry-turn": "The last turn was cut off partway. Check how far it got, then carry on; do not repeat finished steps.",
+    "draft-waiting": "Your unsent text will be back shortly",
+    "continue-failover": "The usage limit was reached, so the account was switched from {from} to {to}. Carry on from where you were cut off; do not repeat finished steps.",
+    "continue-switched": "The account is now {account}. The last turn was cut off by the usage limit. Carry on from where it stopped; do not repeat finished steps.",
+    "pending-background": "Background work is still running; switches to {account} when it finishes",
+    "pending-background-stopped": "Now on {account}; its background work stopped",
+    "pending-needs-user": "This pane has a question waiting for your answer or text you have not sent; it switches to {account} once that is done",
+    "pending-failed": "This pane did not switch to {account}; rebuild it",
+    "pending-no-resume": "This pane's conversation cannot be resumed; to use {account}, open a new pane",
+    "pending-newer-conversation": "This pane has a newer conversation; it switches to {account} once you pick which one to use",
+    "pending-move-now": "Switch now (stops the background work)",
+    "pending-toast": "Panes not on {account} yet: {count}. Look for the marked title bars.",
     "needs-login": "This account is signed out — starting a sign-in.",
     "needs-login-expired": "This account's token expired while it was parked — starting a sign-in to renew it.",
     "preflight-unknown-scope": "This slot's provider is not one {agent} declares — pick a provider from the list.",
@@ -10185,6 +10342,7 @@
     "dir-sign-in-tooltip": "This account has not signed in inside its own folder yet, so it still runs on the shared login. Sign in once to run it alongside other accounts.",
     "continue-with-confirm-title": "Continue this pane on {account}?",
     "continue-with-confirm-body": "This pane reopens on {account} and resumes its conversation. A turn in progress stops. Other panes are not affected.",
+    "continue-with-confirm-body-key": "This pane reopens on {account} and resumes its conversation. A turn in progress stops. Other panes are not affected. This is an API key: from then on this pane is billed by usage.",
     "continue-with-confirm-confirm": "Reopen and Continue",
     "continue-with-confirm-cancel": "Cancel",
     "settings-title": "CLI quota badge",
@@ -10210,7 +10368,7 @@
     "auto-switch-next-none": "No other account has quota right now",
     "auto-switch-block-hint": "What Navide does when an account's quota runs out. The same setting as \"Account switch when quota runs out\" on General; change it in either place.",
     "auto-switch-next-headroom": "Next: {name} ({pct}% left)",
-    "auto-switch-order": "Order: the account with a current reading and the most quota left first",
+    "auto-switch-order": "Order: your own account order first, then the account that resets soonest",
     "auto-switch-log": "Switch log ({n}) ›",
     "auto-switch-log-short": "Log ›",
     "auto-switch-queued": "Switch to {to} is queued: waiting for {n} pane(s) to go idle",
@@ -10250,11 +10408,13 @@
     "window-unlimited-note": "This account has no 5-hour limit",
     "duration-hours": "{n}h",
     "duration-minutes": "{n} min",
+    "duration-days": "{n} days",
     "acct-resets-in": "Resets in {time}",
     "acct-resets-at": "Resets {date} at {time} ({city})",
     "acct-recovers-in": "Used up · back in {time}",
     "acct-recovers-at": "Used up · back {date} at {time} ({city})",
     "acct-used-up": "Used up",
+    "acct-used-up-back-in": "Used up, back in about {time}",
     "acct-reset-passed": "Reset time passed · should be available again",
     "acct-reset-signed-out": "Sign in to see when it resets",
     "tz-city": {
@@ -10486,6 +10646,7 @@
     "weekday-6": "Saturday"
   },
   "scheduler": {
+    "not-started-key": "Pipeline \"{pipeline}\" did not run: new panes would use the API key \"{account}\", which you have not allowed agents to use. Turn on \"Let agents open panes with this key\" in Settings → Accounts (billed by usage), or have new panes use a subscription account.",
     "pipeline-title": "Every run of this job starts a pipeline run, which opens CLI panes and spends their quota",
     "pipeline-tag": "Pipeline",
     "pipeline-target": "starts pipeline {name}",
@@ -10904,7 +11065,8 @@
         "appData": "App data",
         "electron": "Electron caches",
         "cliHomes": "CLI agent homes",
-        "workspaces": "Workspaces"
+        "workspaces": "Workspaces",
+        "paneTemp": "Pane temporary files"
       },
       "risk": {
         "safe": "Safe",
@@ -10982,7 +11144,7 @@
         },
         "shimPanesRecent": {
           "label": "Referenced MCP pane homes",
-          "desc": "Per-pane Kimi, Grok and Antigravity homes still in use."
+          "desc": "Kimi, Grok and Antigravity pane homes still in use, and the folders of MiniMax Code panes opened with an API key. MiniMax Code conversations are kept after the pane is closed."
         },
         "manualLogsOrphan": {
           "label": "Orphaned agent logs",
@@ -11012,6 +11174,42 @@
           "label": "Other workspace data",
           "desc": "The rest of each workspace's .agent-team directory."
         }
+      },
+      "pane-temp": {
+        "panes": "{count} pane | {count} panes",
+        "cleanable": "{size} can be cleaned",
+        "last-used": "Last used: {ago}",
+        "folders": "{count} folder | {count} folders",
+        "other": "Other temporary files",
+        "unassigned": "Temporary files of no known project",
+        "unnamed": "Pane without a name",
+        "expand": "Show",
+        "incomplete": "Not fully counted",
+        "pending": "Some folders are not counted yet. Rescan to continue.",
+        "confirm-ignored": "Files that are not in git, such as .env, are deleted too.",
+        "confirm-shared": "Some files share space, so less may actually be freed.",
+        "status": {
+          "inUse": "In use",
+          "uncommitted": "Uncommitted changes",
+          "unpushed": "Unpushed commits",
+          "unknown": "Cannot tell",
+          "closed": "Closed"
+        },
+        "why": {
+          "uncommitted": "It holds changes that are not committed and would be lost.",
+          "unpushed": "It holds commits that exist only here. Push them to clean it."
+        },
+        "not-cleaned": {
+          "inUse": "In use again, not cleaned.",
+          "uncommitted": "Has uncommitted changes, not cleaned.",
+          "unpushed": "Has unpushed commits, not cleaned.",
+          "unknown": "Could not confirm it is safe, not cleaned.",
+          "outOfTime": "Ran out of time, not cleaned yet. You can clean again.",
+          "failed": "Not everything could be deleted."
+        },
+        "project-missing": "The folder of this project cannot be found.",
+        "unsupported": "Cannot tell. This computer cannot show whether these files are still in use, so they cannot be cleaned here.",
+        "in-project": "{name} ({project})"
       }
     },
     "auto-reclaimed": "Memory was running short, so {count} idle pane that had finished was reclaimed: {names}. Click its card to resume. | Memory was running short, so {count} idle panes that had finished were reclaimed: {names}. Click a card to resume.",
@@ -11373,7 +11571,7 @@
       "group-verbosity-minimal-hint": "Only conclusions and summaries; members' messages are not sent",
       "group-verbosity-standard-hint": "Every member's message, what you type in Navide, conclusions and summaries",
       "group-verbosity-full-hint": "Everything, including members who pass, system messages and segment notices",
-      "redact-note": "Mirrored text is sent as is: redaction only masks this channel's own bot credentials, not API keys or other secrets in prompts or results.",
+      "redact-note": "While Guard is on, the keys and passwords it recognizes are hidden in text sent to chat apps, and in questions, replies and confirmation cards on your phone; not every kind is guaranteed to be hidden. While Guard is off, they are sent as they are. The contents of files and images a pane sends to a chat are not hidden.",
       "children": "Sub-agents",
       "child-topic": "Sub-agent topic"
     },
@@ -11584,7 +11782,7 @@
     },
     "terminal": {
       "title": "Terminal command protection",
-      "hint": "Navide refuses these commands when an agent, an MCP client or a scheduled job types them into a plain terminal pane, whatever the Guard switch says. What you type yourself is never checked.",
+      "hint": "While Guard is on, Navide refuses these commands when an agent, an MCP client or a scheduled job types them into a plain terminal pane. While Guard is off, nothing in this section is checked, including block patterns you add. What you type yourself is never checked.",
       "more": "Details",
       "hint-detail": "Each part of a line (split at ; && {'|'}{'|'} {'|'} & and newlines) is checked, and one refused part refuses the whole line.",
       "default-off": "Off by default",
@@ -11673,22 +11871,50 @@
     "cancel": "Cancel",
     "master": {
       "title": "Guard master switch",
-      "descOn": "While on, each protection below follows its own setting; turning it off stops them all. It can only be switched on this computer. Even when this is off, terminal command protection keeps working.",
-      "descOff": "Off, so none of the protections below apply. Turning it on brings back the settings below. Even when this is off, terminal command protection keeps working."
+      "descOn": "While on, each protection below follows its own setting; turning it off stops them all, terminal command protection included. It can only be switched on this computer.",
+      "descOff": "Off, so none of the protections below apply, terminal command protection included. Turning it on brings back the settings below."
+    },
+    "group": {
+      "acting": "When an AI is about to act",
+      "project": "When you open someone else's project",
+      "outgoing": "When data goes out"
     },
     "commands": {
       "title": "Check dangerous commands",
-      "desc": "Stops or asks before dangerous CLI actions, judged by fixed rules (never an AI) on how risky each one is and who asked for it."
+      "desc": "Stops dangerous actions, or asks you first. You are asked more often about panes that received outside messages.",
+      "off": "Off: dangerous actions are not stopped."
+    },
+    "recheck": {
+      "title": "Ask again after another message arrives",
+      "desc": "When another message arrives before a change you asked for is made.",
+      "off": "Off: you are not asked again when another message arrives before the change."
+    },
+    "mask": {
+      "title": "Mask keys and passwords",
+      "desc": "Masks the ones it recognizes in text sent to chat apps, and in questions, replies and confirmation cards on your phone; also in the record of failed chat sends.",
+      "off": "Off: keys and passwords are not masked in text sent to chat apps, or in questions, replies and confirmation cards on your phone."
+    },
+    "review": {
+      "title": "AI reviews use your own settings",
+      "desc": "The settings a project brings are not used, except its deny rules.",
+      "off": "Off: AI reviews use the settings the project brings."
+    },
+    "git": {
+      "title": "Don't run a project's programs when viewing Git",
+      "desc": "Some files are shown with their raw contents instead.",
+      "off": "Off: viewing Git may run programs the project specifies."
     },
     "network": {
       "title": "Navide plugin network",
-      "hint": "A Navide plugin switched on here can reach only the hosts it declares; anything else is refused and recorded.",
-      "empty": "No Navide plugins to set."
+      "row": "Navide plugin network: {name}",
+      "desc": "When on, it can only reach the sites it declares."
     },
     "webhooks": {
       "title": "Webhooks run unattended",
-      "hint": "A trigger switched on here runs without stopping to ask you.",
-      "empty": "No webhook triggers yet."
+      "empty": "No webhook triggers yet.",
+      "badge": "Won't wait for you to confirm once on",
+      "desc": "Runs without stopping for you to confirm.",
+      "unchecked": "“Check dangerous commands” is off: this work goes through no checks."
     },
     "place": {
       "on": "On",
@@ -12376,6 +12602,14 @@
     "state-aborted": "aborted",
     "folder-not-found": "Folder not found"
   },
+  "pane-default-ask": {
+    "title": "Use an API key for new panes?",
+    "claude": "Claude Code: new panes are using “{name}”, billed by usage.",
+    "claude-keep": "Keep using it",
+    "claude-login": "Use the signed-in account",
+    "note": "Panes already open do not change.",
+    "failed": "Your answer could not be saved. Try again."
+  },
   "account-follow": {
     "switch-title": "Switched to {account} — move these panes too?",
     "switch-body": "These Claude panes run on another account's own folder, so the switch did not reach them. Ticked panes reopen on the new account and resume their conversation.",
@@ -12409,7 +12643,9 @@
     "pin-default-refused": "The built-in Default account has no folder of its own, so a pane cannot be fixed to it. Switch to another account first.",
     "pin-needs-dir-login": "To fix this pane to {account}, sign in once inside its own folder. The sign-in has opened.",
     "pin-released": "{pane} ran out of quota on {account} and now continues on the signed-in account.",
+    "now-on-key": "Now continuing on the API key \"{name}\", billed by usage.",
     "account-substituted": "{pane}: {requested} is not signed in, so it runs on {account}.",
+    "login-spent-fixed": "The login is out of quota, so for now the pane is fixed to \"{name}\". Once the login has quota again, turn on \"{switch}\" again.",
     "fix-children-title": "Fix sub-panes to {account}?",
     "fix-children-body": "The ticked Claude sub-panes reopen in {account}'s own folder and resume their conversations. Account switches no longer move them. Idle ones reopen now; busy ones wait for their turn to finish and are never interrupted.",
     "fix-children-parent-follows": "This pane itself still follows account switches.",
@@ -13779,6 +14015,7 @@
       "skip": "Leave out",
       "mix-hint": "Each file comes whole from the candidate you pick, on a new branch arena/RUN/mix; check that the pieces still fit together.",
       "into": "Merges into {branch} in your main folder.",
+      "not-looked": "Projects inside this one that were not checked: {names}.",
       "new-commits": "{n} new commits landed on the branch since this run started; they are not rebased.",
       "already": "This run has already been merged.",
       "dirty": "Your main folder has uncommitted changes. Commit or discard them first.",
@@ -14222,6 +14459,7 @@
       "current-tag": "Current",
       "account-current": "{name} (current)",
       "unchanged-note": "This is the CLI and account in use now. Pick another CLI or account to switch.",
+      "key-not-allowed": "Didn't switch to {agent}: the API key it would use isn't open to agents. Go to Settings → Accounts, turn on “Let agents open panes with this key” for that API key account, then try again.",
       "carry": "Comes along",
       "carry-name": "Name and duty",
       "carry-memory": "Memory, {count} lines",
@@ -14605,7 +14843,9 @@
       "trust-folder": "Folder trust prompt",
       "hung-busy": "No output for a long time",
       "quota": "Out of usage, waiting for reset",
-      "resume-menu": "Stopped on a menu, waiting for an answer"
+      "resume-menu": "Stopped on a menu, waiting for an answer",
+      "session-choice": "A newer conversation to choose",
+      "session-not-switched": "Not switched to the chosen conversation yet, messages are queued"
     },
     "fail": {
       "no-conversation": "The original conversation was not found",
@@ -14630,17 +14870,23 @@
   },
   "paneCliSwitch": {
     "menu": "Switch CLI…",
-    "button": "Switch CLI",
     "button-tooltip": "Hand this pane over to another CLI",
     "title": "Switch CLI · {name}",
     "current": "Now: {agent}",
     "current-chip": "{label} (current)",
     "how": "{agent} takes over in the same pane, with the recent work handed over to it. Chats, schedules and waiting messages stay with this pane. If {agent} does not start, the previous conversation picks up again.",
     "failed": "Could not load the CLIs to switch to.",
+    "writing": "Waiting for {agent} to write its handoff; the switch follows once it is done.",
+    "handoff-waiting": "Switched to {agent}. The handoff has not gone in yet; it will be sent once the CLI is ready.",
+    "handoff-unverified": "Switched to {agent}, but the handoff may not have arrived. Ask it what it was working on to check.",
+    "handoff-failed": "Switched to the new CLI, but the handoff has not gone in yet. It is first in line and will be sent automatically once the CLI can take messages.",
+    "not-back": "Could not switch back: {old} did not start. The pane is still on {agent}. The handoff is first in line and will be sent automatically once it can take messages.",
+    "not-back-unsure": "Could not switch back: {old} did not start. The pane is still on {agent}. The handoff was sent once already and may not have arrived. Ask it what it was working on to check.",
     "restored": "The switch did not go through ({reason}); back on {agent}.",
     "refused": "Cannot switch: {reason}",
     "reason": {
       "busy": "the pane is busy; try again shortly",
+      "still-writing": "{agent} has not finished its handoff; try again shortly",
       "spawn-failed": "the new CLI did not start",
       "not-installed": "this CLI is not installed on this computer",
       "same-cli": "the pane already uses this CLI",
@@ -14761,5 +15007,28 @@
   "windowName": {
     "tooltip": "Double-click to name this window",
     "placeholder": "Window name"
+  },
+  "changeLog": {
+    "title": "What agents did",
+    "search": "Search",
+    "filterAll": "All",
+    "filterUndo": "Can be undone",
+    "filterOutside": "Had just read outside content",
+    "before": "Before",
+    "after": "Now",
+    "undo": "Undo",
+    "undone": "Undone",
+    "changed": "It was changed again since, so it was not undone.",
+    "gone": "It no longer exists, so it cannot be undone.",
+    "failed": "Could not undo: {reason}",
+    "empty": "Nothing yet",
+    "noMatch": "No matches",
+    "noUndo": "This can't be undone here. Change it back by hand using the content below.",
+    "noBefore": "The earlier content was not kept.",
+    "nothingBefore": "There was nothing here before, so there is nothing to undo.",
+    "hidden": "Keys are hidden",
+    "undoneByYou": "You undid this · {time}",
+    "undoneBy": "{who} undid this · {time}",
+    "brokeOff": "May not have finished"
   }
 }

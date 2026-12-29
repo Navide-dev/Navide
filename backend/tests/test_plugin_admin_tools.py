@@ -14,7 +14,7 @@ from typing import Any, Awaitable, Callable
 
 import pytest
 
-from agent_team_backend import app, change_gate, change_gate_text, user_commands
+from agent_team_backend import app, change_gate, change_gate_text, guard_off, user_commands
 from agent_team_backend.mcp_server import plugin_admin_tools as tools
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.plugins import agent_tools_contract as contract
@@ -441,6 +441,33 @@ async def test_a_reload_by_the_users_instruction_tells_the_user_what_it_gave(hos
     [text] = told
     assert "This reload gave it new permissions:" in text and "api.example.com" in text, text
     assert "Another program added this folder" not in text, text
+
+
+@pytest.mark.parametrize("off", [True, False])
+@pytest.mark.parametrize("digest", ["a" * 64, "b" * 64], ids=["same permissions", "new permissions"])
+async def test_the_notice_says_a_folder_is_not_trusted(host, gate, monkeypatch, digest: str, off: bool) -> None:
+    told: list[str] = []
+
+    async def is_off() -> bool:
+        return off
+
+    async def window(payload: dict) -> None:
+        told.append(change_gate_text.summary_text(payload, "zh-TW"))
+
+    monkeypatch.setattr(guard_off, "is_off", is_off)
+    monkeypatch.setattr(change_gate, "notify_window", window)
+    host.state.update(devDigest=digest, devTrusted=False)
+    out = await tools.plugins_dev_reload(plugin_id=DEV, ctx=None)
+    said = "這個資料夾是其他程式加進來的，Navide 還沒信任過它。"
+    if not off:
+        # The card is as it was: it says so with new permissions only.
+        card = change_gate_text.card_text(gate["seen"]["announced"][-1], "zh-TW")
+        assert (said in card) is (digest == "b" * 64)
+        return
+    assert out["status"] == "executed", out
+    await change_gate.flush_all_summaries()
+    [text] = told
+    assert text.count(said) == 1
 
 
 async def test_a_folder_another_program_added_is_asked_on_the_card_even_with_an_instruction(host, gate) -> None:

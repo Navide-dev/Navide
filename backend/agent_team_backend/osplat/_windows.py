@@ -73,6 +73,11 @@ _PS_TEMP_PATH = (
 )
 
 
+#: What makes cmd.exe read more than a name in a path, and what its rule for
+#: a quoted path after `/c` does not allow.
+_CMD_MARKS = re.compile(r"[&()^@<>|]")
+
+
 class WindowsPaths:
     """`%APPDATA%` / `%LOCALAPPDATA%`, falling back to their standard layout.
 
@@ -1342,6 +1347,31 @@ class WindowsLayout(WindowsPaths):
         configured = os.environ.get("APPDATA")
         return Path(configured) if configured else None
 
+    def gathering_dirs(self) -> list[Path]:
+        """The user can have moved these folders (OneDrive does): where they are
+        is in the registry."""
+        homes = [Path.home(), *(Path(p) for v in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")
+                                if (p := os.environ.get(v)))]
+        found = [home / name for home in homes for name in ("Desktop", "Documents", "Downloads")]
+        found += homes[1:]
+        try:
+            import winreg
+
+            with winreg.OpenKey(  # type: ignore[attr-defined]
+                winreg.HKEY_CURRENT_USER,  # type: ignore[attr-defined]
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+            ) as key:
+                for name in ("Desktop", "Personal", "{374DE290-123F-4565-9164-39C4925E467B}"):
+                    try:
+                        value = winreg.QueryValueEx(key, name)[0]  # type: ignore[attr-defined]
+                    except OSError:
+                        continue
+                    found.append(Path(os.path.expandvars(str(value))))
+        except (ImportError, OSError):
+            pass
+        found += [Path(p) for v in ("PUBLIC", "TEMP", "TMP") if (p := os.environ.get(v))]
+        return found
+
     def system_dirs(self) -> list[Path]:
         # Each folder is listed both where its variable points and at its documented
         # default: a changed variable can add a folder, never drop C:\Windows.
@@ -1746,6 +1776,9 @@ class WindowsDiscoveryLayout(WindowsLayout):
     def quote_arg(self, arg: str) -> str:
         return subprocess.list2cmdline([arg])
 
+    def git_program_dirs(self, exec_path: str) -> list[str]:
+        return [exec_path, os.path.join(exec_path, "..", "..", "bin")]
+
     def resolve_program(self, name_or_path: str, *, path: str | None = None) -> str | None:
         # `shutil.which` consults PATHEXT itself, but only for a bare name and
         # only on a Windows interpreter: asking it once per candidate gives the
@@ -1775,6 +1808,15 @@ class WindowsDiscoveryLayout(WindowsLayout):
             # it cmd keeps that pair (its documented rule for a command line
             # whose one quoted token is the name of an executable).
             # `/d` skips AutoRun, the same reason `shell_command` passes it.
+            quoted = " " in program or "\t" in program
+            if not quoted:
+                # Unquoted, cmd would end the command at one of these.
+                return ["cmd.exe", "/d", "/c", _CMD_MARKS.sub(r"^\g<0>", program), *args]
+            rest = subprocess.list2cmdline(args)
+            if '"' in rest or _CMD_MARKS.search(program + rest):
+                # That rule does not hold for a line with more quotes or with
+                # one of these in it. Behind a word of its own the pair stays.
+                return ["cmd.exe", "/d", "/c", "call", program, *args]
             return ["cmd.exe", "/d", "/c", program, *args]
         if kind == "powershell":
             # `-File` and not `-Command`: `-File` takes the rest of the line as
@@ -1786,6 +1828,9 @@ class WindowsDiscoveryLayout(WindowsLayout):
                 "-ExecutionPolicy", "Bypass", "-File", program, *args,
             ]
         return [program, *args]
+
+    def prompts_through_stdin(self) -> bool:
+        return True
 
     def pty_launch_parts(
         self, program: str, args: Sequence[str] = (), *, path: str | None = None
@@ -1902,6 +1947,9 @@ class WindowsScheduler:
     async def remove(self, kind: str, target: str) -> None:
         self._refuse(kind)
 
+    async def restore(self, kind: str, content: str, path: str = "", loaded: bool = False) -> None:
+        self._refuse(kind)
+
     @staticmethod
     def _refuse(kind: str) -> None:
         if kind not in ("crontab", "launchagent"):
@@ -1970,6 +2018,7 @@ class WindowsScripts:
         exit_zero: bool = False,
         env_header: tuple[str, str] | None = None,
         bash_builtin: bool = False,  # POSIX only: PowerShell has no such path
+        mark_env: str = "",
     ) -> str:
         # System32's curl.exe by full path, never `curl` (a PowerShell alias
         # for Invoke-WebRequest, which takes none of these arguments) and never
@@ -2002,6 +2051,29 @@ class WindowsScripts:
                 f"try {{ [IO.File]::Delete($TMP) }} catch {{}}; "
                 f"if ($OUTB) {{ $OUTS = [Console]::OpenStandardOutput(); "
                 f"$OUTS.Write($OUTB, 0, $OUTB.Length); $OUTS.Flush() }}"
+            )
+        if mark_env:
+            # The mark needs the payload first, so curl cannot have stdin: it
+            # reads the same bytes back from a temp file. Piped through
+            # PowerShell they would be re-coded; that is only the last resort,
+            # when no temp file can be made (TEMP unset: see _PS_TEMP_PATH).
+            # \x22 in the patterns, never a bare double quote.
+            from_file = post.replace("--data-binary '@-'", "--data-binary ('@' + $TMP)")
+            return (
+                f"{_ps_read_port(port_file)}"
+                f"$MARK = $env:{mark_env}; $INB = $null; "
+                f"if ($MARK) {{ try {{ $MS = [IO.MemoryStream]::new(); "
+                f"[Console]::OpenStandardInput().CopyTo($MS); $INB = $MS.ToArray(); "
+                f"$INT = [Text.Encoding]::UTF8.GetString($INB) }} catch {{}}; "
+                f"if ($INT -match '\\x22source\\x22: ?\\x22clear\\x22' "
+                f"-and $INT -match '\\x22session_id\\x22: ?\\x22([0-9a-fA-F-]+)\\x22') "
+                f"{{ try {{ [IO.File]::WriteAllText($MARK, $Matches[1]) }} catch {{}} }} }}; "
+                f"if ($PORT) {{ if ($INB) {{ $TMP = $null; "
+                f"try {{ if (-not $env:TEMP) {{ throw 'TEMP is not set' }}; "
+                f"$TMP = [IO.Path]::Combine($env:TEMP, [IO.Path]::GetRandomFileName()); "
+                f"[IO.File]::WriteAllBytes($TMP, $INB) }} catch {{ $TMP = $null }}; "
+                f"if ($TMP) {{ {from_file}; try {{ [IO.File]::Delete($TMP) }} catch {{}} }} "
+                f"else {{ $INT | {post} }} }} else {{ {post} }} }}; exit 0"
             )
         return (
             f"{_ps_read_port(port_file)}"

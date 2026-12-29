@@ -35,6 +35,23 @@ describe('HostConsentCards', () => {
     await expect(answer).resolves.toBe(true)
   })
 
+  it.each([true, false])('tells the backend once the sign-in it asked about is filled in, or broke off (%s)', async (whole) => {
+    const { client, send } = clientAnswering({ ok: true, request_id: 'r1' })
+    let filled = (_whole: boolean): void => undefined
+    const request = { ...REQUEST, done: new Promise<boolean>((resolve) => { filled = resolve }) }
+    const cards = new HostConsentCards(() => client)
+    const answer = cards.ask(request)
+    await new Promise((r) => setTimeout(r, 0))
+    cards.decided({ request_id: 'r1', answer: 'allow' })
+    await expect(answer).resolves.toBe(true)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls[0][1]).not.toHaveProperty('filled')
+    send.mockResolvedValueOnce({ ok: true, payload: { filled: true } })
+    filled(whole)
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    expect(send.mock.calls[1]).toMatchObject([HOST_CONSENT_ASK, { kind: REQUEST.kind, filled: 'r1', broke_off: !whole, items: [{ id: 'w' }] }, 15_000])
+  })
+
   it('passes on the plan document an item is about', async () => {
     const { client, send } = clientAnswering({ ok: false })
     await new HostConsentCards(() => client).ask({

@@ -1,8 +1,7 @@
 """A timed-out host_shell run ends its whole tree, not only its direct child.
 
-Its own file because the descendant snapshot reads `ps`, which macOS's
-sandbox-exec refuses to run: scripts/isolated-pytest.sh and the release gate
-run this file in their unsandboxed pass. The slot-leak half, which needs no
+Its own file because it kills real process trees: the release gate runs it in
+its serial pass. The slot-leak half, which needs no
 real process, is in test_host_shell.py.
 """
 

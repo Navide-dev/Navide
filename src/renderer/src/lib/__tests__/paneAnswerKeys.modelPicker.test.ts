@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { latestModelPicker, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps } from '../paneAnswerKeys'
+import { latestModelPicker, marksExtraUsage, modelConfirmKeys, modelCostsExtra, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps } from '../paneAnswerKeys'
 
 const UP = '\x1b[A'
 const DOWN = '\x1b[B'
@@ -69,6 +69,58 @@ describe('modelPickerKeys', () => {
   it('is null off the picker or without a cursor', () => {
     expect(modelPickerKeys('  1. Yes\n  2. No\n s to use this session only', 'Yes')).toBeNull()
     expect(modelPickerKeys(picker(-1), 'Haiku 5.5')).toBeNull()
+  })
+})
+
+// A row marked as drawing on extra usage is not for an agent, a chat or a
+// phone to pick. The wording of the mark is an assumption: no such picker has
+// been captured.
+describe('modelCostsExtra', () => {
+  const marked = picker(1)
+    .replace('For complex work and everyday tasks', 'For complex work\n                              and everyday tasks')
+    .replace('Most capable for the hardest work', 'Most capable · uses extra\n                              usage')
+    .replace('Fastest for quick answers', 'Fastest for quick answers\n   6.  Opus 5.5 (1M context)  Long sessions · uses extra usage')
+
+  it('sees the mark on the named row alone, wrapped or not', () => {
+    expect(modelCostsExtra(marked, 'claude-fable-5-2')).toBe(true)
+    expect(modelCostsExtra(marked, 'fable')).toBe(true)
+    expect(modelCostsExtra(marked, 'claude-fable-5-2-20261101')).toBe(true)
+    expect(modelCostsExtra(marked, 'claude-opus-5-5-20261101')).toBe(false)
+    for (const model of ['opus', 'claude-opus-5-5', 'sonnet', 'claude-haiku-5-5', 'default']) expect(modelCostsExtra(marked, model)).toBe(false)
+  })
+
+  it('reads a [1m] id on the 1M context row', () => {
+    expect(modelCostsExtra(marked, 'opus[1m]')).toBe(true)
+    expect(modelCostsExtra(marked, 'claude-opus-5-5[1m]')).toBe(true)
+    expect(modelCostsExtra(marked.replace(' · uses extra usage', ''), 'opus[1m]')).toBe(false)
+  })
+
+  it('reads a bare family on the row its keys would pick', () => {
+    const two = picker(1)
+      .replace('For complex work and everyday tasks', '1M context · uses extra usage')
+      .replace('3.  Fable 5.2  ', '3.  Opus 5.1   ')
+    expect(modelPickerKeys(two, 'Opus')).toEqual(['s'])
+    expect(modelCostsExtra(two, 'opus')).toBe(true)
+    expect(modelCostsExtra(two, 'claude-opus-5-1')).toBe(false)
+  })
+
+  it('blocks nothing on a picker with no mark, listed or not', () => {
+    for (const model of ['opus', 'fable', 'sonnet[1m]', 'claude-opus-4-1', 'some-other-name', 'default']) expect(modelCostsExtra(picker(1), model)).toBe(false)
+  })
+
+  it('counts a model with no row of its own when any row is marked', () => {
+    for (const model of ['claude-opus-4-1', 'some-other-name', 'us.anthropic.claude-fable-5-2', 'claude-opus-4-1[1m]']) expect(modelCostsExtra(marked, model)).toBe(true)
+  })
+
+  it('does not take the plain row, marked or not, for a [1m] one', () => {
+    expect(modelCostsExtra(marked, 'fable[1m]')).toBe(true)
+    expect(modelCostsExtra(marked, 'sonnet[1m]')).toBe(true)
+    expect(modelCostsExtra(marked, 'sonnet')).toBe(false)
+  })
+
+  it('takes a row that says it needs none at its word', () => {
+    expect(marksExtraUsage('Runs without extra usage')).toBe(false)
+    expect(marksExtraUsage('Billed as usage\n credits')).toBe(true)
   })
 })
 

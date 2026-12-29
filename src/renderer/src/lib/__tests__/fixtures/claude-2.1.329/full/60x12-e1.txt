@@ -1,0 +1,12 @@
+ ▝▝   ▝▝   /private/tmp/demo
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Select model
+  Your pick is the default for new sessions. For other 
+  models, use --model.
+    ↑ 3 more
+  ❯ 4. Sonnet ✔               Sonnet 5.5
+    ↓ 1 more
+
+  Efficient for routine tasks · $2/$10 per Mtok
+                                                           ↓

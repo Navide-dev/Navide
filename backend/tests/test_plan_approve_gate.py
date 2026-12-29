@@ -12,9 +12,11 @@ import pytest
 
 from agent_team_backend import agent_messaging, change_gate, user_commands
 from agent_team_backend.db import Database
+from agent_team_backend.guard import runtime as guard
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.plugins.builtin.navide_plans import plan_tools
 from agent_team_backend.plugins.builtin.navide_plans.plan_meta import parse_plan_meta
+from tests.gate_hooks_support import other_words_at_the_turn_end
 
 TG = {"channel": "telegram", "chat_id": "7", "lang": "zh-TW"}
 
@@ -71,12 +73,37 @@ async def test_with_a_receipt_the_plan_is_approved_at_once_and_audited(env) -> N
     assert row["before"]["stage"] == "in-review" and row["after"]["stage"] == "approved"
 
 
+async def test_the_record_holds_the_stage_and_when_not_the_whole_answer(env, monkeypatch) -> None:
+    answer = {"stage": "approved", "approvedAt": "2026-12-25T00:00:00Z", "html": "the whole plan"}
+
+    async def routed(*_args: Any) -> dict[str, Any]:
+        return dict(answer)
+
+    monkeypatch.setattr(plan_tools, "_host_agent_plan_call", routed)
+    assert await _approve(env, user_commands.issue("p-lead", "telegram", "開始", TG)) == answer
+    (row,) = change_gate.audit().recent()
+    assert row["after"] == {"stage": "approved", "approvedAt": "2026-12-25T00:00:00Z"}
+
+
 async def test_without_a_receipt_it_waits_for_the_user(env) -> None:
     out = await _approve(env)
     assert out["status"] == "pending_confirmation" and _meta(env)["stage"] == "in-review"
     done = await change_gate.decide(out["request_id"], True)
     assert done["status"] == "completed" and _meta(env)["stage"] == "approved"
     assert _meta(env)["approvedAt"]
+
+
+@pytest.mark.parametrize("other_words", [True, False])
+async def test_a_go_ahead_typed_before_other_words_came_waits_for_the_user(env, monkeypatch, other_words) -> None:
+    monkeypatch.setattr(guard, "master_cached", lambda: True)
+    user_commands.note_typed("p-lead", "go ahead\r")
+    if other_words:
+        await other_words_at_the_turn_end("p-lead")
+    out = await _approve(env, "local")
+    if other_words:
+        assert out["status"] == "pending_confirmation" and _meta(env)["stage"] == "in-review"
+        assert (await change_gate.decide(out["request_id"], True))["status"] == "completed"
+    assert _meta(env)["stage"] == "approved"
 
 
 async def test_turned_down_keeps_the_stage(env) -> None:

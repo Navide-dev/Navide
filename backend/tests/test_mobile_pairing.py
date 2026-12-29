@@ -80,7 +80,7 @@ def test_the_approval_is_signed_by_this_machines_key() -> None:
 def test_the_qr_text_is_what_the_phone_parses() -> None:
     offer = mobile_pairing.create_offer()
     key = mobile_pairing.desktop_key_raw()
-    text = mobile_pairing.offer_text("dev-mine", offer, key)
+    text = mobile_pairing.offer_text("dev-mine", offer, key, protocol=2)
     assert text.startswith("navide://pair?")
     query = {k: v[0] for k, v in parse_qs(urlsplit(text).query).items()}
     assert query["v"] == "1"
@@ -89,6 +89,7 @@ def test_the_qr_text_is_what_the_phone_parses() -> None:
     assert mobile_pairing.from_b64url(query["k"]) == key and len(key) == 32
     assert query["n"] == offer.nonce
     assert query["c"] == offer.code
+    assert query["p"] == "2"  # this computer's mobileProtocol
     assert offer.code_hash == hashlib.sha256(offer.code.encode()).hexdigest()
     assert offer.expires_at == pytest.approx(time.time() + 300, abs=5)
     assert "name" not in query  # no name given: the parameter is left out
@@ -96,7 +97,7 @@ def test_the_qr_text_is_what_the_phone_parses() -> None:
 
 def _qr_name(name: str) -> str | None:
     offer = mobile_pairing.create_offer()
-    text = mobile_pairing.offer_text("dev-mine", offer, mobile_pairing.desktop_key_raw(), name)
+    text = mobile_pairing.offer_text("dev-mine", offer, mobile_pairing.desktop_key_raw(), name, protocol=2)
     return parse_qs(urlsplit(text).query).get("name", [None])[0]
 
 
@@ -258,6 +259,8 @@ async def test_offer_registers_the_code_hash_and_returns_the_qr(link) -> None:
     assert offer is not None
     assert link.sent == [("mobile.offer.create", {"codeHash": offer.code_hash, "expiresAt": int(offer.expires_at)})]
     assert f"c={offer.code}" in reply["payload"]["qr"]
+    # The QR says the same mobileProtocol as auth.hello.
+    assert f"&p={server_link.MOBILE_PROTOCOL}" in reply["payload"]["qr"]
 
 
 async def test_a_refused_offer_is_withdrawn(link) -> None:
@@ -481,10 +484,14 @@ async def test_state_marks_phones_that_are_not_encrypted(link) -> None:
     body = (await _call("p2p.mobile.state", {}))["payload"]
     # A server without phones' encryption: no phone is shown as needing an update.
     assert body["e2eAvailable"] is False and body["phones"][0]["encrypted"] is False
+    assert body["e2eUnsupported"] is True
     link._server_mobile_e2e, link._mobile_e2e_server = True, True
     body = (await _call("p2p.mobile.state", {}))["payload"]
     assert body["e2eAvailable"] is True and body["phones"][0]["encrypted"] is False
-    assert body["phones"][0]["paused"] is False
+    assert body["e2eUnsupported"] is False
+    # Not connected: what the server can do is not known, so nothing is said of it.
+    link._server_mobile_e2e, link._ws = False, None
+    assert (await _call("p2p.mobile.state", {}))["payload"]["e2eUnsupported"] is False
 
 
 async def test_state_marks_a_pinned_phone_whose_key_is_not_usable(link) -> None:

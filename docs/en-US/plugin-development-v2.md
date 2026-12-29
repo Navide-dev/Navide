@@ -2706,7 +2706,14 @@ someone it is not.
   page), so the agent cannot read what the user typed; the agent's next `cdp`
   or fill waits for that. A page that cannot be read or emptied within 5
   seconds is reloaded instead, and the agent waits for the new document; if
-  none commits, the view stays with the user. Residual risk: script the agent already started in the
+  none commits, the view stays with the user. The Host may also hand the
+  view back by itself, as if by `web.returnControl` (Settings → General,
+  on by default): when the user stops using the page, when the agent asks
+  for it (`setState` `running` while the user has it), or when the user
+  closes the browser panel or writes to that agent. A plugin cannot trigger
+  or shorten this beyond that request, and a page with a password, a code or
+  a payment, or with a frame of another site that signs in or that the user
+  used, is not handed back while the user only stops. Residual risk: script the agent already started in the
   page (for example a timer from `Runtime.evaluate`) keeps running after the
   detach, because the page itself is not reloaded. A new document (a reload
   or another full navigation; not an in-page one) clears it, and the
@@ -3492,7 +3499,7 @@ actually deleted, whichever way, the main window tells the user how many.
 
 - **Navide Cloud sync** carries the `prompts`, `mcp`, `skills` and `memory`
   scopes only; **the settings export** carries roles, pipelines, MCP servers
-  and analyzer/AI chat settings with their keys redacted; **a share bundle**
+  and analyzer/AI chat settings with some of their keys redacted; **a share bundle**
   carries prompts, MCP servers, skills and memory. None of the three includes
   `secrets` or a plugin's Host-managed storage (`storage.*`), which both live
   in the Electron main process's data directory (see the trust boundary
@@ -4234,6 +4241,15 @@ Optional `persistView` on start/resume selects Host-owned terminal persistence;
 it does not accept a storage key or process identity. `listProfiles` can opt
 into `terminalView` presentation metadata and the existing embedded editor
 profile set. Shared Git/Plans consumers retain their existing defaults.
+A start that would run on an API key follows the user's "Let agents open panes
+with this key" setting unless the user pressed something in the view within the
+last 5 seconds; when it is refused, the error says how to start it. When slower
+work comes first, call `capabilities.holdUserGesture?.('aiCli.startSession')` at
+the top of the click or key handler: that press then counts for one start within
+60 seconds and for nothing else, and the function it returns lets go of it.
+Holding uses the press up: the same press cannot also open an external link.
+`SafeAiCliPanel` does so for its own Start. Navide 0.2.59 and older do not have
+it.
 The Host derives the command, arguments, working directory,
 environment, credentials, workspace, pane metadata, session ID, view instance,
 and event audience. Resize and redraw carry validated positive terminal

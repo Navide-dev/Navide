@@ -74,7 +74,7 @@ async def test_the_menu_switches_every_pane_by_default_and_offers_the_pane_only_
     await env.inbound("/account", direct=True)
     body, buttons = _last(env)
     labels = [label for label, _ in buttons]
-    assert "範圍：全部分格" in body
+    assert "範圍：全部分格" in body and "閒置的分格會先換" in body
     assert labels[:2] == ["Work · 62%", "Five · 40%"]
     assert labels[2] == "📌 改成只換「Navide指揮」"
     # One press still switches every pane, exactly as before.
@@ -91,8 +91,8 @@ async def test_the_toggle_edits_the_same_message_and_switches_only_the_pane(env:
     body, buttons = _last(env)
     labels = [label for label, _ in buttons]
     assert "範圍：只換「Navide指揮」，其他分格不變" in body
-    # The title no longer says every pane uses the new account.
-    assert "按一下，只有這一格會換過去" in body and "每個分格下一次請求" not in body
+    # The title no longer says when each of the panes moves.
+    assert "按一下，只有這一格會換過去" in body and "閒置的分格會先換" not in body
     # The pane already runs on Default (following): Default is no target, the others are.
     assert labels[:2] == ["Work · 62%", "Five · 40%"]
     assert "🔁 改成全部分格一起換" in labels

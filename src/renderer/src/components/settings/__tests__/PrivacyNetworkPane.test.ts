@@ -41,6 +41,23 @@ describe('Settings → Privacy & network', () => {
     expect(w.get('[data-testid="privacy-crash-switch"]').attributes('aria-checked')).toBe('false')
   })
 
+  it.each([[false, true], [true, false]])('with service_ready %s, says that nothing is sent yet: %s', async (ready, shown) => {
+    const { w } = await mountPane({ usage_enabled: true, crash_enabled: false, last_sent: null, delete_pending: false, service_ready: ready })
+    expect(w.find('[data-testid="privacy-not-sent-yet"]').exists()).toBe(shown)
+    // The switch still shows the choice that was made.
+    expect(w.get('[data-testid="privacy-usage-switch"]').attributes('aria-checked')).toBe('true')
+  })
+
+  it.each([
+    ['consent', false], ['consent', true], ['preview', false], ['preview', true], ['off', false], ['off', true],
+  ])('the %s dialog with service_ready %s says that nothing is sent yet only before that', async (dialog, ready) => {
+    const { w } = await mountPane({ usage_enabled: dialog === 'off', crash_enabled: false, last_sent: null, delete_pending: false, service_ready: ready })
+    await w.get(`[data-testid="${dialog === 'preview' ? 'privacy-usage-preview' : 'privacy-usage-switch'}"]`).trigger('click')
+    await flushPromises()
+    const notes = w.get(`[data-testid="privacy-dialog-${dialog}"]`).findAll('[data-testid="privacy-dialog-not-sent-yet"]')
+    expect(notes.map((n) => n.text())).toEqual(ready ? [] : [i18n.global.t('settings.privacy.not-sent-yet')])
+  })
+
   it('turning a switch on only asks; cancel sends nothing', async () => {
     const { w, mock } = await mountPane()
     await w.get('[data-testid="privacy-usage-switch"]').trigger('click')
@@ -95,6 +112,13 @@ describe('Settings → Privacy & network', () => {
     const button = w.get('[data-testid="privacy-delete"]')
     expect(button.attributes('disabled')).toBeDefined()
     expect(button.classes()).not.toContain('nv-btn--danger')
+  })
+
+  it.each([[false, 'kept'], [true, 'pending']])('with service_ready %s, a delete that waits reads as %s', async (ready, key) => {
+    const { w } = await mountPane({ usage_enabled: false, crash_enabled: false, last_sent: null, delete_pending: true, service_ready: ready })
+    expect(w.text()).toContain(i18n.global.t(`settings.privacy.sent.${key}`))
+    expect(w.text()).not.toContain(i18n.global.t('settings.privacy.sent.none'))
+    expect(w.get('[data-testid="privacy-delete"]').attributes('disabled') === undefined).toBe(ready)
   })
 
   it('deletes sent data only after confirming', async () => {

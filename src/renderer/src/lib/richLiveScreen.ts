@@ -234,7 +234,7 @@ export function screenCardRows(
 }
 
 /** A row the CLI's cursor marks as the current option ("❯ Theme", "> 2. No"). */
-const CURSOR_ROW = /^\s*[❯›>▶➤→]\s*\S/
+export const CURSOR_ROW = /^\s*[❯›>▶➤→]\s*\S/
 /** A row that reads as an option: the cursor's own, a numbered row, or one
  *  indented as the cursor's row is. */
 const NUMBERED_ROW = /^\s*\d+[.)]\s+\S/

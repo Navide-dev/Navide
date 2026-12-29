@@ -25,11 +25,12 @@ import { leadSentence } from '../../lib/leadSentence'
 
 /**
  * Settings → Security: Navide Guard. The master switch and the protections
- * under it (GuardProtections), what Guard does per
- * request source × danger level (read-only), which CLIs it can actually block,
- * the level of each built-in rule and the protected branches, the user's own
- * allow/deny patterns, recent decisions, panes marked as influenced by external
- * content, and a box to try a command against the rules.
+ * under it (GuardProtections), a box to try a command against the rules, panes
+ * marked as influenced by external content and recent decisions; then the
+ * dangerous-command check's rules: what Guard does per request source × danger
+ * level (read-only), which CLIs it can actually block, the level of each
+ * built-in rule and the protected branches, and the user's own allow/deny
+ * patterns.
  */
 const props = defineProps<{
   backend: Pick<ReturnType<typeof useBackend>, 'send' | 'on' | 'status'>
@@ -193,8 +194,6 @@ async function runTest(): Promise<void> {
     </SettingsCard>
     <p v-if="actionError || store.error.value" class="gd-error" role="alert">{{ actionError || store.error.value }}</p>
 
-    <!-- With the master off, everything it covers greys out and keeps its own settings. -->
-    <div class="gd-under-master" :class="{ 'gd-off': !store.enabled.value }" :inert="!store.enabled.value || undefined" data-testid="guard-under-master">
     <GuardProtections :backend="backend" :busy="busy" @run="run">
       <template #counts>
         <div v-if="store.available.value" class="gd-counts" data-testid="guard-counts">
@@ -207,6 +206,67 @@ async function runTest(): Promise<void> {
       </template>
     </GuardProtections>
 
+    <TerminalProtectionSection :backend="backend" />
+
+    <SettingsSection :label="t('guard.test.title')">
+      <SettingsCard>
+        <form class="gd-form" @submit.prevent="runTest">
+          <input v-model="testCommand" class="gd-input grow mono" name="command" autocomplete="off" spellcheck="false" :placeholder="t('guard.test.placeholder')" />
+          <select v-model="testSource" class="gd-input" name="source" :aria-label="t('guard.policy.source')">
+            <option v-for="s in (['local', 'relay', 'remote', 'agent'] as const)" :key="s" :value="s">{{ approvalSourceText(s) }}</option>
+          </select>
+          <label class="gd-check"><input v-model="testTainted" type="checkbox" /> {{ t('guard.test.tainted') }}</label>
+          <button type="submit" class="gd-btn primary sm" :disabled="busy || !store.available.value || !testCommand.trim()" data-testid="guard-test-run">{{ t('guard.test.run') }}</button>
+        </form>
+        <div v-if="testResult" class="gd-test-result" data-testid="guard-test-result">
+          <span class="gd-pill" :class="actionTone(testResult.decision.action)">{{ t(`guard.action.${testResult.decision.action}`) }}</span>
+          <span class="gd-pill" :class="testResult.verdict.level === 'critical' ? 'bad' : testResult.verdict.level === 'high' ? 'warn' : 'muted'">{{ t(`guard.level.${testResult.verdict.level}`) }}</span>
+          <span class="gd-item-meta">{{ testResult.decision.reason || testResult.verdict.reasons.join('; ') }}</span>
+          <span v-if="!testResult.verdict.parseable" class="gd-item-meta">{{ t('guard.test.unparseable') }}</span>
+        </div>
+        <div v-if="testResult?.matched?.length" class="gd-test-matched" data-testid="guard-test-matched">
+          <div v-for="m in testResult.matched" :key="m.id" class="gd-item" data-testid="guard-test-matched-row" :data-rule="m.id">
+            <span class="gd-item-text gd-item-meta">{{ matchedTitle(m) }}</span>
+            <span class="gd-pill" :class="levelTone(m.default_level)">{{ t(`guard.level.${m.default_level}`) }}</span>
+            <template v-if="m.level !== m.default_level">
+              <span class="gd-item-meta">→</span>
+              <span class="gd-pill" :class="levelTone(m.level)">{{ t(`guard.level.${m.level}`) }}</span>
+            </template>
+          </div>
+        </div>
+        <p v-if="testError" class="gd-error gd-inset" role="alert">{{ testError }}</p>
+      </SettingsCard>
+    </SettingsSection>
+
+    <SettingsSection :label="t('guard.taint.title')">
+      <p class="gd-hint">{{ t('guard.taint.hint') }}</p>
+      <SettingsCard>
+        <div v-if="!store.taint.value.length" class="gd-item gd-empty">{{ t('guard.taint.empty') }}</div>
+        <div v-for="entry in store.taint.value" :key="entry.pane_id" class="gd-item" data-testid="guard-taint-row">
+          <div class="gd-item-text">
+            <span class="gd-item-name" v-truncate>{{ paneLabel(entry.pane_id) }}</span>
+            <span class="gd-item-meta">{{ (entry.sources ?? []).map(sourceText).join(', ') }} · {{ formatTime(entry.since) }}<template v-if="entry.detail"> · {{ entry.detail }}</template></span>
+          </div>
+          <button type="button" class="gd-btn ghost sm" :disabled="busy" data-testid="guard-taint-clear-row" @click="run(() => store.clearTaint(entry.pane_id))">{{ t('guard.pane.clear') }}</button>
+        </div>
+      </SettingsCard>
+    </SettingsSection>
+
+    <SettingsSection :label="t('guard.audit.title')">
+      <SettingsCard>
+        <div v-if="!store.audit.value.length" class="gd-item gd-empty">{{ t('guard.audit.empty') }}</div>
+        <div v-for="entry in store.audit.value" :key="entry.id" class="gd-item" data-testid="guard-audit-row">
+          <span class="gd-pill" :class="actionTone(entry.action)">{{ t(`guard.action.${entry.action}`) }}</span>
+          <div class="gd-item-text">
+            <code class="gd-code">{{ entry.excerpt }}</code>
+            <span class="gd-item-meta">{{ t(`guard.level.${entry.level}`) }} · {{ approvalSourceText(entry.source) }} · {{ paneLabel(entry.pane_id) }}<template v-if="entry.vendor"> ({{ entry.vendor }})</template> · {{ formatTime(entry.ts) }}<template v-if="entry.tainted"> · {{ t('guard.pane.badge') }}</template></span>
+          </div>
+        </div>
+      </SettingsCard>
+    </SettingsSection>
+
+    <!-- With the master off, these grey out as the protections above do. -->
+    <div :class="{ 'gd-off': !store.enabled.value }" :inert="!store.enabled.value || undefined" data-testid="guard-rules-under-master">
     <SettingsSection :label="t('guard.policy.title')">
       <p class="gd-hint">{{ t('guard.policy.hint') }}</p>
       <SettingsCard>
@@ -325,67 +385,7 @@ async function runTest(): Promise<void> {
         </form>
       </SettingsCard>
     </SettingsSection>
-
     </div>
-
-    <TerminalProtectionSection :backend="backend" />
-
-    <SettingsSection :label="t('guard.test.title')">
-      <SettingsCard>
-        <form class="gd-form" @submit.prevent="runTest">
-          <input v-model="testCommand" class="gd-input grow mono" name="command" autocomplete="off" spellcheck="false" :placeholder="t('guard.test.placeholder')" />
-          <select v-model="testSource" class="gd-input" name="source" :aria-label="t('guard.policy.source')">
-            <option v-for="s in (['local', 'relay', 'remote', 'agent'] as const)" :key="s" :value="s">{{ approvalSourceText(s) }}</option>
-          </select>
-          <label class="gd-check"><input v-model="testTainted" type="checkbox" /> {{ t('guard.test.tainted') }}</label>
-          <button type="submit" class="gd-btn primary sm" :disabled="busy || !store.available.value || !testCommand.trim()" data-testid="guard-test-run">{{ t('guard.test.run') }}</button>
-        </form>
-        <div v-if="testResult" class="gd-test-result" data-testid="guard-test-result">
-          <span class="gd-pill" :class="actionTone(testResult.decision.action)">{{ t(`guard.action.${testResult.decision.action}`) }}</span>
-          <span class="gd-pill" :class="testResult.verdict.level === 'critical' ? 'bad' : testResult.verdict.level === 'high' ? 'warn' : 'muted'">{{ t(`guard.level.${testResult.verdict.level}`) }}</span>
-          <span class="gd-item-meta">{{ testResult.decision.reason || testResult.verdict.reasons.join('; ') }}</span>
-          <span v-if="!testResult.verdict.parseable" class="gd-item-meta">{{ t('guard.test.unparseable') }}</span>
-        </div>
-        <div v-if="testResult?.matched?.length" class="gd-test-matched" data-testid="guard-test-matched">
-          <div v-for="m in testResult.matched" :key="m.id" class="gd-item" data-testid="guard-test-matched-row" :data-rule="m.id">
-            <span class="gd-item-text gd-item-meta">{{ matchedTitle(m) }}</span>
-            <span class="gd-pill" :class="levelTone(m.default_level)">{{ t(`guard.level.${m.default_level}`) }}</span>
-            <template v-if="m.level !== m.default_level">
-              <span class="gd-item-meta">→</span>
-              <span class="gd-pill" :class="levelTone(m.level)">{{ t(`guard.level.${m.level}`) }}</span>
-            </template>
-          </div>
-        </div>
-        <p v-if="testError" class="gd-error gd-inset" role="alert">{{ testError }}</p>
-      </SettingsCard>
-    </SettingsSection>
-
-    <SettingsSection :label="t('guard.taint.title')">
-      <p class="gd-hint">{{ t('guard.taint.hint') }}</p>
-      <SettingsCard>
-        <div v-if="!store.taint.value.length" class="gd-item gd-empty">{{ t('guard.taint.empty') }}</div>
-        <div v-for="entry in store.taint.value" :key="entry.pane_id" class="gd-item" data-testid="guard-taint-row">
-          <div class="gd-item-text">
-            <span class="gd-item-name" v-truncate>{{ paneLabel(entry.pane_id) }}</span>
-            <span class="gd-item-meta">{{ (entry.sources ?? []).map(sourceText).join(', ') }} · {{ formatTime(entry.since) }}<template v-if="entry.detail"> · {{ entry.detail }}</template></span>
-          </div>
-          <button type="button" class="gd-btn ghost sm" :disabled="busy" data-testid="guard-taint-clear-row" @click="run(() => store.clearTaint(entry.pane_id))">{{ t('guard.pane.clear') }}</button>
-        </div>
-      </SettingsCard>
-    </SettingsSection>
-
-    <SettingsSection :label="t('guard.audit.title')">
-      <SettingsCard>
-        <div v-if="!store.audit.value.length" class="gd-item gd-empty">{{ t('guard.audit.empty') }}</div>
-        <div v-for="entry in store.audit.value" :key="entry.id" class="gd-item" data-testid="guard-audit-row">
-          <span class="gd-pill" :class="actionTone(entry.action)">{{ t(`guard.action.${entry.action}`) }}</span>
-          <div class="gd-item-text">
-            <code class="gd-code">{{ entry.excerpt }}</code>
-            <span class="gd-item-meta">{{ t(`guard.level.${entry.level}`) }} · {{ approvalSourceText(entry.source) }} · {{ paneLabel(entry.pane_id) }}<template v-if="entry.vendor"> ({{ entry.vendor }})</template> · {{ formatTime(entry.ts) }}<template v-if="entry.tainted"> · {{ t('guard.pane.badge') }}</template></span>
-          </div>
-        </div>
-      </SettingsCard>
-    </SettingsSection>
   </section>
 </template>
 

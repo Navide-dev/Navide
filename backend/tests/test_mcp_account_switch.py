@@ -17,12 +17,13 @@ accounts directly — the user is not asked. What is pinned here:
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging
+from agent_team_backend import agent_messaging, ws_handlers
 from agent_team_backend import app as backend_app
 from agent_team_backend.account_switch_log import AccountSwitchLog
 from agent_team_backend.db import Database
@@ -172,6 +173,25 @@ async def test_switch_returns_only_named_fields(ui: _UiRequests) -> None:
 
 
 @pytest.mark.asyncio
+async def test_switch_names_the_panes_that_wait_and_what_for(ui: _UiRequests) -> None:
+    agent_messaging.register("pa", "builder", "/ws/alpha", agent_key="claude")
+    ui.answers["ui.accounts.switch"] = {
+        "ok": True,
+        "result": {"status": "switched", "from": "A", "to": "B", "panesWaiting": [
+            {"pane": "server", "waiting_for": "background", "tasks": ["b1"], "email": "x@y.z"},
+            {"pane": "builder", "waiting_for": "turn"},
+            {"pane": "odd", "waiting_for": "something else"},
+            "junk",
+        ]},
+    }
+    result = await plan_mcp.cli_account_switch(_ctx(), agent="claude", profile_id="p-1", reason="x")
+    assert result["panes_waiting"] == [
+        {"pane": "server", "waiting_for": "background", "tasks": ["b1"]},
+        {"pane": "builder", "waiting_for": "turn"},
+    ]
+
+
+@pytest.mark.asyncio
 async def test_switch_reports_an_unanswered_window(ui: _UiRequests) -> None:
     agent_messaging.register("pa", "builder", "/ws/alpha", agent_key="claude")
     ui.answers["ui.accounts.switch"] = {"ok": False, "error": "TypeError: raw renderer text"}
@@ -225,6 +245,8 @@ async def test_switch_is_registered_with_its_declared_arguments() -> None:
         "agent", "profile_id", "reason",
         # 0.2.34 P4: switch one pane instead of the CLI's live login.
         "pane_id",
+        # 0.2.60: every fixed claude pane follows the active account again.
+        "follow_all",
     }
 
 
@@ -404,3 +426,109 @@ def test_the_busy_pane_view_covers_every_window() -> None:
     agent_messaging.set_busy("w2-claude", True, "running")
     agent_messaging.set_busy("w2-old", True)  # an older window: no status word, `busy` decides
     assert sorted(ws_handlers.account_switch_busy_pane_ids("codex")) == ["w1-run", "w2-old", "w2-run"]
+
+
+# ── follow_all: every fixed claude pane follows again ───────────────────────
+
+
+@pytest.fixture
+def follow(ui: _UiRequests, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Two main windows; `tier` is what the active account's reading says."""
+    agent_messaging.register("pa", "builder", "/ws/alpha", agent_key="claude")
+    world = SimpleNamespace(tier="fresh-headroom", answers={}, asked=[], open=0, most_open=0)
+
+    async def window_request(session: Any, action: str, args: dict[str, Any], caller: Any, **_kw: Any) -> Any:
+        world.asked.append((session, action, args))
+        world.open += 1
+        world.most_open = max(world.most_open, world.open)
+        await asyncio.sleep(0)
+        world.open -= 1
+        return world.answers.get(session)
+
+    monkeypatch.setattr(plan_mcp, "_window_request", window_request)
+    monkeypatch.setattr(backend_app, "main_window_sessions", lambda: ["w1", "w2"])
+    monkeypatch.setattr(backend_app, "quota_failover", SimpleNamespace(
+        _current_slot=lambda agent: "live", _slot_tier=lambda agent, slot: world.tier))
+    monkeypatch.setattr(backend_app, "cli_profiles_store", SimpleNamespace(
+        get_pane_default=lambda agent: None, get=lambda pid: None, pane_default_is_automatic=lambda agent: False))
+    return world
+
+
+def _follow_all() -> Any:
+    return plan_mcp.cli_account_switch(_ctx(), agent="claude", profile_id="", reason="user asked", follow_all=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tier", ["fresh-headroom", "unknown"])
+async def test_follow_all_joins_the_windows_and_counts_a_silent_one(
+    follow: SimpleNamespace, switch_log: AccountSwitchLog, tier: str,
+) -> None:
+    follow.tier = tier
+    row = {"paneId": "p1", "name": "one", "workspacePath": "/ws/a", "from": "Work"}
+    follow.answers["w1"] = {"ok": True, "result": {
+        "status": "accepted", "marked": [{**row, "paneId": "p2", "name": "two"}], "restarting": [row], "waiting": [],
+        "skipped": [{**row, "paneId": "p3", "reason": "api-key"}]}}
+    out = await _follow_all()
+    assert (out["ok"], out["status"], out["windows_unanswered"]) == (True, "accepted", 1)
+    assert [r["pane_id"] for r in out["marked"] + out["restarting"]] == ["p2", "p1"]
+    assert out["skipped"][0]["reason"] == "api-key"
+    assert out["may_stop_at_resume_menu"] == ["one"]
+    assert "out of quota" in out["notes"]["queued"] and "if Navide is closed" in out["notes"]["queued"]
+    assert "Only while quota is out" in out["notes"]["queued"] and "later it changes panes" in out["notes"]["queued"]
+    assert set(out["notes"]) == {"queued", "marked", "may_stop_at_resume_menu", "skipped", "windows_unanswered"}
+    assert [session for session, _action, _args in follow.asked] == ["w1", "w2"]
+    assert follow.most_open == 1  # two at once could write over each other's marks
+    assert follow.asked[0][2]["followAll"] is True and follow.asked[0][2]["listOnly"] is False and follow.asked[0][2]["keyForNewPanes"] is False
+    assert switch_log.list_recent()[0]["status"] == "switched"
+
+
+@pytest.mark.asyncio
+async def test_follow_all_changes_nothing_while_the_active_account_is_spent(follow: SimpleNamespace) -> None:
+    follow.tier = "exhausted"
+    follow.answers["w1"] = {"ok": True, "result": {"status": "accepted", "waiting": [
+        {"paneId": "p1", "name": "one", "workspacePath": "/ws/a", "from": "Work", "reason": "already-queued"}]}}
+    out = await _follow_all()
+    assert (out["ok"], out["error_code"]) == (False, "live-exhausted")
+    assert "Next:" in out["error"]
+    assert "out of quota" in out["error"] and "if Navide is closed" in out["error"]
+    assert "they need no new one" in out["error"]
+    assert [r["name"] for r in out["waiting"]] == ["one"] and out["windows_unanswered"] == 1
+    assert [args["listOnly"] for _session, _action, args in follow.asked] == [True, True]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("over", [{"agent": "codex"}, {"profile_id": "p-1"}, {"pane_id": "p1"}])
+async def test_follow_all_takes_no_account_and_no_pane(follow: SimpleNamespace, over: dict[str, str]) -> None:
+    kwargs = {"agent": "claude", "profile_id": "", "reason": "x", **over}
+    assert (await plan_mcp.cli_account_switch(_ctx(), follow_all=True, **kwargs))["error_code"] == "bad-request"
+    assert follow.asked == []
+
+
+@pytest.mark.asyncio
+async def test_restart_seats_are_three_over_all_windows_and_come_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(ws_handlers, "_restart_seats", {})
+    monkeypatch.setattr(ws_handlers, "time", SimpleNamespace(monotonic=lambda: clock.now))
+
+    def window() -> SimpleNamespace:
+        w = SimpleNamespace(dead=False, sent=[])
+
+        async def send_json(message: dict[str, Any]) -> None:
+            w.sent.append(message)
+
+        w.send_json = send_json
+        return w
+
+    async def ask(w: SimpleNamespace, pane: str, **more: Any) -> bool:
+        await ws_handlers.account_switch_restart_seat(
+            w, "1", "account_switch.restart_seat", {"pane_id": pane, **more})  # type: ignore[arg-type]
+        return w.sent[-1]["payload"]["granted"]
+
+    one, two = window(), window()
+    assert [await ask(one, "a"), await ask(one, "b"), await ask(two, "c"), await ask(two, "d")] == [True, True, True, False]
+    await ask(one, "a", release=True)
+    assert await ask(two, "d") is True
+    two.dead = True  # its window closed: c and d are free again
+    assert [await ask(one, "e"), await ask(one, "f"), await ask(one, "g")] == [True, True, False]
+    clock.now += 60
+    assert await ask(one, "g") is True

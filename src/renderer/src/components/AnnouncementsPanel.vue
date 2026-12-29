@@ -149,6 +149,37 @@ const visibleCount = ref(PAGE_SIZE)
 const visibleItems = computed(() => props.items.slice(0, visibleCount.value))
 const remainingCount = computed(() => props.items.length - visibleItems.value.length)
 
+/** What a row draws, worked out before it is drawn: a row that cannot be worked
+ *  out is left out and said so, instead of the popover failing to draw at all. */
+interface Row {
+  item: Announcement
+  icon: string
+  time: string
+  points: string[]
+  actions: { spec: AnnouncementActionSpec; key: string; label: string }[]
+}
+const rows = computed(() => {
+  const list: Row[] = []
+  let unshown = false
+  for (const item of visibleItems.value) {
+    try {
+      list.push({
+        item,
+        icon: iconOf(item),
+        time: item.createdAt ? fmtTime(item.createdAt) : '',
+        points: [...item.highlights],
+        actions: actionsOf(item).map((spec) => ({ spec, key: actionKey(spec), label: actionLabel(spec) })),
+      })
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error('[announcements] a row could not be drawn', err)
+      unshown = true
+    }
+  }
+  // The feed says it itself when one of its sources failed: one line, not two.
+  return { list, unshown: unshown && !props.items.some((item) => item.id.startsWith('unshown:')) }
+})
+
 function loadMore(): void {
   visibleCount.value += PAGE_SIZE
 }
@@ -187,8 +218,9 @@ function fmtTime(ts: number): string {
 
     <div class="an-list">
       <div v-if="items.length === 0" class="an-empty">{{ $t('announce.empty') }}</div>
+      <div v-if="rows.unshown" class="an-empty" data-ann-unshown>{{ $t('announce.unshown') }}</div>
       <div
-        v-for="item in visibleItems"
+        v-for="{ item, icon, time, points, actions } in rows.list"
         :key="item.id"
         class="an-row"
         :class="{ expanded: expandedId === item.id, unread: !item.read }"
@@ -197,29 +229,29 @@ function fmtTime(ts: number): string {
         @click="toggle(item)"
       >
         <div class="an-line1">
-          <span class="an-icon">{{ iconOf(item) }}</span>
+          <span class="an-icon">{{ icon }}</span>
           <span class="an-title">{{ item.title }}</span>
           <span v-if="item.version" class="an-ver">v{{ item.version }}</span>
           <span v-if="!item.read" class="an-dot" />
         </div>
-        <div v-if="item.createdAt" class="an-time">{{ fmtTime(item.createdAt) }}</div>
-        <div v-if="actionsOf(item).length > 0" class="an-acts">
+        <div v-if="time" class="an-time">{{ time }}</div>
+        <div v-if="actions.length > 0" class="an-acts">
           <button
-            v-for="action in actionsOf(item)"
-            :key="actionKey(action)"
+            v-for="{ spec: action, key, label } in actions"
+            :key="key"
             class="an-btn an-btn-primary"
             :data-act="action.kind"
             :data-slot="'slotId' in action ? action.slotId : undefined"
             :data-epoch="'epoch' in action ? action.epoch : undefined"
             @click.stop="onAction(action)"
-          >{{ actionLabel(action) }}</button>
+          >{{ label }}</button>
         </div>
         <div v-if="expandedId === item.id" class="an-detail">
-          <div v-if="item.kind === 'update' && item.highlights.length > 0" class="an-sub">
+          <div v-if="item.kind === 'update' && points.length > 0" class="an-sub">
             {{ $t('updater.release-notes') }}
           </div>
-          <ul v-if="item.highlights.length > 0" class="an-points">
-            <li v-for="(point, index) in item.highlights" :key="index">{{ point }}</li>
+          <ul v-if="points.length > 0" class="an-points">
+            <li v-for="(point, index) in points" :key="index">{{ point }}</li>
           </ul>
           <div v-if="item.note" class="an-note">{{ item.note }}</div>
         </div>

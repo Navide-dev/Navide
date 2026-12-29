@@ -121,6 +121,15 @@ async def test_write_reports_pending_bytes_until_the_writer_callback_drains():
 
 
 @pytest.mark.asyncio
+async def test_relayed_keys_are_told_to_the_window_of_the_session():
+    svc, session, _handle, events = _make()
+    svc.note_relayed_input(session.id)
+    await asyncio.sleep(0)
+    assert _types(events) == ["terminal.input_relayed"]
+    assert events[0]["payload"]["session_id"] == session.id
+
+
+@pytest.mark.asyncio
 async def test_long_block_announces_once_and_release_reports_duration_and_drained(caplog):
     svc, session, handle, events = _make()
     handle.blocked = True

@@ -1,4 +1,4 @@
-import { ref, watch, type Ref } from 'vue'
+import { ref, shallowReactive, watch, type Ref } from 'vue'
 import type { useBackend } from './useBackend'
 import { useAnnouncements, type QuotaAnnouncementAction, type QuotaCandidateOffer, type QuotaExcludedOffer, type QuotaIncidentNotice, type QuotaIncidentStatus } from './useAnnouncements'
 import type { CandidateTier } from '../lib/quotaFailover'
@@ -90,6 +90,8 @@ export interface FailoverTransactionPane {
   settle: null | 'resumed' | 'failed' | 'new-conversation'
   settleReason: string | null
   sessionId?: string
+  /** It comes back as a new conversation (PrepareEventPane.fresh). */
+  fresh?: boolean
   newPaneId?: string
   newTermId?: string
   newSessionId?: string
@@ -175,6 +177,8 @@ export interface FailoverState {
   capabilities: Record<string, FailoverCapability>
   budget: Record<string, FailoverBudget>
   epochs: Record<string, number>
+  /** The account in use, by agent with an open incident, when it ran out too. */
+  currentSlots?: Record<string, string>
   /** Open incidents, plus — when the backend keeps them — recently closed
    *  ones (closedAt set), so a finished switch stays visible with its result. */
   incidents: FailoverIncident[]
@@ -199,6 +203,8 @@ export interface PrepareEventPane {
   termId: string
   agentKey: string
   workspacePath: string
+  /** Nothing was ever said in it: it comes back as a new conversation. */
+  fresh?: boolean
 }
 
 export interface PrepareEvent {
@@ -237,13 +243,16 @@ export interface CommitEvent {
 
 /** What a pane answers to `prepare`. `ready` is a positive claim: the pane is
  *  at a turn boundary (not merely silent) and, when the switch will restart
- *  it, names the session it can be brought back on. */
+ *  it, names the session it can be brought back on, or says that nothing was
+ *  ever said in it (`fresh`). */
 export type PaneReadiness =
-  | { ready: true; sessionId: string | null; resumable: boolean }
-  | { ready: false; reason: 'busy' | 'no-session' | 'not-resumable' | 'unsupported' | 'refused' | 'input-pending' | 'permission-pending' }
+  /** `asks`: parked on its agent's question, untouched, which is asked again after the restart. */
+  | { ready: true; sessionId: string | null; resumable: boolean; fresh?: boolean; asks?: boolean }
+  | { ready: false; reason: 'busy' | 'no-session' | 'not-resumable' | 'unsupported' | 'refused' | 'input-pending' | 'permission-pending' | 'background-work' | 'resume-unknown' | 'session-drifted' }
 
 export type RestartOutcome =
-  | { outcome: 'resumed'; paneId: string; termId: string | null; sessionId: string | null }
+  /** `elsewhere`: not this switch's own restart; the user's own switch put the pane there. */
+  | { outcome: 'resumed'; paneId: string; termId: string | null; sessionId: string | null; elsewhere?: boolean }
   | { outcome: 'new-conversation'; paneId: string; termId: string | null }
   | { outcome: 'failed'; reason: string }
 
@@ -265,6 +274,8 @@ export interface QuotaFailoverHooks {
    *  the current account (a token refresh), for a MANUAL switch only. */
   confirmLiveIsCurrent(agentKey: string, currentSlotId: string, targetSlotId: string): Promise<boolean>
   paneTermId(paneId: string): string | null
+  /** The pane another restart put in this one's place, if any. */
+  paneSuccessor?(paneId: string): string | undefined
   /** The CLI session the pane runs on (its resume id), or null. */
   paneSessionId(paneId: string): string | null
   agentLabel(agentKey: string): string
@@ -277,9 +288,14 @@ export interface QuotaFailoverHooks {
   /** A transaction is over (settled, cancelled or failed): forget anything
    *  noted for it while it was preparing. */
   onTransactionClosed?(transactionId: string): void
+  /** The automatic switch no longer waits for this pane, moved or not. */
+  onHeldReleased?(paneId: string): void
 }
 
 type Backend = ReturnType<typeof useBackend>
+
+/** Why a pane cannot be stopped now but can later: it is asked again. */
+const HELD_WAITING: ReadonlySet<string> = new Set(['permission-pending', 'busy', 'input-pending', 'background-work', 'resume-unknown', 'session-drifted'])
 
 /** How often a busy pane is re-judged while a transaction waits for it. */
 export const PREPARE_RECHECK_MS = 2000
@@ -340,6 +356,9 @@ export function noticeFromIncident(
     }
   }
   const resets = incident.resetsAt ? Date.parse(incident.resetsAt) : NaN
+  // While the next account is being tried, the one that failed is named.
+  const named = incident.reason === 'swap-failed-next'
+    ? latestTransaction(incident, transactions.filter((t) => t.state === 'failed')) ?? tx : tx
   return {
     incidentId: incident.id,
     agentKey: incident.agentKey,
@@ -351,7 +370,9 @@ export function noticeFromIncident(
     reason: incident.reason ?? (tx?.reason ?? undefined) ?? undefined,
     untrusted: !incident.trusted,
     sourceLabel: labels.slotLabel(incident.agentKey, incident.outgoingSlotId),
-    targetLabel: tx ? labels.slotLabel(incident.agentKey, tx.toSlotId) : undefined,
+    activeLabel: incident.reason === 'swap-failed' && named ? labels.slotLabel(incident.agentKey, named.fromSlotId) : undefined,
+    targetLabel: named ? labels.slotLabel(incident.agentKey, named.toSlotId)
+      : incident.reason === 'chained-exhaustion' ? labels.slotLabel(incident.agentKey, incident.outgoingSlotId) : undefined,
     affected: {
       workspaces: distinct(incident.panes.map((p) => p.workspacePath)),
       panes: incident.panes.length,
@@ -375,7 +396,8 @@ export function ackPayload(transactionId: string, paneId: string, readiness: Pan
       pane_id: paneId,
       ready: true,
       idle: 'turn-boundary',
-      resume: { session_id: readiness.sessionId ?? '', resumable: readiness.resumable },
+      ...(readiness.asks ? { asks: true } : {}),
+      resume: { session_id: readiness.sessionId ?? '', resumable: readiness.resumable, ...(readiness.fresh ? { fresh: true } : {}) },
     }
   }
   return { transaction_id: transactionId, pane_id: paneId, ready: false, reason: readiness.reason }
@@ -394,6 +416,8 @@ const knownTransactions = new Map<string, FailoverTransaction>()
 const candidateCache = new Map<string, { at: string; list: FailoverCandidate[] }>()
 /** Transactions this window has already restarted panes for: (tx, pane). */
 const restarted = new Set<string>()
+/** Commits whose panes are being restarted right now, one after another. */
+const restartRuns = new Set<CommitEvent>()
 // Keep completed work across a lost settle response. Reconnect retries proof,
 // never the already completed rebuild.
 const pendingRestarts = new Map<string, { ev: CommitEvent; pane: PrepareEventPane; result: RestartOutcome }>()
@@ -414,7 +438,7 @@ const pendingPrepares = new Map<string, { ev: PrepareEvent; panes: Set<string>; 
  *  until this window has acted on that follow-up's commit: until then the
  *  switch it was found free under is not reported closed, so the app keeps
  *  what it noted for it then (that the quota stopped it, so it carries on). */
-const heldPanes = new Map<string, { ev: PrepareEvent; paneId: string; timer: ReturnType<typeof setTimeout> | null }>()
+const heldPanes = shallowReactive(new Map<string, { ev: Pick<PrepareEvent, 'transactionId' | 'restartStrategy'>; paneId: string; timer: ReturnType<typeof setTimeout> | null }>())
 
 function holdsFor(txId: string): boolean {
   return [...heldPanes.values()].some((e) => e.ev.transactionId === txId)
@@ -473,6 +497,7 @@ function applyState(next: FailoverState): void {
       }
     }
   }
+  watchHeldPanes(next)
   // An incident the backend stopped listing without a terminal state (it
   // keeps only open ones) is closed as far as we can tell; keep what we
   // last saw rather than invent a result.
@@ -582,6 +607,27 @@ async function loadState(): Promise<void> {
   }
 }
 
+/** Whether the backend would still take a restart for this commit: the switch
+ *  is open and no other one came after it. Asked right before a pane is closed
+ *  for it; null when the backend cannot be asked. */
+async function commitStands(ev: CommitEvent): Promise<boolean | null> {
+  const res = await send<FailoverState>('quota_failover.get_state', {})
+  if (!res.ok) return null
+  return res.payload.transactions.some((tx) => tx.id === ev.transactionId && tx.closedAt === null) &&
+    res.payload.epochs[ev.agentKey] === ev.epoch
+}
+
+/** Watch every pane of this window the backend holds, the ones it held on its
+ *  own included (working at the commit, or its window had not answered). */
+function watchHeldPanes(s: FailoverState): void {
+  for (const tx of [...s.transactions, ...(s.recentTransactions ?? [])]) {
+    for (const p of tx.deferredPanes ?? []) {
+      if (p.follow || !hooks?.ownsPane(p.paneId) || (tx.closedAt !== null && !tx.swapped)) continue
+      holdPane({ transactionId: tx.id, restartStrategy: tx.restartStrategy }, p.paneId)
+    }
+  }
+}
+
 /** After reconnect, replay local results or restore backend-validated pane
  *  associations. A changed PTY alone is not proof of our restart. */
 async function reconcile(): Promise<void> {
@@ -590,16 +636,7 @@ async function reconcile(): Promise<void> {
   if (!h || !s) return
   // Held panes keep being watched across a reload: the backend still waits
   // for them to be answered.
-  for (const tx of [...s.transactions, ...(s.recentTransactions ?? [])]) {
-    for (const p of tx.deferredPanes ?? []) {
-      if (p.follow || !h.ownsPane(p.paneId) || (tx.closedAt !== null && !tx.swapped)) continue
-      holdPane({
-        transactionId: tx.id, incidentId: tx.incidentId, agentKey: tx.agentKey, authScope: tx.authScope,
-        fromSlotId: tx.fromSlotId, toSlotId: tx.toSlotId, restartStrategy: tx.restartStrategy,
-        automatic: tx.automatic, deadlineAt: '', panes: [p],
-      }, p.paneId)
-    }
-  }
+  watchHeldPanes(s)
   for (const tx of s.transactions) {
     if (tx.epochAfter !== null && (s.epochs[tx.agentKey] ?? tx.epochAfter) > tx.epochAfter) continue
     const mine = tx.panes.filter((p) => h.ownsPane(p.paneId))
@@ -626,7 +663,7 @@ async function reconcile(): Promise<void> {
           if (tx.state === 'committed' && p.settle === null) {
             const result: RestartOutcome = tx.restartStrategy === 'new-conversation'
               ? { outcome: 'new-conversation', paneId: p.newPaneId, termId: p.newTermId }
-              : { outcome: 'resumed', paneId: p.newPaneId, termId: p.newTermId, sessionId: p.sessionId ?? h.paneSessionId(p.newPaneId) }
+              : { outcome: 'resumed', paneId: p.newPaneId, termId: p.newTermId, sessionId: h.paneSessionId(p.newPaneId) ?? p.sessionId ?? null }
             pendingRestarts.set(key, { ev: commitEvent(tx, [p]), pane: p, result })
             await settleRestart(key)
           }
@@ -653,6 +690,15 @@ async function settleRestart(key: string): Promise<boolean> {
     }),
   })
   if (res.ok && pendingRestarts.get(key) === pending) pendingRestarts.delete(key)
+  // The pane the user's own switch put there is on the account switched to, and
+  // only opened a moment before the switch was recorded: said as it was before,
+  // restarted elsewhere. Refused for anything else (another account), it stays so.
+  if (!res.ok && res.code === 'BAD_RESTART_PROOF' && res.details?.reason === 'started-before-commit'
+    && result.outcome === 'resumed' && result.elsewhere && pendingRestarts.get(key) === pending) {
+    if (restartedPanes.get(result.paneId)?.txId === ev.transactionId) restartedPanes.delete(result.paneId)
+    pendingRestarts.set(key, { ev, pane, result: { outcome: 'failed', reason: 'restarted-elsewhere' } })
+    return settleRestart(key)
+  }
   return res.ok
 }
 
@@ -693,16 +739,17 @@ async function ackPane(ev: PrepareEvent, paneId: string): Promise<'ready' | 'bus
   const res = await send<{ transaction: FailoverTransaction }>('quota_failover.ack', ackPayload(ev.transactionId, paneId, readiness))
   if (res.ok) knownTransactions.set(res.payload.transaction.id, res.payload.transaction)
   if (!readiness.ready) {
-    if (readiness.reason === 'busy') return 'busy'
-    // Parked on a prompt where the backend lets a pane stay behind: the
-    // others switch without it, and it is answered again once it is free.
+    // Where the backend lets a pane stay behind (a running turn, a prompt,
+    // unsent input, background work, no way back), the others switch without
+    // it, and it is answered again once it is free.
     if (res.ok && res.payload.transaction.deferredPanes?.some((p) => p.paneId === paneId)) return 'deferred'
+    if (readiness.reason === 'busy' || readiness.reason === 'background-work') return 'busy'
     return 'refused'
   }
   return 'ready'
 }
 
-function holdPane(ev: PrepareEvent, paneId: string): void {
+function holdPane(ev: Pick<PrepareEvent, 'transactionId' | 'restartStrategy'>, paneId: string): void {
   const key = `${ev.transactionId}:${paneId}`
   if (heldPanes.has(key)) return
   const entry = { ev, paneId, timer: null as ReturnType<typeof setTimeout> | null }
@@ -719,8 +766,10 @@ function dropHeld(key: string): void {
 /** The backend no longer waits for this pane here: say the switch is closed
  *  now if that was all that held the news back. */
 function releaseHeld(key: string): void {
-  const txId = heldPanes.get(key)?.ev.transactionId
+  const entry = heldPanes.get(key)
+  const txId = entry?.ev.transactionId
   dropHeld(key)
+  if (entry) hooks?.onHeldReleased?.(entry.paneId)
   if (txId && knownTransactions.get(txId)?.closedAt && !holdsFor(txId)) hooks?.onTransactionClosed?.(txId)
 }
 
@@ -737,7 +786,7 @@ function heldState(txId: string, paneId: string): 'waiting' | 'moved' | 'gone' {
 }
 
 /** A held pane is judged again. Nothing is sent while it still waits (prompt,
- *  running turn, unsent input). Free, it says so: before the switch it joins
+ *  running turn, unsent input, background work). Free, it says so: before the switch it joins
  *  it, after the switch the backend moves it alone. Not free for another
  *  reason after the switch, it says that once and stays. */
 async function recheckHeld(key: string): Promise<void> {
@@ -753,8 +802,16 @@ async function recheckHeld(key: string): Promise<void> {
     releaseHeld(key)
     return
   }
+  // A later switch asks this pane now; the answer noted must be the one for it.
+  if (allTransactions().some((t) => t.id !== txId && ['preparing', 'waiting-safe', 'swapping'].includes(t.state)
+    && [...t.panes, ...(t.deferredPanes ?? [])].some((p) => p.paneId === entry.paneId))) {
+    entry.timer = setTimeout(() => void recheckHeld(key), PREPARE_RECHECK_MS)
+    return
+  }
   const readiness = await h.paneReadiness(entry.paneId, { needsResume: entry.ev.restartStrategy === 'resume', transactionId: txId })
-  const waiting = !readiness.ready && ['permission-pending', 'busy', 'input-pending'].includes(readiness.reason)
+  // Left behind for this very reason: nothing new to say.
+  const leftFor = knownTransactions.get(txId)?.deferredPanes?.find((p) => p.paneId === entry.paneId)?.ackReason
+  const waiting = !readiness.ready && (HELD_WAITING.has(readiness.reason) || readiness.reason === leftFor)
   if (!waiting && (readiness.ready || knownTransactions.get(txId)?.swapped)) {
     const res = await send<{ transaction: FailoverTransaction }>('quota_failover.ack', ackPayload(txId, entry.paneId, readiness))
     if (heldPanes.get(key) !== entry) return
@@ -841,14 +898,47 @@ async function onCommit(ev: CommitEvent, opts: { notifyApp: boolean; retry?: boo
   if (opts.notifyApp) notifyCommit(ev)
   if (ev.switchMode === 'hot' || ev.restartStrategy === 'none') return
   if (!opts.retry && (ev.state === 'partial' || knownTransactions.get(ev.transactionId)?.state === 'partial')) return
+  restartRuns.add(ev)
+  try {
+    await restartCommitPanes(h, ev, opts.retry === true)
+  } finally {
+    restartRuns.delete(ev)
+  }
+}
+
+/** A pane that was free when asked and is not at its turn (typed text, a
+ *  message, a prompt): nothing was closed, so it waits like one held from the
+ *  start instead of counting as a failed restart. False where the backend does
+ *  not let a pane stay behind. */
+async function holdAtRestart(ev: CommitEvent, paneId: string, reason: string): Promise<boolean> {
+  const res = await send<{ transaction: FailoverTransaction }>('quota_failover.settle',
+    { transaction_id: ev.transactionId, pane_id: paneId, outcome: 'held', reason })
+  if (!res.ok || !res.payload.transaction.deferredPanes?.some((p) => p.paneId === paneId)) return false
+  knownTransactions.set(res.payload.transaction.id, res.payload.transaction)
+  holdPane(ev, paneId)
+  return true
+}
+
+async function restartCommitPanes(h: QuotaFailoverHooks, ev: CommitEvent, retry: boolean): Promise<void> {
   const overridden = new Set(knownTransactions.get(ev.transactionId)?.overriddenPanes ?? [])
   for (const pane of ev.panes) {
-    const target = opts.retry ? retryPane(pane, ev.transactionId)
+    const target = retry ? retryPane(pane, ev.transactionId)
       : h.ownsPane(pane.paneId) && h.paneTermId(pane.paneId) === pane.termId ? pane : null
-    if (!target || overridden.has(pane.paneId)) continue
+    if (overridden.has(pane.paneId)) continue
+    // The user's own switch restarts the same panes and reached this one
+    // first: the pane it put in place is the one back on the conversation.
+    const replacement = !target && !retry && ev.restartStrategy === 'resume' ? h.paneSuccessor?.(pane.paneId) : undefined
+    const replacementTerm = replacement && h.ownsPane(replacement) ? h.paneTermId(replacement) : null
+    if (!target && !replacementTerm) continue
     const key = `${ev.transactionId}:${pane.paneId}`
     if (restarted.has(key)) continue
     restarted.add(key)
+    if (!target) {
+      pendingRestarts.set(key, { ev, pane, result: { outcome: 'resumed', paneId: replacement!, termId: replacementTerm, sessionId: h.paneSessionId(replacement!), elsewhere: true } })
+      restartedPanes.set(replacement!, { txId: ev.transactionId, originalPaneId: pane.paneId, termId: replacementTerm })
+      await settleRestart(key)
+      continue
+    }
     let result: RestartOutcome
     try {
       result = ev.restartStrategy === 'new-conversation'
@@ -857,6 +947,7 @@ async function onCommit(ev: CommitEvent, opts: { notifyApp: boolean; retry?: boo
     } catch {
       result = { outcome: 'failed', reason: 'restart-failed' }
     }
+    if (result.outcome === 'failed' && !retry && HELD_WAITING.has(result.reason) && await holdAtRestart(ev, pane.paneId, result.reason)) continue
     pendingRestarts.set(key, { ev, pane, result })
     if (result.outcome !== 'failed') {
       restartedPanes.set(result.paneId, { txId: ev.transactionId, originalPaneId: pane.paneId, termId: result.termId })
@@ -910,6 +1001,9 @@ export interface ExhaustionReport {
   /** The window will put this fixed pane back on the live login itself
    *  (releasesPinOnLimit): the backend then opens no run for it. */
   pinRelease?: boolean
+  /** When the limit ended the pane's turn, if that was after the account's
+   *  reading was taken: the backend then does not judge the text by it. */
+  erroredAt?: number | null
 }
 
 /** Tell the backend a pane ran out. Returns the incident it was filed under,
@@ -928,6 +1022,7 @@ async function report(r: ExhaustionReport): Promise<{ incident: FailoverIncident
     text: r.text ?? '',
     idempotency_key: r.idempotencyKey,
     ...(r.pinRelease ? { pin_release: true } : {}),
+    ...(r.erroredAt ? { errored_at: new Date(r.erroredAt).toISOString() } : {}),
   })
   if (!res.ok) return null
   knownIncidents.set(res.payload.incident.id, res.payload.incident)
@@ -991,7 +1086,8 @@ async function actOn(action: QuotaAnnouncementAction): Promise<void> {
   }
   const incident = knownIncidents.get(action.incidentId)
   const tx = incident ? latestTransaction(incident, allTransactions()) : null
-  const expectedCurrent = action.kind === 'quota-switch-back' && tx ? tx.toSlotId : (incident?.outgoingSlotId ?? '__default__')
+  const expectedCurrent = action.kind === 'quota-switch-back' && tx ? tx.toSlotId
+    : ((action.kind === 'quota-switch' ? state.value?.currentSlots?.[action.agentKey] : undefined) ?? incident?.outgoingSlotId ?? '__default__')
   const switchPayload = {
     agent_key: action.agentKey,
     to_slot_id: action.slotId,
@@ -1089,6 +1185,24 @@ async function previewCandidates(agentKey: string): Promise<FailoverCandidate[] 
   return list
 }
 
+/** Whether an automatic switch still has this pane to move: asked, held back
+ *  until it is free, or at its restart. */
+function paneAwaitsSwitch(paneId: string): boolean {
+  return paneHeldBack(paneId)
+    || [...restartRuns].some((ev) => ev.panes.some((p) => p.paneId === paneId))
+    || allTransactions().some((t) => ['preparing', 'waiting-safe', 'swapping'].includes(t.state) && t.panes.some((p) => p.paneId === paneId))
+}
+
+/** Whether a switch left this pane where it was, to follow once it is free. */
+function paneHeldBack(paneId: string): boolean {
+  return [...heldPanes.values()].some((e) => e.paneId === paneId)
+}
+
+/** Whether a switch of this agent is still restarting this window's panes. */
+function agentRestarting(agentKey: string): boolean {
+  return [...restartRuns].some((ev) => ev.agentKey === agentKey)
+}
+
 /** True while a failover transaction for this agent is open or has moved
  *  credentials but not settled — the window in which a `cli_profiles.changed`
  *  for the agent is the transaction's own, not a manual switch. */
@@ -1148,6 +1262,7 @@ function __resetQuotaFailoverForTest(): void {
   candidateCache.clear()
   previewCache.clear()
   restarted.clear()
+  restartRuns.clear()
   pendingRestarts.clear()
   commitNotified.clear()
   restartedPanes.clear()
@@ -1168,6 +1283,10 @@ export function useQuotaFailover() {
     capabilityFor,
     previewCandidates,
     agentHasActiveTransaction,
+    agentRestarting,
+    paneAwaitsSwitch,
+    paneHeldBack,
+    commitStands,
     __resetQuotaFailoverForTest,
   }
 }

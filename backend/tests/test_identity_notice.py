@@ -338,6 +338,10 @@ def test_a_cli_notice_carries_a_sign_in_button(monkeypatch):
                                    manager_mod.RELOGIN_CALLBACK_PREFIX + "claude:p-1")]
 
 
+class _Window(SimpleNamespace):
+    __hash__ = object.__hash__
+
+
 def test_a_lapse_told_before_any_window_was_ready_reaches_the_first_one(wired):
     """The startup login migration tells needs-login before the window has
     connected (0.2.51 VM, Windows): the window that becomes ready next gets
@@ -354,7 +358,7 @@ def test_a_lapse_told_before_any_window_was_ready_reaches_the_first_one(wired):
         async def send_json(msg: dict[str, Any]) -> None:
             got.append(msg)
 
-        window = SimpleNamespace(send_json=send_json, ui_bus_ready=False, ui_focused_at=0, navide_window=True)
+        window = _Window(send_json=send_json, ui_bus_ready=False, ui_focused_at=0, navide_window=True)
         await ws_handlers.ui_invoke_ready(window, "0", "ui.invoke.ready", {})
         await ws_handlers.ui_invoke_ready(window, "1", "ui.invoke.ready", {"focused": True})
         return got
@@ -381,7 +385,7 @@ def test_a_window_proven_after_it_announced_ready_still_gets_the_replay(wired, m
         async def send_json(msg: dict[str, Any]) -> None:
             got.append(msg)
 
-        window = SimpleNamespace(send_json=send_json, ui_bus_ready=False, ui_focused_at=0,
+        window = _Window(send_json=send_json, ui_bus_ready=False, ui_focused_at=0,
                                  navide_window=False, window_challenge="nonce")
         await ws_handlers.ui_invoke_ready(window, "0", "ui.invoke.ready", {})
         assert not [m for m in got if m.get("type") == identity_notice.EVENT]
@@ -428,7 +432,7 @@ def test_a_shown_again_login_end_reaches_a_window_that_becomes_ready(wired):
         async def send_json(msg: dict[str, Any]) -> None:
             got.append(msg)
 
-        window = SimpleNamespace(send_json=send_json, ui_bus_ready=False, ui_focused_at=0, navide_window=True)
+        window = _Window(send_json=send_json, ui_bus_ready=False, ui_focused_at=0, navide_window=True)
         await ws_handlers.ui_invoke_ready(window, "0", "ui.invoke.ready", {})
         return got
 
@@ -455,3 +459,147 @@ def test_a_login_end_that_is_not_a_number_is_left_out(wired):
     asyncio.run(identity_notice.report("cli", "claude:p-1:expiry", "expiring", "Work", days=2, stage="2",
                                        ends_at=float("inf")))
     assert "endsAt" not in wired.events[0]["payload"]
+
+
+# ── Closing the card of a login nearing its end ─────────────────────────────
+
+EXPIRY = "claude:p-1:expiry"
+
+
+async def _tell(stage: str = "7") -> str | None:
+    return await identity_notice.report("cli", EXPIRY, "expiring", "Work", days=int(stage), stage=stage,
+                                        ends_at=1_900_000_000_000.0)
+
+
+async def _close(key: str = "cli:" + EXPIRY, session: Session | None = None, stage: str = "7") -> dict[str, Any]:
+    session = session or Session()
+    await identity_notice.handle_dismiss(session, "1", "identity.dismiss", {"key": key, "stage": stage})
+    return session.sent[0]
+
+
+async def _replayed() -> list[dict[str, Any]]:
+    """What a main window that (re)connects now is told."""
+    window = Session()
+    await identity_notice.replay(window)
+    return [m["payload"] for m in window.sent]
+
+
+def test_a_closed_login_end_is_replayed_without_its_card(wired):
+    async def run() -> None:
+        await _tell()
+        assert "dismissed" not in (await _replayed())[0]  # not closed yet: the card stays
+        assert (await _close())["payload"] == {"ok": True, "dismissed": True}
+        [payload] = await _replayed()
+        assert payload["dismissed"] is True
+        assert payload["days"] == 7 and payload["endsAt"] == 1_900_000_000_000  # the marks still need them
+
+    asyncio.run(run())
+
+
+def test_closing_a_login_end_closes_it_in_every_main_window(wired):
+    async def run() -> None:
+        await _tell()
+        await _close()
+
+    asyncio.run(run())
+    # broadcast_main_windows reaches every main window.
+    assert wired.events[-1]["type"] == identity_notice.DISMISSED_EVENT
+    assert wired.events[-1]["payload"] == {"key": "cli:" + EXPIRY}
+
+
+def test_a_closed_login_end_stays_closed_after_a_restart(wired):
+    async def run() -> None:
+        await _tell()
+        await _close()
+        identity_notice._reset_for_tests()  # the backend restarted: only the file remains
+        wired.events.clear()
+        assert await _tell() is None
+        assert [p["dismissed"] for p in await _replayed()] == [True]
+
+    asyncio.run(run())
+    assert [e["payload"].get("dismissed") for e in wired.events] == [True]
+    assert len(wired.manager.sent) == 1
+
+
+def test_a_login_end_closed_right_after_a_restart_is_remembered(wired):
+    """A window keeps its card over a backend restart, and the first look
+    comes later: the close must not need this run to have told it."""
+    async def run() -> None:
+        await _tell()
+        identity_notice._reset_for_tests()
+        assert (await _close())["payload"]["dismissed"] is True
+        await _tell()
+        assert [p["dismissed"] for p in await _replayed()] == [True]
+
+    asyncio.run(run())
+
+
+def test_the_next_stage_of_a_closed_login_end_is_shown(wired):
+    async def run() -> None:
+        await _tell("7")
+        await _close()
+        assert await _tell("2") == "notify"
+        assert ["dismissed" in p for p in await _replayed()] == [False]
+
+    asyncio.run(run())
+    assert wired.events[-1]["type"] == identity_notice.EVENT and "dismissed" not in wired.events[-1]["payload"]
+
+
+def test_a_renewed_login_is_reminded_again_after_a_closed_one(wired):
+    async def run() -> None:
+        await _tell()
+        await _close()
+        assert await identity_notice.report("cli", EXPIRY, "ok") == "clear"
+        assert await _tell() == "notify"
+        assert ["dismissed" in p for p in await _replayed()] == [False]
+
+    asyncio.run(run())
+
+
+def test_only_a_cli_login_end_can_be_closed_for_good(wired):
+    async def run() -> None:
+        await identity_notice.report("cli", "claude:p-1", "needs-login", "Work")
+        await identity_notice.report("marketplace", "registry", "expiring", days=2)
+        for key in ("cli:claude:p-1", "marketplace:registry", "cli:claude:nope:expiry", ""):
+            assert (await _close(key))["payload"]["dismissed"] is False
+        assert not any("dismissed" in p for p in await _replayed())
+
+    asyncio.run(run())
+
+
+def test_only_a_main_window_may_close_a_login_end(wired):
+    async def run() -> None:
+        await _tell()
+        assert "FORBIDDEN" in repr(await _close(session=Session(main=False)))
+        assert "dismissed" not in (await _replayed())[0]
+
+    asyncio.run(run())
+
+
+def test_closing_an_earlier_stage_late_does_not_close_the_next_one(wired):
+    async def run() -> None:
+        await _tell("7")
+        await _tell("2")
+        assert (await _close(stage="7"))["payload"]["dismissed"] is False  # the 7-day card, closed too late
+        assert [(p["stage"], "dismissed" in p) for p in await _replayed()] == [("2", False)]
+        assert (await _close(stage="2"))["payload"]["dismissed"] is True
+
+    asyncio.run(run())
+
+
+def test_a_login_end_closed_during_a_replay_is_replayed_closed(wired):
+    async def run() -> list[dict[str, Any]]:
+        await identity_notice.report("bot", "telegram:default", "needs-login", "Main")
+        await _tell()
+
+        class Slow(Session):
+            async def send_json(self, msg: dict[str, Any]) -> None:
+                await super().send_json(msg)
+                if len(self.sent) == 1:  # still sending the first one
+                    await _close()
+
+        window = Slow()
+        await identity_notice.replay(window)
+        return [m["payload"] for m in window.sent]
+
+    assert [p.get("dismissed", False) for p in asyncio.run(run())] == [False, True]

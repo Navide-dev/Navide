@@ -32,6 +32,7 @@ import {
   TERMINAL_CONTEXT_MENU_CHANNEL,
   type ContextMenuActions
 } from './context-menu'
+import type { SupportedLocale } from './hostLocale'
 
 function recordingActions(): ContextMenuActions & { calls: string[] } {
   const calls: string[] = []
@@ -131,6 +132,11 @@ describe('buildTerminalContextMenuTemplate', () => {
     expect(labels(empty)).toEqual(['Paste'])
   })
 
+  it('names the items in the language of the app', () => {
+    expect(labels(buildTerminalContextMenuTemplate('ls -la', recordingActions(), 'zh-TW'))).toEqual(['複製', '貼上'])
+    expect(labels(buildTerminalContextMenuTemplate('ls -la', recordingActions(), 'de-DE'))).toEqual(['Kopieren', 'Einfügen'])
+  })
+
   it('copies the selection the renderer passed, not a DOM selection', () => {
     const actions = recordingActions()
     click(buildTerminalContextMenuTemplate('ls -la', actions), 'Copy')
@@ -147,6 +153,17 @@ describe('installContextMenu', () => {
 
     expect(h.popups).toBe(1)
     expect(labels(h.template!)).toEqual(['Copy', 'separator', 'Select All'])
+  })
+
+  it('asks for the language each time, so a change shows in the next menu', () => {
+    let locale: SupportedLocale = 'en-US'
+    const { contents, listeners } = webContentsStub()
+    installContextMenu(contents as never, () => locale)
+    locale = 'ja-JP'
+
+    listeners.get('context-menu')?.({}, { selectionText: 'hello', isEditable: true })
+
+    expect(labels(h.template!)).toEqual(['コピー', '切り取り', '貼り付け', 'separator', 'すべて選択'])
   })
 
   it('stays silent on inert targets so existing UI is untouched', () => {
@@ -193,6 +210,15 @@ describe('registerTerminalContextMenu', () => {
     expect(labels(h.template!)).toEqual(['Copy', 'Paste'])
     click(h.template!, 'Copy')
     expect(h.written).toEqual(['selected text'])
+  })
+
+  it('names the items in the language of the app', () => {
+    registerTerminalContextMenu(() => 'fr-FR')
+    const { contents } = webContentsStub()
+
+    h.ipc.get(TERMINAL_CONTEXT_MENU_CHANNEL)?.({ sender: contents }, 'selected text')
+
+    expect(labels(h.template!)).toEqual(['Copier', 'Coller'])
   })
 
   it('treats a non-string payload as no selection', () => {

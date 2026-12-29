@@ -13,14 +13,20 @@ import type { DisplayStatus } from '@navide/terminal'
 import type { AcpPort, AcpPromptResult } from '../composables/useAcpSession'
 import type { MessageReason } from '../composables/useAgentMessaging'
 import { acpMessagingHoldKey } from './acpPane'
+import type { HeldStart } from '../platform/terminal/ports/terminalDock'
+import { createLateStarts } from './heldPaneStarts'
 
 /** What AcpPane exposes (its defineExpose, as a template ref unwraps it). */
 export interface AcpPaneApi {
   /** `resumeFromPane`: ask the agent to reopen the session that pane had last
    *  (an ACP pane brought back after a restart gets a new pane id). */
-  spawn(opts: { cwd: string; agentKey: string; outputLogFile?: string; resumeFromPane?: string }): Promise<void>
+  spawn(opts: { cwd: string; agentKey: string; outputLogFile?: string; resumeFromPane?: string; loadSessionId?: string; handedOver?: boolean; userInitiated?: boolean; openedByHand?: boolean }): Promise<void>
+  startHeld?: HeldStart | null
+  declineHeldStart?(): void
   kill(): Promise<void>
   interrupt(): Promise<boolean>
+  /** The agent's own session id; '' before it has one. */
+  acpSessionId?: string
   /** Send text as a prompt (acp.prompt); how it went. */
   prompt(text: string): Promise<AcpPromptResult>
   /** 'starting' | 'running' | 'exited' | 'error' — the process, like a terminal's status. */
@@ -54,6 +60,9 @@ export interface AcpHostDeps {
   runDir(): string | undefined
   /** The pane's Agent History entry, to record its output log on. */
   history(id: string): { outputLogFile?: string } | undefined
+  /** As in lib/heldPaneStarts.ts. */
+  startInTurn(ids: string[]): void
+  inTurn(id: string): boolean
   /** Where the open ACP panes are listed between runs (default: localStorage). */
   store?: Pick<Storage, 'getItem' | 'setItem'>
 }
@@ -106,6 +115,12 @@ export function createAcpHost(deps: AcpHostDeps) {
   // by claim() (same CLI and folder), read by start().
   const restoring: SavedAcpPane[] = []
   const resumeFrom = new Map<string, string>()
+  /** The session a pane asks its agent to reopen by its own id (a CLI switch that goes back). */
+  const reopen = new Map<string, string>()
+  const held = new Map<string, Parameters<typeof start>[1]>()
+  /** Folders allowed a moment ago: the answer can arrive before the refused start does. */
+  const justAllowed = new Map<string, number>()
+  const late = createLateStarts()
 
   function readSaved(): SavedAcpPane[] {
     try {
@@ -145,14 +160,14 @@ export function createAcpHost(deps: AcpHostDeps) {
    */
   async function restore(
     workspacePath: string,
-    spawn: (p: { agentKey: string; workspacePath: string }) => Promise<string | null>,
+    spawn: (p: { agentKey: string; workspacePath: string; restored: true }) => Promise<string | null>,
   ): Promise<void> {
     const due = savedToRestore(workspacePath)
     if (!due.length) return
     restoring.push(...due)
     for (const saved of due) {
       try {
-        await spawn({ agentKey: saved.agentKey, workspacePath: saved.workspacePath })
+        await spawn({ agentKey: saved.agentKey, workspacePath: saved.workspacePath, restored: true })
       } catch (err) {
         console.warn('[acp] pane not restored', saved.paneId, err)
       } finally {
@@ -170,14 +185,24 @@ export function createAcpHost(deps: AcpHostDeps) {
     return ids.has(id) && deps.pane(id) !== undefined
   }
 
+  /** The ACP session of a pane, to reopen it once the pane is closed; '' when it has none. */
+  function sessionOf(id: string): string {
+    return refs.get(id)?.acpSessionId ?? ''
+  }
+
   /** Mark a new pane as an ACP pane, when it asked to be one and may be: never
    *  a plain terminal or a sign-in pane, which are interactive by nature. */
   function claim(
     id: string,
-    opts: { display?: string; agentKey: string; isLogin?: boolean; loginProfileId?: string; workspacePath?: string },
+    opts: { display?: string; agentKey: string; isLogin?: boolean; loginProfileId?: string; workspacePath?: string; acpSessionId?: string },
   ): boolean {
     if (opts.display !== 'acp' || opts.agentKey === 'terminal' || opts.isLogin || opts.loginProfileId) return false
     ids.add(id)
+    if (opts.acpSessionId !== undefined) {
+      // Going back on its own session: not the pane an earlier run left to restore.
+      if (opts.acpSessionId) reopen.set(id, opts.acpSessionId)
+      return true
+    }
     const from = restoring.find((r) => r.agentKey === opts.agentKey
       && (opts.workspacePath === undefined || r.workspacePath === opts.workspacePath))
     if (from) {
@@ -201,7 +226,7 @@ export function createAcpHost(deps: AcpHostDeps) {
   /** Start the pane's agent (acp.create). Returns the pane id, as spawnPane does. */
   async function start(
     id: string,
-    opts: { workspacePath?: string; origin?: string; stageId?: unknown; agentKey: string },
+    opts: { workspacePath?: string; origin?: string; stageId?: unknown; agentKey: string; userInitiated?: boolean; openedByHand?: boolean; handedOver?: boolean },
   ): Promise<string> {
     const ref = refs.get(id)
     const pane = deps.pane(id)
@@ -212,10 +237,26 @@ export function createAcpHost(deps: AcpHostDeps) {
       pane.outputLogFile = outputLogFile
       const resumeFromPane = resumeFrom.get(id)
       resumeFrom.delete(id)
+      const loadSessionId = reopen.get(id)
+      reopen.delete(id)
+      held.delete(id)
       await ref.spawn({
         cwd: opts.workspacePath ?? '', agentKey: opts.agentKey, outputLogFile,
         ...(resumeFromPane ? { resumeFromPane } : {}),
+        ...(loadSessionId ? { loadSessionId } : {}),
+        ...(opts.handedOver ? { handedOver: true } : {}),
+        ...(opts.userInitiated ? { userInitiated: true } : {}),
+        ...(opts.openedByHand ? { openedByHand: true } : {}),
       })
+      if (ref.startHeld) {
+        // Its folder waits for the user: started again with the same options once allowed.
+        opts = { ...opts, openedByHand: false }
+        held.set(id, opts)
+        if (resumeFromPane) resumeFrom.set(id, resumeFromPane)
+        if (loadSessionId) reopen.set(id, loadSessionId)
+        if (Date.now() - (justAllowed.get(ref.startHeld.path) ?? 0) < 10_000) return await start(id, { ...opts, userInitiated: false })
+        if (ref.startHeld.state === 'waiting' && late.due(id)) deps.startInTurn([id])
+      }
       // Agent History reads the transcript the backend appends there.
       const entry = deps.history(id)
       if (entry) entry.outputLogFile = outputLogFile
@@ -265,7 +306,14 @@ export function createAcpHost(deps: AcpHostDeps) {
 
   /** The messaging gate's answer for an ACP pane (its own state is exact). */
   function holdKey(id: string): string | null {
-    return acpMessagingHoldKey(refs.get(id)?.displayStatus)
+    const ref = refs.get(id)
+    if (ref?.startHeld?.state === 'waiting') return 'folder-ask'
+    return acpMessagingHoldKey(ref?.displayStatus)
+  }
+
+  /** The user said no to the folder this pane was to start in. */
+  function startDeclined(id: string): boolean {
+    return refs.get(id)?.startHeld?.state === 'declined'
   }
 
   /**
@@ -286,7 +334,34 @@ export function createAcpHost(deps: AcpHostDeps) {
     return false
   }
 
-  return { port: deps.port, owns, claim, setRef, start, kill, interrupt, holdKey, deliver, hasSaved, restore, displayStatus }
+  /** The user answered for `path` (folder_start.changed), or, with no path, the
+   *  backend is back and the starts are asked for again. */
+  function folderAnswered(path: string | null, state: string): void {
+    if (path !== null && state === 'approved') justAllowed.set(path, Date.now())
+    for (const [id, opts] of [...held]) {
+      const ref = refs.get(id)
+      if (!ref?.startHeld) { held.delete(id); continue }
+      if (path !== null && ref.startHeld.path !== path) continue
+      if (state === 'declined') ref.declineHeldStart?.()
+      else if (path === null && deps.inTurn(id)) continue
+      else if (path !== null || ref.startHeld.state === 'waiting') void start(id, { ...opts, userInitiated: false })
+    }
+  }
+
+  /** Guard went off, so no pane has to wait: those returned are to be started in turn. */
+  function guardOff(): string[] {
+    const due = [...held.keys()].filter((id) => refs.get(id)?.startHeld?.state === 'waiting')
+    late.guardOff(due)
+    return due
+  }
+
+  /** A pane's turn: it may have started, or been refused or closed, by now. */
+  async function startWaiting(id: string): Promise<void> {
+    const opts = held.get(id)
+    if (opts && refs.get(id)?.startHeld?.state === 'waiting') await start(id, { ...opts, userInitiated: false })
+  }
+
+  return { folderAnswered, guardOff, startWaiting, port: deps.port, owns, sessionOf, claim, setRef, start, kill, interrupt, holdKey, startDeclined, deliver, hasSaved, restore, displayStatus }
 }
 
 export type AcpHost = ReturnType<typeof createAcpHost>

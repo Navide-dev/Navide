@@ -72,6 +72,7 @@ async function secondRun(oldPaneTakesText: boolean) {
     spawnPane: async () => { panes.value.push(pipelinePane('new')); return 'new' },
     injectPane: async (id: string) => { typedInto.push(id); return id === 'old' ? oldPaneTakesText : true },
     paneAlive: () => true,
+    heldStarts: { settled: async () => {}, state: () => null },
     sleep: async () => {},
     sendQuiet: async () => null,
     fetchDocPrefix: async () => '',

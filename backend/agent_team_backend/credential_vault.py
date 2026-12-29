@@ -992,6 +992,32 @@ class CredentialVault:
         return _read_private_text(self._slot_secret_path(agent_key, slot_id, slot_file))
 
 
+    def slot_document_present(self, agent_key: str, slot_id: str) -> bool:
+        """Whether a non-claude slot holds a stored document. Unlike
+        ``read_slot_document``, raises when that cannot be told: the store
+        refused the read, or what is there cannot be read. The caller must not
+        take that for signed out."""
+        kind = self._slot_store()
+        if kind != "file":
+            service = self._slot_service(agent_key, slot_id)
+            if kind == "keychain":
+                value = self._read_split_item(service, strict=True)
+                lost = value is None and self._keychain_read(service, strict=True) is not None
+            else:
+                rc, out = self._secret_tool(["lookup", *self._secret_tool_attrs(service)], None)
+                value = out.rstrip("\n") if rc == 0 and out else None
+                # A lookup that fails answers like one that finds nothing.
+                lost = value is None and self._slot_store_marker(agent_key, slot_id).exists()
+            if lost or (value is not None and _decode_slot_secret(value) is None):
+                raise RuntimeError("the stored sign-in could not be read")
+            if value is not None:
+                return True
+        try:
+            secret_files.read_private(self._slot_secret_path(agent_key, slot_id)).decode("utf-8")
+        except FileNotFoundError:
+            return False
+        return True
+
     def discard_slot_document(
         self, agent_key: str, slot_id: str, slot_file: str | None = None
     ) -> bool:
@@ -2385,26 +2411,30 @@ class CredentialVault:
         raw = _read_private_text(self._account_dir_expired_marker(slot_id))
         return (raw.strip() or None) if raw is not None else None
 
-    def account_dir_secret(self, slot_id: str) -> str | None:
+    def account_dir_secret(self, slot_id: str, *, strict: bool = False) -> str | None:
         """The login Claude Code keeps in the account's own config dir: its
         path-hashed Keychain item on macOS, ``.credentials.json`` elsewhere.
         None when the dir or its login does not exist. Read only to judge the
-        login's state and end time; never logged or copied."""
+        login's state and end time; never logged or copied. ``strict=True``
+        raises when the login is there but cannot be read."""
         directory = self.account_dir_path(slot_id)
         if not directory.is_dir():
             return None
         if self._is_macos:
-            return self._keychain_read(legacy_claude_keychain_service(directory))
-        return _read_text(directory / ".credentials.json")
+            return self._keychain_read(legacy_claude_keychain_service(directory), strict=strict)
+        login = directory / ".credentials.json"
+        return login.read_text(encoding="utf-8") if strict else _read_text(login)
 
     def account_dir_login_state(self, slot_id: str) -> str:
         """``"absent"`` (no login in the dir), ``"ended"`` (Claude Code emptied
         its tokens, recorded ``loginEnded``, or its hard limit passed) or
-        ``"signed-in"``. Blocking (``security`` on macOS)."""
+        ``"signed-in"``. Raises when the login cannot be read (a refused
+        Keychain prompt): that says nothing about it. Blocking (``security``
+        on macOS)."""
         present, _ = self._account_dir_login_stamp(slot_id)
         if not present:
             return "absent"
-        return "signed-in" if claude_login_usable(self.account_dir_secret(slot_id)) else "ended"
+        return "signed-in" if claude_login_usable(self.account_dir_secret(slot_id, strict=True)) else "ended"
 
     def account_dir_signed_in(self, slot_id: str) -> bool:
         """Whether the account's own config dir holds a login that can still
@@ -2635,6 +2665,26 @@ class CredentialVault:
         if not self.claude_owns_home(slot):
             return self.account_dir_signed_in(slot)
         return claude_login_usable(self.read_live("claude").secret)
+
+    def claude_login_unreadable(self, slot_id: str | None) -> bool:
+        """Whether the account's login cannot be read right now (a locked
+        keychain, a file in use or without access), so that nobody can say it
+        is signed out. A login that does not exist is not unreadable. Only the
+        answer leaves here: not why, and nothing of the login. Blocking."""
+        slot = slot_id or DEFAULT_SLOT_ID
+        try:
+            home = self.claude_owns_home(slot)
+            if self._is_macos:
+                if self._keychain_read(self.claude_login_service(slot), strict=True) is not None or not home:
+                    return False
+            path = self._live_file("claude") if home else self.account_dir_path(slot) / ".credentials.json"
+            with path.open("rb") as login:
+                login.read(1)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except (OSError, CredentialVaultError):
+            return True
+        return False
 
     def read_claude_login(self, slot_id: str | None, *, strict: bool = False) -> LiveCredentials:
         """The account's one login and display account. Read only by the

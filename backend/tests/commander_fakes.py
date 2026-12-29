@@ -14,7 +14,7 @@ from agent_team_backend.db import Database
 def pane(pane_id: str, name: str = "", *, workspace: str = "/ws", agent_key: str = "claude",
          busy: bool = False, display_status: str = "") -> SimpleNamespace:
     return SimpleNamespace(pane_id=pane_id, name=name or pane_id, workspace_path=workspace,
-                           agent_key=agent_key, busy=busy, display_status=display_status)
+                           agent_key=agent_key, busy=busy, display_status=display_status, realized=True)
 
 
 class World:

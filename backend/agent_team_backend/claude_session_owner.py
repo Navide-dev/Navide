@@ -93,25 +93,33 @@ def last_owner(transcript: Path) -> dict | None:
     return found
 
 
-def adopt_for_resume(command: Any, *, projects_root: Path, identity: dict | None) -> str:
+def _not_carried(session_id: str, why: str) -> str:
+    """Leave a trace of why Claude Code may ask, or copy: nothing of any account."""
+    log.info("claude session %s not carried over: %s", session_id[:8], why)
+    return ""
+
+
+def adopt_for_resume(command: Any, *, projects_root: Path, identity: dict | None, allowed: bool = True) -> str:
     """Before a spawn of ``command`` on the account whose ``oauthAccount`` is
     ``identity``: when it is ``claude ... --resume <id>`` of a conversation
     another account owns and :func:`may_adopt` allows it, append one owner row
-    for ``identity`` and return the session id; otherwise change nothing and
-    return ''. Never raises: a failure leaves the dialog to the fallback.
-    Blocking (file I/O)."""
+    for ``identity`` and return the session id; otherwise (or when the user
+    turned it off: not ``allowed``) change nothing and return ''. Never raises: a
+    failure leaves the dialog to the fallback. Blocking (file I/O)."""
     session_id = _resume_id_from_command(command_text(command))
-    if not session_id or not _SESSION_ID_RE.match(session_id) or not identity:
-        return ""
+    if not session_id or not _SESSION_ID_RE.match(session_id):
+        return _not_carried("", "command-not-read") if "--resume" in command_text(command) else ""
+    if not allowed or not identity:
+        return _not_carried(session_id, "no-account-record" if allowed else "turned-off")
     try:
         transcript = find_transcript(projects_root, session_id)
         if transcript is None:
-            return ""
+            return _not_carried(session_id, "no-transcript")
         started = last_owner(transcript)
         if started is None or started.get("accountUuid") == identity.get("accountUuid"):
-            return ""
+            return _not_carried(session_id, "no-owner-record" if started is None else "already-this-account")
         if not may_adopt(started, identity):
-            return ""
+            return _not_carried(session_id, "not-allowed")
         row = {
             "type": _OWNER_TYPE,
             "accountUuid": identity["accountUuid"],

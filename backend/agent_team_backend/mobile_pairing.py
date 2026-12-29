@@ -349,15 +349,18 @@ def offer_name(name: str) -> str:
     return " ".join(kept.split())[:OFFER_NAME_MAX].rstrip()
 
 
-def offer_text(device_id: str, offer: Offer, desktop_key: bytes, name: str = "") -> str:
+def offer_text(device_id: str, offer: Offer, desktop_key: bytes, name: str = "", *, protocol: int) -> str:
     """What the QR code says. Read by the phone's ``parseOffer``. ``name`` is
-    the computer's name, shown on the phone; it proves nothing."""
+    the computer's name, shown on the phone; ``protocol`` is this computer's
+    ``mobileProtocol``, so the phone can tell before it pairs whether Navide
+    here is new enough. Neither proves anything."""
     fields = [
         ("v", "1"),
         ("d", device_id),
         ("k", b64url(desktop_key)),
         ("n", offer.nonce),
         ("c", offer.code),
+        ("p", str(protocol)),
     ]
     shown = offer_name(name)
     if shown:
@@ -944,17 +947,24 @@ def check_signed(
     return ""
 
 
-def check_fresh(sent_at: Any, replay_key: str) -> str:
-    """The clock and replay steps for a frame whose signature mobile_e2e
-    already checked: "bad_signature" (stamped more than 10 minutes ahead),
-    "stale", "replay" or "". An entry is kept from max(now, sent_at)."""
+def check_clock(sent_at: Any) -> str:
+    """"bad_signature" (stamped more than 10 minutes ahead), "stale" or ""."""
     now_ms = int(time.time() * 1000)
     if not _is_int(sent_at):
         return "stale"
     if mobile_e2e.too_far_ahead(sent_at, now_ms):
         return "bad_signature"
-    if abs(now_ms - sent_at) > MAX_SKEW_MS:
-        return "stale"
+    return "stale" if abs(now_ms - sent_at) > MAX_SKEW_MS else ""
+
+
+def check_fresh(sent_at: Any, replay_key: str) -> str:
+    """The clock and replay steps for a frame whose signature mobile_e2e
+    already checked: check_clock's answers, "replay" or "". An entry is kept
+    from max(now, sent_at)."""
+    late = check_clock(sent_at)
+    if late:
+        return late
+    now_ms = int(time.time() * 1000)
     with _lock:
         for key in [k for k, at in _seen_e2e.items() if now_ms - at > E2E_SEEN_KEEP_MS]:
             del _seen_e2e[key]

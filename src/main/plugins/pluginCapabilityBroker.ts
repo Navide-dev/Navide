@@ -46,7 +46,8 @@ export interface CapabilityResponse {
   reqId: string
   ok: boolean
   result?: unknown
-  error?: { code: CapabilityErrorCode; message?: string }
+  /** `folderStart`: the start waits for the user to allow its folder. */
+  error?: { code: CapabilityErrorCode; message?: string; folderStart?: unknown }
 }
 
 export type CapabilityErrorCode =
@@ -259,6 +260,8 @@ export interface PublicCapabilityExecutionPlan {
   shellExecutables?: readonly string[]
   session?: AuthenticatedRuntimeBinding
   storage?: StoragePlan
+  /** The view called right after the user pressed something in it. */
+  userGesture?: true
 }
 
 export type PublicCapabilityDecision =
@@ -1059,6 +1062,7 @@ export function planPublicCapabilityCall(
         ? { shellExecutables: [...policy.shellExecutables] }
         : {}),
       ...(session ? { session } : {}),
+      ...(call.userGesture === true ? { userGesture: true as const } : {}),
     },
   }
 }
@@ -1376,7 +1380,10 @@ export function backendResponseToCapability(
 ): CapabilityResponse {
   if (resp.ok) return buildSuccess(reqId, resp.payload)
   const code = resp.error?.code === 'RESOURCE_LIMIT' ? 'RESOURCE_LIMIT' : 'BACKEND_ERROR'
-  return buildError(reqId, code, resp.error?.message ?? 'backend request failed')
+  const response = buildError(reqId, code, resp.error?.message ?? 'backend request failed')
+  const held = resp.error?.code === 'FOLDER_NEEDS_CONFIRM' ? resp.error.details : undefined
+  if (response.error && held) response.error.folderStart = held
+  return response
 }
 
 // ── Terminal PTY routing + output micro-batching ─────────────────────────────

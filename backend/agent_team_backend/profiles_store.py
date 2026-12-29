@@ -67,6 +67,10 @@ def _key_only_agent_keys() -> tuple[str, ...]:
 
 
 KEY_ONLY_AGENT_KEYS = _key_only_agent_keys()
+# CLIs where the user is asked once about a key an earlier version has for new
+# panes; it goes on being used meanwhile. Not codex: its key did nothing there
+# and is used from the update on, as the user decided (2026-12-29).
+ASK_PANE_DEFAULT_KEYS = ("claude",)
 
 
 def declared_scopes(agent_key: str) -> tuple[str, ...]:
@@ -186,6 +190,12 @@ def _empty_doc() -> dict[str, Any]:
         # on its own config dir is chosen here without swapping anything.
         # Absent = new panes follow ``defaults``.
         "paneDefaults": {},
+        # The pane default automatic switching chose, not the user. It counts
+        # only while it still is the pane default.
+        "autoPaneDefaults": {},
+        # The pane default the user chose in a version that keeps this, or
+        # answered for since. See ``_unanswered_pane_default``.
+        "confirmedPaneDefaults": {},
         # The order the user ranked each agent's accounts in, slot ids with
         # the built-in Default as "__default__". Automatic switching tries
         # accounts in this order; absent = the quota-based ranking.
@@ -271,6 +281,12 @@ class CliProfilesStore:
                 value = pane_defaults.get(key)
                 if isinstance(value, str) and value:
                     doc["paneDefaults"][key] = value
+        auto_defaults = data.get("autoPaneDefaults")
+        if isinstance(auto_defaults, dict):
+            doc["autoPaneDefaults"] = {k: v for k, v in auto_defaults.items() if v and doc["paneDefaults"].get(k) == v}
+        confirmed = data.get("confirmedPaneDefaults")
+        if isinstance(confirmed, dict):
+            doc["confirmedPaneDefaults"] = {k: v for k, v in confirmed.items() if v and doc["paneDefaults"].get(k) == v}
         slot_order = data.get("slotOrder")
         if isinstance(slot_order, dict):
             for key in SUPPORTED_AGENT_KEYS:
@@ -324,6 +340,26 @@ class CliProfilesStore:
 
     # ---- public API ----
 
+    @staticmethod
+    def _unanswered_pane_default(doc: dict[str, Any], agent_key: str) -> str:
+        """The API key an earlier version has for new panes, which the user has
+        not answered for, or "". Not one automatic switching chose."""
+        chosen = doc["paneDefaults"].get(agent_key) or ""
+        if agent_key not in ASK_PANE_DEFAULT_KEYS or not chosen or agent_key in doc["autoPaneDefaults"]:
+            return ""
+        if doc["confirmedPaneDefaults"].get(agent_key) == chosen:
+            return ""
+        return chosen if any(p.get("id") == chosen and p.get("authKind") == "api-key" for p in doc["profiles"]) else ""
+
+    def _pane_default_asks(self, doc: dict[str, Any]) -> dict[str, str]:
+        """The keys to ask about now: none while the active account is a key,
+        as panes are billed by usage as it is."""
+        keys = {p.get("id") for p in doc["profiles"] if p.get("authKind") == "api-key"}
+        return {
+            k: chosen for k in ASK_PANE_DEFAULT_KEYS
+            if (chosen := self._unanswered_pane_default(doc, k)) and doc["defaults"].get(k) not in keys
+        }
+
     def list(self) -> dict[str, Any]:
         doc = self._read()
         return {
@@ -331,6 +367,7 @@ class CliProfilesStore:
             "defaults": doc["defaults"],
             "defaultNames": doc["defaultNames"],
             "paneDefaults": doc["paneDefaults"],
+            "paneDefaultAsks": self._pane_default_asks(doc),
             "slotOrder": doc["slotOrder"],
             "homeOwners": doc["homeOwners"],
         }
@@ -645,13 +682,28 @@ class CliProfilesStore:
         follow the active default."""
         return self._read()["paneDefaults"].get(agent_key) or None
 
-    def set_pane_default(self, agent_key: str, profile_id: str | None) -> dict[str, str]:
+    def pane_default_is_automatic(self, agent_key: str) -> bool:
+        """Whether automatic switching chose the pane default, not the user."""
+        return agent_key in self._read()["autoPaneDefaults"]
+
+    def set_pane_default(
+        self, agent_key: str, profile_id: str | None, *, automatic: bool = False,
+    ) -> dict[str, str]:
         """Choose the account new panes start on without touching the live
         credential; None clears the choice. Returns every pane default.
-        A CLI with no sign-in accounts takes only its API key accounts."""
+        A CLI with no sign-in accounts takes only its API key accounts.
+        ``automatic``: chosen by automatic switching. An account the user had
+        already chosen stays the user's choice."""
         self._validate_agent_key(agent_key, key_only=True)
         with self._lock:
             doc = self._read()
+            if not automatic:
+                doc["autoPaneDefaults"].pop(agent_key, None)
+                doc["confirmedPaneDefaults"].pop(agent_key, None)
+                if profile_id:
+                    doc["confirmedPaneDefaults"][agent_key] = profile_id
+            elif profile_id and doc["paneDefaults"].get(agent_key) != profile_id:
+                doc["autoPaneDefaults"][agent_key] = profile_id
             if profile_id:
                 profile = next(
                     (p for p in doc["profiles"] if p.get("id") == profile_id), None
@@ -669,6 +721,17 @@ class CliProfilesStore:
                 doc["paneDefaults"].pop(agent_key, None)
             self._write(doc)
             return doc["paneDefaults"]
+
+    def drop_automatic_pane_default(self, agent_key: str) -> str:
+        """New panes follow the active account again, if automatic switching
+        chose another for them. The user's own choice stays. What went, or ""."""
+        with self._lock:
+            doc = self._read()
+            chosen = doc["autoPaneDefaults"].pop(agent_key, "")
+            if chosen:
+                doc["paneDefaults"].pop(agent_key, None)
+                self._write(doc)
+            return chosen
 
     def get_home_owner(self, agent_key: str) -> str:
         """The slot id whose login lives in ``agent_key``'s real home; the

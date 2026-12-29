@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Mapping
 
 import httpx
 
-from . import cloud_secrets, osplat
+from . import cloud_secrets, failover_notice, osplat
 from .cli_vendors.base import API_KEY_ENV, API_KEY_PANE_MARKER
 from .credential_vault import LiveCredentials, vault_to_thread
 from .http_ssl import default_ssl_context
@@ -57,6 +57,53 @@ WINDOWS_HELPER_FILE = HELPER_FILE + ".ps1"
 #: header its ``write_private`` puts before DPAPI-wrapped content.
 DPAPI_MAGIC = b"NAVIDE-DPAPI-1\n"
 TAKEOVER_EVENT = "quota_failover.api_key_takeover"
+#: The ways the windows reopen a claude pane, whether the user pressed or not. None
+#: gives it the API key chosen for new panes: it goes to the account in use, unless
+#: it ran on a key. One not listed here does the same and is logged.
+REOPEN_REASONS = frozenset({
+    "account-dialog",
+    "account-move",
+    "account-pick",
+    "account-switch",
+    "agent-account",
+    "agent-model-change",
+    "agent-rebuild",
+    "agent-rescue",
+    "agent-resume",
+    "api-key",
+    "backend-restart",
+    "cli-switch",
+    "cli-switch-back",
+    "dock-resume",
+    "history-resume",
+    "interrupted",
+    "model-change",
+    "newer-conversation",
+    "pane-check",
+    "quota-agreed",
+    "quota-switch",
+    "rescue",
+    "restore",
+    "twin-closed",
+    "user-rebuild",
+})
+#: Those an agent asked for ("cli-switch" is sent for an agent's only). With no login
+#: to go to, they get the key only when the user let agents use it. The same goes for
+#: a reason that is not listed: nobody can tell who asked.
+AGENTS_ASK = frozenset({
+    "agent-account", "agent-model-change", "agent-rebuild", "agent-rescue", "agent-resume", "cli-switch"})
+#: A pane put back on the CLI it was switched from. Nobody asked for that CLI on a
+#: key: unless it ran on one it gets none at all, not even the active account's or
+#: the one automatic switching may use.
+PUT_BACK = "cli-switch-back"
+#: Whether automatic switching uses a claude API key where 0.2.59 did not: in a
+#: run that had already switched accounts or was tried again, for the panes a
+#: takeover left behind, and for those parked on the limit menu. Not decided by
+#: the user yet: off, so there the run stops, and only a new run (0.2.59 opened
+#: one once the stopped run had expired) may use the key.
+KEY_USED_PAST_0259 = False
+#: Every ``loginState`` a candidate row can carry (``quota_failover._login_state``).
+LOGIN_STATES = ("ok", "signed-out", "expired", "login-pending", "api-key-auto-off")
 CLAUDE_LOGIN_POLICY_KEYS = ("forceLoginOrgUUID", "forceLoginMethod")
 MANAGED_CLAUDE_SETTINGS = (
     Path("/Library/Application Support/ClaudeCode/managed-settings.json"),
@@ -257,26 +304,32 @@ def pane_key_profile(directory: Path) -> str:
         return ""
 
 
-def pane_key_for_spawn(agent_key: str, pin: Any, home: Path | None, *, resuming: bool) -> str:
+def pane_key_for_spawn(
+    agent_key: str, pin: Any, home: Path | None, *, resuming: bool, ran_on: str | None = None,
+) -> str:
     """The API key account a pane of a config-file CLI runs on by itself, or ""
-    for the shared login.
+    for its login. ``ran_on`` is the account a reopened pane is recorded on ("" =
+    not known), None for a new pane.
 
-    A resumed pane keeps the key its own dir already holds, while that account
-    exists and the pane's recorded pin names it too: whatever runs in the pane
-    can write the marker, so the marker alone never puts a pane on a key. A new
-    pane runs on its pin when the pin is an API key account other than the
-    live one: the live account reaches it through the shared login, so a
-    switch still moves it."""
+    A pane that is reopened keeps the key its own dir already holds, while that
+    account exists and the pane's record names it too: whatever runs in the pane
+    can write the marker, and a record can name a key the pane never ran on, so
+    neither alone puts a pane on a key. A pin that is not the account it ran on
+    was picked for this very reopen: that one is given. A new pane runs on its
+    pin. Neither gets a key by itself that is the live account's: the pane
+    follows the live account onto it, so a switch still moves it."""
     spec = delivery(agent_key)
     if spec is None or spec.write_pane_config is None:
         return ""
-    chosen = str(pin or "")
-    if resuming and (home is None or pane_key_profile(home) != chosen):
+    chosen = str(pin or ran_on or "")
+    reopened = resuming or ran_on is not None
+    picked = ran_on is not None and chosen != ran_on
+    if reopened and not picked and (home is None or pane_key_profile(home) != chosen):
         return ""
     profile = _store().get(chosen) if chosen else None
     if not is_api_key(profile) or profile.get("agentKey") != agent_key:
         return ""
-    if not resuming and _store().list()["defaults"].get(agent_key) == chosen:
+    if (picked or not reopened) and _store().list()["defaults"].get(agent_key) == chosen:
         return ""
     return chosen
 
@@ -387,26 +440,109 @@ def prepare_key_home(agent_key: str, profile_id: Any, pane_id: str) -> dict[str,
 
 
 def drop_key_home(pane_id: str) -> None:
-    """Remove ``pane_id``'s key folders, the key with them."""
+    """Remove ``pane_id``'s key folders, the key with them (see _clear_key_home)."""
     from .mcp_server import pane_home
 
     if not pane_home._SAFE_PANE_ID.match(pane_id or ""):
         return
     root = _key_homes_root()
-    if not root.is_dir():
-        return
-    for agent_dir in root.iterdir():
+    for agent_dir in _entries(root):
         folder = agent_dir / pane_id
-        if folder.is_dir() and not folder.is_symlink():
-            shutil.rmtree(folder, ignore_errors=True)
+        if _is_own_dir(folder):
+            _clear_key_home(folder, _key_home_of(agent_dir.name))
+
+
+def _key_home_of(agent_key: str) -> Any:
+    spec = delivery(agent_key)
+    return spec.key_home if spec is not None else None
+
+
+def _entries(folder: Path) -> list[Path]:
+    """What is in ``folder``; nothing when it cannot be listed or is gone."""
+    try:
+        return list(folder.iterdir())
+    except FileNotFoundError:
+        return []
+    except OSError as err:
+        log.warning("could not list %s (%s)", folder, type(err).__name__)
+        return []
+
+
+def _is_own_dir(path: Path) -> bool:
+    """A directory itself, not a link to one; False when that cannot be told."""
+    try:
+        return path.is_dir() and not path.is_symlink()
+    except OSError:
+        return False
+
+
+def _last_written(folder: Path) -> float | None:
+    """When a file in a pane's own conversation folder was last written; None
+    when it holds none or is a link to the user's. What cannot be read counts
+    as a file, so it is never taken for empty."""
+    if folder.is_symlink() or not folder.is_dir():
+        return None
+    unread: list[OSError] = []
+    times: list[float] = []
+    for parent, dirs, files in os.walk(folder, onerror=unread.append):
+        links = [name for name in dirs if os.path.islink(os.path.join(parent, name))]
+        for name in files + links:
+            try:
+                times.append(os.lstat(os.path.join(parent, name)).st_mtime)
+            except OSError as err:
+                unread.append(err)
+    return max(times, default=0.0 if unread else None)
+
+
+def _clear_key_home(folder: Path, home: Any) -> None:
+    """Delete one pane's key folder. One that holds conversations keeps
+    everything but the key, which goes first either way."""
+    from .mcp_server import pane_home
+
+    if home is not None:
+        for entry in _entries(folder):
+            if entry.name.startswith(home.key_file):
+                pane_home._remove(entry)  # one that fails does not keep the rest
+        try:
+            holds = any(_last_written(folder / name) is not None for name in home.conversations)
+        except OSError as err:
+            log.warning("left %s as it is: it cannot be read (%s)", folder, type(err).__name__)
+            return
+        if holds:
+            log.info("kept the conversations in %s", folder)
+            return
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def sweep_key_homes() -> None:
     """At startup, before any pane is live: whatever key folders a previous
-    run left behind (a crash, a pane that never exited cleanly)."""
+    run left behind (a crash, a pane that never exited cleanly). Conversations
+    in them are left in place. Never raises for a folder that cannot be read
+    or goes while this runs: that one is left and the rest are cleared."""
+    from .mcp_server import pane_home
+
     root = _key_homes_root()
-    if root.is_dir() and not root.is_symlink():
-        shutil.rmtree(root, ignore_errors=True)
+    if not _is_own_dir(root):
+        return
+    for agent_dir in _entries(root):
+        home = _key_home_of(agent_dir.name)
+        if home is None or not _is_own_dir(agent_dir):
+            pane_home._remove(agent_dir)
+            continue
+        for entry in _entries(agent_dir):
+            if _is_own_dir(entry):
+                _clear_key_home(entry, home)
+            else:
+                pane_home._remove(entry)
+        _rmdir_if_empty(agent_dir)
+    _rmdir_if_empty(root)
+
+
+def _rmdir_if_empty(folder: Path) -> None:
+    try:
+        folder.rmdir()
+    except OSError:
+        pass
 
 
 def apply_pane_config(agent_key: str, metadata: Mapping[str, Any], env: dict[str, str]) -> str | None:
@@ -491,6 +627,12 @@ def _live_key_is_ours(agent_key: str, keys: list[dict[str, Any]]) -> bool:
     except Exception:  # noqa: BLE001 - a failed read leaves the poll as it was
         return False
     return isinstance(live, str) and any(live[-4:] == p.get("last4") for p in keys)
+
+
+def key_open_to_auto(doc: dict[str, Any], agent_key: str) -> bool:
+    """Whether the user opened one of the CLI's keys to automatic switching."""
+    return any(p.get("agentKey") == agent_key and is_api_key(p) and p.get("autoSwitch") is True
+               for p in doc["profiles"])
 
 
 def held_from_auto_switch(slot_id: str) -> bool:
@@ -665,8 +807,8 @@ def wake_verdict(agent_key: str, recorded_pin: str) -> str:
     when it might come back on a key it was not on, or off the one it was on,
     and "" when no key is involved.
 
-    The key a new spawn lands on is claude's pane default or codex's live
-    account. Whether a restored claude pane keeps its pin or follows that
+    The key a new spawn lands on is the pane default, for codex also its live
+    account; a codex pane that is reopened never takes the pane default. Whether a restored claude pane keeps its pin or follows that
     default is the window's to say (``accountFollow``), and a pane reopened
     without a placeholder always follows it. So only a pin equal to that key
     gives the same answer both ways."""
@@ -678,6 +820,10 @@ def wake_verdict(agent_key: str, recorded_pin: str) -> str:
         target = active if active and is_api_key(_store().get(active)) else ""
         if not target and is_active_api_key_account(agent_key, _store()):
             return "unclear"  # A switch that stopped midway left a key live.
+        if not target and not recorded_pin:
+            # Closed to agents, a new pane does not start on it (_key_gate).
+            chosen = pane_default_slot(agent_key)
+            target = chosen if chosen and agents_may_use(_store().get(chosen)) else ""
     if not target and not is_api_key(_store().get(recorded_pin)):
         return ""
     return "key" if recorded_pin == target else "unclear"
@@ -687,6 +833,16 @@ def logins_first(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The same ranking with API key accounts last: an account that costs
     nothing more is always tried before one that charges by use."""
     return sorted(candidates, key=lambda row: is_api_key(_store().get(str(row["slotId"]))))
+
+
+def switch_targets(agent_key: str, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The accounts an automatic switch may make the active one, logins first.
+    Never a claude key: only ``take_over`` puts panes on one, with its checks. A
+    codex key is swapped in like a login."""
+    ranked = logins_first(candidates)
+    return ranked if agent_key != "claude" else [
+        row for row in ranked if not is_api_key(_store().get(str(row["slotId"])))
+    ]
 
 
 def _record_move(service: Any, incident: Any, profile_id: str) -> None:
@@ -699,25 +855,223 @@ def _record_move(service: Any, incident: Any, profile_id: str) -> None:
         idempotency_key=f"auto:{incident.id}:{profile_id}", switch_mode="restart",
         restart_strategy="resume", epoch=incident.epoch, now=now,
     )
-    move.state, move.swapped, move.committed_at = "committed", True, now
+    # The windows are only asked to reopen the panes: which of them did is not known here.
+    move.state, move.swapped, move.committed_at = "panes-asked", True, now
     service.store.record(move, now=now)
 
 
-async def _folder_login_with_quota(service: Any, incident: Any) -> dict[str, Any] | None:
+class AccountsUnclear(Exception):
+    """A login is not known to be out, so a key that charges must not be used.
+    ``held``: the accounts that keep it from being used, when they are known."""
+
+    def __init__(self, rows: list[dict[str, Any]], held: list[str] | None = None) -> None:
+        super().__init__("logins not known to be out")
+        self.rows, self.held = rows, held or []
+
+
+def _not_known_out(
+    service: Any, agent_key: str, rows: list[dict[str, Any]], spent_slots: tuple[str, ...],
+) -> list[str]:
+    """The accounts in the ranking that keep a key from being used: every
+    subscription account not known to be spent, or being signed in to, whichever
+    it is. One a
+    switch could go to is tried first; one that is signed out, cannot be read
+    or was tried without an answer may have quota. Left out are
+    ``spent_slots``, which just ran out, other slots holding the login in use,
+    and the built-in account when nobody ever signed in to it. The one rule
+    for every automatic way to a key."""
+    return [
+        str(row["slotId"]) for row in rows
+        if row.get("loginState") not in LOGIN_STATES
+        or (not is_api_key(_store().get(str(row["slotId"])))
+            # Its reading is from before the sign-in, which may be to another account.
+            and (row.get("loginState") == "login-pending" or service.signing_in(agent_key, str(row["slotId"]))))
+        or (row["slotId"] not in spent_slots and not row.get("neverSignedIn") and row["excluded"] != "same-account"
+            and not is_api_key(_store().get(str(row["slotId"])))
+            and not service.known_spent(agent_key, str(row["slotId"])))
+    ]
+
+
+def key_must_wait(service: Any, incident: Any, target: str, rows: list[dict[str, Any]]) -> bool:
+    """Whether an automatic switch may not make ``target`` active yet: it is a
+    key, and a login is not known to be out. (claude: ``take_over`` asks.)"""
+    if not is_api_key(_store().get(target)):
+        return False
+    held = _not_known_out(service, incident.agent_key, rows, (incident.outgoing_slot_id,))
+    incident.key_held = held
+    for row in rows:
+        if row["excluded"] == "tried" and row["slotId"] in held:
+            incident.tried_at.setdefault(row["slotId"], service._now())  # its turn comes again (_tried)
+    return bool(held or incident.failed or incident.no_key or incident.login_only) \
+        or not service.out_for_key(incident)
+
+
+async def logins_known(service: Any, incident: Any) -> bool:
+    """Whether a run that stopped because a login was not known to be out can
+    be taken up again: now every one is, or one can take the panes."""
+    if incident.agent_key != "claude":
+        rows = await service.candidates(incident.agent_key)
+        ready = logins_first([row for row in rows if row["excluded"] is None])
+        return bool(ready) and not key_must_wait(service, incident, ready[0]["slotId"], rows)
+    if is_active_claude_key(service):
+        if not service._still_out(incident):
+            return False
+        try:
+            target = await place_left_behind(service, incident.outgoing_slot_id)
+        except AccountsUnclear:
+            return False
+        panes = left_behind(service, incident)
+        return not panes or not target or bool(_may_go(service, incident, target, panes))
+    try:
+        login = await _folder_login_with_quota(service, incident.outgoing_slot_id)
+    except AccountsUnclear as unclear:
+        return any(
+            row["excluded"] is None and not is_api_key(_store().get(str(row["slotId"]))) for row in unclear.rows
+        )
+    return login is not None or (not incident.no_key and service.out_for_key(incident))
+
+
+def is_active_claude_key(service: Any) -> bool:
+    """Whether the active claude account is an API key. Only the user makes it
+    one, with the button of a quota notice."""
+    return is_api_key(_store().get(service._current_slot("claude")))
+
+
+def _ready_login(rows: list[dict[str, Any]]) -> str:
+    """The first of these candidates that is a login with confirmed quota a
+    pane can start on, or "". Blocking."""
+    from . import claude_switch_dirs
+
+    return next((str(row["slotId"]) for row in rows if row["tier"] == "fresh-headroom"
+                 and not is_api_key(_store().get(str(row["slotId"])))
+                 and claude_switch_dirs.signed_in(_vault(), str(row["slotId"]))), "")
+
+
+async def place_left_behind(service: Any, spent_slot: str) -> str:
+    """Where a pane still on the spent account goes on its own after the user
+    made a key the active account: to a login with confirmed quota, else to that
+    key, by the rule of ``take_over``. "" when it may not use the key. Raises
+    ``AccountsUnclear`` while a login is not known to be out."""
+    signs = await asyncio.to_thread(service.login_signs)
+    try:
+        login = await _folder_login_with_quota(service, spent_slot)
+    except AccountsUnclear as unclear:
+        # "tried" only keeps an open run from switching there twice: a login it
+        # went to may take the pane, as in slot_in_place_of_login. Never a key.
+        free = [
+            r for r in unclear.rows if r["slotId"] != spent_slot and (
+                r["excluded"] is None
+                or (r["excluded"] == "tried" and r.get("loginState") == "ok"
+                    and not is_api_key(_store().get(str(r["slotId"])))
+                    and not service.known_spent("claude", str(r["slotId"]))
+                    and not service._spent_since("claude", str(r["slotId"]))))
+        ]
+        ready = await vault_to_thread(_ready_login, free)
+        if ready:
+            return ready
+        raise
+    if login:
+        return str(login["id"])
+    if signs != await asyncio.to_thread(service.login_signs) or not service.surely_ran_out("claude", spent_slot):
+        raise AccountsUnclear([])  # an account changed meanwhile, or the pane's own may have quota
+    key = service._current_slot("claude")
+    return key if _store().get(key).get("autoSwitch") is True and not login_policy_blocks("claude") else ""
+
+
+def left_behind(service: Any, incident: Any) -> list[str]:
+    """The panes left on the run's account when the user made a key the active
+    account, those fixed to it included: the windows do not put them back on the
+    active account themselves while that is a key (releasesPinOnLimit). Not
+    those the user's own switch is still to reopen (it waits for a busy one):
+    they go to the key the user chose."""
+    epoch = service.epoch("claude")
+    chosen = {
+        pane_id for tx in service.transactions.values()
+        if tx.swapped and not tx.automatic and tx.follows is None and tx.epoch_after == epoch
+        for pane_id, pane in tx.panes.items() if pane.get("settle") is None
+    }
+    return [pane_id for pane_id in service._panes_left_on(incident, fixed=True) if pane_id not in chosen]
+
+
+async def slot_off_spent_account(service: Any, spent_account: str) -> str:
+    """Where a pane that leaves the account it was fixed to goes when a key is
+    the active account by now: the user made it that while the pane waited to be
+    free. By the rule of the panes left behind; it stays on its account while
+    that one, or another login, is not known to be out. "" when no key is
+    active, or the account was removed."""
+    from .credential_vault import DEFAULT_SLOT_ID
+
+    if not is_active_claude_key(service) or not (
+            spent_account == DEFAULT_SLOT_ID or _store().get(spent_account)):
+        return ""
+    if service.policy_mode() != "auto":
+        return spent_account
+    try:
+        return await place_left_behind(service, spent_account) or spent_account
+    except AccountsUnclear:
+        return spent_account
+
+
+def _may_go(service: Any, incident: Any, target: str, panes: list[str]) -> list[str]:
+    """Those of the panes ``left_behind`` that the run may put on ``target``.
+    Where 0.2.59 ended the run (``no_key``), none that follows the active
+    account goes to a key; one fixed to its account did in 0.2.59 too."""
+    if not incident.no_key or not is_api_key(_store().get(target)):
+        return panes
+    following = service._panes_left_on(incident)
+    return [pane_id for pane_id in panes if pane_id not in following]
+
+
+async def move_left_behind(service: Any, incident: Any) -> None:
+    """The run of an account with panes ``left_behind``. They stay there until
+    every login is known to be out, and are looked at again until then."""
+    panes = left_behind(service, incident)
+    if not panes:
+        service._close_incident(incident, "notify-stopped", "current-usable", service._now())
+        return
+    try:
+        if not service._still_out(incident):
+            raise AccountsUnclear([])
+        target = await place_left_behind(service, incident.outgoing_slot_id)
+    except AccountsUnclear as unclear:
+        service._stop_incident(incident, "no-candidate")
+        service._wait_for_reset(incident, unclear.rows)
+        service._look_again(incident)
+        return
+    if not target:
+        service._stop_incident(incident, "no-candidate")
+        service._wait_for_reset(incident, await service.candidates("claude"))
+        return
+    go = _may_go(service, incident, target, panes)
+    if go:
+        await service._move_to_current(incident, target, go, ends_run=go == panes)
+    if go != panes:
+        service._stop_incident(incident, "no-candidate")
+        service._wait_for_reset(incident, await service.candidates("claude"))
+        service._look_again(incident)
+    elif incident.reason == "auto_budget_exhausted":
+        service._look_again(incident)
+
+
+async def _folder_login_with_quota(service: Any, *spent_slots: str, starting: bool = False) -> dict[str, Any] | None:
     """The subscription account with the most confirmed quota that signed in
     only inside its own config dir. Its slot is empty, so failover reads it as
     signed out and no swap can reach it, but a pane pinned to it runs on it.
     Only a current reading counts: a guess here would stop a pane that a key
-    could have kept running."""
+    could have kept running. Raises ``AccountsUnclear`` when there is none and
+    a login is not known to be out. ``starting``: asked for a pane that starts."""
     try:
-        rows = await service.candidates("claude")
-    except Exception as err:  # noqa: BLE001 - the key stays the answer, as it was
+        rows = (await service.candidates_for_start())[1] if starting else await service.candidates("claude")
+    except Exception as err:  # noqa: BLE001 - no login is known to be out
         log.warning("api key takeover: candidates unavailable (%s)", type(err).__name__)
-        return None
+        raise AccountsUnclear([]) from None
+    ranked = rows
+    unclear = _not_known_out(service, "claude", ranked, spent_slots)
     rows = [
-        row for row in rows
-        if row["excluded"] == "signed-out" and row["tier"] == "fresh-headroom"
-        and row["slotId"] != incident.outgoing_slot_id
+        row for row in ranked
+        if (row["excluded"] == "signed-out" or (row["excluded"] == "tried" and row.get("loginState") == "signed-out"))
+        and row["tier"] == "fresh-headroom"
+        and row["slotId"] not in spent_slots
     ]
 
     def usable() -> list[dict[str, Any]]:
@@ -727,12 +1081,46 @@ async def _folder_login_with_quota(service: Any, incident: Any) -> dict[str, Any
             profile = _store().get(row["slotId"])
             if profile is None or is_api_key(profile) or row["slotId"] in vetoed:
                 continue
-            if _vault().account_dir_signed_in(row["slotId"]):
-                found.append(row)
+            try:
+                # Where its panes run: an older login can be left in the own folder
+                # of the account that uses the real home.
+                if _vault().claude_signed_in(row["slotId"]):
+                    found.append(row)
+            except Exception as err:  # noqa: BLE001 - not known to be signed out
+                log.warning("api key takeover: sign-in check failed (%s)", type(err).__name__)
+                if row["slotId"] not in unclear:
+                    unclear.append(str(row["slotId"]))
         return found
 
     best = max(await vault_to_thread(usable), key=lambda row: row["headroom"] or 0.0, default=None)
+    if best is None and unclear:
+        log.warning("api key not used: not known to be out: %s", ", ".join(unclear))
+        raise AccountsUnclear(ranked, unclear)
     return _store().get(best["slotId"]) if best else None
+
+
+def key_to_take_over(service: Any, incident: Any) -> dict[str, Any] | None:
+    """The API key account ``take_over`` would move the panes to, if any."""
+    if incident.agent_key != "claude" or incident.outgoing_slot_id != service._current_slot("claude"):
+        return None
+    target = next(
+        (p for p in _store().list()["profiles"]
+         if p.get("agentKey") == "claude" and is_api_key(p) and p.get("autoSwitch") is True
+         and p.get("id") != incident.outgoing_slot_id),
+        None,
+    )
+    return None if target is None or login_policy_blocks("claude") else target
+
+
+def _run_over(service: Any, incident: Any) -> bool:
+    """Whether the user ended or stopped the run, or turned automatic switching
+    off, while the accounts were looked at, which takes time."""
+    if not incident.open or incident.state != "detected":
+        return True
+    if service.policy_mode() == "auto":
+        return False
+    service._settle_stopped(incident, "policy-changed", service._now())
+    return True
 
 
 async def take_over(service: Any, incident: Any) -> bool:
@@ -743,29 +1131,51 @@ async def take_over(service: Any, incident: Any) -> bool:
 
     A subscription account with confirmed quota in its own folder is not out,
     so it takes the panes instead of the key, the same way and at no charge.
+    While a login is not known to be spent nothing moves: the run stops, the
+    user is told, and it looks again.
 
     Runs only when the live login itself ran out: a pinned account running out
     leaves the live login's quota unspent, and that must cost nothing. Counts
     against the automatic-switch budget like any other swap."""
     from . import app
 
-    if incident.agent_key != "claude" or incident.outgoing_slot_id != service._current_slot("claude"):
-        return False
-    target = next(
-        (p for p in _store().list()["profiles"]
-         if p.get("agentKey") == "claude" and is_api_key(p) and p.get("autoSwitch") is True
-         and p.get("id") != incident.outgoing_slot_id),
-        None,
-    )
-    if target is None or login_policy_blocks("claude"):
+    target = key_to_take_over(service, incident)
+    if target is None:
         return False
     if service.audit_degraded:
         service._stop_incident(incident, "api-key-takeover-paused")
         return True
+    signs = await asyncio.to_thread(service.login_signs)
+    try:
+        folder_login = await _folder_login_with_quota(service, incident.outgoing_slot_id)
+        if not folder_login and (signs != await asyncio.to_thread(service.login_signs)
+                                 or not service.out_for_key(incident)):
+            raise AccountsUnclear([])  # an account changed meanwhile, or the live login may have quota again
+    except AccountsUnclear as unclear:
+        if _run_over(service, incident):
+            return True
+        # What the caller does when no account can take the panes.
+        service._look_again(incident)  # first: it may stop the key for this run
+        incident.all_spent, incident.key_held = False, [] if incident.no_key else unclear.held
+        service._stop_incident(incident, "no-candidate")
+        service._wait_for_reset(incident, unclear.rows)
+        return True
+    # Nothing below waits before the move.
+    if _run_over(service, incident):
+        return True
+    if key_to_take_over(service, incident) is None or (incident.no_key and not folder_login):
+        return False
     if service._budget_retry_after("claude", incident.auth_scope) > 0:
         service._stop_incident(incident, "auto_budget_exhausted")
         return True
-    folder_login = await _folder_login_with_quota(service, incident)
+    # The user took new panes off the key an earlier takeover chose, or switched
+    # accounts: no key again for the same time every login is out; a subscription
+    # account still takes the panes. No await from here to the new default, so a
+    # choice made meanwhile counts too.
+    chosen = service.store.key_takeover("claude")
+    left_key = chosen is not None and chosen != _store().get_pane_default("claude")
+    if left_key and not folder_login:
+        return False
     outcome = "folder-login-takeover" if folder_login else "api-key-takeover"
     target = folder_login or target
     # The same row an automatic swap writes, so this move counts against the
@@ -778,20 +1188,29 @@ async def take_over(service: Any, incident: Any) -> bool:
         service._stop_incident(incident, f"{outcome}-unrecorded")
         return True
     try:
-        panes = [
+        panes = service._panes_left_on(incident) if incident.told_left is not None else [
             row["paneId"] for row in service._affected_terminals(incident.auth_scope)
             if row.get("paneId") and row.get("credentialSource") == "vault"
         ]
-        _store().set_pane_default("claude", target["id"])
+        if not left_key:
+            service.store.set_key_takeover("claude", None if folder_login else target["id"], now=service._now())
+        _store().set_pane_default("claude", target["id"], automatic=True)
     except Exception as err:  # noqa: BLE001
         log.warning("api key takeover not applied (%s)", type(err).__name__)
         service._stop_incident(incident, f"{outcome}-failed")
         return True
     service._stop_incident(incident, outcome)
+    incident.moved_as = outcome
+    service._key_stops_here(incident)
+    service._look_again(incident)  # for the panes that stay behind
     await app.broadcast_main_windows(make_event(TAKEOVER_EVENT, {
         "agentKey": "claude", "profileId": target["id"], "name": target.get("name"), "paneIds": panes,
-        "paid": folder_login is None,
+        "paid": folder_login is None, "again": incident.told_left is not None,
+        "offLimitMenu": folder_login is not None or KEY_USED_PAST_0259,
+        # New panes stay on a key the user chose for them, quota or not.
+        "usersChoice": folder_login is None and not _store().pane_default_is_automatic("claude"),
     }))
+    failover_notice.panes_moved(incident, panes, paid=folder_login is None)
     from .ws_handlers import _broadcast_profiles_changed
 
     # The move is done and told; a list that stays stale until the next read
@@ -801,6 +1220,69 @@ async def take_over(service: Any, incident: Any) -> bool:
     except Exception as err:  # noqa: BLE001
         log.warning("api key takeover: accounts refresh failed (%s)", type(err).__name__)
     return True
+
+
+async def slot_in_place_of_login(service: Any, spent_account: str = "", stale: Any = None) -> str:
+    """Where a claude pane that goes back to following the live login runs
+    instead of on it, or "" for the login, which costs nothing more. The same
+    goes for a new pane when automatic switching, not the user, chose the key
+    for new panes.
+
+    That is the key chosen for new panes, but only while ``take_over`` would
+    choose it too: the policy is automatic, the user opened the key to this,
+    the live login's own reading says it is spent and no other login can take
+    the pane. One that has quota takes it instead of the key. ``take_over``
+    itself cannot be waited for here: it ran when the login ran out, and the
+    same login running out again is the same incident.
+
+    ``spent_account`` is the account the pane leaves because it just ran out.
+    Its reading may still show the quota from before that, so it is not chosen
+    again whatever the reading says."""
+    key = pane_default_slot("claude")
+    if not key or _store().get(key).get("autoSwitch") is not True or service.policy_mode() != "auto":
+        return ""
+    current = service._current_slot("claude")
+    if not service.surely_ran_out("claude", current):
+        return ""
+    try:
+        signs, rows = await service.candidates_for_start(stale)
+    except Exception as err:  # noqa: BLE001 - not known to be out: nothing is spent
+        log.warning("follow login: candidates unavailable (%s)", type(err).__name__)
+        return ""
+    rows = [row for row in rows if row["slotId"] != spent_account]
+    # "tried" only keeps an open run from switching there twice. The account may
+    # well have quota, so it is out only when it is known to be spent.
+    tried = [str(row["slotId"]) for row in rows if row["excluded"] == "tried" and row.get("loginState") == "ok"
+             and not service.known_spent("claude", str(row["slotId"]))
+             and not service._spent_since("claude", str(row["slotId"]))]
+    logins = [
+        row for row in rows
+        if (row["excluded"] is None or str(row["slotId"]) in tried)
+        and not is_api_key(_store().get(str(row["slotId"])))
+    ]
+    if logins:
+        # One of them has quota again. After a takeover nothing switches to it
+        # (its run is not taken up again), so the pane goes there itself, fixed
+        # like one on a folder login. Only on a current reading: any other
+        # leaves it on the live login, which costs nothing more either, unless
+        # a folder login below is known to have quota.
+        slot = await vault_to_thread(_ready_login, logins)
+        if slot:
+            return slot
+    try:
+        folder_login = await _folder_login_with_quota(service, current, spent_account, starting=True)
+    except AccountsUnclear:
+        return ""
+    if folder_login:
+        return str(folder_login["id"])
+    if any(run.open and run.failed for run in service.incidents.values() if run.agent_key == "claude"):
+        return ""  # an account could not be switched to: not every login is out
+    if spent_account and not service.surely_ran_out("claude", spent_account):
+        return ""  # only its screen says so: it may still have quota
+    if logins or signs == await asyncio.to_thread(service.login_signs):
+        return "" if logins else key  # one that may have quota is not known to be out
+    # Changed since: look once more before any charge. Still changing: not known to be out.
+    return "" if stale else await slot_in_place_of_login(service, spent_account, signs)
 
 
 def _is_windows(vault: Any) -> bool:

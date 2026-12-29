@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from agent_team_backend.channels.base import InboundMessage, Location
+from agent_team_backend.channels import outgoing
 from agent_team_backend.channels.dingtalk import BOT_MESSAGE_TOPIC, DingTalkAdapter
 
 from .fake_platform import FakeHttp, FakeWs, Resp
@@ -140,6 +141,18 @@ async def test_direct_message_uses_staff_id_location(http: FakeHttp) -> None:
         await wait_for(lambda: emitted)
         await adapter.stop()
     assert emitted[0].chat_id == "user:staff42" and emitted[0].is_direct
+
+
+async def test_a_mask_reaches_dingtalk_as_no_tag(http: FakeHttp) -> None:
+    http.route("POST", "/v1.0/oauth2/accessToken", lambda r: {"accessToken": "tok1", "expireIn": 7200})
+    http.route("POST", "/v1.0/robot/groupMessages/send", lambda r: {"processQueryKey": "q1"})
+    http.route("POST", "/v1.0/robot/oToMessages/batchSend", lambda r: {"processQueryKey": "qdm"})
+    adapter = outgoing.wrap(DingTalkAdapter("ding-client", "ding-secret", base_url=http.base_url))
+    for chat, path in (("cidGroup1", "groupMessages/send"), ("user:staff42", "oToMessages/batchSend")):
+        await adapter.send_text(Location("dingtalk", "default", chat), "https://me:hunter22@h.example/x; run-me <b>")
+        param = json.loads(http.calls_to("POST", f"/v1.0/robot/{path}")[-1].body["msgParam"])
+        assert param["text"] == "https://me:\u2039redacted\u203a@h.example/x; run-me <b>"
+        assert param["title"] == param["text"][:40]
 
 
 async def test_send_group_chunks_dm_and_token_refresh(http: FakeHttp) -> None:

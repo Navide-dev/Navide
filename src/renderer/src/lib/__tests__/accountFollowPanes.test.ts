@@ -23,6 +23,11 @@ function pane(over: Partial<FollowPaneInput> & { id: string }): FollowPaneInput 
   }
 }
 
+/** Stored at once: adding this many one by one takes seconds. */
+function storeMarks(count: number): void {
+  localStorage.setItem(ACCOUNT_FOLLOW_PANES_KEY, JSON.stringify(Array.from({ length: count }, (_, i) => `p${i}`)))
+}
+
 describe('account follow store', () => {
   beforeEach(() => localStorage.clear())
 
@@ -57,12 +62,71 @@ describe('account follow store', () => {
   })
 
   it('keeps only the newest entries past the cap', () => {
-    const store = createAccountFollowStore()
-    for (let i = 0; i <= ACCOUNT_FOLLOW_PANES_CAP; i++) store.toggle(`p${i}`)
+    storeMarks(ACCOUNT_FOLLOW_PANES_CAP)
+    createAccountFollowStore().toggle(`p${ACCOUNT_FOLLOW_PANES_CAP}`)
     const reloaded = createAccountFollowStore()
     expect(reloaded.ids.value.size).toBe(ACCOUNT_FOLLOW_PANES_CAP)
     expect(reloaded.has('p0')).toBe(false)
     expect(reloaded.has(`p${ACCOUNT_FOLLOW_PANES_CAP}`)).toBe(true)
+  })
+
+  it('keeps the flag of a closed pane, and drops it before any pane still there', () => {
+    storeMarks(ACCOUNT_FOLLOW_PANES_CAP)
+    const store = createAccountFollowStore()
+    store.retire('p7')
+    expect(createAccountFollowStore().has('p7')).toBe(true)
+    store.add('new')
+    const reloaded = createAccountFollowStore()
+    expect(reloaded.ids.value.size).toBe(ACCOUNT_FOLLOW_PANES_CAP)
+    expect(reloaded.has('p7')).toBe(false)
+    expect(reloaded.has('p0')).toBe(true)
+    expect(reloaded.has('new')).toBe(true)
+  })
+
+  it('a pane left collapsed outlives any number of panes opened and closed after it', () => {
+    localStorage.setItem(ACCOUNT_FOLLOW_PANES_KEY, JSON.stringify(
+      ['collapsed', ...Array.from({ length: ACCOUNT_FOLLOW_PANES_CAP - 1 }, (_, i) => `p${i}`)]))
+    const store = createAccountFollowStore()
+    store.keep(['collapsed'])
+    for (let i = 0; i < 50; i++) {
+      store.add(`later${i}`)
+      store.retire(`later${i}`)
+    }
+    const reloaded = createAccountFollowStore()
+    expect(reloaded.has('collapsed')).toBe(true)
+    expect(reloaded.ids.value.size).toBe(ACCOUNT_FOLLOW_PANES_CAP)
+  })
+
+  it('a list 0.2.59 left full loses nothing to the next panes', () => {
+    storeMarks(2000)
+    const store = createAccountFollowStore()
+    store.add('new')
+    const reloaded = createAccountFollowStore()
+    expect(reloaded.has('p0')).toBe(true)
+    expect(reloaded.has('new')).toBe(true)
+  })
+
+  it('writes nothing when the panes kept are already the last ones', () => {
+    // Spaced as this store never writes it, so any write shows.
+    const stored = '["a", "b", "c"]'
+    localStorage.setItem(ACCOUNT_FOLLOW_PANES_KEY, stored)
+    createAccountFollowStore().keep(['b', 'gone', 'c'])
+    expect(localStorage.getItem(ACCOUNT_FOLLOW_PANES_KEY)).toBe(stored)
+  })
+
+  it('neither retiring nor keeping marks a pane that was not following', () => {
+    const store = createAccountFollowStore()
+    store.retire('a')
+    store.keep(['b'])
+    expect(localStorage.getItem(ACCOUNT_FOLLOW_PANES_KEY)).toBeNull()
+  })
+
+  it('leaves the plain list 0.2.59 wrote and reads', () => {
+    localStorage.setItem(ACCOUNT_FOLLOW_PANES_KEY, JSON.stringify(['a', 'b', 'c']))
+    const store = createAccountFollowStore()
+    store.keep(['a'])
+    store.retire('c')
+    expect(JSON.parse(localStorage.getItem(ACCOUNT_FOLLOW_PANES_KEY)!)).toEqual(['c', 'b', 'a'])
   })
 
   it('reads a corrupt value as empty', () => {
@@ -159,7 +223,7 @@ describe('account follow store shared by several windows', () => {
 })
 
 describe('a fixed pane whose own account runs out', () => {
-  const base = { fixed: true, policyMode: 'auto' as const, remote: false, isLogin: false, canRebuild: true }
+  const base = { fixed: true, keyActive: false, policyMode: 'auto' as const, remote: false, isLogin: false, canRebuild: true }
 
   it('goes back to the live login when the failover policy is automatic', () => {
     expect(releasesPinOnLimit(base)).toBe(true)
@@ -169,6 +233,10 @@ describe('a fixed pane whose own account runs out', () => {
     expect(releasesPinOnLimit({ ...base, policyMode: 'notify' })).toBe(false)
     expect(releasesPinOnLimit({ ...base, policyMode: 'off' })).toBe(false)
     expect(releasesPinOnLimit({ ...base, policyMode: undefined })).toBe(false)
+  })
+
+  it('is not put on an API key by itself', () => {
+    expect(releasesPinOnLimit({ ...base, keyActive: true })).toBe(false)
   })
 
   it('leaves following, remote, sign-in and unrebuildable panes alone', () => {

@@ -38,7 +38,7 @@ from datetime import datetime, timezone
 import time
 from typing import TYPE_CHECKING, Any
 
-from . import acp_mcp, acp_session_store
+from . import acp_mcp, acp_session_store, folder_start
 from .acp_sessions import AcpSession, AcpSessionService, AcpStartError
 from .acp_vendors import acp_launch
 from .cli_vendors.registry import vendor as cli_vendor
@@ -149,15 +149,27 @@ async def _emit(event: dict[str, Any]) -> None:
         _CREATORS.pop(session_id, None)
         _OWNERLESS_SINCE.pop(session_id, None)
     if owner is None:
+        # Still starting: session/load replays the history before acp.create
+        # has an owner, and the window creating it shows it by pane id. Only
+        # that: a state ahead of the reply would read as ready to take a prompt.
+        starting = _STARTING.get(str(payload.get("pane_id") or ""), ()) if event.get("type") == "acp.update" else ()
+        for window in list(starting):
+            if not getattr(window, "dead", False):
+                await window.send_json(make_event(str(event["type"]), payload))
         return  # no window: the agent keeps running; a window asks with acp.list
     await owner.send_json(make_event(str(event["type"]), payload))
 
 
 async def _on_activity(session: AcpSession, kind: str, text: str, detail: str) -> None:
     """A turn start or end, recorded and broadcast as a log reader's would be."""
-    from . import app
+    from . import app, pane_cli_switch
 
-    app._record_pane_activity(session.pane_id, kind, text, detail=detail)
+    pane_id, handoff = app._current_pane_id(session.pane_id), False
+    if detail == "acp:prompt":
+        pane_cli_switch.prompt_read(pane_id, session.acp_session_id, session.prompt, None)
+    elif kind == "turn_complete":
+        handoff = pane_cli_switch.handoff_ended(pane_id, session.agent_key, session.acp_session_id, text, None)
+    app._record_pane_activity(session.pane_id, kind, text, detail=detail, handoff=handoff)
     await app.broadcast(make_event("agent.activity", {
         "vendor": session.agent_key,
         "event_type": kind,
@@ -170,6 +182,7 @@ async def _on_activity(session: AcpSession, kind: str, text: str, detail: str) -
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "detail": detail,
         "text": app._cap_activity_text(text),
+        **({"handoff": True} if handoff else {}),
     }))
 
 
@@ -270,6 +283,15 @@ async def acp_create(session: "Session", msg_id: str, msg_type: str, payload: di
     if output_log_file and not os.path.isabs(output_log_file):
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "output_log_file must be absolute"))
         return
+    _seen, waits = await folder_start.held(
+        cwd, agent_key, pane_id=pane_id, by_user=payload.get("user_initiated") is True,
+        by_hand=payload.get("opened_by_hand") is True,
+    )
+    if waits is not None:
+        await session.send_json(make_error(
+            msg_id, msg_type, folder_start.HELD_CODE, "waiting for the user to allow this folder", waits,
+        ))
+        return
     argv = list(launch.argv)
     # The adapter, or a CLI's own executable when it speaks ACP natively; each
     # is installed through the usual install flow, which the window offers on
@@ -286,14 +308,25 @@ async def acp_create(session: "Session", msg_id: str, msg_type: str, payload: di
             ))
             return
         argv[0] = found
+    seen: list[folder_start.Look] = []
+
+    async def before_start() -> None:
+        # Asked above too; finding the adapter and what comes after takes time.
+        seen.append(await folder_start.clear(
+            cwd, agent_key, pane_id=pane_id, by_user=payload.get("user_initiated") is True,
+            by_hand=payload.get("opened_by_hand") is True))
+
     _STARTING.setdefault(pane_id, set()).add(session)
     try:
         created = await get_service().create(
             pane_id=pane_id, agent_key=agent_key, argv=argv, cwd=cwd,
             env=_spawn_env(cli_vendor(agent_key)), load_session_id=await _session_to_reopen(payload),
             mcp_servers=await asyncio.to_thread(acp_mcp.session_servers, pane_id),
-            output_log_file=output_log_file,
+            output_log_file=output_log_file, before_start=before_start,
         )
+    except folder_start.Held as err:
+        await session.send_json(make_error(msg_id, msg_type, folder_start.HELD_CODE, str(err), err.waits))
+        return
     except AcpStartError as err:
         await session.send_json(make_error(
             msg_id, msg_type, err.code.upper().replace("-", "_"), str(err),
@@ -306,6 +339,12 @@ async def acp_create(session: "Session", msg_id: str, msg_type: str, payload: di
             starting.discard(session)
             if not starting:
                 del _STARTING[pane_id]
+    from . import app, auto_commit
+    from .db_executor import run_in_db_thread
+
+    for look in seen:
+        if await run_in_db_thread(folder_start.started, look, app.workspace_memory):
+            await auto_commit.changed()
     await asyncio.to_thread(acp_session_store.remember, pane_id, created.acp_session_id)
     earlier_pane = str(payload.get("resume_from_pane") or "")
     if earlier_pane and earlier_pane != pane_id:  # the pane it replaces is gone for good

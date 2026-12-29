@@ -272,6 +272,50 @@ describe('createWsClient', () => {
     expect(FakeWebSocket.instances).toHaveLength(2)
   })
 
+  it('handles a replayed event once, across a reconnect', () => {
+    const c = makeClient()
+    c.connect(URL)
+    FakeWebSocket.instances[0].open()
+    const seen: unknown[] = []
+    for (const type of ['agent.activity', 'git.changed']) c.on(type, (p) => seen.push([type, p]))
+    const event = (id: string, type: string, payload: unknown) =>
+      FakeWebSocket.instances[FakeWebSocket.instances.length - 1].fire('message', {
+        data: JSON.stringify({ id, type, payload, timestamp: '' }),
+      })
+    event('e1', 'agent.activity', 1)
+    c.reconnectNow('system resumed')
+    FakeWebSocket.instances[1].open()
+    event('e1', 'agent.activity', 1) // sent again: the backend cannot tell it arrived
+    event('e2', 'agent.activity', 2)
+    // Without an id, or of a kind that is never replayed: as before.
+    event('', 'agent.activity', 3)
+    event('', 'agent.activity', 3)
+    event('g1', 'git.changed', 4)
+    event('g1', 'git.changed', 4)
+    expect(seen).toEqual([
+      ['agent.activity', 1], ['agent.activity', 2], ['agent.activity', 3], ['agent.activity', 3],
+      ['git.changed', 4], ['git.changed', 4],
+    ])
+  })
+
+  it('forgets the oldest event ids first once it holds too many', () => {
+    const c = makeClient()
+    c.connect(URL)
+    FakeWebSocket.instances[0].open()
+    let count = 0
+    c.on('agent.activity', () => { count += 1 })
+    const event = (id: string) => FakeWebSocket.instances[0].fire('message', {
+      data: JSON.stringify({ id, type: 'agent.activity', payload: {}, timestamp: '' }),
+    })
+    for (let i = 0; i <= 5000; i++) event(`e${i}`)
+    expect(count).toBe(5001)
+    event('e5000')
+    event('e1')
+    expect(count).toBe(5001)
+    event('e0')
+    expect(count).toBe(5002)
+  })
+
   it('ignores reconnectNow after dispose', () => {
     const c = makeClient()
     c.connect(URL)

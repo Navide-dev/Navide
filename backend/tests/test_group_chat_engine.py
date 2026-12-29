@@ -38,6 +38,7 @@ class Fake:
         self.release = asyncio.Event()
         self.holding = 0
         self.opened: list[str] = []
+        self.by_user: list[bool] = []
         self.open_ok = True
 
     async def deliver(self, pane_id: str, text: str, from_display: str, *, plugin: str = "") -> dict[str, Any]:
@@ -45,9 +46,10 @@ class Fake:
         self.plugins.append(plugin)
         return {"ok": True, "msg_key": f"k{len(self.sent)}", "pane_id": pane_id}
 
-    async def open(self, pane_id: str) -> bool:
+    async def open(self, pane_id: str, by_user: bool) -> bool:
         """A restore placeholder opened for a message (ui.pane.open, throttled)."""
         self.opened.append(pane_id)
+        self.by_user.append(by_user)
         if self.open_ok:
             self.panes[pane_id].update(online=True, placeholder=False)
         return self.open_ok
@@ -348,6 +350,17 @@ async def test_a_member_mentioning_a_placeholder_opens_it_too(engine, fake):
     await settle()
     assert fake.opened == ["p3"]
     assert len(fake.to("p3")) == 1
+
+
+async def test_only_the_users_own_mention_opens_it_as_the_users(engine, fake):
+    cid = chat(engine)
+    _reclaim(fake, "p2")
+    await engine.post_user(cid, "@beta please look")
+    await settle()
+    _reclaim(fake, "p3")
+    await engine.say(cid, "p1", "@gamma can you check")
+    await settle()
+    assert list(zip(fake.opened, fake.by_user)) == [("p2", True), ("p3", False)]
 
 
 async def test_a_failed_open_sends_nothing_and_a_later_mention_tries_again(engine, fake):

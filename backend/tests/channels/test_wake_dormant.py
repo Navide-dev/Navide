@@ -7,6 +7,8 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
+import pytest
+
 from agent_team_backend.channels import manager as mgr_mod
 from agent_team_backend.channels import store as store_mod
 from agent_team_backend.channels import wake, ws_api
@@ -18,7 +20,7 @@ from agent_team_backend.channels.manager import (
 from agent_team_backend.channels.store import ChannelStore
 from agent_team_backend.db import Database
 
-from .test_manager import Env, _make_env, env, fast_timers  # noqa: F401 — pytest fixtures
+from .test_manager import Env, _make_env, _until, env, fast_timers  # noqa: F401 — pytest fixtures
 
 
 def _zh(key: str, **kw: Any) -> str:
@@ -199,6 +201,27 @@ async def test_a_failed_new_conversation_offers_only_unlink(env: Env) -> None:
     assert env.store.bindings()[0].dormant
 
 
+@pytest.mark.parametrize("lang", ["zh-TW", "en-US"])
+async def test_a_key_agents_may_not_use_is_named_and_can_be_tried_again_at_once(env: Env, lang: str) -> None:
+    fw = FakeWakes(env)
+    env.fake.settings = {"agent-team:language": lang}
+    fw.result = {"ok": False, "code": "agents-not-allowed", "started": False}
+    fw.fresh_result = {**fw.result, "fresh": True}
+    await _close(env)
+    await env.inbound("", callback=WAKE_CALLBACK)
+    told = env.tg.texts()[-1]
+    assert told == wake.text(lang, "key_not_allowed")
+    # Unlinking would not help: only waking again is offered.
+    assert env.tg.buttons[told] == [(wake.text(lang, "button"), WAKE_CALLBACK)]
+    await env.inbound("", callback=FRESH_CALLBACK)
+    told = env.tg.texts()[-1]
+    assert told == wake.text(lang, "key_not_allowed_fresh")
+    assert not env.tg.buttons.get(told)
+    fw.result = {"ok": True, "pane_id": "pane-1b"}
+    await env.inbound("", callback=WAKE_CALLBACK)
+    assert env.store.bindings()[0].pane_id == "pane-1b"
+
+
 async def test_a_conversation_open_in_another_pane_is_followed_there(env: Env) -> None:
     fw = FakeWakes(env)
     fw.result = {"ok": False, "code": "session-open-elsewhere", "started": False,
@@ -317,3 +340,12 @@ async def test_the_window_starts_a_new_conversation_and_reports_a_refusal(env: E
     answer = await env.m.wake_from_app("pane-1n")
     assert answer == {"ok": False, "reason": "quota", "error": _zh("quota", agent="claude")}
     assert (await env.m.wake_from_app("nobody"))["ok"] is False
+
+
+async def test_a_message_still_queued_when_its_pane_closes_is_told_to_its_chat(env: Env) -> None:
+    """Neither CLI of a switch started: the window fails what is queued, then parks the pane."""
+    await env.inbound("please look at the build")
+    env.fake.verdicts["k1"] = {"status": "failed", "reason": "delivery-failed"}
+    await _close(env)
+    await _until(lambda: any(t.startswith("⚠️ 訊息沒有送進分格") for t in env.tg.texts()))
+    assert sum(t.startswith("⚠️ 訊息沒有送進分格") for t in env.tg.texts()) == 1

@@ -10,6 +10,8 @@ export interface SettingsRowEntry {
   title: string
   /** i18n key of the row description, searched but not shown. */
   description?: string
+  /** i18n key of another name the setting goes by, searched but not shown. */
+  also?: string
 }
 
 export type SettingsRowTab = 'general' | 'appearance' | 'language' | 'notifications' | 'voice' | 'appLock' | 'updates' | 'privacy' | 'mcp' | 'channels' | 'webhooks' | 'security' | 'localAccounts' | 'webCredentials' | 'cross-device' | 'extensions'
@@ -33,6 +35,7 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.quota-reset-resume-title', description: 'usage.quota-reset-resume-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.follow-switch-title', description: 'usage.follow-switch-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'rescue.setting.auto', description: 'rescue.setting.auto-hint' },
+  { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.general.browser-return', description: 'settings.general.browser-return-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.settings-signing-title', description: 'usage.settings-signing-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.environment', description: 'settings.appearance.environment-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.backend-timeout', description: 'settings.appearance.backend-timeout-hint' },
@@ -142,9 +145,13 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'webhooks', title: 'webhooks.enabled.title', description: 'webhooks.enabled.desc' },
   { tab: 'webhooks', title: 'webhooks.host.title', description: 'webhooks.host.desc' },
   { tab: 'security', title: 'guard.master.title', description: 'guard.master.descOn' },
-  { tab: 'security', title: 'guard.commands.title', description: 'guard.commands.desc' },
-  { tab: 'security', section: 'guard.network.title', title: 'settings.extensions.networkStrict', description: 'guard.network.hint' },
-  { tab: 'security', section: 'guard.webhooks.title', title: 'webhooks.unattended.title', description: 'guard.webhooks.hint' },
+  { tab: 'security', section: 'guard.group.acting', title: 'guard.commands.title', description: 'guard.commands.desc' },
+  { tab: 'security', section: 'guard.group.acting', title: 'guard.recheck.title', description: 'guard.recheck.desc' },
+  { tab: 'security', section: 'guard.group.project', title: 'guard.git.title', description: 'guard.git.desc' },
+  { tab: 'security', section: 'guard.group.project', title: 'guard.review.title', description: 'guard.review.desc' },
+  { tab: 'security', section: 'guard.group.outgoing', title: 'guard.mask.title', description: 'guard.mask.desc' },
+  { tab: 'security', section: 'guard.group.outgoing', title: 'guard.network.title', description: 'guard.network.desc', also: 'settings.extensions.networkStrict' },
+  { tab: 'security', section: 'guard.webhooks.title', title: 'webhooks.unattended.title', description: 'guard.webhooks.desc' },
   { tab: 'extensions', title: 'settings.extensions.developerMode.switch', description: 'settings.extensions.developerMode.hint' },
   { tab: 'extensions', title: 'settings.extensions.nativeBackends.enable' },
   { tab: 'extensions', title: 'settings.extensions.nativeBackends.agentTools.firstParty', description: 'settings.extensions.nativeBackends.agentTools.firstPartyDescription' },

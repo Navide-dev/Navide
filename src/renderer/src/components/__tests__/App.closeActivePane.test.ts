@@ -51,7 +51,7 @@ describe('App ⌘W closes the focused pane', () => {
     expect(closeFn).toContain('else if (confirmBeforeClosePane.value)')
     expect(closeFn).toContain('close-idle-confirm-body')
     expect(closeFn).toContain("checkboxLabel: i18n.global.t('confirm-close.dont-show-again')")
-    expect(closeFn).toContain('await onKill(paneId)')
+    expect(closeFn).toContain('await closePane(paneId)')
   })
 
   it('records the opt-out only after a confirmed close', () => {
@@ -65,7 +65,7 @@ describe('App ⌘W closes the focused pane', () => {
 
   it('leaves the ✕ button closing outright', () => {
     // The mouse path is deliberate; only the keystroke gained a prompt.
-    expect(appSource).toContain('@click="onKill(paneCtxMenu!.paneId); closePaneCtxMenu()"')
+    expect(appSource).toContain('@click="closePane(paneCtxMenu!.paneId); closePaneCtxMenu()"')
   })
 
   it('keeps the opt-out reversible in Settings', () => {

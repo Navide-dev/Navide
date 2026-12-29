@@ -741,6 +741,17 @@ async function saveComplete(): Promise<boolean> {
   font-size: var(--font-2xs);
   color: var(--text-muted);
 }
+/* Windows and Linux: clear of the three 46px window buttons drawn over the top
+   right corner (WindowControls.vue). In a narrow window the steps start at the
+   left, or the menu would reach them. macOS never gets the attribute. */
+html[data-window-controls='drawn'] .ob-lang-btn {
+  right: calc(3 * 46px + 22px);
+}
+@media (max-width: 1000px) {
+  html[data-window-controls='drawn'] .ob-top {
+    justify-content: flex-start;
+  }
+}
 .ob-progress {
   position: absolute;
   left: 0;
@@ -766,6 +777,10 @@ async function saveComplete(): Promise<boolean> {
 .ob-main {
   overflow-y: auto;
   padding: 48px 56px 32px;
+}
+/* Its scrollbar follows the theme where it takes up room; macOS is left as is. */
+html[data-window-controls='drawn'] .ob-main {
+  color-scheme: var(--nv-color-scheme);
 }
 .ob-aside {
   overflow: hidden;

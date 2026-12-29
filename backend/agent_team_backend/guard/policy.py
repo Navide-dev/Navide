@@ -56,8 +56,8 @@ def enforced(enabled: bool, source: str) -> bool:
     """Whether the matrix applies: only while Guard is on. Switched off, it
     allows from everywhere, a group chat and an agent answering through MCP
     included; what is blocked then is the user's to set in Guard's settings.
-    (Refusals that do not come from a risk level, such as a command cut off
-    on screen or a prompt that changed, are not Guard's and stay.)"""
+    (Refusals that do not come from a risk level, such as a prompt with
+    nothing to read or one that changed, are not Guard's and stay.)"""
     return enabled
 
 

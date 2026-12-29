@@ -108,6 +108,6 @@ describe('ControlPane – Navide bot in the ＋ menu', () => {
     wrapper = mountPane()
     const payload = { agentKey: 'claude', roleKey: '', stageId: '', workspacePath: WS, customName: 'Release bot' }
     wrapper.findComponent({ name: 'CommanderCreateDialog' }).vm.$emit('spawn', payload)
-    expect(wrapper.emitted('spawn')?.[0]).toEqual([payload])
+    expect(wrapper.emitted('spawn')?.[0]).toEqual([payload, true])
   })
 })

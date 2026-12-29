@@ -523,3 +523,18 @@ def test_has_session_checks_the_shared_db(data_dir: Path) -> None:
     assert reader.has_session(_SID) is True
     assert reader.has_session("ses_missing") is False
     assert reader.has_session("") is False
+
+
+def test_db_under_another_device_number_is_read_on(data_dir: Path) -> None:
+    reader = OpencodeLogReader()
+    db = data_dir / "opencode.db"
+    con = _create_db(db)
+    _add_session(con, _SID, "/ws")
+    _add_message(con, "msg_a1", _SID, _assistant_data({"input": 10, "output": 2}))
+    checkpoint = reader.parse_incremental(db, {}).checkpoint
+    dev, ino = checkpoint["identity"].split(":")
+    moved = {**checkpoint, "identity": f"{int(dev) + 1}:{ino}"}
+    assert reader.parse_incremental(db, moved).events == []
+    _add_message(con, "msg_a2", _SID, _assistant_data({"input": 30, "output": 7}))
+    con.close()
+    assert [e.input_tokens for e in reader.parse_incremental(db, moved).events] == [30]

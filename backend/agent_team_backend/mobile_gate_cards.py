@@ -1,7 +1,7 @@
 """Agents' change requests (change_gate) as confirmation cards on the paired phones.
 
 apps/docs/mobile/protocol.md, "Confirmation cards". Every request the gate
-files and shows in the window becomes one ``mobile.confirm`` for every
+files and shows in the window becomes a ``mobile.confirm`` for each
 trusted phone, worded as the window's card (change_gate_text.window_card).
 The first decision wins wherever it is made: a phone's answer goes through
 change_gate.decide, as a press in the window or on Telegram does, and a
@@ -9,9 +9,9 @@ decision made anywhere else clears the phones' card.
 
 Only what the phone's own settings would let it decide becomes a card: never
 what changes who or what this machine trusts, never a card the gate keeps to
-the main window or to a direct chat. The relay reads cards in the clear, so
-a card's words are masked like a chat's that is not direct: secrets and
-share links never reach the phone.
+the main window or to a direct chat. A card is sealed for its phone, and its
+words are masked like a chat's that is not direct while Guard is on: then
+secrets are masked and share links cut.
 """
 
 from __future__ import annotations
@@ -25,8 +25,9 @@ from . import change_gate
 #: base64url and has no ":" in it, so the two never meet.
 ID_PREFIX = "gate:"
 #: A card's body and each item's text are cut here, and a request with more
-#: items stays in the window and the chat: the frame stays under the relay's
-#: 16 KiB (a frame the relay still refuses is simply not on the phone).
+#: items stays in the window and the chat: most cards stay under what may be
+#: sealed for a phone (mobile_e2e.INNER_MAX); one over it is simply not on the
+#: phone.
 BODY_MAX = 1500
 LABEL_MAX = 300
 ITEMS_MAX = 40
@@ -43,21 +44,32 @@ def phone_may_decide(request: dict[str, Any]) -> bool:
         and bool(request.get("request_id"))
         and area not in change_gate.TRUST_KINDS
         and kind not in change_gate.WINDOW_ONLY_KINDS
-        and kind not in change_gate.DM_ONLY_KINDS
-        and kind not in change_gate.BUTTON_ONLY_KINDS
+        and (kind in change_gate.PHONE_TOO_KINDS
+             or kind not in change_gate.DM_ONLY_KINDS | change_gate.BUTTON_ONLY_KINDS)
         and len(request.get("items") or []) <= ITEMS_MAX
+        and (kind not in change_gate.PHONE_TOO_KINDS or _fits(request))
     )
 
 
+def _fits(request: dict[str, Any]) -> bool:
+    """Whether every item is shown whole: what is said yes to is what is listed
+    (another language can be a little longer than the English one)."""
+    from . import change_gate_text
+
+    def size(item: dict[str, Any]) -> int:
+        return len("\n".join(change_gate_text.item_lines(request, item, "en")))
+
+    return all(size(item) <= LABEL_MAX - 60 for item in request.get("items") or [])
+
+
 def _shown(text: str, limit: int) -> str:
-    """``text`` as the phone may see it: secrets masked, share links cut and
+    """``text`` as the phone may see it, while Guard is on: secrets masked, share links cut and
     their keys dropped (channels' own rules for a chat that is not direct),
     then the relay's credential patterns masked (mobile_mask), and only then
     cut, never inside a mask."""
-    from . import mobile_mask
-    from .channels import redact, share_cmds
+    from . import mobile_mask, mobile_words
 
-    text = mobile_mask.mask_secrets(share_cmds.mask_links(redact.redact_text(str(text or ""))))
+    text = mobile_words.shown(str(text or ""), mobile_words.read_max(limit))
     return mobile_mask.cut_chars(text, limit)
 
 
@@ -69,9 +81,10 @@ def card_words(request: dict[str, Any], lang: str
     window card's warning, button labels, "requested by" line and
     destination under their wire names (protocol.md "confirm-wording/v1"),
     masked like the rest; a field the window card has none of is left out."""
-    from . import change_gate_text
+    from . import change_gate_text, mobile_words
 
-    card = change_gate_text.window_card(request, lang)
+    with mobile_words.for_a_phone():
+        card = change_gate_text.window_card(request, lang)
     body = "\n".join(line for line in [*card.get("lead", []), *card.get("lines", []), *card.get("notes", [])] if line)
     items: list[dict[str, str]] = []
     ids: dict[str, str] = {}

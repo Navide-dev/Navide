@@ -20,6 +20,13 @@ function fn(name: string): string {
   return appSource.slice(start, end)
 }
 
+/** Every call that hands spawnPane its options as a literal, switchPaneCli's
+ *  included: it goes through spawnOn, which passes them on as they are (pinned
+ *  below), so that an ACP pane goes back as one. */
+function spawnCalls(): number[] {
+  return [...appSource.matchAll(/\bspawnPane\(\{|\bspawnOn\([^{}\n]*\{/g)].map((m) => m.index)
+}
+
 function iface(name: string): string {
   const start = appSource.indexOf(`interface ${name} {`)
   expect(start, `interface ${name} should exist`).toBeGreaterThan(-1)
@@ -161,8 +168,7 @@ describe('every rebuild/restore spawnPane call site carries the model', () => {
   }
 
   const rebuildSites: Array<readonly [string, string]> = []
-  for (let i = appSource.indexOf('spawnPane({'); i > -1;
-       i = appSource.indexOf('spawnPane({', i + 1)) {
+  for (const i of spawnCalls()) {
     const options = optionsOf(i)
     if (MARKERS.some((marker) => options.includes(`${marker}:`))) {
       const line = appSource.slice(0, i).split('\n').length
@@ -354,8 +360,7 @@ describe('a remote caller cannot supply a raw command', () => {
   }
 
   const sites: Array<{ owner: string; line: number; override: string }> = []
-  for (let i = appSource.indexOf('spawnPane({'); i > -1;
-       i = appSource.indexOf('spawnPane({', i + 1)) {
+  for (const i of spawnCalls()) {
     const options = optionsAt(i)
     // Both spellings count: `commandOverride: x` and the shorthand
     // `commandOverride,` that passes a same-named variable. Missing the
@@ -416,6 +421,26 @@ describe('a remote caller cannot supply a raw command', () => {
     expect(optionsAt(call)).toMatch(/\bcommandOverride:\s*''/)
   })
 
+  it('sees every spawn: options passed as a variable are these three, and carry no command of their own', () => {
+    // The walk above reads literals. A new `spawnPane(variable)` would go round
+    // it, so each one has to be named here.
+    const passed = [...appSource.matchAll(/(?<!function )\bspawnPane\((?!\{)([^)]*)\)/g)].map((m) => m[1])
+    expect(passed.sort()).toEqual(['asAcp', 'opts', 'spawn'])
+    // spawnOn: the literal it was given, unchanged.
+    expect(fn('switchPaneCli')).toContain('acpId === undefined ? spawnPane(spawn) : spawnAcpBack(spawn, acpId)')
+    // The two ACP ones run no command line of the caller's.
+    expect(fn('spawnAcpBack')).toMatch(/\.\.\.opts,\s*commandOverride: '',/)
+    expect(fn('onAcpSpawn')).toMatch(/\bcommandOverride: '',/)
+    // What switchPaneCli does pass is built here, and ui.pane.setCli gives it no `resume`.
+    const body = fn('switchPaneCli')
+    expect(body).toContain("const newCmd = opts.resume ? resumeCommand(opts.resume) : ''")
+    expect(body).toContain('const resumeCmd = resumeCommand(cameFrom)')
+    const handlerAt = appSource.indexOf("registerCommand('ui.pane.setCli'")
+    const handler = appSource.slice(handlerAt, appSource.indexOf('\n})\n', handlerAt))
+    expect(handler).toContain('await switchPaneCli(pane.id, {')
+    expect(handler).not.toMatch(/\bresume:|\ba\.(?:command|commandOverride|resume)\b/)
+  })
+
   it('lets only local, restore and verified-resume paths supply one', () => {
     // A site that passes anything other than '' has to appear here, so adding
     // one is a decision someone makes on purpose rather than a default they
@@ -434,6 +459,13 @@ describe('a remote caller cannot supply a raw command', () => {
       'createRequestedPane',
       'createStandaloneRequestedPane',
       'onManualResume', // the user pressing resume, with their own binary choice
+      // The withheld-command retry: the override is the pane record's stored
+      // command, passed ONLY after checkStoredCommandRegistration returns
+      // 'registered' (recorded on this machine) — the same gate, and the same
+      // stored string, the batch restore runs. Not externally reachable: the
+      // command comes from the pane record via retryWithheldCommand (a local UI
+      // action), and every MCP/ui caller of rebuildPaneClean passes no command.
+      'rebuildPaneClean',
       'rebuildPaneViaResume', // rebuild of a live pane; buildResumeCommand made it
       'spawnRestoredPane', // restore; the override arrives already rebuilt
       // ui.pane.setCli is MCP-reachable, but its caller names a CLI, never a

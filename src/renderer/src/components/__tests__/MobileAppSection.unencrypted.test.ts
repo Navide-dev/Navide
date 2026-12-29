@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-// The Mobile App section tells which paired phones still receive prompts and
-// replies unencrypted (an app that cannot encrypt yet), and only when the
-// server encrypts at all: with an older server every phone would look old.
-import { afterEach, describe, expect, it } from 'vitest'
+// The Mobile App section tells which paired phones get no prompts or replies
+// (their key has not come), but not in the first seconds after pairing, and only
+// when the server encrypts at all: with a server that does not, it says that instead.
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import { i18n } from '@navide/plugin-ui/foundation'
@@ -15,6 +15,7 @@ let wrapper: VueWrapper | undefined
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
+  vi.useRealTimers()
 })
 
 const t = (key: string, args?: Record<string, unknown>) => i18n.global.t(key, args ?? {})
@@ -56,16 +57,44 @@ describe('MobileAppSection unencrypted phones', () => {
     expect(rows[1].text()).toContain(t('settings.p2p.mobile.unencrypted-hint'))
   })
 
+  it('says nothing of a phone paired just now until ten seconds went by without its key', async () => {
+    vi.useFakeTimers({ now: 1_766_700_000_000 })
+    const w = await mountWith({
+      e2eAvailable: true,
+      phones: [{ ...PHONES[1], pairedAt: 1_766_700_000 }],
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(w.find('[data-mobile-unencrypted]').exists()).toBe(false)
+    expect(w.find('[data-mobile-unencrypted-banner]').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(w.find('[data-mobile-unencrypted]').exists()).toBe(true)
+    expect(w.find('[data-mobile-unencrypted-banner]').exists()).toBe(true)
+  })
+
   it('says nothing when every phone is encrypted', async () => {
     const w = await mountWith({ e2eAvailable: true, phones: [PHONES[0]] })
     expect(w.find('[data-mobile-unencrypted-banner]').exists()).toBe(false)
     expect(w.find('[data-mobile-unencrypted]').exists()).toBe(false)
   })
 
-  it('says sending is paused to an encrypted phone the server cannot carry', async () => {
-    const w = await mountWith({ e2eAvailable: false, phones: [{ ...PHONES[0], paused: true }] })
-    expect(w.find('[data-mobile-e2e-paused]').text()).toBe(t('settings.p2p.mobile.e2e-paused'))
-    expect(w.find('[data-mobile-unencrypted]').exists()).toBe(false)
+  it('says what is not sent when the connected server cannot carry it, paired or not', async () => {
+    for (const phones of [[], [PHONES[0]], PHONES]) {
+      const w = await mountWith({ e2eAvailable: false, e2eUnsupported: true, phones })
+      expect(w.find('[data-mobile-server-no-encryption]').text()).toBe(
+        t('settings.p2p.mobile.server-no-encryption'),
+      )
+      expect(w.find('[data-mobile-unencrypted]').exists()).toBe(false)
+    }
+  })
+
+  it('says nothing of the server when it encrypts or is not connected', async () => {
+    for (const state of [
+      { e2eAvailable: true, e2eUnsupported: false },
+      { e2eAvailable: false, e2eUnsupported: false, reachable: false, linkError: 'down' },
+    ]) {
+      const w = await mountWith({ ...state, phones: PHONES })
+      expect(w.find('[data-mobile-server-no-encryption]').exists()).toBe(false)
+    }
   })
 
   it('says a phone whose key is not usable needs pairing again', async () => {

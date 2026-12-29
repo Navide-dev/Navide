@@ -36,3 +36,11 @@ def signed_in(vault: Any, slot_id: str | None) -> bool:
         return bool(vault.claude_signed_in(slot_id))
     except Exception:  # noqa: BLE001
         return False
+
+
+def sign_in_unknown(vault: Any, slot_id: str | None) -> bool:
+    """For an account ``signed_in`` said no to: whether that is not known,
+    because its login could not be read. One that reads by now was not
+    readable a moment ago."""
+    unreadable = getattr(vault, "claude_login_unreadable", None)
+    return unreadable is not None and (bool(unreadable(slot_id)) or signed_in(vault, slot_id))

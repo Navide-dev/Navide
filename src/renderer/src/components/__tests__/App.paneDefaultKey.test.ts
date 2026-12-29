@@ -81,8 +81,8 @@ describe('the panes the user opens', () => {
   })
 
   it('are the ＋ menu, the Manual spawn dialog and an agent identity', () => {
-    expect(source).toContain('@spawn="(p: SpawnPayload) => onManualSpawn(withPaneDefaultKey(p))"')
-    expect(source).toContain('@spawn-acp="(p: SpawnPayload) => onAcpSpawn(withPaneDefaultKey(p))"')
+    expect(source).toContain('@spawn="(p: SpawnPayload, byHand?: boolean) => onManualSpawn(withPaneDefaultKey(p), undefined, byHand)"')
+    expect(source).toContain('@spawn-acp="(p: SpawnPayload, byHand?: boolean) => onAcpSpawn(withPaneDefaultKey(p), byHand)"')
     expect(appFunction('openAgentIdentity')).toContain('onManualSpawn(withPaneDefaultKey(')
   })
 

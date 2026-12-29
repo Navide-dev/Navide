@@ -49,7 +49,7 @@ const statusBadgeVars = computed(() => statusBadgeStyle(displayStatus.value))
 const live = computed(() => session.state.value === 'idle' || session.state.value === 'running' || session.state.value === 'cancelling')
 const canSend = computed(() => live.value && draft.value.trim().length > 0)
 const canCancel = computed(() => session.state.value === 'running')
-const ended = computed(() => session.state.value === 'exited' || session.state.value === 'failed')
+const ended = computed(() => !session.startHeld?.value && (session.state.value === 'exited' || session.state.value === 'failed'))
 
 // Follow the bottom while text streams in, but only when the reader is already
 // there: measured before the DOM grows (a 'pre' watcher), scrolled after it.
@@ -83,12 +83,14 @@ let lastSpawn: { agentKey: string; cwd: string; outputLogFile?: string } | null 
 // Its folder, for showing changed files relative to it.
 const lastSpawnCwd = ref(props.workspacePath ?? '')
 
-// After a start that asked to reopen: what the pane says about it.
+// Started on a new conversation that takes a handoff (a switch back to this CLI).
+const handedOver = ref(false)
+// After a start that asked to reopen, or took a handoff: what the pane says about it.
 const resumeNotice = computed(() => {
   const how = session.resumed.value
   if (how === 'resume' || how === 'load') return 'pane.acp.resumed'
   if (how === 'new') return session.resumeCapable.value ? 'pane.acp.resume-failed' : 'pane.acp.resume-unsupported'
-  return ''
+  return handedOver.value && session.acpSessionId.value ? 'pane.acp.handed-over' : ''
 })
 const canReconnect = computed(() => ended.value && !!lastSpawn && !!session.acpSessionId.value)
 
@@ -97,21 +99,32 @@ async function reconnect(): Promise<void> {
   await session.create({ ...lastSpawn, loadSessionId: session.acpSessionId.value })
 }
 
+/** Again, for a start the user had refused: asked about once more. */
+async function startAgain(): Promise<void> {
+  if (lastSpawn) await session.create({ ...lastSpawn, userInitiated: true, openedByHand: true })
+}
+
 const handle = {
-  spawn: async (opts: { cwd: string; agentKey: string; outputLogFile?: string; resumeFromPane?: string }): Promise<void> => {
+  spawn: async (opts: { cwd: string; agentKey: string; outputLogFile?: string; resumeFromPane?: string; loadSessionId?: string; handedOver?: boolean; userInitiated?: boolean; openedByHand?: boolean }): Promise<void> => {
     lastSpawn = {
       agentKey: opts.agentKey || props.agentKey,
       cwd: opts.cwd || props.workspacePath || '',
       outputLogFile: opts.outputLogFile,
     }
     lastSpawnCwd.value = lastSpawn.cwd
-    await session.create({ ...lastSpawn, resumeFromPane: opts.resumeFromPane })
+    handedOver.value = opts.handedOver === true
+    await session.create({ ...lastSpawn, resumeFromPane: opts.resumeFromPane, loadSessionId: opts.loadSessionId, userInitiated: opts.userInitiated, openedByHand: opts.openedByHand })
+  },
+  startHeld: session.startHeld,
+  declineHeldStart: (): void => {
+    if (session.startHeld.value) session.startHeld.value = { ...session.startHeld.value, state: 'declined' }
   },
   // A message the messaging layer rendered, as a prompt (lib/acpHost.ts deliver).
   prompt: (text: string): Promise<AcpPromptResult> => session.prompt(text),
   interrupt: (): Promise<boolean> => session.cancel(),
   kill: (): Promise<void> => session.kill(),
   focus: (): void => { composer.value?.focus() },
+  acpSessionId: session.acpSessionId,
   status: session.status,
   displayStatus,
   setStopped: (value: boolean): void => { stopped.value = value },
@@ -162,6 +175,8 @@ const currentModeName = computed(() => (session.currentModeId.value ? modeName(m
       <span class="status" :data-status="displayStatus" :style="statusBadgeVars">{{ statusBadgeText }}</span>
     </header>
     <div ref="scroller" class="acp-transcript">
+      <p v-if="session.startHeld?.value" data-testid="acp-start-held">{{ $t(session.startHeld.value.state === 'waiting' ? 'pane.terminal.start-waiting' : 'pane.terminal.start-declined') }}</p>
+      <button v-if="session.startHeld?.value?.state === 'declined'" type="button" data-testid="acp-start-again" @click="startAgain">{{ $t('pane.terminal.spawn-restart') }}</button>
       <p v-if="resumeNotice" class="acp-resume" :data-resumed="session.resumed.value" data-testid="acp-resume">{{ $t(resumeNotice) }}</p>
       <AcpTranscriptEntry v-for="(entry, i) in transcript" :key="i" :entry="entry" :modes="modes" :cwd="lastSpawnCwd" />
       <div v-for="request in permissions" :key="request.requestId" class="acp-permission" data-testid="acp-permission">

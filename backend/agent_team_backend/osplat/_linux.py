@@ -228,6 +228,22 @@ class LinuxLayout(LinuxPaths):
     def config_home(self, home: Path) -> Path:
         return home / ".config"
 
+    def gathering_dirs(self) -> list[Path]:
+        """Desktops name these folders in the user's language and list them in
+        `user-dirs.dirs`."""
+        home = Path.home()
+        named: list[Path] = []
+        try:
+            text = (self.app_support_dir("user-dirs.dirs")).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        for line in text.splitlines():
+            key, _, value = line.strip().partition("=")
+            if key.startswith("XDG_") and key.endswith("_DIR"):
+                named.append(Path(value.strip('"').replace("$HOME", str(home))))
+        return [*_posix_paths.gathering_dirs(), *(p for p in named if p.is_absolute()),
+                Path("/mnt"), Path("/media")]
+
     def system_dirs(self) -> list[Path]:
         return _posix_paths.system_dirs()
 
@@ -306,6 +322,9 @@ class LinuxLayout(LinuxPaths):
     def quote_arg(self, arg: str) -> str:
         return _posix_paths.quote_arg(arg)
 
+    def git_program_dirs(self, exec_path: str) -> list[str]:
+        return [exec_path]
+
     def resolve_program(self, name_or_path: str, *, path: str | None = None) -> str | None:
         return _posix_paths.resolve_program(name_or_path, path=path)
 
@@ -314,6 +333,9 @@ class LinuxLayout(LinuxPaths):
 
     def launch_argv(self, program: str, args: Sequence[str] = ()) -> list[str]:
         return _posix_paths.launch_argv(program, args)
+
+    def prompts_through_stdin(self) -> bool:
+        return False
 
     def pty_launch_parts(
         self, program: str, args: Sequence[str] = (), *, path: str | None = None

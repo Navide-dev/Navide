@@ -11,6 +11,7 @@
 // mean one poll per mount of a thing that is mounted twice.
 import { computed, ref } from 'vue'
 
+import { pendingRead } from '../lib/pendingRead'
 import type { useBackend } from './useBackend'
 
 /** One in-flight pairing, as both surfaces draw it. */
@@ -132,7 +133,7 @@ let client: Backend | null = null
  *  surfaces are open. */
 export const POLL_MS = 3000
 
-async function refresh(): Promise<void> {
+async function readSnapshot(): Promise<void> {
   if (!client) return
   try {
     const resp = await client.send<Snapshot>('p2p.network.snapshot', {})
@@ -158,6 +159,12 @@ async function refresh(): Promise<void> {
     readFailed.value = true
   }
 }
+
+let reader = pendingRead(readSnapshot)
+/** Always asks: for the re-read after an action. */
+const refresh = (): Promise<void> => reader.run()
+/** Asks unless an earlier read is still unanswered: for timers. */
+const poll = (): Promise<void> => reader.poll()
 
 /** Forget dismissals whose request is gone — answered, withdrawn or expired.
  *  Without this the set only ever grows, and the next request from the same
@@ -237,6 +244,7 @@ export function usePairingState(backend: Backend) {
       asked.value = next
     },
     refresh,
+    poll,
     /** Put one request away. Keyed by the request, so the same machine asking
      *  again is a new question and gets asked again. */
     dismiss(row: Pick<PairingRow, 'deviceId' | 'startedAt'>): void {
@@ -252,8 +260,8 @@ export function usePairingState(backend: Backend) {
     },
     subscribe(): void {
       consumers += 1
-      void refresh()
-      if (!timer) timer = setInterval(() => void refresh(), POLL_MS)
+      void poll()
+      if (!timer) timer = setInterval(() => void poll(), POLL_MS)
     },
     release(): void {
       consumers = Math.max(0, consumers - 1)
@@ -275,5 +283,6 @@ export function _resetForTest(): void {
   readFailed.value = false
   consumers = 0
   if (timer) { clearInterval(timer); timer = null }
+  reader = pendingRead(readSnapshot)
   client = null
 }

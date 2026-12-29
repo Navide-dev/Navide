@@ -195,6 +195,8 @@ async function loadActivate(over: {
   findRole?: (key: string) => unknown
   /** Whether a pane sits on a CLI prompt; default: none does. */
   paneParkedOnPrompt?: (paneId: string) => boolean
+  /** A pane whose folder waits for the user: what they answer, and when. */
+  heldStart?: { paneId: string; answered: Promise<'declined' | null> }
   /** Whether a pane is still in a turn; default: none is. */
   paneTurnBusy?: (paneId: string) => boolean
 } = {}) {
@@ -238,6 +240,8 @@ async function loadActivate(over: {
       })),
     ),
   }
+  let heldState: 'waiting' | 'declined' | null = 'waiting'
+  const releaseStageSlot = vi.fn()
   const factory = new Function(
     'pipeline',
     'stagesApi',
@@ -293,6 +297,7 @@ async function loadActivate(over: {
     'runPaneSentAt',
     'kickoffPacing',
     'KICKOFF_ECHO_WAIT_MS',
+    'heldStarts',
     code,
   )
   const api = factory(
@@ -311,7 +316,7 @@ async function loadActivate(over: {
     () => 'kickoff',
     () => '',
     vi.fn(),
-    vi.fn(),
+    releaseStageSlot,
     vi.fn(),
     vi.fn(),
     () => true,
@@ -356,6 +361,10 @@ async function loadActivate(over: {
     new Map(),
     () => ({}),
     KICKOFF_ECHO_WAIT_MS,
+    {
+      settled: async (id: string) => { if (id === over.heldStart?.paneId) heldState = await over.heldStart.answered },
+      state: (id: string) => (id === over.heldStart?.paneId ? heldState : null),
+    },
   )
   return {
     api,
@@ -363,6 +372,7 @@ async function loadActivate(over: {
     events,
     failRunOnKickoff,
     startStageWatcher,
+    releaseStageSlot,
     heldKickoffPanes,
     pipeline,
     preSpawnStage,
@@ -501,6 +511,30 @@ describe('a stage whose kickoff fails', () => {
     expect(failRunOnKickoff).toHaveBeenCalledWith(0, 'slot1', 'the pane is waiting on a CLI prompt', false, false, true)
     expect(events).toContain('send pipeline.stage_spawn 0 S1-0')
     expect(startStageWatcher.mock.calls.map((c) => c[1])).not.toContain('S1-0')
+  })
+
+  it('a slot whose folder waits for the user gets its kickoff once they allow it, however long that takes', async () => {
+    let answer = (_: 'declined' | null): void => {}
+    const answered = new Promise<'declined' | null>((r) => { answer = r })
+    const inject = vi.fn(async (_paneId: string, ..._rest: unknown[]) => true)
+    const { api, failRunOnKickoff } = await loadActivate({ injectPane: inject, heldStart: { paneId: 'S1-0', answered } })
+    const run = api.activateStage(0)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(inject.mock.calls.map((c) => c[0])).not.toContain('S1-0')
+    answer(null)
+    await run
+    expect(inject.mock.calls.filter((c) => c[0] === 'S1-0')).toHaveLength(1)
+    expect(failRunOnKickoff).not.toHaveBeenCalled()
+  })
+
+  it('a slot whose folder they refused is released, with nothing typed', async () => {
+    const inject = vi.fn(async (_paneId: string, ..._rest: unknown[]) => true)
+    const { api, releaseStageSlot } = await loadActivate({
+      injectPane: inject, heldStart: { paneId: 'S1-0', answered: Promise.resolve('declined') },
+    })
+    await api.activateStage(0)
+    expect(inject.mock.calls.map((c) => c[0])).not.toContain('S1-0')
+    expect(releaseStageSlot).toHaveBeenCalledExactlyOnceWith(0, 'S1-0', expect.stringContaining('not allowed to start'))
   })
 
   it('a slot whose pane comes up on a prompt between attempts stops without typing again', async () => {

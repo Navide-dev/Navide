@@ -158,7 +158,9 @@ export class EditorAiCapability {
       'aiCli.setModelPreferences': 'ai.chat.settings.set',
       'aiCli.listModels': 'analyzer.models',
     }
-    const result = await this.dependencies.request(routes[address], args, context.canDispatch)
+    // Which project the code is from is the Host's to say, not the plugin's.
+    const payload = address === 'aiCli.rewrite' ? { ...args, workspace_path: context.workspacePath } : args
+    const result = await this.dependencies.request(routes[address], payload, context.canDispatch)
     if (address === 'aiCli.listModels') {
       return {
         ok: true,

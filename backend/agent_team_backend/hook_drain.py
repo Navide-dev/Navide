@@ -22,7 +22,7 @@ import secrets
 import time
 from typing import Any
 
-from . import agent_messaging
+from . import agent_messaging, user_commands
 from .ipc import make_event
 from .pending_registry import TIMEOUT, PendingRegistry
 
@@ -51,6 +51,9 @@ MAX_CONSECUTIVE = 5
 #: next Stop hook that is allowed through clears it early anyway.
 SUPERSEDED_TURN_END_S = 15.0
 
+#: One step of the wall clock (15.6 ms on Windows): stamps closer than that are not in order.
+_WALL_TICK_S = time.get_clock_info("time").resolution
+
 _pending: PendingRegistry[dict[str, Any]] = PendingRegistry()
 
 #: pane_id -> consecutive hook deliveries since that pane last stopped for real.
@@ -58,6 +61,13 @@ _consecutive: dict[str, int] = {}
 
 #: pane_id -> monotonic time of the Stop this pane was last blocked from making.
 _blocked_at: dict[str, float] = {}
+
+#: pane_id -> wall time that pane's latest Stop hook arrived. A turn's end line is
+#: written before its Stop hook fires, so one stamped later is a later turn's.
+_stopped_wall: dict[str, float] = {}
+
+#: pane_id -> the final words that Stop hook carried.
+_stopped_text: dict[str, str] = {}
 
 
 def resolve_drain(request_id: str, result: dict[str, Any]) -> bool:
@@ -77,16 +87,39 @@ def _current(pane_id: str) -> str:
     return agent_messaging.resolve_alias(pane_id) or pane_id
 
 
-def turn_end_is_superseded(pane_id: str) -> bool:
+def note_stop_text(pane_id: str, text: str) -> None:
+    """The final words the Stop hook now arriving for this pane carries."""
+    if pane_id:
+        _stopped_text[_current(pane_id)] = text.strip()
+
+
+def stopped_at(pane_id: str) -> float | None:
+    """When (wall time) the Stop this pane was blocked from making arrived; None when
+    its last Stop went through, so nothing was handed over in place of stopping."""
+    pane_id = _current(pane_id)
+    return _stopped_wall.get(pane_id) if pane_id in _blocked_at else None
+
+
+def turn_end_is_superseded(pane_id: str, written: float | None = None, text: str = "") -> bool:
     """Whether a turn end reported for this pane describes a turn we blocked.
 
-    Expires by itself, so a pane whose hooks stop arriving cannot be held as
-    working forever.
+    ``written`` is the log's own stamp of the turn end. Up to the blocked Stop it is
+    that turn's, however late the reader gets to it; past it, it ends the turn that
+    Stop started, however short that one was. Unless its ``text`` is what that Stop
+    said: a turn end written in two lines can have its words stamped after the Stop.
+    That one, and a turn end without a stamp, go by age, so a pane whose hooks stop
+    arriving is not held as working forever.
     """
     pane_id = _current(pane_id)
     started = _blocked_at.get(pane_id)
     if started is None:
         return False
+    stopped = _stopped_wall.get(pane_id)
+    if written is not None and stopped is not None:
+        if written <= stopped + _WALL_TICK_S:
+            return True
+        if not text.strip() or text.strip() != _stopped_text.get(pane_id):
+            return False
     if time.monotonic() - started < SUPERSEDED_TURN_END_S:
         return True
     _blocked_at.pop(pane_id, None)
@@ -97,6 +130,8 @@ def forget_pane(pane_id: str) -> None:
     """Drop a closed pane's counter."""
     _consecutive.pop(pane_id, None)
     _blocked_at.pop(pane_id, None)
+    _stopped_wall.pop(pane_id, None)
+    _stopped_text.pop(pane_id, None)
 
 
 async def drain_for_stop_hook(pane_id: str, *, stop_hook_active: bool) -> str:
@@ -114,13 +149,15 @@ async def drain_for_stop_hook(pane_id: str, *, stop_hook_active: bool) -> str:
     # pane that simply stopped is never held on a mark it did not earn.
     pane_id = _current(pane_id) if pane_id else pane_id
     if pane_id:
-        _blocked_at.setdefault(pane_id, time.monotonic())
+        _blocked_at[pane_id] = time.monotonic()
+        _stopped_wall[pane_id] = time.time()
     envelope = await _drain(pane_id, stop_hook_active=stop_hook_active)
     if pane_id:
         if envelope:
             _blocked_at[pane_id] = time.monotonic()
         else:
             _blocked_at.pop(pane_id, None)
+            user_commands.turn_ended(pane_id)
     return envelope
 
 
@@ -147,6 +184,8 @@ async def _drain(pane_id: str, *, stop_hook_active: bool) -> str:
         _consecutive.pop(pane_id, None)
         return ""
 
+    # Known before the window gives the message up: nothing waits after that.
+    voids = await user_commands.handover_counts(pane_id)
     request_id = f"{pane_id}:drain:{secrets.token_hex(8)}"
     fut = _pending.register(request_id)
     try:
@@ -165,6 +204,12 @@ async def _drain(pane_id: str, *, stop_hook_active: bool) -> str:
         _consecutive.pop(pane_id, None)
         return ""
     _consecutive[pane_id] = _consecutive.get(pane_id, 0) + 1
+    # Before the agent sees it: what the pane held no longer vouches, but for a
+    # receipt this envelope itself carries.
+    if voids or user_commands.owes(pane_id):  # sent while this waited
+        user_commands.handed_over(pane_id, envelope, request_id)
+    else:
+        user_commands.went_in(pane_id, envelope)
     return envelope
 
 
@@ -172,3 +217,5 @@ def _reset_for_test() -> None:
     _pending.pending.clear()
     _consecutive.clear()
     _blocked_at.clear()
+    _stopped_wall.clear()
+    _stopped_text.clear()

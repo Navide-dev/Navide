@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -198,3 +199,16 @@ async def test_a_turn_run_under_an_earlier_pane_reads_that_panes_account(
         assert reply["turns"][0]["profile_id"] == "acct-a"
     finally:
         db.close()
+
+
+@pytest.mark.parametrize("recorded, shown", [("sess-1", "sess-1"), ("sess-2", "sess-2"), ("", "sess-2"), ("gone", "sess-2")])
+async def test_a_pane_that_went_on_in_a_copy_shows_the_conversation_it_is_on(
+    reader: _Reader, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: str, shown: str,
+) -> None:
+    logs = {sid: _bind(tmp_path, "pane-a", sid) for sid in ("sess-1", "sess-2")}
+    _bind(tmp_path, "pane-b", "sess-3")
+    monkeypatch.setattr(app, "project_store", SimpleNamespace(peek=lambda _ws: SimpleNamespace(
+        panes=[SimpleNamespace(pane_id="pane-b", session_id="sess-3"),
+               SimpleNamespace(pane_id="pane-a", session_id=recorded)])))
+    reply = (await _call(pane_id="pane-a"))["payload"]
+    assert (reply["session_id"], reply["file_path"]) == (shown, str(logs[shown]))

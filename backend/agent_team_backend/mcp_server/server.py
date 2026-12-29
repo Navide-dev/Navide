@@ -30,13 +30,15 @@ import sys
 import hashlib
 import json
 import logging
+import math
 import os
 import re
+import sqlite3
 import secrets
 import time
 import unicodedata
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from html import escape as html_escape
@@ -58,6 +60,7 @@ from agent_team_backend import osplat as _osplat
 from agent_team_backend import pipeline_liveness
 from agent_team_backend.fs_service import FsError
 from agent_team_backend.db_executor import run_in_db_thread, submit_to_db_thread
+from agent_team_backend.paid_option import is_paid_command
 from agent_team_backend.pending_registry import TIMEOUT, PendingRegistry
 # Workspace normalisation, not a plan dependency: preview_* resolves a
 # workspace the same way plans do, and both must agree on what one root means.
@@ -88,6 +91,15 @@ DELEGATION_RULE = (
     "is a paragraph."
 )
 
+#: Tools, and the ui_invoke action, whose answer can hold what another pane said or shows. Lists and records do not.
+_SHOWS_OTHERS = frozenset({"cli_answer_prompt", "cli_get_status", "cli_multi_ask", "cli_read_log", "cli_send_and_wait",
+                           "cli_wait_idle", "group_chat_members", "group_chat_update", "group_list", "group_read",
+                           "ui.pane.getStatus", "ui_invoke_result"})
+
+#: Those of them that show the one pane they are aimed at. The others are asked, or answer, with the ids of those
+#: they show; a group chat's summary and a late ui_invoke_result do not say, and count as showing any.
+_AT_ONE_PANE = frozenset({"cli_answer_prompt", "cli_get_status", "cli_read_log", "cli_send_and_wait", "cli_wait_idle"})
+
 class NavideMCP(FastMCP):
     """FastMCP plus the third-party Navide plugin agent tools that
     ``plugin_agent_tools`` registers from the Host's catalog snapshots. With no
@@ -104,7 +116,20 @@ class NavideMCP(FastMCP):
 
         if plugin_agent_tools.handles(name):
             return await plugin_agent_tools.call(name, arguments, self.get_context())
-        return await super().call_tool(name, arguments)
+        answer = await super().call_tool(name, arguments)
+        if (arguments.get("action") if name == "ui_invoke" else name) in _SHOWS_OTHERS or (
+                name == "change_request_status" and "budget_effective" in f"{answer}"):  # it answers with a group chat
+            from agent_team_backend import agent_messaging, user_commands
+            with suppress(CallerUnknown):
+                aimed, unknown = _resolve_pane_target(
+                    caller := _resolve_caller(self.get_context()), caller.pane_id,
+                    arguments.get("to" if name == "cli_send_and_wait" else "target") or "", arguments.get("pane_id") or "")
+                if unknown or name not in {"cli_get_status", "cli_read_log", "cli_wait_idle"} or aimed.pane.pane_id != caller.pane_id:
+                    known = [*agent_messaging._PANES, *agent_messaging._ALIASES]
+                    user_commands.others_seen(caller.pane_id, [aimed.pane.pane_id] if name in _AT_ONE_PANE and not unknown
+                                              else [p for p in known if name.startswith(("change_", "group_", "ui_invoke_"))
+                                                    or p in f"{arguments}{answer}"])
+        return answer
 
 
 server = NavideMCP(
@@ -568,6 +593,9 @@ def _resolve_caller(ctx: Context) -> _Caller:
     if caller.kind == "probe":
         raise CallerUnknown(_PROBE_NOT_A_CALLER)
     if caller.kind != "pane":
+        from agent_team_backend import guard_off
+
+        guard_off.note_client(ctx)
         return caller
     pane_id = caller.pane_id
     entry = agent_messaging.current(pane_id)
@@ -827,7 +855,9 @@ async def cli_list_targets(ctx: Context) -> dict[str, Any]:
     It describes the checkout the pane's CLI runs in (its terminal's cwd, so a
     pane in a linked worktree reports that worktree), not the workspace folder.
     `branch` is the short sha when HEAD is detached; `dirty` is the number of
-    `git status --porcelain` lines; `ahead` / `behind` count commits against
+    `git status --porcelain` lines; `notLooked`, present only when there are
+    any, names the submodules Navide did not look into: `dirty` does not count
+    their uncommitted changes, so 0 does not mean clean then; `ahead` / `behind` count commits against
     `origin/main` (null when there is no origin/main); `fetchedAt` is when
     FETCH_HEAD was last written (ISO-8601 UTC, null when never fetched) —
     nothing here fetches, so ahead/behind are only as fresh as that. The
@@ -1736,6 +1766,9 @@ async def cli_open_agent(
             "error": 'submit: false prefills a command for the user — it applies to agent "terminal" only',
             "error_code": "prefill-terminal-only",
         }
+    if agent_key != _TERMINAL_AGENT and is_paid_command(task or "", agent_key):
+        return {"ok": False, "error_code": "paid-command-refused", "error": "task starts with a slash command that "
+                "buys or upgrades something; only the user can run it, at the computer. No pane was opened"}
     refusal = _refuse_unsupported_model(agent_key, (model or "").strip(), (effort or "").strip())
     if refusal:
         return {"ok": False, "error": refusal}
@@ -1764,6 +1797,7 @@ async def cli_open_agent(
         account,
         caller.pane_id if caller.kind == "pane" else "",
         caller_entry.agent_key if caller_entry else "",
+        resume_id,
     )
     if isinstance(account_choice, dict):
         return account_choice
@@ -2018,12 +2052,32 @@ async def cli_open_agent(
         result["kickoff"] = "blocked-by-prompt"
         result["prompt"] = prompt
         result["options"] = options
-        result["prompt_fingerprint"] = _prompt_fingerprint(prompt, options)
+        result["prompt_fingerprint"] = _prompt_fingerprint(prompt, options, str(kickoff_verdict.get("run") or ""))
+        _launch_fingerprints[new_pane_id] = result["prompt_fingerprint"]
         result["hint"] = (
             f"the pane is stopped on a launch prompt Navide does not answer by itself; the task is "
             f"held and is typed as soon as the prompt is gone — do NOT resend it. Read `prompt`, then "
             f"answer with cli_answer_prompt(target=\"{result['address']}\", answer=..., "
             f"prompt_fingerprint=...) or leave it for the user; the pane is open, do not open another"
+        )
+        if not prompt and not options:
+            # Not a launch prompt: a menu or a line of the user's own.
+            result["hint"] = (
+                f"the task waits as the pane's first message: {kickoff_verdict.get('reason') or 'its screen takes no input'}. "
+                f"It goes in by itself once the pane takes input — do NOT resend it; the pane is open, do not open another"
+            )
+    elif kickoff == "waiting-for-user":
+        result["kickoff"] = "waiting-for-user"
+        result["hint"] = (
+            "the user is asked first whether an AI may start in this folder; the pane is open and the "
+            "task is queued as its message, sent once when they allow it — do NOT resend it and do not "
+            "open another pane. cli_check_message or cli_get_status tells you when it went in"
+        )
+    elif kickoff == "folder-start-declined":
+        result["kickoff"] = "folder-start-declined"
+        result["hint"] = (
+            "the user did not allow an AI to start in this folder, so nothing runs in the pane and the task "
+            "was not delivered. Do not open a pane there or send this again unless the user asks for it"
         )
     elif kickoff == "failed":
         result["kickoff"] = "failed"
@@ -2464,6 +2518,9 @@ def _session_rows(
         live = current is not None and bool(getattr(current, "realized", True)) and not bool(
             getattr(current, "offline", False)
         )
+        # A pane switched to another CLI answers for its old ids too, but no CLI
+        # of this conversation's runs there any more.
+        live = live and getattr(current, "agent_key", agent_key) in ("", agent_key)
         if not include_gone and not live:
             continue
         rows.append(
@@ -2622,7 +2679,8 @@ async def _send_to_device(
 
 
 async def _open_placeholder(
-    entry: Any, *, require_resume: bool = False, throttle: bool = False, by_user: bool = False
+    entry: Any, *, require_resume: bool = False, throttle: bool = False, by_user: bool = False,
+    even_if_running: bool = False,
 ) -> dict[str, Any]:
     """Ask the window holding *entry* to open it (ui.pane.open) and re-read it.
 
@@ -2641,6 +2699,8 @@ async def _open_placeholder(
     at once. `by_user`: the user asked for this open themselves (a chat's
     "Bring back now"), so the window treats it as their own open, not one made
     for them (agentTeam.resumeMenuAuto never answers its resume menu).
+    `even_if_running`: a message the user sent themselves, which opens the pane also
+    while another pane runs its conversation.
     """
     from agent_team_backend import agent_messaging
 
@@ -2651,6 +2711,8 @@ async def _open_placeholder(
         args["throttle"] = True
     if by_user:
         args["byUser"] = True
+    if even_if_running:
+        args["evenIfRunning"] = True
     ui = await _ui_request(
         entry.workspace_path,
         "invoke",
@@ -2665,7 +2727,8 @@ async def _open_placeholder(
         successor = await _await_successor(entry.pane_id)
         if successor is not None:
             return await _open_placeholder(
-                successor, require_resume=require_resume, throttle=throttle, by_user=by_user
+                successor, require_resume=require_resume, throttle=throttle, by_user=by_user,
+                even_if_running=even_if_running,
             )
     outcome = (ui.get("result") or {}) if ui.get("ok") else {}
     if not ui.get("ok") or not outcome.get("realized"):
@@ -2807,7 +2870,7 @@ async def _send_to_group(
 
 def _terminal_refusal(text: str, *, workspace: str, pane_id: str, via: str) -> dict[str, Any] | None:
     """The tool answer for a command a terminal must not be typed, or None.
-    See guard.terminal_policy: refused whatever the Guard switch says, audited,
+    See guard.terminal_policy: refused while Guard is on, audited,
     and shown on the pane; nothing is broadcast, so no window ever sees it."""
     from agent_team_backend.guard import terminal_policy
 
@@ -2876,14 +2939,16 @@ async def _dispatch_delivery(
     entry: Any, text: str, *, caller: "_Caller", me: str, cross_workspace: bool,
     reply_to: str = "", kind: str = "", from_display: str = "",
     origin: str = "", taint_detail: str = "", taint_source: str = "agent",
-    prefill: bool = False, msg_key: str = "", receipt: str = "",
+    prefill: bool = False, msg_key: str = "", receipt: str = "", notice: bool = False,
 ) -> str:
     """Hand one message to the windows and record it; returns its msg_key.
 
     ``receipt`` is a user-command receipt (:mod:`user_commands`) issued to the
     target for this message; it rides the payload so the envelope shows it.
-    Any message but an ack voids the target's "local" receipt: the agent's
-    next turn may be acting on this message rather than on what the user typed.
+    Any message but an ack voids the receipts the target holds: the agent's
+    next turn may be acting on this message rather than on what the user said.
+    Another pane's, or a ``notice`` (Navide telling the pane something, not
+    giving it work), does so once the target is given it (user_commands.sent).
 
     ``msg_key`` reuses a key the message was handed over under before (a chat message
     replayed after a backend restart): a window that already took that key does not
@@ -2928,9 +2993,14 @@ async def _dispatch_delivery(
     # for a key not yet recorded is dropped (the send would stay "queued").
     _record_message_sent(msg_key, entry.qualified_name, me or caller.kind, text)
     if kind != "ack":
-        from agent_team_backend import user_commands
+        from agent_team_backend import reply_wait, user_commands
 
-        user_commands.forget_local(entry.pane_id, keep=receipt)
+        if caller.kind == "pane" or notice:
+            await user_commands.sent(entry.pane_id, receipt, me, msg_key)
+        else:
+            user_commands.forget_local(entry.pane_id, keep=receipt, msg_key=msg_key)
+        if me:
+            reply_wait.note_sent(me, entry.pane_id)
     await app.broadcast(
         make_event(
             "agent_msg.deliver",
@@ -3028,8 +3098,8 @@ async def cli_send(
     left out of `to: "group"` broadcasts, and refuses content from a chat
     channel or remote device.
 
-    Destructive commands are refused for a terminal, never typed — whatever
-    the Guard switch says. The line is split into segments (; && || | &,
+    Destructive commands are refused for a terminal, never typed, unless the
+    user switched Guard off. The line is split into segments (; && || | &,
     newlines, $( ), backticks) and one refused segment refuses it all:
     anything Guard rates critical (high too, if the user turned that
     category on — it is off by default), recursive deletes of / ~ or outside
@@ -3102,7 +3172,8 @@ async def cli_send(
     `kind: "ack"` is for a pure acknowledgement — "got it", "done", "thanks" —
     and it changes what the message IS. An ack is written to the user's message
     log and is NEVER put into the receiving agent's input box: that agent is not
-    interrupted, is not woken, and will not know you sent it. Use it to close a
+    interrupted, is not woken, and will not know you sent it; a pane that is not
+    open stays that way, whatever `open_target` says. Use it to close a
     loop the user is watching without spending another agent's turn. Anything
     the other side has to act on, answer, or even know about must go as an
     ordinary message — an ack carrying an instruction is an instruction nobody
@@ -3237,12 +3308,15 @@ async def _send(
     taint_detail: str = "",
     submit: bool = True,
     on_behalf_of: str = "",
+    even_if_running: bool = False,
+    notice: bool = False,
 ) -> dict[str, Any]:
-    """cli_send once its caller is resolved.
+    """cli_send once its caller is resolved. ``notice``: see _dispatch_delivery.
 
     Shared with the scheduler (scheduler.LiveBridge), which sends as the host
     with open_target=True, so a scheduled message takes exactly the path — and
-    gets exactly the answer — an agent's cli_send does.
+    gets exactly the answer — an agent's cli_send does. `even_if_running` is
+    _open_placeholder's, for a job the user made.
     """
     from agent_team_backend import agent_messaging, app, message_routing
     from agent_team_backend.ipc import make_event
@@ -3378,8 +3452,9 @@ async def _send(
     target = result.pane
     opened: dict[str, Any] | None = None
     open_failed: dict[str, Any] | None = None
-    if not target.realized and open_target:
-        open_result = await _open_placeholder(target, throttle=True)
+    # An ack is written to the message log and wakes nobody, so it opens nothing.
+    if not target.realized and open_target and send_kind != "ack":
+        open_result = await _open_placeholder(target, throttle=True, even_if_running=even_if_running)
         if open_result["ok"]:
             opened = {"realized": True, "reason": open_result["reason"]}
             target = open_result["pane"]
@@ -3426,9 +3501,12 @@ async def _send(
     if on_behalf_of and send_kind != "ack":
         from agent_team_backend import user_commands
 
-        relayed = user_commands.relay(on_behalf_of, me, target.pane_id)
+        read_first = await user_commands.reads_first()
+        relayed = user_commands.relay(on_behalf_of, me, target.pane_id, read_first)
         if isinstance(relayed, user_commands.Receipt):
             receipt = relayed.receipt_id
+        elif read_first and relayed.reason == user_commands.SAID_MORE:
+            return {"ok": False, "error": f"Nothing was sent: {relayed.detail}", "error_code": "user-said-more"}
         else:
             receipt_refused = relayed.detail
     msg_key = await _dispatch_delivery(
@@ -3442,6 +3520,7 @@ async def _send(
         taint_detail=taint_detail,
         prefill=not submit,
         receipt=receipt,
+        notice=notice,
     )
     answer: dict[str, Any] = {
         "ok": True,
@@ -3457,7 +3536,7 @@ async def _send(
             answer["guard_refused"] = guard_refused
     if opened is not None:
         answer["opened"] = opened
-    elif not target.realized:
+    elif not target.realized and send_kind != "ack":  # an ack waits for nothing
         if open_failed is not None:
             answer["open"] = open_failed
         answer["target_state"] = "not-opened"
@@ -3466,6 +3545,11 @@ async def _send(
         answer["delivered"] = False
         answer["parked"] = "placeholder"
         _mark_parked(msg_key)
+        if open_failed is not None:
+            # Asked to open it and it did not: auto_reclaim tries again later.
+            from agent_team_backend import auto_reclaim
+
+            auto_reclaim.note_parked(target.pane_id)
         answer["warning"] = (
             "the target is a restore placeholder with no CLI running; the message "
             "waits until someone opens it (ui.pane.open, or cli_send without open_target=false)"
@@ -3490,7 +3574,7 @@ _MESSAGE_STATUS_MAX = 500
 _MESSAGE_STATUS_TTL_S = 3600.0
 # How long a message may sit in "queued" before it stops reading as "on its way"
 # and starts reading as "stuck". Deliberately far below the receiving window's
-# 30-minute no-report backstop: this is the point where a sender should look,
+# 10-minute no-report check (settle_no_report): this is the point where a sender should look,
 # not the point where the message is given up on.
 _STALE_HOLD_S = 120.0
 # How much of a message cli_inbox_summary quotes back, counted in code points so
@@ -3513,11 +3597,13 @@ _status_waiters: dict[str, list[asyncio.Event]] = {}
 
 def _prune_message_status(now: float) -> None:
     for key, entry in list(_mcp_message_status.items()):
-        if now - entry["created_at"] >= _MESSAGE_STATUS_TTL_S:
+        # A window that still holds the message keeps saying so (record_message_hold).
+        if now - entry.get("heard_at", entry["created_at"]) >= _MESSAGE_STATUS_TTL_S:
             del _mcp_message_status[key]
-    # Insertion-ordered, so the front of the dict is the oldest send.
+    # Insertion-ordered, so the front of the dict is the oldest send. One that still
+    # waits goes last: the scheduler and cli_cancel_message look it up here.
     while len(_mcp_message_status) >= _MESSAGE_STATUS_MAX:
-        _mcp_message_status.pop(next(iter(_mcp_message_status)))
+        _mcp_message_status.pop(min(_mcp_message_status, key=lambda key: _mcp_message_status[key]["status"] == "queued"))
 
 
 def _persist_status(method: str, *args: Any, **kwargs: Any) -> None:
@@ -3540,8 +3626,8 @@ def _tracking_window_s(now: float) -> float:
     """
     covered = min(now - _status_tracking_since, _MESSAGE_STATUS_TTL_S)
     if len(_mcp_message_status) >= _MESSAGE_STATUS_MAX:
-        # Insertion-ordered, so this is the oldest surviving send.
-        oldest = next(iter(_mcp_message_status.values()))
+        # Insertion-ordered, so this is the oldest surviving send, as evicted above.
+        oldest = min(_mcp_message_status.values(), key=lambda entry: entry["status"] == "queued")
         covered = min(covered, now - oldest["created_at"])
     return round(max(covered, 0.0), 1)
 
@@ -3591,6 +3677,7 @@ def record_message_hold(msg_key: str, hold: dict[str, Any] | None) -> bool:
     entry = _mcp_message_status.get(msg_key)
     if entry is None or entry["status"] != "queued":
         return False
+    entry["heard_at"] = time.monotonic()
     key = str((hold or {}).get("key") or "")
     if not key:
         entry["hold"] = None
@@ -3600,6 +3687,8 @@ def record_message_hold(msg_key: str, hold: dict[str, Any] | None) -> bool:
     n = (hold or {}).get("n")
     if isinstance(n, (int, float)) and not isinstance(n, bool):
         view["n"] = int(n)
+    if view == entry["hold"]:
+        return True  # said again after a reconnect: it has been waiting all along
     entry["hold"] = view
     # Timed by this process's own clock rather than the window's: held_for_s is
     # read next to age_seconds and settled_after_s, and a renderer's wall clock
@@ -3641,13 +3730,29 @@ def take_overdue_parked(now: float | None = None) -> list[dict[str, Any]]:
     return out
 
 
+def _is_placeholder(target: str) -> bool:
+    """Whether the pane a send was addressed to has no CLI behind it now: a
+    window says "not-ready" for that as well as for one that is starting."""
+    from agent_team_backend import agent_messaging
+
+    found = [p for p in agent_messaging.list_panes() if p.qualified_name == target]
+    return bool(found) and not any(p.realized for p in found)
+
+
+def _current_hold(entry: dict[str, Any]) -> dict[str, Any] | None:
+    hold = entry.get("hold")
+    if hold and hold["key"] in ("not-ready", "behind") and _is_placeholder(entry["target"]):
+        return {"key": "not-opened"}
+    return hold
+
+
 def _hold_view(entry: dict[str, Any], now: float) -> dict[str, Any]:
     """The hold half of a status answer, for a message that is still waiting.
 
     Empty once the message has settled: what was holding it stopped being true
     the moment it went in.
     """
-    hold = entry.get("hold")
+    hold = _current_hold(entry)
     if entry["status"] != "queued" or not hold:
         return {}
     view: dict[str, Any] = {"hold": hold}
@@ -3684,7 +3789,7 @@ def _hold_reason_for(target: str) -> str | None:
     for entry in _mcp_message_status.values():
         if entry["target"] != target or entry["status"] != "queued":
             continue
-        hold = entry.get("hold")
+        hold = _current_hold(entry)
         if hold:
             return str(hold["key"])
     return None
@@ -3707,6 +3812,27 @@ def _decode_reason(reason: str) -> str:
     return reason
 
 
+#: Verdicts that end a send nobody will deliver any more; its sender is told.
+#: Not "pane-closed": a pane that takes the closed one over within the hour is
+#: still given the message (handOverFailed), and a sender told it failed would
+#: send it a second time.
+_LOST_REASONS = ("window-reloaded", "delivery-failed", "choice-expired")
+
+
+async def lost_send(msg_key: str, ok: bool, reason: str) -> dict[str, Any] | None:
+    """Whom to tell that a cli_send was lost: {sender_pane_id, target, excerpt},
+    or None when it was not, was already settled, or its sender is gone."""
+    from agent_team_backend import agent_messaging, app
+
+    if ok or _decode_reason(reason) not in _LOST_REASONS:
+        return None
+    row = _mcp_message_status.get(msg_key) or await run_in_db_thread(app.agent_message_status.get, msg_key)
+    sender = agent_messaging.current(row["origin"]) if row and row["status"] == "queued" else None
+    if row is None or sender is None:
+        return None
+    return {"sender_pane_id": sender.pane_id, "target": row["target"], "excerpt": row["excerpt"]}
+
+
 def record_delivery_result(msg_key: str, ok: bool, reason: str) -> bool:
     """Record a receiving window's agent_msg.delivered verdict for cli_check_message.
 
@@ -3720,7 +3846,10 @@ def record_delivery_result(msg_key: str, ok: bool, reason: str) -> bool:
     if entry is None:
         _persist_status("settle", msg_key, status=_settled_status(ok, decoded), reason=decoded,
                         settled_at=int(time.time() * 1000))
+        _settle_status_waiters(msg_key)
         return False
+    if entry["status"] == "delivered" and _settled_status(ok, decoded) == "failed":
+        return True
     # A withdrawal comes back down the delivered path with ok=False, but it is
     # not a failure: nothing went wrong and nothing should be resent. Collapsing
     # it into "failed" would invite exactly the resend the withdrawal was meant
@@ -3733,6 +3862,93 @@ def record_delivery_result(msg_key: str, ok: bool, reason: str) -> bool:
     _clear_hold(entry)
     _settle_status_waiters(msg_key)
     return True
+
+
+#: How long a taken message waits without a look at whether its pane is still there.
+#: The sender's half hour, less the five minutes a window may take to get it
+#: (window_queue PARK_S), so the half-hour question finds it old enough.
+_TAKEN_WAIT_MS = 25 * 60_000
+#: How long after a sleep or a start of this backend windows get to come back.
+_WINDOWS_RETURN_S = 600.0
+_resumed_at = _ticked_at = time.time()
+#: The page loads (Session.window_id) that said they have a waiting message, by
+#: msg_key, each with the time.monotonic() until which that counts. A window says
+#: so for each one on its queue, those it put back after a reload included, and
+#: again on every reconnect, so a restart of this backend loses nothing; one it
+#: does not say is on no queue any more. Those a reload left waiting for their
+#: pane it says too, for as long as the pane is still given them. Every load is
+#: kept: a late word from the one before must not replace that of the new one.
+message_holders: dict[str, dict[str, float]] = {}
+
+
+def note_message_holder(msg_key: str, window_id: str, for_s: float = math.inf) -> None:
+    if window_id:
+        message_holders.setdefault(msg_key, {})[window_id] = time.monotonic() + for_s
+
+
+def windows_coming_back() -> bool:
+    """Whether this backend started, or the machine woke, so recently that a
+    window missing now may still be on its way back. Called every minute, so a
+    longer gap on the wall clock (or a clock set back) is a time not running."""
+    global _resumed_at, _ticked_at
+    now = time.time()
+    if not 0 <= now - _ticked_at <= 90:
+        _resumed_at = now
+    _ticked_at = now
+    return now - _resumed_at < _WINDOWS_RETURN_S
+
+
+async def settle_no_report(msg_key: str, since_ms: int = 0) -> str:
+    """Decide about a message nobody has reported on for too long.
+
+    "waiting": a window has it and it has not gone in yet (the pane is busy or
+    not opened), a window has still to get it, or windows are still coming back
+    (windows_coming_back). "failed": no window ever took it, or the pane it
+    waits for has gone, or the window reloaded without putting it back on that
+    pane's queue, and it was taken _TAKEN_WAIT_MS ago;
+    and this call is the one that recorded that. A message this server did not
+    send has no record and always answers "failed" here. Anything else is how it had
+    settled already: "delivered", "unconfirmed", "cancelled", "rejected", or
+    "settled" for an earlier failure.
+
+    Broadcasts nothing. ``since_ms``: see AgentMessageLog.receipts.
+    """
+    from agent_team_backend import app, window_queue
+
+    if window_queue.holds(msg_key):
+        return "waiting"
+    taken = await run_in_db_thread(app.agent_message_log.receipts, [msg_key], since_ms)
+    if taken is None:
+        return "waiting"
+    row = taken.get(msg_key, {})
+    receipt = row.get("status")
+    if receipt in ("queued", "delivering"):
+        # Typing it in takes seconds, so an old "delivering" was cut off.
+        held = any(time.monotonic() < until and window_queue.expects(window_id)
+                   for window_id, until in message_holders.get(msg_key, {}).items())
+        if row["created_at"] > time.time() * 1000 - _TAKEN_WAIT_MS or (
+            receipt == "queued" and held
+        ):
+            return "waiting"
+    if receipt == "delivered":  # only its report was lost
+        record_delivery_result(msg_key, True, "")
+        return "delivered"
+    if windows_coming_back():
+        return "waiting"
+    changed = await run_in_db_thread(
+        app.agent_message_status.fail_queued, msg_key, reason="no-report", settled_at=int(time.time() * 1000)
+    )
+    entry = _mcp_message_status.get(msg_key)
+    row = None if changed else await run_in_db_thread(app.agent_message_status.get, msg_key)
+    # A report that came in during these reads is the newer word.
+    known = entry["status"] if entry is not None and entry["status"] != "queued" else (row or {}).get("status")
+    if known is not None:
+        return {"failed": "settled", "queued": "waiting"}.get(known, known)
+    if entry is not None:
+        entry.update(status="failed", reason="no-report", delivered_at=time.monotonic())
+        _clear_hold(entry)
+        _settle_status_waiters(msg_key)
+    return "failed"
 
 
 def _settled_status(ok: bool, decoded: str | None) -> str:
@@ -3779,15 +3995,16 @@ def record_remote_ack(msg_key: str, state: str, reason: str) -> bool:
     return True
 
 
-async def _await_delivery(msg_key: str, timeout: float) -> None:
-    """Wait until a message leaves "queued", or the timeout passes.
+async def _await_delivery(msg_key: str, timeout: float, *, stored: bool = False) -> None:
+    """Wait until a message leaves "queued", or the timeout passes. ``stored``
+    waits for a key known only from the agent_message_status table too.
 
     Nothing here blocks the event loop: the waiting call is parked on its own
     event while every other request — including the receiving window's report,
     which is what wakes it — carries on.
     """
     entry = _mcp_message_status.get(msg_key)
-    if entry is None or entry["status"] != "queued":
+    if (entry is None and not stored) or (entry is not None and entry["status"] != "queued"):
         return
     event = asyncio.Event()
     _status_waiters.setdefault(msg_key, []).append(event)
@@ -3890,7 +4107,8 @@ async def cli_check_message(msg_key: str, ctx: Context) -> dict[str, Any]:
     "composer" (text from an earlier push may still sit in that pane's input
     box, so nothing is typed until the pane shows activity) or "pty-blocked"
     (it is being typed in, but the pane's terminal has stopped reading
-    input), or "not-opened" (sent to a restore placeholder: nothing runs
+    input), "paid-menu" (that pane is on a menu with an option that costs
+    extra: only the user can settle it, at the computer), or "not-opened" (sent to a restore placeholder: nothing runs
     behind it until someone opens it). Both keys are absent once the message settles, and while no window has reported
     a hold at all — a message queued with no hold is simply on its way in.
 
@@ -4122,6 +4340,25 @@ def _threading_of(row: Any) -> tuple[str, str]:
 _INCOMING_EXCERPT_CHARS = 200
 
 
+async def _note_messages_read(pane_id: str, messages: list[dict[str, Any]], text_key: str) -> None:
+    """Call right before handing ``messages`` (received ones) to the agent in
+    ``pane_id``: see user_commands.messages_read."""
+    from agent_team_backend import user_commands
+
+    counts = await user_commands.handover_counts(pane_id)
+    user_commands.messages_read(pane_id, [{**m, "text": m.get(text_key)} for m in messages], counts)
+
+
+async def _note_inbox_answer(caller: "_Caller", action: str, reply: Any) -> None:
+    """The same for a window's own answer about the caller's inbox, which
+    ui_invoke hands over as it is."""
+    if action != "ui.messaging.readIncoming" or caller.kind != "pane" or not isinstance(reply, dict):
+        return
+    result = reply.get("result")
+    rows = result.get("messages") if isinstance(result, dict) else None
+    await _note_messages_read(caller.pane_id, [r for r in rows or [] if isinstance(r, dict)], "content")
+
+
 @server.tool()
 async def cli_pending_incoming(ctx: Context, limit: int = 20) -> dict[str, Any]:
     """List the messages waiting to be delivered *to you*.
@@ -4224,6 +4461,7 @@ async def cli_pending_incoming(ctx: Context, limit: int = 20) -> dict[str, Any]:
             message["in_reply_to"] = in_reply_to
         message.update(_incoming_hold(row, correlation))
         messages.append(message)
+    await _note_messages_read(caller.pane_id, messages, "excerpt")
     return {"ok": True, "count": len(messages), "messages": messages}
 
 
@@ -4336,9 +4574,11 @@ async def cli_read_incoming(
     )
     degraded = ""
     paused = False
+    held = 0
     if reply.get("ok"):
         result = reply.get("result") or {}
         rows = result.get("messages") or []
+        held = int(result.get("heldForChoice") or 0)
         reserved = [str(u) for u in (result.get("reserved") or [])]
         paused = bool(result.get("paused"))
     else:
@@ -4394,12 +4634,19 @@ async def cli_read_incoming(
             message["in_reply_to"] = in_reply_to
         message.update(_incoming_hold(row, correlation))
         messages.append(message)
+    await _note_messages_read(caller.pane_id, messages, "content")
 
     answer: dict[str, Any] = {"ok": True, "count": len(messages), "messages": messages}
     if degraded:
         answer["note"] = (
             f"read from the message log because the window did not answer ({degraded}); "
             "nothing was consumed, so these still reach your pane."
+        )
+        return answer
+    if held:
+        answer["note"] = (
+            f"{held} message(s) are waiting and not shown: the user has yet to pick which "
+            "conversation this pane goes on with. They go in once that is settled."
         )
         return answer
     if paused and not reserved:
@@ -4428,6 +4675,21 @@ async def cli_read_incoming(
 _CANCEL_VERDICT_TIMEOUT_S = 5.0
 
 
+async def _restore_status(key: str) -> dict[str, Any] | None:
+    """The stored record of a send no longer in memory; tracked again while it waits."""
+    from agent_team_backend import app
+
+    row = await run_in_db_thread(app.agent_message_status.get, key)
+    if row is None or key in _mcp_message_status:  # settled or restored meanwhile
+        return _mcp_message_status.get(key)
+    now = time.monotonic()
+    entry = {**row, "delivered_at": None, "hold": None, "hold_since": None, "heard_at": now,
+             "created_at": now - (time.time() - row["created_at"] / 1000)}
+    if row["status"] == "queued":
+        _mcp_message_status[key] = entry
+    return entry
+
+
 @server.tool()
 async def cli_cancel_message(msg_key: str, ctx: Context) -> dict[str, Any]:
     """Withdraw a message you sent, if it has not gone in yet.
@@ -4451,14 +4713,15 @@ async def cli_cancel_message(msg_key: str, ctx: Context) -> dict[str, Any]:
     is written back to you — there is nothing to explain to the pane that just
     changed its mind. Resend with cli_send if you still mean it.
 
-    Only messages this server sent can be withdrawn, and only for about an
-    hour, which is how long their keys are tracked. An unknown key means "not
-    tracked any more", not "never sent" — the same caveat cli_check_message
-    carries.
+    Only messages this server sent can be withdrawn, for as long as
+    cli_check_message still answers for them, restarts included.
+
+    Right after a Navide restart the answer may still be "queued": try again a
+    little later.
 
     Returns {ok, msg_key, status, reason?} or {ok: false, error}.
     """
-    from agent_team_backend import app
+    from agent_team_backend import agent_messaging, app
     from agent_team_backend.ipc import make_event
 
     try:
@@ -4469,18 +4732,18 @@ async def cli_cancel_message(msg_key: str, ctx: Context) -> dict[str, Any]:
     if not key:
         return {"ok": False, "error": "msg_key is required — it is what cli_send returned"}
 
-    entry = _mcp_message_status.get(key)
+    entry = _mcp_message_status.get(key) or await run_in_db_thread(app.agent_message_status.get, key)
     if entry is None:
         return {
             "ok": False,
             "error": (
                 f"unknown msg_key {key!r} — it was never sent from here, or it is older "
-                "than the hour these are tracked for. An untracked key says nothing "
-                "about whether the message arrived; ask cli_check_message."
+                "than the message log's retention"
             ),
         }
     origin = (caller.pane_id if caller.kind == "pane" else "") or caller.kind
-    if entry.get("origin") != origin:
+    # A pane restored since the send has a new id.
+    if entry["origin"] not in (origin, *agent_messaging.former_ids(origin)):
         return {
             "ok": False,
             "error": f"msg_key {key!r} was not sent from here — you can only withdraw your own messages",
@@ -4498,12 +4761,21 @@ async def cli_cancel_message(msg_key: str, ctx: Context) -> dict[str, Any]:
             answer["reason"] = entry["reason"]
         return answer
 
-    await app.broadcast(make_event("agent_msg.cancel", {"msg_key": key}))
+    await app.withdraw_message(key)
     # The owning window answers over the ordinary delivered path, so waiting for
     # a settled status is the same wait a send with wait_for_delivery_s does.
-    await _await_delivery(key, _CANCEL_VERDICT_TIMEOUT_S)
+    await _await_delivery(key, _CANCEL_VERDICT_TIMEOUT_S, stored=True)
 
     settled = _mcp_message_status.get(key)
+    if settled is None:
+        settled = await run_in_db_thread(app.agent_message_status.get, key)
+        # Right after a start the window that has it may not be connected yet.
+        if settled and settled["status"] == "queued" and not windows_coming_back() and not any(
+            pane.offline and pane.qualified_name == settled["target"] for pane in agent_messaging.list_panes()
+        ) and await run_in_db_thread(app.agent_message_log.cancel_queued, key):
+            # Every window was asked and none holds it: nothing will deliver it.
+            record_delivery_result(key, False, "cancelled")
+            settled = {"status": "cancelled", "reason": "cancelled"}
     status = settled["status"] if settled else "unknown"
     result: dict[str, Any] = {"ok": status == "cancelled", "msg_key": key, "status": status}
     if settled and settled.get("reason"):
@@ -4515,6 +4787,13 @@ async def cli_cancel_message(msg_key: str, ctx: Context) -> dict[str, Any]:
             "no window answered in time; the message is still queued and may yet "
             "be delivered. Check cli_check_message before assuming it was withdrawn."
         )
+        if windows_coming_back():
+            result["error"] += (
+                " Navide has just started, or the computer just woke, and its windows may still be"
+                " reconnecting: try again in 10 minutes."
+            )
+    elif status == "unconfirmed":
+        result["error"] = "cannot tell whether it was withdrawn; the pane may have it. Check the pane before resending."
     elif status != "cancelled":
         result["error"] = f"too late — the message was already {status}"
     return result
@@ -4908,13 +5187,14 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
     snapshot for that vendor at all.
 
     `account` is the account this pane runs on now, for a vendor Navide keeps
-    accounts for: {profile_id, runs_on, live_profile_id, pin}. For claude,
+    accounts for: {profile_id, runs_on, live_profile_id, pin, switch_pending}. For claude,
     `profile_id` is the account whose folder the pane runs in (the real
     ~/.claude for the account that owns it). `runs_on` "account-dir" means
     the pane is fixed to that account, so an account switch does not move it;
     "live" means it follows the vendor's active account, `live_profile_id`,
     and is moved by every switch (`profile_id` names where it runs until that
-    restart lands). `pin` is the account the pane is filed under for
+    restart lands; `switch_pending` is true while it is still waiting for
+    that). `pin` is the account the pane is filed under for
     bookkeeping (the backend's side of `ui.profileId`, "unknown" when none
     was recorded) and can lag behind a switch. Absent for a vendor without
     accounts.
@@ -5040,7 +5320,8 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
         "invoke",
         caller=_pane_caller(pane.pane_id),
         action="ui.pane.getStatus",
-        args={"paneId": pane.pane_id},
+        # The whole box too, for the fingerprint only.
+        args={"paneId": pane.pane_id, "withCommand": True},
     )
     if ui_result.get("ok") and isinstance(ui_result.get("result"), dict):
         if login:
@@ -5058,11 +5339,15 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
         # One answer, not two that disagree: the badge only ever ADDS busy.
         if ui_result["result"].get("status") in ("running", "starting"):
             status["busy"] = True
+        run = str(ui_result["result"].pop("awaitingRun", None) or "")
+        box = _whole_box(ui_result["result"])
+        for key in ("awaitingCommand", "awaitingCommandCut"):
+            ui_result["result"].pop(key, None)
         prompt = ui_result["result"].get("awaitingPrompt")
         if ui_result["result"].get("status") == "awaiting" and isinstance(prompt, str) and prompt.strip():
             options = ui_result["result"].get("awaitingOptions")
             status["prompt_fingerprint"] = _prompt_fingerprint(
-                prompt, [str(o) for o in options] if isinstance(options, list) else [])
+                prompt, [str(o) for o in options] if isinstance(options, list) else [], run, box)
     if placeholder:
         status["busy"] = False
         status["realized"] = False
@@ -5101,7 +5386,8 @@ async def _await_log_turn_text(pane_id: str, hook_end: dict[str, Any], budget: f
     deadline = time.monotonic() + max(budget, 0.0)
     seen_empty = False
     while True:
-        match = app.log_turn_end_after(pane_id, hook_end.get("prev_hook_turn_end"))
+        match = app.log_turn_end_after(pane_id, hook_end.get("prev_hook_turn_end")) \
+            or app.first_log_turn_end(pane_id, hook_end.get("first_said") or "")
         if match is not None and match is not hook_end:
             if match["text"]:
                 return "text"
@@ -5619,11 +5905,30 @@ async def cli_interrupt(target: PaneAddress, ctx: Context, pane_id: str = "") ->
 _ANSWER_WORDS = {"allow": "y", "deny": "n"}
 
 
-def _prompt_fingerprint(prompt: str, options: list[str]) -> str:
+def _whole_box(status: dict[str, Any]) -> str:
+    """``box`` for the fingerprint of a window's status; "" when its start was not found:
+    the text then has the conversation above it, and a clock there would change it all the time."""
+    return "" if status.get("awaitingCommandCut") else str(status.get("awaitingCommand") or "")
+
+
+#: pane id -> the fingerprint cli_open_agent gave for the launch prompt it is stopped on:
+#: the window reports that one without its box.
+_launch_fingerprints: dict[str, str] = {}
+
+
+def _prompt_fingerprint(prompt: str, options: list[str], run: str = "", box: str = "") -> str:
     """A short id for what a pane is waiting on: its prompt text and its menu,
     equal up to whitespace — the same rule the chat relay binds an answer to
-    its prompt with (relay.same_prompt), since a re-rendered screen re-wraps."""
+    its prompt with (relay.same_prompt), since a re-rendered screen re-wraps.
+    ``run`` is the CLI process that asked: one restarted since may ask the same
+    words again, and the old id does not name those. ``box`` is the whole
+    permission box: ``prompt`` is only its last lines, so two long commands can
+    end alike. It counts when it says more than ``prompt`` does."""
     text = " ".join((prompt or "").split()) + "\n" + "\n".join(" ".join(str(o).split()) for o in options)
+    if run:
+        text += f"\n{run}"
+    if (whole := " ".join(box.split())) not in " ".join((prompt or "").split()):
+        text += f"\n{whole}"
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
@@ -5673,6 +5978,10 @@ def _answer_refusal(pane: Any, code: str, error: str, **extra: Any) -> dict[str,
             "error": error, "error_code": code, **extra}
 
 
+_PLAIN_NO_RE = re.compile(
+    r"^\W*(?:no(?:,? thanks?| thank you)?|not now|deny|reject|decline|cancel|abort|拒絕|取消|否)\W*(?:\(esc\)\W*)?$", re.IGNORECASE)
+
+
 @server.tool()
 async def cli_answer_prompt(
     target: PaneAddress, answer: str, prompt_fingerprint: str, ctx: Context, pane_id: str = "",
@@ -5714,9 +6023,15 @@ async def cli_answer_prompt(
     Refused, each with its own `error_code` and nothing pressed:
       - "permanent-allow-refused" — a "don't ask again" / "always allow" /
         "for this session" option, or "allow" when option 1 is one: that
-        choice is the user's, at the computer.
+        choice is the user's, at the computer. With Guard switched off it is
+        pressed; trusting a folder is refused either way.
+      - "paid-option-refused" — a recognised option that buys credits, turns
+        on extra usage, upgrades the plan or lifts a spending limit. Never
+        look for another way to pick it: tell the user.
       - "guard-veto" — Navide Guard rates the prompt high or critical (or
-        cannot screen it); approving needs the user. `guard` says why.
+        cannot screen it: its start is off screen); approving needs the user.
+        `guard` says why. With Guard switched off only a prompt with nothing
+        to read is refused.
         Refusing ("deny", or a "No …" option) is never vetoed.
       - "computer-only" — a multi-select menu of any CLI but claude, kimi
         and mcode, or a free-text row of any CLI but those and antigravity.
@@ -5733,7 +6048,7 @@ async def cli_answer_prompt(
     keys were written into the pane; it is not a receipt from the CLI —
     cli_get_status or cli_wait_idle tells you what happened next.
     """
-    from agent_team_backend import message_routing
+    from agent_team_backend import guard_off, message_routing
     from agent_team_backend.channels import relay
 
     try:
@@ -5796,8 +6111,11 @@ async def cli_answer_prompt(
     prompt = str(screen.get("awaitingPrompt") or "")
     raw_options = screen.get("awaitingOptions")
     options = [str(o) for o in raw_options] if isinstance(raw_options, list) else []
-    current = _prompt_fingerprint(prompt, options)
-    if (prompt_fingerprint or "").strip() != current:
+    run = str(screen.get("awaitingRun") or "")
+    current = _prompt_fingerprint(prompt, options, run, _whole_box(screen))
+    given = (prompt_fingerprint or "").strip()
+    launch = _launch_fingerprints.get(pane.pane_id)
+    if given != current and not (given and given == launch == _prompt_fingerprint(prompt, options, run)):
         return _answer_refusal(
             pane, "prompt-changed",
             "the prompt on screen is not the one prompt_fingerprint names; read it and decide again",
@@ -5807,7 +6125,7 @@ async def cli_answer_prompt(
     request = relay.RelayRequest(
         id="", pane_id=pane.pane_id, kind="question" if picks or choice.isdigit() else "permission",
         options=options, loc=relay.Location("mcp", "", ""), prompt=prompt, agent_key=pane.agent_key or "",
-        multi=multi,
+        multi=multi, run=run,
         # The whole permission box, read from its start, as the chat relay screens it.
         command=str(screen.get("awaitingCommand") or ""), cut=bool(screen.get("awaitingCommandCut")),
         scopes=relay.option_scopes(screen.get("awaitingOptionScopes"), options))
@@ -5823,9 +6141,14 @@ async def cli_answer_prompt(
     if picks and picks[-1] > len(options):
         return _answer_refusal(pane, "invalid-answer", f"option {picks[-1]} is not on the menu (1-{len(options)})",
                                options=options)
-    if any(relay.permanent_row(request, n) for n in picks) or relay.refuses_permanent(request, choice):
+    if relay.presses_paid(request, choice):
+        return _answer_refusal(pane, "paid-option-refused",
+                               "that choice spends the user's money; only the user can make it, at the computer")
+    lasting = any(relay.permanent_row(request, n) for n in picks) or relay.refuses_permanent(request, choice)
+    if lasting and (request.cut or relay.about_trust(request) or not await guard_off.is_off()):
         return _answer_refusal(pane, "permanent-allow-refused",
                                "that choice allows more than this one prompt; only the user can make it")
+    request.direct = lasting  # a box that lasts may be ticked too
     if free_row and not typed:
         return _answer_refusal(pane, "invalid-answer", f"option {choice} is a free-text row: pass text to type there")
     free_box = next((n for n in picks if relay.is_free_text(options[n - 1])), 0)
@@ -5837,6 +6160,16 @@ async def cli_answer_prompt(
             pane, "invalid-answer",
             "text goes with a free-text row, and only there" if typed
             else f"option {choice} is not on the menu (1-{len(options)})", options=options)
+    # The window saw a menu that costs money, and which row does cannot be told.
+    paid_unknown = screen.get("awaitingPaidUnknown") is True or (
+        screen.get("awaitingPaid") is True and not relay.paid_rows(request))
+    # A numbered row counts as a no only when it says nothing else ("Cancel the trial and start Pro").
+    turned_down = relay.is_deny(request, payload) and (
+        payload.get("kind") == "permission" or bool(_PLAIN_NO_RE.match(relay.option_text(options[payload["option"] - 1]))))
+    if paid_unknown and not turned_down:
+        return _answer_refusal(pane, "paid-option-refused",
+                               "this menu is about paying, and which choice spends the user's money cannot be told: "
+                               "press nothing here, stop and ask the user to answer it")
     chosen = _shown(relay.option_text(options[int(choice) - 1])) if choice.isdigit() and options else ""
     if picks:
         what = "boxes " + ", ".join(f"{n} — {_shown(relay.option_text(options[n - 1]))}" for n in picks)
@@ -5847,7 +6180,7 @@ async def cli_answer_prompt(
 
     decision = None
     if not relay.is_deny(request, payload):
-        if request.cut:
+        if request.cut and (relay.picks_trust(request, choice) or not await guard_off.is_off()):
             # Guard cannot see the start of the command: an agent's approval needs the user.
             return _answer_refusal(pane, "guard-veto",
                                    "Navide Guard: the start of this command is off screen; approving it needs the user")
@@ -5865,7 +6198,8 @@ async def cli_answer_prompt(
                                    # The window presses only while this same prompt (and box) is on screen:
                                    # Guard screened it, and one that has replaced it since must not be answered.
                                    args={"paneId": pane.pane_id, "answer": payload,
-                                         "expected": relay.expected_screen(request)})
+                                         "expected": relay.expected_screen(request),
+                                         **({"allowPermanent": True} if lasting else {})})
     keys = sent_reply.get("result") if isinstance(sent_reply.get("result"), dict) else {}
     sent = bool(sent_reply.get("ok")) and keys.get("ok", True) is not False and bool(keys.get("sent"))
     _record_agent_answer(pane, who, what, decision, "allow" if sent else "error", typed=typed,
@@ -7148,6 +7482,8 @@ def _human_only_refusal(action: str, args: dict[str, Any] | None) -> dict[str, A
     """
     if action == "ui.pane.sendKeys":
         error = "ui.pane.sendKeys answers a pane's prompt; only the user can do that, at the computer"
+    elif action == "ui.pane.chooseConversation":
+        error = "ui.pane.chooseConversation answers which conversation a pane goes on with; only the user can do that"
     elif action == "ui.pane.reclaim" and (args or {}).get("force"):
         # Closes a pane past its guards: only a stopped webhook run's own
         # panes, from the backend (webhook_service._stop_run), and a chat's
@@ -7171,6 +7507,7 @@ _UI_INVOKE_SLOW_ACTIONS = frozenset({
     # Restores a placeholder around a spawned (often resumed) CLI: the same
     # startup wait as ui.pane.create, plus a session probe before it.
     "ui.pane.open",
+    "ui.pane.chooseConversation",
     # cli_set_model's restart fallback resumes the pane around a new CLI.
     "ui.pane.setModel",
     # cli_set_cli stops the pane's CLI and starts another in its place.
@@ -7390,6 +7727,37 @@ def _withdraw_ui_request(action: str | None, request_id: str, owner: Any) -> Non
     task.add_done_callback(lambda t: t.cancelled() or t.exception())
 
 
+_DIAGNOSTICS_READ = "ui.diagnostics.read"
+
+
+def _masked_messages(entries: Any) -> Any:
+    """Diagnostics entries as an agent is shown them: while Guard is on, with
+    the secrets in their messages masked."""
+    from agent_team_backend.channels import redact, secret_values
+
+    if not isinstance(entries, list) or not secret_values.on():
+        return entries
+    return [
+        {**e, "message": redact.redact_outgoing(e["message"])}
+        if isinstance(e, dict) and isinstance(e.get("message"), str) else e
+        for e in entries
+    ]
+
+
+def _diagnostics_shown(answer: dict[str, Any], action: str | None) -> dict[str, Any]:
+    """A window's answer with the diagnostics in it masked: the entries of
+    ui.diagnostics.read, and the warnings any action may come back with."""
+    from agent_team_backend.channels import redact, secret_values
+
+    warnings = answer.get("warnings")
+    if isinstance(warnings, list) and secret_values.on():
+        answer = {**answer, "warnings": [redact.redact_outgoing(w) if isinstance(w, str) else w for w in warnings]}
+    found = answer.get("result")
+    if action != _DIAGNOSTICS_READ or not isinstance(found, dict) or "entries" not in found:
+        return answer
+    return {**answer, "result": {**found, "entries": _masked_messages(found["entries"])}}
+
+
 async def _ui_request(
     workspace_path: str,
     op: str,
@@ -7484,7 +7852,7 @@ async def _ui_request(
                 "ui_invoke_result with this invocation_id before doing it again"
             )
         return error
-    return result
+    return _diagnostics_shown(result, action)
 
 
 #: How long workspace_open and cli_open_agent wait for a window to hold a
@@ -7678,7 +8046,7 @@ async def ui_invoke_result(invocation_id: str, ctx: Context) -> dict[str, Any]:
     action that waits on the user (sign-in, account switch) is withdrawn on
     timeout, so it gets none.
     """
-    _resolve_caller(ctx)
+    caller = _resolve_caller(ctx)
     _prune_ui_late_results(time.time())
     late = _ui_late_results.get(invocation_id)
     if late is None:
@@ -7689,7 +8057,9 @@ async def ui_invoke_result(invocation_id: str, ctx: Context) -> dict[str, Any]:
         }
     if late["result"] is None:
         return {"ok": True, "status": "running", "action": late["action"]}
-    return {"ok": True, "status": "done", "action": late["action"], "result": late["result"]}
+    await _note_inbox_answer(caller, late["action"], late["result"])
+    result = _diagnostics_shown(late["result"], late["action"])
+    return {"ok": True, "status": "done", "action": late["action"], "result": result}
 
 
 @server.tool()
@@ -7755,6 +8125,10 @@ async def ui_invoke(
     refusal = _human_only_refusal(action, args)
     if refusal is not None:
         return refusal
+    if "byUser" in (args or {}):
+        # The user's own press, which may put a pane on their API key: Navide
+        # says so on its own paths, never a caller of this tool.
+        args = {key: value for key, value in (args or {}).items() if key != "byUser"}
     if action == "ui.pipeline.start":
         # Who started the run is recorded with its plugin nodes; a caller of
         # this tool is an agent, whatever its args say. Only the scheduler and
@@ -7814,6 +8188,9 @@ async def ui_invoke(
     refused_self = _self_scope_refusal(caller, action, args, workspace_path)
     if refused_self is not None:
         return refused_self
+    refused_key = await _opens_on_closed_key(workspace_path, action, args)
+    if refused_key is not None:
+        return refused_key
     if action == "ui.pane.reclaim":
         # A batch can half succeed, so the caller's own pane is taken out and
         # answered as one more refused row rather than failing the others.
@@ -7847,6 +8224,7 @@ async def ui_invoke(
         args=args,
         is_global=action == "ui.workspace.open",
     )
+    await _note_inbox_answer(caller, action, reply)
     return await _with_ui_snapshot(reply, snapshot, workspace_path, caller)
 
 
@@ -7930,7 +8308,7 @@ async def ui_diagnostics(
         workspace_path,
         "invoke",
         caller=caller,
-        action="ui.diagnostics.read",
+        action=_DIAGNOSTICS_READ,
         args={"sinceSeq": since_seq, "paneId": pane_id, "limit": limit},
     )
     if not answer.get("ok") and answer.get("error_code") not in _DIAGNOSTICS_UNANSWERED:
@@ -7947,7 +8325,7 @@ async def ui_diagnostics(
         )
     except Exception as err:  # noqa: BLE001 — the window's answer still goes back
         persisted = [{"source": "backend", "level": "warn", "code": "ledger.unreadable", "message": str(err)}]
-    return {**answer, "persisted": persisted}
+    return {**answer, "persisted": _masked_messages(persisted)}
 
 
 #: ui_diagnostics answers that mean "no window answered", not "refused": the
@@ -8984,6 +9362,7 @@ async def cli_message_log(ctx: Context, limit: int = 50, before: str = "") -> di
             if row.get(key):
                 message[key] = row[key]
         messages.append(message)
+    await _note_messages_read(caller.pane_id, [m for m in messages if m["direction"] == "received"], "excerpt")
     answer: dict[str, Any] = {
         "ok": True,
         "count": len(messages),
@@ -9815,13 +10194,55 @@ async def pipeline_start(
     )
 
 
+async def _agent_edit(edit: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """A change of a pipeline by one of these tools, noted as an agent's."""
+    from agent_team_backend import stages_store
+
+    with stages_store.agent_editing():
+        return await asyncio.to_thread(edit, *args, **kwargs)
+
+
+#: The pipeline actions that open panes: the ones of _UI_INVOKE_SLOW_ACTIONS.
+_RUN_OPENS_PANES = frozenset({
+    "ui.pipeline.start", "ui.pipeline.next", "ui.pipeline.resume", "ui.pipeline.restart",
+    "ui.pipeline.restart_from", "ui.pipeline.gate_pass", "ui.pipeline.gate_reject",
+})
+
+
+async def _opens_on_closed_key(workspace_path: str, action: str, args: dict[str, Any] | None) -> dict[str, Any] | None:
+    """An agent's action that opens panes, refused as cli_open_agent is when
+    one of them would open on a key agents may not use; else None."""
+    from agent_team_backend.mcp_server import open_agent_account
+
+    refused = None
+    if action == "ui.pane.create":
+        refused = await asyncio.to_thread(open_agent_account.key_refusal, str((args or {}).get("agent") or ""))
+    elif action in _RUN_OPENS_PANES:
+        named = ""  # every other action moves the workspace's own run on, whatever its args say
+        if action == "ui.pipeline.start":
+            from agent_team_backend import app as _app
+
+            named = str((args or {}).get("pipelineId") or "") or await asyncio.to_thread(
+                _app.stages_store.get_active_pipeline_id)
+        refused = await asyncio.to_thread(open_agent_account.run_key_refusal, workspace_path, named)
+    return refused and {**refused, "result": None}
+
+
+async def _run_action(caller: _Caller, workspace_path: str, action: str, args: dict[str, Any]) -> dict[str, Any]:
+    """A pipeline tool's request to the window, once its panes may open."""
+    return await _opens_on_closed_key(workspace_path, action, args) or await _ui_request(
+        workspace_path, "invoke", caller=caller, action=action, args=args
+    )
+
+
 async def _start_pipeline_run(
     caller: _Caller, workspace_path: str, task: str, pipeline_id: str, *, taint_detail: str = "",
-    origin: str = "agent",
+    origin: str = "agent", by_agent: bool = False,
 ) -> dict[str, Any]:
     """pipeline_start's path, shared with the scheduler's pipeline_start jobs:
     ui.pipeline.start in the window holding the workspace, with the caller's
-    Guard taint carried into the run."""
+    Guard taint carried into the run. ``by_agent``: a schedule's run that is
+    an agent's doing all the same."""
     from agent_team_backend.projects import PipelineAlreadyRunning
 
     # The window refuses a second run too, but only in words; the stored run
@@ -9835,6 +10256,12 @@ async def _start_pipeline_run(
     pipeline_id = str(pipeline_id or "").strip()
     if pipeline_id:
         args["pipelineId"] = pipeline_id
+    if by_agent:
+        args["byAgent"] = True
+    if origin == "agent" or by_agent:
+        refused_key = await _opens_on_closed_key(workspace_path, "ui.pipeline.start", args)
+        if refused_key is not None:
+            return refused_key
     # Navide Guard: the run's panes are spawned and briefed by the window, so
     # the caller's taint travels with the run (guard.taint arm/adopt).
     from agent_team_backend.guard import taint as guard_taint
@@ -10119,19 +10546,19 @@ async def pipeline_define(
 
     try:
         if op == "create":
-            pipeline = await asyncio.to_thread(_app.stages_store.create_pipeline, name)
+            pipeline = await _agent_edit(_app.stages_store.create_pipeline, name)
         elif op == "rename":
-            pipeline = await asyncio.to_thread(
+            pipeline = await _agent_edit(
                 _app.stages_store.rename_pipeline, pipeline_id, name
             )
         elif op == "delete":
-            await asyncio.to_thread(_app.stages_store.delete_pipeline, pipeline_id)
+            await _agent_edit(_app.stages_store.delete_pipeline, pipeline_id)
             pipeline = None
         elif op == "set_active":
-            await asyncio.to_thread(_app.stages_store.set_active_pipeline, pipeline_id)
+            await _agent_edit(_app.stages_store.set_active_pipeline, pipeline_id)
             pipeline = None
         else:
-            pipeline = await asyncio.to_thread(
+            pipeline = await _agent_edit(
                 _app.stages_store.reset_builtin, pipeline_id
             )
     except (KeyError, ValueError) as exc:
@@ -10247,21 +10674,21 @@ async def stage_define(
 
     try:
         if op == "upsert":
-            written = await asyncio.to_thread(
+            written = await _agent_edit(
                 _app.stages_store.upsert, dict(stage or {}), pipeline_id or None
             )
         elif op == "delete":
-            await asyncio.to_thread(
+            await _agent_edit(
                 _app.stages_store.delete, stage_id, pipeline_id or None
             )
             written = None
         elif op == "reorder":
-            await asyncio.to_thread(
+            await _agent_edit(
                 _app.stages_store.reorder, [str(i) for i in ids or []], pipeline_id or None
             )
             written = None
         else:
-            await asyncio.to_thread(
+            await _agent_edit(
                 _app.stages_store.reset, pipeline_id or None, discard_graph=bool(discard_graph)
             )
             written = None
@@ -10593,11 +11020,11 @@ async def pipeline_graph(
         if await asyncio.to_thread(_stage_edit_blocked, workspace_path, pipeline_id):
             return _run_in_progress("edit the pipeline graph")
         if op == "apply":
-            out = await asyncio.to_thread(
+            out = await _agent_edit(
                 _app.stages_store.apply_graph_ops, pipeline_id or None, list(ops or [])
             )
         else:
-            out = await asyncio.to_thread(_app.stages_store.set_graph, pipeline_id or None, graph)
+            out = await _agent_edit(_app.stages_store.set_graph, pipeline_id or None, graph)
     except GraphError as exc:
         refused = {"ok": False, "error": str(exc), "error_code": "invalid", "errors": exc.errors}
         if getattr(exc, "op_index", None) is not None:
@@ -10684,7 +11111,7 @@ async def pipeline_import_n8n(
             return _run_in_progress("import a pipeline")
     plugin_nodes = await host_plugin_pipeline_nodes()
     try:
-        out = await asyncio.to_thread(
+        out = await _agent_edit(
             import_into_store,
             _app.stages_store,
             json,
@@ -10732,9 +11159,7 @@ async def pipeline_next(ctx: Context, workspace_path: str = "") -> dict[str, Any
     """
     caller = _resolve_caller(ctx)
     workspace_path = await _run_workspace(caller, workspace_path)
-    return await _ui_request(
-        workspace_path, "invoke", caller=caller, action="ui.pipeline.next", args={}
-    )
+    return await _run_action(caller, workspace_path, "ui.pipeline.next", {})
 
 
 @server.tool()
@@ -10761,9 +11186,7 @@ async def pipeline_resume(ctx: Context, workspace_path: str = "") -> dict[str, A
     """
     caller = _resolve_caller(ctx)
     workspace_path = await _run_workspace(caller, workspace_path)
-    return await _ui_request(
-        workspace_path, "invoke", caller=caller, action="ui.pipeline.resume", args={}
-    )
+    return await _run_action(caller, workspace_path, "ui.pipeline.resume", {})
 
 
 @server.tool()
@@ -10821,9 +11244,7 @@ async def pipeline_restart(ctx: Context, workspace_path: str = "") -> dict[str, 
     """
     caller = _resolve_caller(ctx)
     workspace_path = await _run_workspace(caller, workspace_path)
-    return await _ui_request(
-        workspace_path, "invoke", caller=caller, action="ui.pipeline.restart", args={}
-    )
+    return await _run_action(caller, workspace_path, "ui.pipeline.restart", {})
 
 
 _PIPELINE_GATE_OPS = ("pass", "reject")
@@ -10867,10 +11288,8 @@ async def pipeline_gate(
         args["nodeId"] = str(node_id)
     if op == "reject" and comment:
         args["comment"] = str(comment)
-    return await _ui_request(
-        workspace_path, "invoke", caller=caller,
-        action="ui.pipeline.gate_pass" if op == "pass" else "ui.pipeline.gate_reject",
-        args=args,
+    return await _run_action(
+        caller, workspace_path, "ui.pipeline.gate_pass" if op == "pass" else "ui.pipeline.gate_reject", args
     )
 
 
@@ -10902,9 +11321,7 @@ async def pipeline_restart_from(
     args: dict[str, Any] = {"nodeId": str(node_id).strip()}
     if task:
         args["task"] = str(task)
-    return await _ui_request(
-        workspace_path, "invoke", caller=caller, action="ui.pipeline.restart_from", args=args
-    )
+    return await _run_action(caller, workspace_path, "ui.pipeline.restart_from", args)
 
 
 # ── Scheduler: timed messages to a CLI pane ─────────────────────────────────
@@ -10944,9 +11361,11 @@ def _scheduler_actor(caller: _Caller) -> dict[str, Any]:
 
 def _job_snapshot(job: dict[str, Any] | None) -> dict[str, Any] | None:
     """What an audit row keeps of a job: its definition, not its run state."""
+    from agent_team_backend import change_gate
     if job is None:
         return None
-    return {k: job.get(k) for k in ("id", "name", "enabled", "schedule", "action", "policy", "owner")}
+    kept = {k: job.get(k) for k in ("id", "name", "enabled", "schedule", "action", "policy", "owner", "updated_by")}
+    return change_gate.recordable("scheduler.update", kept)
 
 
 async def _gated_job_change(
@@ -10970,9 +11389,11 @@ async def _gated_job_change(
     action = job.get("action") or {}
     target_ws = str(action.get("workspace") or (job.get("owner") or {}).get("workspace") or "")
     # Still the agent (Guard marks what it wrote), let through for the user.
-    on_behalf = {**actor, "for_user": True}
+    on_behalf = {**actor, "for_user": True, "asked_at": int(time.time() * 1000)}
 
     async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if change_gate.agents_own():
+            on_behalf["unasked"] = True
         out: list[dict[str, Any]] = []
         for item in items:
             before = _job_snapshot(await service.store.get_job(item["id"]))
@@ -11345,7 +11766,7 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context, user_instruction: 
     request_id}: the user confirms in Navide, and change_request_status tells
     you the outcome. Navide's own jobs stay refused either way.
     """
-    from agent_team_backend import agent_messaging
+    from agent_team_backend import agent_messaging, change_gate, user_commands
     from agent_team_backend.scheduler import JobInvalid
 
     try:
@@ -11375,9 +11796,12 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context, user_instruction: 
                 "error": f'a pane may only schedule panes in its own workspace ("{own}"), '
                 f'not "{target}" — ask the user, or a pane in that workspace, to schedule it',
             }
+    told = caller.kind == "pane" and bool(user_instruction) and change_gate.told(
+        user_commands.verify(user_instruction, caller.pane_id), _caller_workspace(caller))
+
     async def do(actor: dict[str, Any]) -> dict[str, Any]:
         try:
-            return await _scheduler_service().upsert(job, actor)
+            return await _scheduler_service().upsert(job, {**actor, "instructed": True} if told else actor)
         except JobInvalid as err:
             return {"ok": False, "error": str(err), **({"error_code": err.code} if err.code else {})}
 
@@ -12048,7 +12472,7 @@ async def share_revoke(link_id: str, ctx: Context, user_instruction: str = "") -
 
     actor = _scheduler_actor(caller)
     ask_why = ""
-    receipt = user_commands.verify(user_instruction, caller.pane_id) if user_instruction else None
+    receipt = user_commands.verify(user_instruction, caller.pane_id, latest=True) if user_instruction else None
     if isinstance(receipt, user_commands.Receipt):
         if receipt.root_id in _share_revoked_on:
             ask_why = "this instruction already revoked a share link; each further one is asked on the card"
@@ -13665,6 +14089,36 @@ _FAILOVER_UNRECONCILED_FIELDS = (
 _FAILOVER_BUDGET_FIELDS = (
     "agentKey", "authScope", "used", "minGapSec", "nextAllowedAt",
 )
+_RECENT_SWITCHES_MAX = 20
+
+
+def _recent_switches(agent: str) -> list[dict[str, Any]]:
+    """The newest account switches whoever made them, from the two records kept
+    of them: account_switch_log (the window, a chat, an agent) and the failover
+    authority's own rows. Its automatic switches are in the first as well
+    (failover_notice), so those are left out there. Slot ids only: an account's
+    name can be its email."""
+    from agent_team_backend import app as _app
+    from agent_team_backend.account_switch_log import LIST_MAX
+
+    asked = [
+        {"at": row["created_at"], "source": row["source"], "agentKey": row["agent_key"],
+         "fromSlotId": row["from_profile_id"], "toSlotId": row["to_profile_id"],
+         "paneName": row["pane_name"], "status": row["status"], "code": row["code"]}
+        for row in _app.account_switch_log.list_recent(LIST_MAX) if row["source"] != "failover"
+    ]
+    own = [
+        {"at": row["at"], "source": "auto" if row["automatic"] else "failover", "agentKey": row["agent_key"],
+         "fromSlotId": row["from_slot"], "toSlotId": row["to_slot"],
+         "paneName": None, "status": row["state"], "code": None}
+        for row in _app.quota_failover.store.recent_switches(LIST_MAX)
+    ]
+    rows = [row for row in asked + own if not agent or row["agentKey"] == agent]
+    rows.sort(key=lambda row: row["at"], reverse=True)
+    return [
+        {**row, "at": datetime.fromtimestamp(row["at"], timezone.utc).isoformat()}
+        for row in rows[:_RECENT_SWITCHES_MAX]
+    ]
 
 
 @server.tool()
@@ -13685,8 +14139,8 @@ async def cli_failover_state(ctx: Context, agent: str = "") -> dict[str, Any]:
     back.
 
     Returns {ok, policy, auditDegraded, capabilities, budget, unreconciled,
-    incidents, transactions, recentIncidents, recentTransactions}, plus
-    `agent` when a filter was applied.
+    incidents, transactions, recentIncidents, recentTransactions,
+    recentSwitches}, plus `agent` when a filter was applied.
       - `policy` is the user's setting: "off", "notify" (ask before switching)
         or "auto" (switch on its own, at most once every ten minutes).
       - `auditDegraded` true means the switch record could not be written, and
@@ -13701,6 +14155,12 @@ async def cli_failover_state(ctx: Context, agent: str = "") -> dict[str, Any]:
         ({transactionId, fromSlotId, toSlotId, liveSlotId, reason}).
       - `incidents` / `transactions` are what is open now; the `recent*` lists
         are what closed lately, newest first.
+      - `recentSwitches` is every account switch lately, newest first, those
+        made by hand included ({at, source, agentKey, fromSlotId, toSlotId,
+        paneName, status, code}; `source` "auto" is the failover's own).
+        Status "panes-asked" means the windows were asked to move the panes
+        left on a spent account: check the panes to see which did.
+        Null when the records could not be read.
     Accounts are named by their slot id only, never by the login's email.
     """
     try:
@@ -13740,6 +14200,11 @@ async def cli_failover_state(ctx: Context, agent: str = "") -> dict[str, Any]:
     result["transactions"] = rows("transactions", _FAILOVER_TRANSACTION_FIELDS)
     result["recentIncidents"] = rows("recentIncidents", _FAILOVER_INCIDENT_FIELDS)
     result["recentTransactions"] = rows("recentTransactions", _FAILOVER_TRANSACTION_FIELDS)
+    try:
+        result["recentSwitches"] = await asyncio.to_thread(_recent_switches, agent)
+    except sqlite3.Error:
+        logging.getLogger(__name__).exception("cli_failover_state: reading the recent switches failed")
+        result["recentSwitches"] = None  # not known, which an empty list would hide
     return result
 
 
@@ -13808,11 +14273,16 @@ async def cli_accounts_list(ctx: Context, agent: str = "", include_panes: bool =
       - `paneCounts` maps a vendor to {account id: how many open panes on
         this machine run on it}, counted the way `panes` files them.
       - `panes` is every open pane on this machine of a vendor with accounts:
-        {paneId, name, address, agentKey, profileId, runsOn}. `profileId` is
+        {paneId, name, address, agentKey, profileId, runsOn, switchPending}. `profileId` is
         the account the pane runs on now; `runsOn` "account-dir" means inside
         that claude account's own folder, untouched by an account switch,
-        and "live" means on the vendor's `active` login. cli_get_status'
-        `account` gives the same for one pane.
+        and "live" means it follows the vendor's `active` login; while
+        `switchPending` is true it still runs on `profileId`, not on the
+        `active` account a switch chose. "not-open" (with an
+        empty `profileId`, and not in `paneCounts`) is a pane the user has not
+        opened since Navide started or that was put to sleep: it runs on no
+        account yet, and whether it is fixed to one is not known here.
+        cli_get_status' `account` says how one open pane runs.
     """
     try:
         _resolve_caller(ctx)
@@ -13869,6 +14339,8 @@ async def cli_accounts_list(ctx: Context, agent: str = "", include_panes: bool =
     panes = pane_accounts.pane_rows(doc, agent)
     counts: dict[str, dict[str, int]] = {}
     for pane in panes:
+        if not pane["profileId"]:
+            continue
         per_vendor = counts.setdefault(pane["agentKey"], {})
         per_vendor[pane["profileId"]] = per_vendor.get(pane["profileId"], 0) + 1
     result["paneCounts"] = counts
@@ -14011,6 +14483,10 @@ async def cli_account_sign_in(
     )
     if decision.decision == "refuse":
         return decision.answer()
+    if decision.decision == "execute":  # Guard is off
+        results = await change_gate.carry_out(decision, actor, "account.sign_in",
+                                              [{"id": profile_id, "label": label, "detail": detail}], apply)
+        return {**results[0], "status": "executed", "agent": agent, "profile_id": profile_id, "mode": mode}
     return {**decision.answer(), "agent": agent, "profile_id": profile_id, "mode": mode}
 
 
@@ -14062,6 +14538,20 @@ def _api_key_switch_refusal(
     else:
         how = f"a {agent_key} API key is not switched to"
     return "unsupported", f'{how}, or open a new pane on it with cli_open_agent(account="{profile_id}")'
+
+
+def _panes_waiting(raw: Any) -> list[dict[str, Any]]:
+    """The window's list of panes a claude switch has not moved yet."""
+    rows = []
+    for row in raw if isinstance(raw, list) else []:
+        if not isinstance(row, dict) or row.get("waiting_for") not in ("turn", "background", "user", "newer-conversation"):
+            continue
+        tasks = row.get("tasks")
+        rows.append({
+            "pane": str(row.get("pane") or ""), "waiting_for": row["waiting_for"],
+            **({"tasks": [str(t) for t in tasks]} if isinstance(tasks, list) and tasks else {}),
+        })
+    return rows
 
 
 async def request_account_switch(
@@ -14151,6 +14641,8 @@ async def request_account_switch(
         for key in ("from", "to", "code", "waiting"):
             if extra.get(key) not in (None, ""):
                 out[key] = extra[key]
+        if extra.get("panes_waiting"):
+            out["panes_waiting"] = extra["panes_waiting"]
         if target_pane:
             out["pane_id"] = target_pane
         return out
@@ -14210,7 +14702,7 @@ async def request_account_switch(
         return await settle("queued", waiting=int(waiting) if isinstance(waiting, int) else None, **details)
     # A pane move answers only a request that named a pane.
     if status in _SWITCH_DONE and (status != "switched-pane" or target_pane):
-        return await settle(status, **details)
+        return await settle(status, panes_waiting=_panes_waiting(result.get("panesWaiting")), **details)
     if status == "refused":
         # The backend's refusal code only; its message is unreviewed text.
         code = str(result.get("code") or "unknown")
@@ -14262,9 +14754,81 @@ async def settle_account_switch(payload: dict[str, Any]) -> bool:
     return recorded or callback is not None
 
 
+_FOLLOW_ALL_QUEUED = ("A pane still queued when the active Claude account runs out of quota waits for that, not for its own"
+                      " work: it goes on by itself once an account with quota is active, and not at all if Navide is"
+                      " closed first. Tell the user both.")
+_FOLLOW_ALL_NOTES = {
+    "queued": _FOLLOW_ALL_QUEUED + " Only while quota is out does follow_all again just list them; later it changes panes.",
+    "marked": "Not opened yet: these follow from the next time they are opened. Navide shows the user no notice for"
+              " them, so tell the user which ones changed.",
+    "may_stop_at_resume_menu": "A long conversation stops on Claude Code's resume menu (from summary / full session)"
+                               " once its pane is back, and waits there; several can at the same time. Navide does"
+                               " not answer it for you: look at each of these with cli_get_status, answer the menu"
+                               " only under the conditions you already work by, and tell the user.",
+    "skipped": "Not changed; `reason` says why. Tell the user.",
+    "windows_unanswered": "Windows that did not answer: their panes may not have changed. Check cli_accounts_list.",
+}
+
+
+async def _follow_all(caller: _Caller, who: str, reason: str) -> dict[str, Any]:
+    """cli_account_switch follow_all: ask every main window to make its own
+    fixed claude panes follow, and put their answers together."""
+    from agent_team_backend import api_key_accounts, app
+    from agent_team_backend.mcp_server import open_agent_account
+
+    failover, store = app.quota_failover, app.cli_profiles_store
+    live = failover._current_slot("claude")  # noqa: SLF001
+    row_id = await asyncio.to_thread(
+        app.account_switch_log.record_request, source="mcp", requester=who, agent_key="claude",
+        to_profile_id=live, to_name=await asyncio.to_thread(_account_store_name, live), reason=reason,
+    )
+    out: dict[str, Any] = {"agent": "claude", "profile_id": live, "marked": [], "restarting": [], "waiting": [],
+                           "skipped": [], "windows_unanswered": 0}
+    # As for one pane (_api_key_switch_refusal): a key only if agents may use it.
+    account = await asyncio.to_thread(_app_store_get, live)
+    refused = api_key_accounts.is_api_key(account) and not api_key_accounts.agents_may_use(account)
+    spent = failover._slot_tier("claude", live) == "exhausted"  # noqa: SLF001
+    args = {"followAll": True, "listOnly": spent or refused, "agentKey": "claude", "reason": reason,
+            "requester": {"source": "mcp", "name": who},
+            "keyForNewPanes": bool(api_key_accounts.pane_default_slot("claude"))
+            and not store.pane_default_is_automatic("claude")}
+    # One window after another: each adds its marks to one stored list, and
+    # two at once could write over each other's.
+    for session in app.main_window_sessions():
+        answer = await _window_request(session, "ui.accounts.switch", args, caller) or {}
+        result = answer.get("result") if answer.get("ok") else None
+        if not isinstance(result, dict) or result.get("status") != "accepted":
+            out["windows_unanswered"] += 1
+            continue
+        for key in ("marked", "restarting", "waiting", "skipped"):
+            out[key] += [
+                {"pane_id": r["paneId"], "name": r["name"], "workspace_path": r["workspacePath"], "from": r["from"],
+                 **({"reason": r["reason"]} if r.get("reason") else {})}
+                for r in result.get(key) or []]
+    if refused:
+        status, out["error"] = "api-key-account", (
+            f"nothing was changed: the active Claude {open_agent_account.api_key_not_allowed(live)}. `waiting` lists the"
+            " panes an earlier request left queued: they wait until another account is active, or until the user allows"
+            " agents to use this one.")
+    elif spent:
+        status, out["error"] = "live-exhausted", (
+            "nothing was changed: the active Claude account is out of quota, and a pane that follows it now could land"
+            " on a paid API key or on another account. Next: switch to an account that has quota (cli_usage shows it;"
+            " cli_account_switch without follow_all), then follow_all again. `waiting` lists the panes an"
+            " earlier request left queued: they need no new one. " + _FOLLOW_ALL_QUEUED)
+    else:
+        out["may_stop_at_resume_menu"] = [r["name"] for r in out["restarting"] + out["waiting"]]
+        out["notes"] = {key: note for key, note in _FOLLOW_ALL_NOTES.items()
+                        if out["may_stop_at_resume_menu" if key == "queued" else key]}
+        status = "switched" if out["marked"] or out["may_stop_at_resume_menu"] else "nothing-to-change"
+    if row_id is not None:
+        await asyncio.to_thread(app.account_switch_log.finish, row_id, status)
+    return {"ok": "error" not in out, "status": "accepted" if status == "switched" else status, **out}
+
+
 @server.tool()
 async def cli_account_switch(
-    ctx: Context, agent: str, profile_id: str, reason: str, pane_id: str = "",
+    ctx: Context, agent: str, profile_id: str, reason: str, pane_id: str = "", follow_all: bool = False,
 ) -> dict[str, Any]:
     """Switch one CLI to another of its accounts — for example when the
     active account's quota ran out and another account of the same vendor
@@ -14273,12 +14837,24 @@ async def cli_account_switch(
 
     What it changes: the account every pane of that CLI not pinned to an
     account runs on. Those panes restart on the new account and resume their
-    conversation (claude moves no login: its panes reopen inside the new
-    account's own folder); a pane that is working, in
-    any Navide window, is never interrupted for it — the switch waits until every such pane is
-    idle, then completes on its own (status "queued", below). claude panes
-    running inside an account's own folder (cli_get_status `account.runs_on`
-    "account-dir") are not moved by it.
+    conversation. A pane that is working, in any Navide window, is never
+    interrupted for it.
+
+    claude switches at once and moves its panes one by one into the new
+    account's own folder: a free pane now, with the text typed in it, and one
+    waiting on a question now too (the agent there is told to ask it again); a
+    pane in a turn once the turn ends; one with background work once that work
+    ends, however long it takes, or as soon as the old account's limit refuses
+    it a turn. A pane on a permission, trust, sign-in or payment prompt stays
+    on the old account until the user answers. So "switched" does not mean every
+    pane has moved yet: `panes_waiting` lists those of this window that wait,
+    as [{pane, waiting_for: "turn"|"background"|"user"|"newer-conversation",
+    tasks?}] (`tasks`: ids of the background work waited for). Work that never
+    ends, such as a server left running, keeps its pane there until it is
+    stopped or the user presses "switch now": say so to the user.
+
+    Other CLIs share one login: their switch waits until every working pane is
+    idle, then completes on its own (status "queued", below).
 
     `pane_id` (claude only) switches ONE pane instead, as the account badge's
     "switch only this pane" does: that pane reopens on its conversation inside
@@ -14290,6 +14866,19 @@ async def cli_account_switch(
     always comes back "queued", and you are reopened on the new account after
     this turn. A pane not in your window, or not running `agent`, is
     "unknown-pane".
+
+    `follow_all` true (claude only; profile_id "" and no pane_id) switches no
+    account: every pane fixed to one, in every Navide window, follows the
+    active account again. ONLY when the user asked for it: they may have fixed
+    those panes on purpose. It answers at once with lists of panes: `marked`
+    (not opened yet; they follow once opened), `restarting` and `waiting`
+    (reopened on their conversation, at most three at a time over all windows;
+    a pane that works, waits on the user or is typed in goes once it is free),
+    `skipped` (with `reason`; a pane on an API key is never touched), and
+    `notes`: what to tell the user and check. Nothing is changed while the
+    active account is out of quota ("live-exhausted"), or is an API key
+    account agents may not use ("api-key-account"; see below): `waiting` then
+    lists the panes still queued.
 
     "queued": the switch is waiting for `waiting` panes to go idle and needs
     nothing more from you. A newer switch of the same CLI (or the same pane)
@@ -14342,6 +14931,13 @@ async def cli_account_switch(
     from agent_team_backend import agent_messaging
 
     pane = agent_messaging.get(caller.pane_id)
+    if follow_all:
+        if str(agent).strip().lower() != "claude" or str(profile_id or "").strip() or str(pane_id or "").strip():
+            return {"ok": False, "error_code": "bad-request",
+                    "error": 'follow_all takes agent "claude", profile_id "" and no pane_id'}
+        out = await _follow_all(caller, pane.name if pane else caller.pane_id,
+                                " ".join(str(reason).split())[:_SIGN_IN_REASON_MAX])
+        return out if out["ok"] else {**out, "error_code": out["status"]}
     out = await request_account_switch(
         agent, profile_id,
         source="mcp", who=pane.name if pane else caller.pane_id, reason=reason, pane_id=pane_id,

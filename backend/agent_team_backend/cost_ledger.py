@@ -275,6 +275,13 @@ class CostLedger:
             self.disabled_reason = f"{type(err).__name__}: {err}"
             log.warning("cost ledger disabled: its schema could not be migrated: %s", self.disabled_reason)
 
+    def workspaces(self) -> list[str]:
+        """Every workspace a pane of Navide ran a CLI in, as far as recorded."""
+        with self._db.transaction() as cur:
+            rows = cur.execute("SELECT workspace FROM pane_sessions WHERE workspace != ''"
+                               " UNION SELECT workspace FROM usage_calls WHERE pane != '' AND workspace != ''")
+            return [row[0] for row in rows.fetchall()]
+
     def _accept(self, usage: TokenUsage) -> bool:
         if usage.dedup_key:
             return True
@@ -307,6 +314,33 @@ class CostLedger:
         except Exception as err:  # noqa: BLE001
             log.warning("cost ledger write failed: %s", err)
             return False
+
+    def move_calls(
+        self, vendor: str, session_id: str, was: set[str], pane: str, calls: Iterable[tuple[str, str]]
+    ) -> None:
+        """Give calls counted on the panes ``was`` (one pane only guessed to be on
+        the session, under each id it went by) to ``pane``, which claimed it:
+        ``calls`` is (ledger key, account) pairs. Never raises, as record."""
+        if not self.enabled:
+            return
+        try:
+            with self._db.transaction() as cur:
+                for key, profile_id in calls:
+                    cur.execute(
+                        "UPDATE usage_calls SET pane = ?, profile_id = ? WHERE vendor = ? AND dedup_key = ?",
+                        (pane, _profile(profile_id), vendor, key))
+                for old in sorted(was - {pane}):
+                    row = cur.execute(
+                        "SELECT workspace, first_ts, last_ts FROM pane_sessions WHERE pane = ? AND vendor = ?"
+                        " AND session_id = ?", (old, vendor, session_id)).fetchone()
+                    if row is None:
+                        continue
+                    cur.execute("DELETE FROM pane_sessions WHERE pane = ? AND vendor = ? AND session_id = ?",
+                                (old, vendor, session_id))
+                    cur.execute(_UPSERT_PANE_SESSION, (pane, vendor, session_id, row["workspace"],
+                                                       row["first_ts"], row["last_ts"]))
+        except Exception as err:  # noqa: BLE001
+            log.warning("cost ledger move failed: %s", err)
 
     def report(self, by: str, **filters: Any) -> dict[str, Any]:
         """cost_report over this ledger's database. ValueError while the

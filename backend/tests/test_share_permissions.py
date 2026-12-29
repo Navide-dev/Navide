@@ -184,6 +184,21 @@ async def test_one_instruction_revokes_one_link_and_asks_for_the_next(ring, home
     assert _revoked(connected) == [first]
 
 
+async def test_one_kept_back_for_later_words_revoked_nothing(ring, home, connected, gate) -> None:
+    """The user said more, which the agent has not read: asked, and not counted as a link revoked on that instruction."""
+    mcp._share_revoked_on.clear()
+    link_id = await _make(home, "Roadmap")
+    chat = {"channel": "telegram", "account": "default", "chat_id": "42", "sender_id": "7"}
+    told = user_commands.issue(PANE, "telegram", "revoke it", chat)
+    later = user_commands.issue(PANE, "telegram", "nice weather", chat)
+    user_commands.forget_local(PANE, keep=later, msg_key="k-later")
+    out = await mcp.share_revoke(link_id=link_id, ctx=None, user_instruction=told)
+    assert out["status"] == "pending_confirmation" and "said more" in out["reason"] and _revoked(connected) == []
+    user_commands.settled("k-later", True, read=True)
+    out = await mcp.share_revoke(link_id=link_id, ctx=None, user_instruction=told)
+    assert out["status"] == "executed" and _revoked(connected) == [link_id]
+
+
 async def test_revoke_of_a_link_not_of_this_account_is_refused(ring, home, connected, gate) -> None:
     out = await mcp.share_revoke(link_id="zz" * 16, ctx=None, user_instruction=_receipt())
     assert out["ok"] is False and out["error_code"] == "NOT_FOUND" and gate["announced"] == []

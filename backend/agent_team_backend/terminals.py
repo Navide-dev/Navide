@@ -198,6 +198,11 @@ class TerminalSession:
     # Observers of raw output, called before it is buffered for the client
     # (a remote pane's token feeder). Empty for every other pane.
     output_taps: list[Callable[[bytes], None]] = field(default_factory=list, repr=False)
+    # What the pane's Formatted view held: its unsent text and whether it was
+    # the one shown, for the window that takes this terminal over
+    # (terminal.rich_input). It may be anything a person typed: this process's
+    # memory only, never a file, a log, an event or the cloud.
+    rich_input: dict[str, Any] | None = field(default=None, repr=False)
 
 
 # Output logs currently held open for append by a live session (terminal
@@ -207,6 +212,21 @@ class TerminalSession:
 # worker threads (asyncio.to_thread), hence the lock.
 _live_output_logs: dict[str, str] = {}
 _live_output_logs_lock = threading.Lock()
+
+
+def _open_pane_log(path: str) -> IO[str]:
+    """Open a pane's output log to append to, owner-only as an ACP pane's is (a
+    file that already existed is tightened too). Windows has no such mode: the
+    file follows its folder there. A mode that cannot be set costs no log."""
+    fp = open(  # noqa: SIM115
+        path, "a", encoding="utf-8", buffering=1, opener=lambda p, flags: os.open(p, flags, 0o600)
+    )
+    if hasattr(os, "fchmod"):
+        try:
+            os.fchmod(fp.fileno(), 0o600)
+        except OSError as err:
+            log.warning("cannot restrict output log %s: %s", path, err)
+    return fp
 
 
 def _register_live_log(session_id: str, path: str) -> None:
@@ -330,6 +350,9 @@ _COALESCE_MS = 2
 _ECHO_LAG_WARN_MS = 250
 _ECHO_LAG_MAX_MS = 5000
 _READER_SUSPEND_WARN_MS = 100
+# One line at most this often sums up the long holds of every pane: a window
+# that falls behind holds them all many times a second (52,937 lines in 2 h 19 min).
+_READER_SUSPEND_LOG_EVERY_S = 10.0
 # Upper bound on how long _flush_output keeps the PTY reader detached while a
 # drain is on the wire.  The pause is deliberate backpressure (a renderer that
 # cannot absorb output must not OOM the backend), but an unbounded one starves
@@ -642,6 +665,8 @@ class TerminalService:
         # The _READER_PAUSE_MAX_MS timer that resumes the reader under a
         # stalled drain.
         self._pause_timers: dict[str, asyncio.TimerHandle] = {}
+        # (ms, session_id, agent_key) of each long hold not logged yet.
+        self._suspensions: list[tuple[float, str, str]] = []
         # Per-session lock held by drain_output: while held, nothing else
         # starts a drain (the barrier emits the remainder itself), so a
         # streaming CLI cannot keep the resize waiting — and the several
@@ -907,7 +932,7 @@ class TerminalService:
         if output_log_file:
             try:
                 os.makedirs(os.path.dirname(output_log_file), exist_ok=True)
-                log_fp = open(output_log_file, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+                log_fp = _open_pane_log(output_log_file)
             except Exception as err:  # noqa: BLE001
                 log.warning("cannot open output log %s: %s", output_log_file, err)
 
@@ -1265,6 +1290,11 @@ class TerminalService:
             {"duration_ms": round(duration_ms), "drained": drained},
         )
 
+    def note_relayed_input(self, session_id: str) -> None:
+        """Tell the owning window of keys about to go in that it did not write
+        itself: what its input box holds may no longer be what it typed."""
+        self._emit_session_event(self._require(session_id), "terminal.input_relayed", {})
+
     def _emit_session_event(
         self, session: TerminalSession, type_: str, fields: dict[str, Any]
     ) -> None:
@@ -1443,6 +1473,21 @@ class TerminalService:
             raise
         finally:
             self._unsent_in_flight.pop(session.id, None)
+
+    def _note_suspension(self, session: TerminalSession, held_ms: float) -> None:
+        """Count a long reader hold; the first one starts the span that ends
+        in one line for all panes."""
+        if not self._suspensions:
+            self._loop.call_later(_READER_SUSPEND_LOG_EVERY_S, self._log_suspensions)
+        self._suspensions.append((held_ms, session.id, session.agent_key))
+
+    def _log_suspensions(self) -> None:
+        held, self._suspensions = self._suspensions, []
+        longest_ms, session_id, agent_key = max(held)
+        log.warning(
+            "pty reader suspended times=%d panes=%d longest=%.0fms session=%s agent=%s",
+            len(held), len({sid for _, sid, _ in held}), longest_ms, session_id, agent_key,
+        )
 
     def _end_drop_episode(self, session: TerminalSession, extra: int = 0) -> None:
         """Close the session's overflow episode: log its total (the start
@@ -2455,10 +2500,7 @@ class TerminalService:
                 held_until = resumed_at if resumed_at is not None else self._loop.time()
                 held_ms = (held_until - suspended_at) * 1000
                 if held_ms >= _READER_SUSPEND_WARN_MS:
-                    log.warning(
-                        "pty reader suspended session=%s agent=%s held=%.0fms bytes=%d",
-                        session.id, session.agent_key, held_ms, len(combined),
-                    )
+                    self._note_suspension(session, held_ms)
                 _resume_reader()
                 if self._drain_tasks.get(session.id) is asyncio.current_task():
                     del self._drain_tasks[session.id]
@@ -2571,6 +2613,7 @@ class TerminalService:
         if session.closed:
             return
         session.closed = True
+        session.rich_input = None
         session.handle.stop_reading()
         # Stop any pending input drain and discard unwritten bytes before the
         # fd is closed (remove_writer needs a still-valid fd).

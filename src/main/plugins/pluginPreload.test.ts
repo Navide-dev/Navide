@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import capabilitiesV1 from '../../../packages/plugin-contracts/src/schemas/capabilities-v1.json'
 import { PLUGIN_API_VERSION } from '../../../packages/plugin-contracts/src/apiVersion'
-import { USER_GESTURE_CAPABILITY_ADDRESSES } from '../../../packages/plugin-contracts/src/userGesture'
+import { USER_GESTURE_CAPABILITY_ADDRESSES, USER_GESTURE_REPORTED_ADDRESSES } from '../../../packages/plugin-contracts/src/userGesture'
 import { PUBLIC_CAPABILITY_CATALOG } from './pluginCapabilityCatalog'
 
 const NAV_SURFACE = [
@@ -14,6 +14,7 @@ const NAV_SURFACE = [
   'castCapability',
   'disposeReceiver',
   'hideSelf',
+  'holdUserGesture',
   'listReceiverLeftContributions',
   'mountReceiver',
   'on',
@@ -273,6 +274,83 @@ describe('plugin preload Host channels', () => {
       addEventListener.mockRestore()
     }
   })
+  it('tells whether the user pressed something before an AI terminal is started', async () => {
+    const addEventListener = vi.spyOn(
+      globalThis as unknown as { addEventListener: (type: string, listener: unknown) => void }, 'addEventListener')
+    try {
+      const nav = await loadPreload(true)
+      const press = addEventListener.mock.calls.filter(([type]) => type === 'pointerdown').at(-1)?.[1] as
+        (event: { isTrusted: boolean }) => void
+      state.invoke.mockResolvedValue({ ok: true })
+      const call = (method: string): Promise<unknown> =>
+        (nav.callCapability as (ns: string, method: string) => Promise<unknown>)('aiCli', method)
+      press({ isTrusted: true })
+      // What the panel asks on its way to the start leaves the press alone.
+      for (const method of ['listProfiles', 'resumeSession', 'startSession', 'startSession']) await call(method)
+      expect(state.invoke.mock.calls.slice(-4).map(([, request]) => request.userGesture))
+        .toEqual([false, false, true, false])
+    } finally {
+      addEventListener.mockRestore()
+    }
+  })
+  it('keeps a press for the AI terminal alone, once, however long the panel takes', async () => {
+    const addEventListener = vi.spyOn(
+      globalThis as unknown as { addEventListener: (type: string, listener: unknown) => void }, 'addEventListener')
+    let now = 1_000_000
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+    try {
+      const nav = await loadPreload(true)
+      const listener = addEventListener.mock.calls.filter(([type]) => type === 'pointerdown').at(-1)?.[1] as
+        (event: { isTrusted: boolean }) => void
+      const press = (): void => listener({ isTrusted: true })
+      state.invoke.mockResolvedValue({ ok: true })
+      const hold = nav.holdUserGesture as (address: string) => () => void
+      const start = 'aiCli.startSession'
+      const pressed = async (address: string): Promise<boolean> => {
+        const dot = address.indexOf('.')
+        await (nav.callCapability as (ns: string, method: string) => Promise<unknown>)(address.slice(0, dot), address.slice(dot + 1))
+        return state.invoke.mock.calls.at(-1)![1].userGesture
+      }
+
+      hold(start)
+      expect(await pressed(start), 'nobody pressed').toBe(false)
+
+      press()
+      hold(start)
+      now += 30_000
+      expect(await pressed('ui.openExternal'), 'kept for the start only').toBe(false)
+      expect([await pressed(start), await pressed(start)]).toEqual([true, false])
+
+      press()
+      hold(start)
+      expect(await pressed('ui.openExternal'), 'the same press, still fresh').toBe(false)
+      expect(await pressed(start)).toBe(true)
+
+      press()
+      hold(start)()
+      expect(await pressed(start), 'let go of').toBe(false)
+
+      press()
+      const older = hold(start)
+      press()
+      hold(start)
+      older()
+      expect(await pressed(start), 'a later press is its own').toBe(true)
+
+      press()
+      hold(start)
+      now += 60_001
+      expect(await pressed(start), 'left behind').toBe(false)
+
+      press()
+      hold('ui.openExternal')
+      now += 5_001
+      expect(await pressed('ui.openExternal'), 'the others keep to five seconds').toBe(false)
+    } finally {
+      clock.mockRestore()
+      addEventListener.mockRestore()
+    }
+  })
   it('keeps the bridge a plugin page can reach', async () => {
     const nav = await loadPreload(true)
     expect(Object.keys(nav).sort()).toEqual(NAV_SURFACE)
@@ -288,6 +366,7 @@ describe('plugin preload Host channels', () => {
     expect([...USER_GESTURE_CAPABILITY_ADDRESSES].sort()).toEqual([...declared].sort())
     expect([...USER_GESTURE_CAPABILITY_ADDRESSES].sort()).toEqual([...hostEnforced].sort())
     expect(USER_GESTURE_CAPABILITY_ADDRESSES).toContain('ui.openExternal')
+    expect(USER_GESTURE_REPORTED_ADDRESSES.filter((address) => declared.includes(address))).toEqual([])
   })
   it('forwards an all-or-none receiver close transaction and preserves its result union', async () => {
     const nav = await loadPreload(true)

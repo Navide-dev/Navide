@@ -162,6 +162,25 @@ async def test_limit_text_from_a_pane_that_just_started_is_a_repaint(h: Harness)
     assert later.trusted
 
 
+@pytest.mark.asyncio
+async def test_repaints_do_not_push_the_real_runs_out_of_the_recent_list(h: Harness) -> None:
+    """12-26 04:29: 15 of the 20 recent runs were panes a manual switch had
+    just restarted, each showing the old account's message again."""
+    a, b, c = await _three_accounts(h)
+    real = qf.Incident(agent_key="claude", auth_scope="claude", outgoing_slot_id=a, epoch=0, now=h.clock.now(),
+                       trusted=True, attribution="test", resets_at=None, window_kind=None, auto_allowed=True)
+    h.service.incidents[real.id] = real
+    h.service._close_incident(real, "notify-stopped", "test", h.clock.now())
+    await _manual_switch(h, c)
+    h.clock.advance(2)
+    for i in range(qf.RECENT_MAX + 5):
+        _pane(h, f"pane-{i}", c)
+        incident, _ = await h.service.report(h.report_payload(
+            "claude", f"pane-{i}", source="cli-text", text=LIMIT_TEXT, window_kind=None, idempotency_key=f"r{i}"))
+        assert incident.reason == "cli-text-switch-grace"
+    assert [i["id"] for i in h.service.state()["recentIncidents"]] == [real.id]
+
+
 # ── fix 2: the ledger stamp ───────────────────────────────────────────────────
 
 @pytest.mark.asyncio
@@ -250,6 +269,40 @@ async def test_panes_left_on_a_spent_inactive_account_move_to_the_active_one(h: 
     assert h.vault.switch_calls == [] and h.store.list()["defaults"]["claude"] == c
     assert not h.store.list().get("paneDefaults", {}).get("claude")
     assert h.service.store.recent_automatic_swaps("claude", "claude", since=h.clock.now() - 60) == 1
+    # Asked, not moved: the window decides which of them can go.
+    [row] = h.service.store.recent_switches(5)
+    assert (row["from_slot"], row["to_slot"], row["automatic"], row["state"]) == (a, c, 1, "panes-asked")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("left_behind", [["pane-1"], ["pane-1", "pane-2"]])
+async def test_a_pane_a_switch_left_behind_is_not_moved_a_second_way(h: Harness, left_behind: list[str]) -> None:
+    """It runs out on the old account while it waits to follow: the wait moves
+    it, once, and the spacing is not spent on it (review of 90dc6c94d)."""
+    a, _b, c = await _three_accounts(h)
+    await _manual_switch(h, c)
+    h.clock.advance(3600)
+    _weekly(h, c, 10)
+    _weekly(h, a, 100)
+    _pane(h, "pane-1", a)
+    _pane(h, "pane-2", a)
+    tx = qf.Transaction(incident=qf.Incident(
+        agent_key="claude", auth_scope="claude", outgoing_slot_id=a, epoch=0, now=h.clock.now(),
+        trusted=True, attribution="test", resets_at=None, window_kind=None, auto_allowed=True,
+    ), agent_key="claude", auth_scope="claude", from_slot_id=a, to_slot_id=c, automatic=True,
+        idempotency_key="seed", switch_mode="restart", restart_strategy="resume", epoch=0, now=h.clock.now())
+    tx.state, tx.swapped, tx.closed_at = "committed", True, h.clock.now()
+    tx.deferred_panes = {p["paneId"]: dict(p) for p in h.service._affected_terminals("claude") if p["paneId"] in left_behind}
+    assert sorted(tx.deferred_panes) == left_behind
+    h.service.transactions[tx.id] = tx
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1", window_kind="weekly"))
+    moved = [e["payload"]["paneIds"] for e in h.events_of("quota_failover.api_key_takeover")]
+    spent = h.service.store.recent_automatic_swaps("claude", "claude", since=h.clock.now() - 60)
+    assert not incident.open
+    if len(left_behind) == 1:
+        assert moved == [["pane-2"]] and spent == 1
+    else:
+        assert moved == [] and spent == 0 and incident.reason == "current-usable"
 
 
 @pytest.mark.asyncio

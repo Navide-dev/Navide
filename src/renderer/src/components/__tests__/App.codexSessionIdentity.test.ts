@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { createPaidMenuGuard } from '../../lib/paidMenuGuard'
 import { AGENT_SPECS, RESTORE_PIN_AGENTS } from '../../platform/plugin-shell/agents'
 import {
   buildResumeCommand, normalizeResumeSessionId, sessionHomeIdFor,
@@ -10,6 +11,9 @@ import {
 import { pinFreshSessionAtLaunch, shouldAttemptResume } from '../../lib/sessionHeal'
 import { accountSpawnPin, restoreSpawnPin } from '../../lib/accountFollowPanes'
 import { WakeClaims, sessionHeldElsewhere } from '../../lib/paneOpenAnswer'
+import { richPaneState } from '../../lib/richPaneState'
+import { recordsScreenTurns } from '../../lib/richScreenRecord'
+import { RICH_OUTPUT_VENDORS } from '../../lib/richTurns'
 
 const source = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
 
@@ -50,11 +54,17 @@ function harness() {
   const panes = { value: [] as Pane[] }
   const terminalSpawn = vi.fn(async () => {})
   const send = vi.fn(async () => ({}))
+  // The CLI draws what was pasted in its box.
+  const drawn = (): string => {
+    const typed = (send.mock.calls as unknown as Array<[string, { data?: string }?]>).map(([, payload]) => payload?.data ?? '')
+    return `> ${(typed.findLast((data) => data.startsWith('\x1b[200~')) ?? '').replace(/\x1b\[20[01]~/g, '')}`
+  }
   const sendQuiet = vi.fn(async () => ({}))
   const paneRefs: Record<string, unknown> = {}
   const timers = vi.fn()
   let nextId = 0
   const deps = {
+    richPaneState, recordsScreenTurns, RICH_OUTPUT_VENDORS,
     agentSpecs: AGENT_SPECS, RESTORE_PIN_AGENTS,
     REMOTE_AGENT_KEY: 'remote', REMOTE_AGENT_SPEC: { agentKey: 'remote' },
     pinFreshSessionAtLaunch, sessionHomeIdFor, buildResumeCommand,
@@ -71,7 +81,7 @@ function harness() {
     activeTab: { value: '' }, runGroupsReady: { value: true },
     registerPaneMessaging: vi.fn(), unregisterPaneMessaging: vi.fn(),
     noteFreshSpawn: vi.fn(),
-    messaging: { handOverQueue: vi.fn() },
+    messaging: { handOverQueue: vi.fn() }, handOverTurnEnds: vi.fn(),
     selectPane: vi.fn(), setPaneAutoName: vi.fn(), requestLlmPaneName: vi.fn(),
     deriveAutoName: (text: string) => text, roleLabel: (role: string) => role,
     entryBelongsToWorkspace: () => true,
@@ -90,16 +100,19 @@ function harness() {
     dismissStartupDialog: vi.fn(async () => false), DISMISS_TIMEOUT_MS: 1,
     waitForStartupActivity: vi.fn(async () => true), waitForQuiet: vi.fn(async () => {}),
     paneAlive: (id: string) => panes.value.some((pane) => pane.id === id),
-    paneScreenBlocked: () => false, hasDetectedCodexSession: () => false,
+    paneScreenBlocked: () => false, workspaceTrustShown: () => false, hasDetectedCodexSession: () => false,
+    paidMenuOnScreen: () => false, paneVisibleScreen: () => '', echoTimeoutFor: () => 0, paidGuard: createPaidMenuGuard({ agentKey: (id) => panes.value.find((p) => p.id === id)?.agentKey ?? '', screens: () => [drawn()], onLeft: () => {} }),
     paneClearUpdatePrompt: async () => 'clear', updatePromptOnScreen: () => false,
     pipelineLog: vi.fn(), sleep: async () => {},
+    heldStarts: { settled: async () => {}, state: () => null },
+    openSwitches: { has: () => false, get: () => undefined }, // no CLI switch under way
     BRACKETED_PASTE_START: '\x1b[200~', BRACKETED_PASTE_END: '\x1b[201~',
     paneResumeSessionId: (pane: Pane) => pane.pinnedSessionId || '',
     rebuildingPanes: new Set<string>(), stagesApi: { stages: { value: [] } },
     isPaneMuted: () => false, setPaneMuted: vi.fn(), persistPaneMuted: vi.fn(),
     isPaneFavorite: () => false, setPaneFavorite: vi.fn(), persistPaneFavorite: vi.fn(),
     followSpawnOffFavorites: vi.fn(),
-    onKill: vi.fn(async () => {}), rekeyLineage: vi.fn(),
+    onKill: vi.fn(async () => {}), rekeyLineage: vi.fn(), tellReopenedOnKey: vi.fn(),
     autoNameSourceOf: () => undefined, persistedMessagingName: () => '',
     dropPersistedMessagingName: vi.fn(), isLocalWorkspace: () => true,
     workspaceRestoreSession: () => ({}), explicitRestoreDecision: () => 'fresh',
@@ -111,23 +124,25 @@ function harness() {
     stripPinnedSessionId: (command: string) => command,
     stripDeadOpencodeAutoFlag: (_agent: string, command: string) => command,
     minimizedPanes: { value: new Set<string>() },
-    useChannels: () => ({ paneReplaced: vi.fn(), paneClosed: vi.fn() }),
+    useChannels: () => ({ paneReplaced: vi.fn(), paneClosed: vi.fn() }), switchMovedNotice: { rekey: vi.fn() },
     // Scheme A's follow flag (plan claude_f1bf4b): no account dir here.
     FOLLOW_SWITCH_AGENT: 'claude', followDirSignedIn: () => false, accountSpawnPin, restoreSpawnPin,
     restorePinGate: () => ({ loaded: () => true, load: async () => {}, disclose: vi.fn() }),
     accountFollow: { add: vi.fn(), remove: vi.fn(), has: () => false },
     releaseSpentPinOnRestore: () => false, // no pane here is fixed to a spent account
+    opensOnClosedKey: () => false, codexPinOffClosedKey: () => '', // nor is any account an API key
     acp: { owns: () => false, claim: () => false }, // lib/acpHost.ts: no ACP pane here
     savedSshTarget: () => undefined, // no SSH remote on these saved panes
     // No order is written during these restores, so no swap asks for a rewrite.
     paneOrderSwaps: { begin: vi.fn(), end: () => null, cancel: vi.fn() }, persistPaneOrder: vi.fn(),
+    offerNewerAfterReopen: vi.fn(),
   }
   const actions = new Function(...Object.keys(deps), `${javascript}; return {
     spawnPane, onManualSpawn, rebuildPaneClean, performRealizeRestoredPane,
     sendSessionMarkerBootstrap, sessionMarkerLine, paneWaitingForSessionId
   }`)(...Object.values(deps)) as {
     spawnPane: (opts: Record<string, unknown>) => Promise<string>
-    onManualSpawn: (payload: Record<string, unknown>) => Promise<string>
+    onManualSpawn: (payload: Record<string, unknown>, quota?: Record<string, string>) => Promise<string>
     rebuildPaneClean: (id: string) => Promise<void>
     performRealizeRestoredPane: (id: string, aggregate: boolean, opts: { explicit: boolean }) => Promise<string>
     sendSessionMarkerBootstrap: (pane: Pane, tag: string) => Promise<boolean>
@@ -154,6 +169,17 @@ describe('Codex session identity without a bootstrap turn', () => {
     expect(await h.sendSessionMarkerBootstrap(pane, 'codex')).toBe(false)
     expect(h.backend.send).not.toHaveBeenCalled()
     expect(h.timers).not.toHaveBeenCalled()
+  })
+
+  // 12-25: "open a new conversation on <account>" started on the API key chosen
+  // for new panes instead.
+  it('says that a conversation opened after a quota switch is not an ordinary new pane', async () => {
+    const h = harness()
+    await h.onManualSpawn(manual, { transactionId: 'tx-1', originalPaneId: 'old-pane' })
+    await h.onManualSpawn(manual)
+    const [afterSwitch, ordinary] = h.terminalSpawn.mock.calls.map((call) => (call as unknown[])[0] as { metadata: Record<string, unknown> })
+    expect(afterSwitch.metadata.reopened_from).toBe('')
+    expect(ordinary.metadata).not.toHaveProperty('reopened_from')
   })
 
   it('rebuilds a fresh pane without reviving an old marker or sending a bootstrap turn', async () => {

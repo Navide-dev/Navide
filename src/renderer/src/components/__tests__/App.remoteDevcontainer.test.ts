@@ -78,12 +78,12 @@ describe('App – remote container panes', () => {
   })
 
   it('rebuild and reconnect respawn against the same container', () => {
-    expect(functionBody('rebuildPaneViaResume')).toMatch(/if \(pane\.remote \|\| pane\.sshRemote\) \{\s*await rebuildPaneClean\(paneId\)/)
+    expect(functionBody('rebuildPaneViaResume')).toMatch(/if \(pane\.remote \|\| pane\.sshRemote\) \{\s*await rebuildPaneClean\(paneId, '', '', opts\)/)
     const clean = functionBody('rebuildPaneClean')
     expect(clean).toContain('remote: pane.remote,')
     expect(clean).toContain('remote: snap.remote,')
     expect(appSource).toContain(':remote="p.remote"')
-    expect(appSource).toContain(':remote-reconnect="() => rebuildPaneClean(p.id)"')
+    expect(appSource).toContain(`:remote-reconnect="() => rebuildPaneClean(p.id, '', '', { byUser: true })"`)
     expect(appSource).toContain(':remote-close-pane="() => onKill(p.id)"')
   })
 
@@ -93,7 +93,9 @@ describe('App – remote container panes', () => {
     expect(functionBody('moveFixedAccountPane')).toContain('if (pane?.remote || pane?.sshRemote) return')
     expect(functionBody('agentPaneAccountSwitch')).toContain("return { status: 'refused', code: 'REMOTE_PANE' }")
     const reports = appSource.split('void quotaFailover.report({').length - 1
-    expect(reports).toBe(3)
+    expect(reports).toBe(4)
+    // The report of a turn an error ended: no such record is kept for a remote pane.
+    expect(functionBody('noteErroredTurn')).toContain('if (!watcher || !pane || pane.remote || pane.sshRemote) return')
     expect(appSource.match(/if \(!pane\.remote\) void quotaFailover\.report\(\{/g)).toHaveLength(2)
     expect(appSource).toContain('if (turnPane && turnDetail && ev.detail === turnDetail && !turnPane.remote) {')
   })

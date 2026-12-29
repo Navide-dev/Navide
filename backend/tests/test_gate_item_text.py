@@ -316,6 +316,23 @@ def test_a_plugin_failure_reason_reads_as_the_windows_own_notice() -> None:
         assert change_gate_text._FAILURE_REASONS[code] == shown
 
 
+@pytest.mark.parametrize("key", ["telemetry.usage_enabled", "telemetry.crash_enabled"])
+def test_turning_statistics_on_says_that_nothing_is_sent_yet(monkeypatch, key: str) -> None:
+    import json
+    from pathlib import Path
+
+    from agent_team_backend import telemetry
+
+    locales = Path(__file__).resolve().parents[2] / "src" / "renderer" / "src" / "i18n" / "locales"
+    for code in change_gate_text.LOCALES:
+        name = "en-US" if code == "en" else code
+        note = json.loads((locales / f"{name}.json").read_text(encoding="utf-8"))["settings"]["privacy"]["not-sent-yet"]
+        for new, ready, said in ((True, False, True), (False, False, False), (True, True, False)):
+            monkeypatch.setattr(telemetry, "SERVICE_READY", ready)
+            card = {"kind": "setting.set", "items": [_setting(key, not new, new)], "summary": "", "actor": "p"}
+            assert (note in change_gate_text.card_text(card, name)) is said, (code, new, ready)
+
+
 def test_widening_the_permission_bypass_says_what_it_means_and_when() -> None:
     yolo = {"kind": "setting.set", "items": [_setting("agentTeam.yolo", False, True)], "summary": "", "actor": "p"}
     text = change_gate_text.card_text(yolo, "zh-TW")

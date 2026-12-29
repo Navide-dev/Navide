@@ -220,8 +220,10 @@ async def test_prefill_write_must_be_one_printable_line(decisions, guard_store, 
 
 
 @pytest.mark.asyncio
-async def test_guarded_writes_wait_for_the_user_after_a_prefill(decisions, guard_store):
-    """An agent's Enter must not run the prefill, nor a later text join it."""
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_guarded_writes_wait_for_the_user_after_a_prefill(decisions, guard_store, enabled):
+    """An agent's Enter must not run the prefill, nor a later text join it, Guard on or off."""
+    guard_store.set_enabled(enabled)
     terms = FakeTerminals()
     assert (await ws(_guarded("sudo -v", prefill=True), terms))["ok"] is True
     for data in ("\r", "x", "ls\r"):

@@ -14,6 +14,7 @@ import {
   remainingTier,
   TRANSLATED_REFRESH_STATUSES,
   usageFor,
+  type UsageSnapshot,
   type UsageWindow
 } from '../composables/useUsage'
 import {
@@ -49,6 +50,8 @@ const props = defineProps<{
   /** The pane this badge sits on, and the account it was started on. */
   paneId?: string
   paneProfileId?: string
+  /** The account this pane's CLI runs on: an API key has no quota to show. */
+  paneAccountId?: string
   /** This pane's follow flag, when the window offers it (scheme A). */
   paneFollow?: 'follow' | 'fixed'
 }>()
@@ -67,10 +70,19 @@ const paneDirProfileId = computed(() => {
   return props.cliProfiles.accountDirFor?.(props.agentKey, id)?.signedIn ? id : ''
 })
 
-const snap = computed(() =>
-  paneDirProfileId.value
-    ? accountUsageFor(props.agentKey, paneDirProfileId.value)
-    : usageFor(props.agentKey)
+const paneKey = computed(() => {
+  // A codex pane has no follow flag, so no paneAccountId: paneProfileId is the account it runs on.
+  const id = props.paneAccountId || (props.agentKey === 'codex' ? props.paneProfileId : '')
+  const profile = id ? props.cliProfiles.findProfile(id) : undefined
+  return isApiKeyProfile(profile) ? profile : undefined
+})
+
+const snap = computed<UsageSnapshot | undefined>(() =>
+  paneKey.value
+    ? { provider: props.agentKey, status: 'ok', planType: null, windows: [], fetchedAt: '', error: null }
+    : paneDirProfileId.value
+      ? accountUsageFor(props.agentKey, paneDirProfileId.value)
+      : usageFor(props.agentKey)
 )
 const remaining = computed(() => remainingPercent(snap.value))
 const sessionNote = computed(() => absentSessionNote(snap.value))
@@ -136,6 +148,7 @@ const unverified = computed(() => snap.value?.status === 'unverified')
 // anything?" reading the pending state exists to prevent.
 const visible = computed(
   () =>
+    !!paneKey.value ||
     remaining.value !== null ||
     expired.value ||
     cached.value ||
@@ -152,6 +165,7 @@ const visible = computed(
 // access to yet.
 const chipProfileId = computed(
   () =>
+    paneKey.value?.id ||
     paneDirProfileId.value ||
     (props.cliProfiles.defaultProfileId(props.agentKey) ?? DEFAULT_PROFILE_ID)
 )
@@ -163,7 +177,9 @@ const chipEmail = computed(
   () => props.cliProfiles.identityFor(props.agentKey, chipSlot.value)?.email ?? ''
 )
 const chipLabel = computed(() =>
-  accountChipLabel(props.cliProfiles, props.agentKey, chipProfileId.value, t)
+  paneKey.value
+    ? paneKey.value.name || t('usage.api-key-chip')
+    : accountChipLabel(props.cliProfiles, props.agentKey, chipProfileId.value, t)
 )
 // Hidden when it would carry no information: no alias, no email and no second
 // account to tell this one apart from — the badge is then exactly the number
@@ -585,7 +601,9 @@ function canReopenOnKey(id: string): boolean {
   return isPaneKey(id) && !!dirActions && !!props.paneId && props.paneProfileId !== id
 }
 async function useKeyForNewPanes(id: string): Promise<void> {
-  if (switching.value !== null || keyIsNewPaneDefault(id)) return
+  // Sent for the one in use too: automatic switching may have chosen it, and
+  // pressing it makes it the user's own choice.
+  if (switching.value !== null) return
   switching.value = id
   try {
     const chosen = await props.cliProfiles.setPaneDefault(props.agentKey, id)
@@ -838,7 +856,7 @@ function acctTitle(profileId: string | null): string {
       { cached, pending, exhausted: exhausted && !showName }
     ]"
     :title="
-      open
+      open || paneKey
         ? ''
         : exhausted
           ? $t(
@@ -869,13 +887,19 @@ function acctTitle(profileId: string | null): string {
          mid-switch the name is already the NEW account and the number is
          still the old one. -->
     <template v-if="showName">
-      <span class="usage-badge-name" :title="chipTooltip">
+      <span
+        class="usage-badge-name"
+        :class="{ 'on-key': paneKey }"
+        :role="paneKey ? 'img' : undefined"
+        :aria-label="paneKey ? chipLabel : undefined"
+        :title="chipTooltip"
+      >
         <span class="usage-badge-name-text">{{ chipLabel }}</span>
         <!-- Narrow panes swap the name for its first character (CSS below);
              both are rendered because CSS cannot shorten text. -->
         <span class="usage-badge-name-initial" aria-hidden="true">{{ chipInitial }}</span>
       </span>
-      <span class="usage-badge-num" :class="[tier, { exhausted }]"
+      <span v-if="!paneKey" class="usage-badge-num" :class="[tier, { exhausted }]"
         >{{ badgeText }}<small v-if="badgeSmall">{{ badgeSmall }}</small></span
       >
     </template>
@@ -1008,8 +1032,8 @@ function acctTitle(profileId: string | null): string {
         <div v-if="canSwitch && swapsLiveLogin" class="usage-acct-live-guidance">
           {{ $t('usage.switch-live-guidance') }}
         </div>
-        <div v-if="canSwitch && liveMode && pins?.fixedCount()" class="usage-acct-pin-hint">
-          <span>{{ $t('usage.pinned-hint', { count: pins.fixedCount() }) }}</span>
+        <div v-if="canSwitch && liveMode && (pins?.fixedCount() || pins?.onKeyCount())" class="usage-acct-pin-hint">
+          <span v-if="pins.fixedCount()">{{ $t('usage.pinned-hint', { count: pins.fixedCount() }) }}</span>
           <button class="usage-acct-unpin" :title="$t('usage.unpin-all-tooltip')" @click="unpinAll">
             {{ $t('usage.unpin-all') }}
           </button>
@@ -1198,7 +1222,7 @@ function acctTitle(profileId: string | null): string {
           </button>
         </div>
       </div>
-      <div class="usage-pop-updated">
+      <div v-if="!paneKey" class="usage-pop-updated">
         {{ $t('usage.updated', { time: formatResetAbsolute(snap.fetchedAt) }) }}
       </div>
     </div>
@@ -1325,6 +1349,10 @@ function acctTitle(profileId: string | null): string {
 @container cli-pane-header (max-width: 200px) {
   .usage-badge-name {
     display: none;
+  }
+  /* No figure beside it: without the initial the pill would be empty. */
+  .usage-badge-name.on-key {
+    display: inline-flex;
   }
 }
 .usage-pop {

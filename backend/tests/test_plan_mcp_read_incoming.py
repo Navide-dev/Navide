@@ -279,6 +279,18 @@ async def test_a_paused_window_says_so_instead_of_looking_empty(
 
 
 @pytest.mark.asyncio
+async def test_messages_held_for_the_user_s_pick_are_counted_not_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    _seed()
+    calls = _fake_ui(monkeypatch, [{"ok": True, "result": {"messages": [], "reserved": [], "heldForChoice": 2}}])
+
+    result = await plan_mcp.cli_read_incoming(_pane_ctx())
+
+    assert result["ok"] is True and result["count"] == 0
+    assert result["note"].startswith("2 message(s) are waiting") and "pick" in result["note"]
+    assert len(calls) == 1  # nothing was taken, so nothing is settled
+
+
+@pytest.mark.asyncio
 async def test_an_ordinary_empty_inbox_carries_no_note(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -154,6 +154,10 @@ export function reconnectDelayMs(
   return Math.min(baseMs * Math.pow(2, attempt), maxMs)
 }
 
+/** The same list as REPLAYED in window_queue.py. */
+const REPLAYED_EVENTS = new Set(['agent.activity', 'agent_msg.deliver', 'agent_msg.delivery_result', 'agent_msg.cancel'])
+const MAX_SEEN_IDS = 5000 // more than one replay holds
+
 export function createWsClient(opts: WsClientOptions = {}): WsClient {
   const maxSendQueue = opts.maxSendQueue ?? 200
   const reconnectBaseMs = opts.reconnectBaseMs ?? WS_RECONNECT_BASE_MS
@@ -170,12 +174,23 @@ export function createWsClient(opts: WsClientOptions = {}): WsClient {
   interface PendingEntry { resolve: (resp: WsResponse) => void; reject: (err: Error) => void }
   const pending = new Map<string, PendingEntry>()
   const listeners = new Map<string, Set<(payload: unknown) => void>>()
+  const seenIds = new Set<string>()
   interface QueuedRequest {
     req: WsRequest
     settle: PendingEntry
     beforeDispatch?: () => boolean
   }
   const sendQueue: QueuedRequest[] = []
+
+  /** Whether this event came before: after a reconnect the backend sends again
+   *  what it cannot tell arrived (window_queue.py). */
+  function seenBefore(msg: { id?: string; type: string }): boolean {
+    if (!msg.id || !REPLAYED_EVENTS.has(msg.type)) return false
+    if (seenIds.has(msg.id)) return true
+    seenIds.add(msg.id)
+    if (seenIds.size > MAX_SEEN_IDS) seenIds.delete(seenIds.values().next().value as string)
+    return false
+  }
 
   function resolveCtor(): WsCtor {
     const ctor = opts.WebSocketImpl ?? (globalThis as { WebSocket?: WsCtor }).WebSocket
@@ -375,6 +390,7 @@ export function createWsClient(opts: WsClientOptions = {}): WsClient {
         entry.resolve(msg)
         return
       }
+      if (seenBefore(msg)) return
       emit(msg.type, (msg as unknown as WsRequest).payload)
     })
 

@@ -26,4 +26,27 @@ describe('the relay reads and answers a pane by its screen CLI', () => {
     }
     expect(sendKeys).toContain('agentKey: paneScreenAgentKey(pane) ?? pane.agentKey,')
   })
+
+  it('tells the pane which box was answered, as it was before the keys went in', () => {
+    const read = sendKeys.indexOf('const answeredBox = screenTail()')
+    expect(read).toBeGreaterThan(-1)
+    expect(read).toBeLessThan(sendKeys.indexOf('await writeAnswerSteps('))
+    expect(sendKeys).toContain("ref.noteAnswerKeys?.(resolved.keys, matchAwaitingInput(paneScreenAgentKey(pane) ?? pane.agentKey, answeredBox) ? answeredBox : undefined)")
+    expect(app).toContain('markNeedsInput?.(ev.notification_type)')
+  })
+
+  it('counts the keys before the first one goes in, as they can stop half way', () => {
+    const counted = sendKeys.indexOf('relayedKeysAt.set(ref.sessionId as string, Date.now())')
+    expect(counted).toBeGreaterThan(-1)
+    expect(counted).toBeLessThan(sendKeys.indexOf('await writeAnswerSteps('))
+  })
+
+  it('names the process that asked, and presses nothing for one that has been replaced', () => {
+    expect(getStatus).toContain('awaitingRun: ref.sessionId as string')
+    const check = sendKeys.indexOf('if (askedByFormerRun(a.expected, ref.sessionId as string)) {')
+    expect(check).toBeGreaterThan(-1)
+    // Before every way in: the account dialog's rows and the CLI's own keys.
+    expect(check).toBeLessThan(sendKeys.indexOf('answerAccountMismatch('))
+    expect(check).toBeLessThan(sendKeys.indexOf('writeAnswerSteps('))
+  })
 })

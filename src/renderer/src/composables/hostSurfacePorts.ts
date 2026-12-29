@@ -60,6 +60,8 @@ export function createHostTerminalDockPort(backend: HostBackend): TerminalDockPo
       // a pane switches to: the backend leaves its owner, so Claude asks.
       ...(request.agentKey === 'claude' && !copyOnAccountMismatch() ? { keep_session_owner: true } : {}),
       ...(request.remote ? { remote: request.remote } : {}),
+      ...(request.userInitiated === undefined ? {} : { user_initiated: request.userInitiated }),
+      ...(request.openedByHand ? { opened_by_hand: true } : {}),
       replaces_terminal_id: request.replacesTerminalId,
       ...(request.quotaTransactionId ? { quota_transaction_id: request.quotaTransactionId } : {}),
       ...(request.quotaOriginalPaneId ? { quota_original_pane_id: request.quotaOriginalPaneId } : {}),
@@ -73,6 +75,7 @@ export function createHostTerminalDockPort(backend: HostBackend): TerminalDockPo
       cols,
       rows,
     }),
+    keepRichInput: (sessionId, kept) => send('terminal.rich_input', { terminal_session_id: sessionId, ...kept }),
     resize: (sessionId, cols, rows) => send('terminal.resize', {
       terminal_session_id: sessionId,
       cols,
@@ -95,6 +98,8 @@ export function createHostTerminalDockPort(backend: HostBackend): TerminalDockPo
       backend.on('terminal.exit' as never, (payload) => callback(payload as TerminalExitEvent)),
     onOutputLost: (callback: (payload: { terminal_session_id: string; bytes: number }) => void) =>
       backend.on('terminal.output_lost' as never, (payload) => callback(payload as { terminal_session_id: string; bytes: number })),
+    onFolderAnswered: (callback: (payload: { path: string; state: string }) => void) =>
+      backend.on('folder_start.changed' as never, (payload) => callback(payload as { path: string; state: string })),
     onCreateProgress: (callback: (payload: TerminalCreateProgressEvent) => void) =>
       backend.on('terminal.create.progress' as never, (payload) => callback(payload as TerminalCreateProgressEvent)),
     listFiles: (workspacePath, query, maxResults) => send<TerminalFileListResult>('fs.list_files_flat', {

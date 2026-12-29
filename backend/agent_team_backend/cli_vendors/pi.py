@@ -961,6 +961,7 @@ SPEC = VendorSpec(
     live_file_resolver=lambda home: _pi_auth_file(home),
     slot_file="auth.json",
     login_home_secret_file=("auth.json",),
+    login_home_conversations=(("sessions",),),
     login_home_env=PI_AGENT_DIR_ENV,
     identity_from_secret=provider_entry_identity,
     # An API key account. A stored auth.json entry owns its provider and the

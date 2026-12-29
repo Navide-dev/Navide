@@ -41,15 +41,60 @@ describe('useGuard', () => {
 
   it('stays unavailable when the backend has no Guard', async () => {
     const mock = createMockBackend('connected')
-    mock.setResponse('guard.status', null, { ok: false, error: { code: 'unknown_type', message: 'unknown type' } })
+    // The real backend sends UNKNOWN_TYPE (uppercase, app.py make_error); the
+    // fake must match so the no-Guard path is actually exercised.
+    mock.setResponse('guard.status', null, { ok: false, error: { code: 'UNKNOWN_TYPE', message: 'unknown type' } })
     const store = useGuard(mock.backend)
     await flush()
+    expect(store.available.value).toBe(false)
+  })
+
+  it('settles as absent (not pending) when the backend answers no-Guard', async () => {
+    const mock = createMockBackend('connected')
+    // The real backend sends UNKNOWN_TYPE (uppercase, app.py make_error); the
+    // fake must match so the no-Guard path is actually exercised.
+    mock.setResponse('guard.status', null, { ok: false, error: { code: 'UNKNOWN_TYPE', message: 'unknown type' } })
+    const store = useGuard(mock.backend)
+    await flush()
+    // Definitive absent: settled true so a follow-guard gate reads it as off,
+    // not pending — it does not wait.
+    expect(store.settled.value).toBe(true)
+    expect(store.available.value).toBe(false)
+  })
+
+  it('stays unsettled on a transient status failure so a gate waits then fails safe', async () => {
+    const mock = createMockBackend('connected')
+    mock.setRejection('guard.status', 'ws not open')
+    const store = useGuard(mock.backend)
+    await flush()
+    // A thrown/rejected send is not a definitive answer: leave it unsettled so
+    // resolveGuardGate waits and then fails safe to on, never reads it as off.
+    expect(store.settled.value).toBe(false)
     expect(store.available.value).toBe(false)
   })
 
   it('shares one store per backend', () => {
     const mock = createMockBackend('disconnected')
     expect(useGuard(mock.backend)).toBe(useGuard(mock.backend))
+  })
+
+  it.each([[true, false], [false, true]])('a switch in one window (%s to %s) holds in the other at once', async (was, now) => {
+    const windows = [createMockBackend('connected'), createMockBackend('connected')]
+    for (const mock of windows) {
+      seed(mock)
+      mock.setResponse('guard.status', { enabled: was })
+    }
+    const [here, there] = windows.map((mock) => useGuard(mock.backend))
+    await flush()
+    expect([here.enabled.value, there.enabled.value]).toEqual([was, was])
+    // What the backend tells every window, before any of them has asked again.
+    for (const mock of windows) {
+      mock.setResponse('guard.status', { enabled: now })
+      mock.emit('guard.changed', { enabled: now })
+    }
+    expect([here.enabled.value, there.enabled.value]).toEqual([now, now])
+    await flush()
+    expect([here.enabled.value, there.enabled.value]).toEqual([now, now])
   })
 
   it('re-reads the taint set on guard.taint_changed', async () => {
@@ -149,6 +194,19 @@ describe('useGuard', () => {
     } finally {
       delete (window as unknown as { agentTeam?: unknown }).agentTeam
     }
+  })
+
+  it('takes a switch as on until the backend says it is off', async () => {
+    const mock = createMockBackend('connected')
+    seed(mock)
+    const store = useGuard(mock.backend)
+    await flush()
+    expect(store.switchOn('mask')).toBe(true)
+    mock.setResponse('guard.set_switch', { ok: true })
+    mock.setResponse('guard.status', { enabled: true, switches: { mask: false, git: true } })
+    await store.setSwitch('mask', false)
+    expect(mock.sent.find((s) => s.type === 'guard.set_switch')?.payload).toEqual({ name: 'mask', enabled: false })
+    expect([store.switchOn('mask'), store.switchOn('git'), store.switchOn('review')]).toEqual([false, true, true])
   })
 
   it('sends mutations with the contract payloads', async () => {

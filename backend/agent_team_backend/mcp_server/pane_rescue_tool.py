@@ -47,11 +47,13 @@ def _chat_bound(pane_id: str) -> bool:
 
 
 def _scan_row(raw: dict[str, Any]) -> dict[str, Any]:
+    from agent_team_backend.pane_rescue import address_name
+
     pane_id = str(raw.get("paneId") or "")
     commander = _commander_name(pane_id)
     return {
         "pane_id": pane_id,
-        "name": str(raw.get("name") or ""),
+        "name": address_name(pane_id, str(raw.get("name") or "")),
         "workspace_path": str(raw.get("workspacePath") or ""),
         "agent_key": str(raw.get("agentKey") or ""),
         "problems": list(raw.get("problems") or []),
@@ -147,7 +149,7 @@ async def cli_rescue_scan(ctx: Context, workspace_path: str = "") -> dict[str, A
     from agent_team_backend import agent_messaging, auto_reclaim
 
     for gone in auto_reclaim.auto_reclaimed_placeholders():
-        if gone["pane_id"] in seen or (
+        if gone["pane_id"] in seen or gone["reason"] == auto_reclaim.REASON_IDLE or (
             ws and agent_messaging._normalize_workspace(gone["workspace_path"]) != agent_messaging._normalize_workspace(ws)
         ):
             continue

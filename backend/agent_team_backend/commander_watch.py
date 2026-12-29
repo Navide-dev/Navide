@@ -64,7 +64,7 @@ async def _send_to_body(pane_id: str, text: str, source_pane_id: str) -> None:
     # The notice quotes the child's name and task, which agents wrote: Guard
     # marks the commander as it would for a message from that pane.
     answer = await mcp._send(mcp._Caller(kind="host"), "", text, pane_id=pane_id,
-                             taint_detail=f"stall notice quoting pane {source_pane_id}")
+                             taint_detail=f"stall notice quoting pane {source_pane_id}", notice=True)
     if not answer.get("ok", True):
         log.info("commander watch: notice to %s not sent: %s", pane_id, answer.get("error") or answer)
 

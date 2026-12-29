@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { AGENT_SPECS } from '../../platform/plugin-shell/agents'
-import { awaitingCommandText, awaitingPromptText, isPermanentAllow, optionScopesFor, parseMenuOptions, resolveAnswerKeys, stillOnMenu, writeAnswerSteps, type PaneAnswer } from '../paneAnswerKeys'
+import { asksQuestionMenu, asksUntouchedQuestion, awaitingCommandText, awaitingPromptText, isPermanentAllow, optionScopesFor, parseMenuOptions, resolveAnswerKeys, stillOnMenu, writeAnswerSteps, type PaneAnswer } from '../paneAnswerKeys'
 
 const CLAUDE_PERMISSION = [
   'Do you want to make this edit to useTerminal.ts?',
@@ -60,6 +60,30 @@ describe('parseMenuOptions', () => {
 
   it('finds nothing in ordinary output', () => {
     expect(parseMenuOptions('Running tests…\n12 passed')).toEqual([])
+  })
+})
+
+describe('a menu with rows out of view, in a short pane', () => {
+  const keys = 'Enter to select · ↑/↓ to navigate · \nEsc to cancel'
+
+  it('reads the row marked "↓"', () => {
+    const screen = `Which fruit?\n\n❯ 1. Apple\n     A red one\n↓ 2. Banana\n     A yellow one\n──────\n  4. Chat about this\n↑ 1 more line\n${keys}`
+    expect(parseMenuOptions(screen)).toEqual(['Apple', 'Banana'])
+    expect(resolve('claude', { kind: 'question', option: 2 }, screen)).toEqual({ ok: true, keys: '2' })
+  })
+
+  it('reads every row when only one is marked', () => {
+    expect(parseMenuOptions(`Which fruit?\n❯ 1. Apple\n  2. Banana\n↓ 3. Cherry\n${keys}`)).toEqual(['Apple', 'Banana', 'Cherry'])
+  })
+
+  it('does not take the rows of an older list for those out of view above', () => {
+    const screen = `1. Wash it\n2. Peel it\n\nWhich fruit?\n↑ 2. Banana\n❯ 3. Cherry\n${keys}`
+    expect(parseMenuOptions(screen)).toEqual([])
+    expect(resolve('claude', { kind: 'question', option: 1 }, screen).ok).toBe(false)
+  })
+
+  it('does not put an "↑" row under the first row of an older list', () => {
+    expect(parseMenuOptions(`1. Wash it\n\nWhich fruit?\n↑ 2. Banana\n❯ 3. Cherry\n${keys}`)).not.toContain('Banana')
   })
 })
 
@@ -244,6 +268,18 @@ const claudeMulti = (focus: number, checked: number[] = []) =>
     '  4. Chat about this',
     'Enter to select · Tab/Arrow keys to navigate · Esc to cancel',
   ].join('\n')
+
+describe('asksQuestionMenu', () => {
+  it('a question with a row ticked, or words in its last row, is no longer untouched', () => {
+    for (const screen of [CLAUDE_QUESTION, claudeMulti(0), claudeMulti(1)]) expect(asksUntouchedQuestion(screen)).toBe(true)
+    for (const screen of [claudeMulti(0, [1]), claudeMulti(2, [1, 2]), CLAUDE_QUESTION.replace('Type something.', 'the blue'), CODEX_PERMISSION, '']) expect(asksUntouchedQuestion(screen)).toBe(false)
+  })
+
+  it('tells a question from an approval', () => {
+    for (const screen of [CLAUDE_QUESTION, CLAUDE_SINGLE_WITH_OTHER, claudeMulti(0)]) expect(asksQuestionMenu(screen)).toBe(true)
+    for (const screen of [CODEX_PERMISSION, '❯ 1. Yes\n  2. No\nEsc to cancel · Tab to amend', '']) expect(asksQuestionMenu(screen)).toBe(false)
+  })
+})
 
 describe('resolveAnswerKeys for free text and multi-select (claude)', () => {
   it('moves to the "Other" row, types the text and submits it, one step at a time', () => {

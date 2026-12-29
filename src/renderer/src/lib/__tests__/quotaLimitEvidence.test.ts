@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { LIMIT_RESET_BUFFER_MS, matchSessionLimit, parseLimitEvidence } from '../loopPrompt'
-import { detectUsageLimit, quotaExhaustedPayload, QUOTA_READING_VETO } from '../cliUsageLimit'
+import { detectUsageLimit, limitWindowKind, quotaExhaustedPayload, QUOTA_READING_VETO } from '../cliUsageLimit'
 import { AGENT_SPECS } from '@navide/plugin-shell'
 
 const NOW = Date.parse('2026-09-21T03:00:00Z')
@@ -36,6 +36,18 @@ describe('quota limit attribution evidence', () => {
   })
   it.each(['2026-02-30 3:30pm (Asia/Taipei)', '2026-09-24 13:30pm (Asia/Taipei)', '2026-09-24 3:30pm (Middle/Earth)'])('rejects an invalid dated reset: %s', (clock) => {
     expect(parseLimitEvidence('hit your weekly limit resets ' + clock, NOW)).toMatchObject({ resetAt: null, resetPrecision: 'unknown' })
+  })
+})
+
+describe('the window a limit names for quota failover', () => {
+  it.each([
+    ["You've hit your session limit · resets 3:30pm (Asia/Taipei)", 'session'],
+    ["You've hit your weekly (all models) limit · resets 3:30pm (Asia/Taipei)", 'weekly'],
+    ["You've hit your weekly (Fable only) limit · resets 3:30pm (Asia/Taipei)", 'weekly-model'],
+    ["You've hit your usage limit · resets 3:30pm (Asia/Taipei)", null],
+  ])('%s', (message, kind) => {
+    const hit = detectUsageLimit('claude', message, NOW)
+    expect(hit && hit !== QUOTA_READING_VETO ? limitWindowKind(hit) : 'no hit').toBe(kind)
   })
 })
 

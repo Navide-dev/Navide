@@ -2,7 +2,8 @@
 
 Prompts (``mobile.prompt``) and replies (``mobile.reply``) go desktop to phone
 ("d2p"); dispatches (``mobile.dispatch``) and prompt answers
-(``mobile.prompt.answer``) go phone to desktop ("p2d"). Each message is sealed
+(``mobile.prompt.answer``) go phone to desktop ("p2d"). So do confirmation
+cards and the settings frames, both ways (``SETTINGS_KINDS``). Each message is sealed
 to the recipient's long-term X25519 "E2E key" with a one-time X25519 key:
 HKDF-SHA256 then AES-256-GCM, and signed with Ed25519 (the desktop's
 ``device_signing`` key for d2p, the pairing's ``phoneKey`` for p2d). The relay
@@ -12,6 +13,8 @@ Spec: plan 0-2-59_56ea32, sections 1.4, 1.5 and 2. Every check here is
 mirrored by the shared vectors in apps/docs/mobile/vectors/mobile-e2e-v1.json,
 which the phones and the server run byte for byte, so a change to anything
 below is a protocol change: regenerate the vectors and have them reviewed.
+The cards' and settings' kinds have a file of their own,
+mobile-e2e-settings-v1.json.
 
 Nothing in this module logs or stores key material or plaintext. Private keys
 are passed in by the caller and never kept.
@@ -43,8 +46,28 @@ P2D = "p2d"
 #: The direction each kind travels in; a kind on the wrong side is refused.
 DIRECTION = {"prompt": D2P, "reply": D2P, "dispatch": P2D, "answer": P2D}
 
+#: Confirmation cards and settings (protocol.md "Sealed cards and settings"):
+#: each kind is its frame's type without "mobile.".
+SETTINGS_KINDS = {
+    "confirm": D2P,
+    "confirm.answer.result": D2P,
+    "settings.catalog": D2P,
+    "settings.values": D2P,
+    "settings.changed": D2P,
+    "settings.set.result": D2P,
+    "settings.action.result": D2P,
+    "confirm.answer": P2D,
+    "settings.get": P2D,
+    "settings.set": P2D,
+    "settings.action": P2D,
+}
+DIRECTION.update(SETTINGS_KINDS)
+
 #: The largest inner JSON, in UTF-8 bytes, a sender seals (5.1).
 INNER_MAX = {"prompt": 24 * 1024, "reply": 64 * 1024 + 256, "dispatch": 64 * 1024 + 256, "answer": 9 * 1024}
+#: The relay counts the whole sealed frame: 256 KiB for the catalog, 16 KiB
+#: for the rest. Sealed text is a third longer, and the fields beside it count.
+INNER_MAX.update({kind: 190 * 1024 if kind == "settings.catalog" else 11 * 1024 for kind in SETTINGS_KINDS})
 
 KEY_LEN = 32
 NONCE_LEN = 12
@@ -84,6 +107,8 @@ OPEN_FAILED = "e2e_open_failed"
 TOO_LARGE = "too_large"
 PLAINTEXT_DOWNGRADE = "plaintext_downgrade"
 REJECTED_KEY = "rejected_key"
+#: It came unsealed, or there is no key to seal the answer with.
+E2E_REQUIRED = "e2e_required"
 
 
 class TooLarge(ValueError):
@@ -186,7 +211,8 @@ class Header:
     ``msg_id`` is the promptId (prompt, answer), replyId (reply) or msgKey
     (dispatch). ``at`` is the prompt's or reply's ``at`` or the phone's
     ``sentAt``. ``extra`` is the prompt kind, the dispatch mode, the reply's
-    inReplyTo ("" when none) or "" for an answer.
+    inReplyTo ("" when none) or "" for an answer. For cards and settings see
+    ``settings_header``.
     """
 
     kind: str
@@ -197,6 +223,14 @@ class Header:
     pane_name: str
     at: int
     extra: str
+
+
+def settings_header(kind: str, device_id: str, phone_id: str, msg_id: str, at: int, extra: str = "") -> Header:
+    """The header of a card or settings frame: ``msg_id`` is a card's
+    confirmId, "" for ``settings.changed`` and the reqId otherwise; ``extra``
+    is a card's expiresAt in decimal, else "". No pane is named, so the
+    workspace and pane name are ""."""
+    return Header(kind, device_id, phone_id, msg_id, "", "", at, extra)
 
 
 #: A frame stamped more than this far past the recipient's clock is refused as
@@ -408,6 +442,18 @@ PLAINTEXT_FIELDS = {
     "reply": ("text",),
     "dispatch": ("text",),
     "answer": ("text", "optionId", "choice", "optionIds", "keys", "promptDigest"),
+    "confirm": ("title", "body", "items", "selectable", "destructive", "noticeOnly", "warning", "approveLabel",
+                "rejectLabel", "approveLabelTemplate", "requestedBy", "destination"),
+    "confirm.answer.result": ("confirmId", "state", "reason", "sealed"),
+    "settings.catalog": ("body", "sig", "rev", "sections", "error"),
+    "settings.values": ("body", "sig", "rev", "items", "error"),
+    "settings.changed": ("body", "sig", "rev", "items"),
+    "settings.set.result": ("state", "value", "confirmId", "reason", "message"),
+    "settings.action.result": ("state", "confirmId", "reason", "message", "sealed"),
+    "confirm.answer": ("confirmId", "decision", "selected", "confirmDigest"),
+    "settings.get": ("ids",),
+    "settings.set": ("id", "rowId", "valueJson"),
+    "settings.action": ("actionId", "rowId", "argsJson"),
 }
 
 

@@ -36,11 +36,11 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import RLock
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from .applog import app_data_dir
 from .db import DB_FILENAME, Database
-from .log_readers.base import LogReader, TurnUsage
+from .log_readers.base import LogReader, TurnUsage, same_inode
 from .pane_account_history import UNKNOWN_PROFILE_ID, normalize_profile_id, parse_event_time
 from .projects import PROJECT_DIR_NAME
 
@@ -133,6 +133,9 @@ def _create_tokens_schema(cur: sqlite3.Cursor) -> None:
 # days back to the previous reset), so retention must cover more than that.
 SLICE_S = 300
 SLICE_RETENTION_S = 40 * 86400
+GUESSED_KV_KEY = "tokens.guessed"
+# Calls kept for move_guessed, all sessions together; the oldest sessions go first.
+GUESSED_MAX_CALLS = 5000
 
 
 def slice_coverage(start: float | None, end: float, since: float, wall: float) -> tuple[str, str | None]:
@@ -392,6 +395,14 @@ class TokensStore:
             since = time.time()
             self._db.kv_set("tokens.slices_since", since, now=int(since))
         self.slices_since = float(since)
+        # session id → the calls (and turns) counted on a pane only guessed to be
+        # on it, moved to the pane that claims it (move_guessed); and the pane
+        # that claimed it, while that pane is not known yet. Kept across restarts.
+        guessed = self._db.kv_get(GUESSED_KV_KEY)
+        guessed = guessed if isinstance(guessed, dict) else {}
+        self._guessed: dict[str, list[dict[str, Any]]] = dict(guessed.get("calls") or {})
+        self._guessed_to: dict[str, list[str]] = dict(guessed.get("to") or {})
+        self._dirty_guessed = False
 
         # RLock because reset() calls snapshot() while holding the lock.
         self._lock = RLock()
@@ -950,6 +961,10 @@ class TokensStore:
                     slice_rows.append((*key, *(bucket[f] for f in _DETAIL_FIELDS)))
             dirty_slices = set(self._dirty_slices)
             delete_all_slices = self._delete_all_slices
+            guessed_doc = (
+                {"calls": deepcopy(self._guessed), "to": dict(self._guessed_to)} if self._dirty_guessed else None
+            )
+            self._dirty_guessed = False
             self._dirty_workspaces.clear()
             self._dirty_global = False
             self._dirty_checkpoints.clear()
@@ -972,6 +987,7 @@ class TokensStore:
             or slice_rows
             or slice_prune_before is not None
             or delete_all_slices
+            or guessed_doc is not None
         ):
             return
         try:
@@ -987,6 +1003,8 @@ class TokensStore:
                 kv_payloads.append((_KV_LEGACY_KEYS, _dump_compact(legacy_payload)))
             if recent_payload is not None:
                 kv_payloads.append((_KV_RECENT_KEYS, _dump_compact(recent_payload)))
+            if guessed_doc is not None:
+                kv_payloads.append((GUESSED_KV_KEY, _dump_compact(guessed_doc)))
             with self._db.transaction() as cur:
                 if delete_all:
                     cur.execute("DELETE FROM ingestion_checkpoints")
@@ -1019,6 +1037,7 @@ class TokensStore:
             with self._lock:
                 self._dirty_slices.update(dirty_slices)
                 self._delete_all_slices = self._delete_all_slices or delete_all_slices
+                self._dirty_guessed = self._dirty_guessed or guessed_doc is not None
                 self._dirty_workspaces.update(dirty_workspaces)
                 self._dirty_global = self._dirty_global or global_doc is not None
                 self._dirty_checkpoints.update(checkpoint_pairs)
@@ -1201,6 +1220,15 @@ class TokensStore:
             return list(candidate.get("keys") or ()) != list(current.get("keys") or ())
         return True
 
+    @staticmethod
+    def _on_device_of(candidate: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+        """``current``, under ``candidate``'s identity when the two differ only by
+        device number. Global and each workspace keep their own cursor on a file,
+        so one taken before a reboot meets one taken after it
+        (log_readers.base.checkpoint_identity)."""
+        ours, theirs = str(current.get("identity") or ""), str(candidate.get("identity") or "")
+        return {**current, "identity": theirs} if same_inode(ours, theirs) else current
+
     def advance_ingestion_checkpoint(
         self,
         file_path: str,
@@ -1334,8 +1362,15 @@ class TokensStore:
         cache_read_tokens: int = 0,
         cache_creation_tokens: int = 0,
         timestamp: str = "",
+        guessed_session: str = "",
+        guessed_pane_ids: Iterable[str] = (),
+        ledger_key: str = "",
     ) -> bool:
         """Add a single token event. All numeric inputs are >= 0; zeros allowed.
+
+        guessed_session: the pane (``guessed_pane_ids``, every id it went by) is only
+        guessed to be on that session; the call is kept so that move_guessed can
+        give it to the pane that claims it (ledger_key names its cost-ledger row).
 
         profile_id / cli_version feed the by_account / by_version buckets
         (and by_account_day + token_slices, globally). cache_read_tokens and
@@ -1394,7 +1429,9 @@ class TokensStore:
                 replay_workspace
                 and not legacy_duplicate
                 and ingestion_checkpoint
-                and self._checkpoint_is_newer(global_checkpoint, ingestion_checkpoint)
+                and self._checkpoint_is_newer(
+                    self._on_device_of(ingestion_checkpoint, global_checkpoint), ingestion_checkpoint
+                )
             )
 
             if legacy_duplicate:
@@ -1457,6 +1494,17 @@ class TokensStore:
                 self._credit_account_detail_locked(vendor, profile, timestamp, detail)
                 self._dirty_global = True
 
+            if guessed_session:
+                run = self._load_workspace(workspace_path)["current_run"] if workspace_path else None
+                self._keep_guessed_locked(guessed_session, {
+                    "workspace": workspace_path or "", "run_id": (run or {}).get("run_id", ""),
+                    "global": bool(not replay_workspace or credit_global_on_replay),
+                    "vendor": vendor, "pane": pane_id or "", "pane_ids": sorted(guessed_pane_ids),
+                    "stage": stage_id or "", "group": group_id,
+                    "profile": profile, "timestamp": timestamp, "delta": delta, "detail": detail,
+                    "ledger_key": ledger_key,
+                })
+
             if ingestion_checkpoint:
                 if replay_workspace:
                     self._advance_ingestion_checkpoint_locked(
@@ -1481,6 +1529,155 @@ class TokensStore:
         )
         return True
 
+    def _keep_guessed_locked(self, session_id: str, entry: dict[str, Any]) -> None:
+        self._guessed.setdefault(session_id, []).append(entry)
+        while sum(len(calls) for calls in self._guessed.values()) > GUESSED_MAX_CALLS:
+            oldest = next(iter(self._guessed))
+            if len(self._guessed) > 1:
+                self._guessed.pop(oldest)
+                self._guessed_to.pop(oldest, None)
+            else:
+                self._guessed[oldest].pop(0)
+        self._save_guessed_locked()
+
+    def kept_guessed(self, session_id: str) -> tuple[set[str], set[str]] | None:
+        """(every id of the pane the kept calls were counted on, every id of the
+        pane that claimed the session; empty while none did) when calls are kept
+        for ``session_id``, else None."""
+        with self._lock:
+            calls = self._guessed.get(session_id)
+            if not calls:
+                return None
+            on = {pane for e in calls for pane in e.get("pane_ids", ())}
+            return on, set(self._guessed_to.get(session_id, ()))
+
+    def claim_guessed(self, session_id: str, pane_ids: Iterable[str]) -> bool:
+        """The pane going by ``pane_ids`` claimed ``session_id``: what is kept for
+        it is that pane's, moved as soon as the pane is known. False when nothing is kept."""
+        with self._lock:
+            if not self._guessed.get(session_id):
+                return False
+            self._guessed_to[session_id] = sorted(pane_ids)
+            self._save_guessed_locked()
+            return True
+
+    def note_pane_ids(self, pane_id: str, former_ids: Iterable[str]) -> None:
+        """A pane rebuilt or restored goes by ``pane_id`` now: wherever the kept
+        calls name one of its ``former_ids``, the new one is noted beside them.
+        Kept with them, so a pane is still known after a restart forgets the ids."""
+        former = set(former_ids)
+        with self._lock:
+            changed = False
+            groups = [e["pane_ids"] for calls in self._guessed.values() for e in calls if "pane_ids" in e]
+            groups += list(self._guessed_to.values())
+            for ids in groups:
+                if former & set(ids) and pane_id not in ids:
+                    ids.append(pane_id)
+                    changed = True
+            if changed:
+                self._save_guessed_locked()
+
+    def _save_guessed_locked(self) -> None:
+        # Committed with the totals it describes (_flush_dirty_serialized).
+        self._dirty_guessed = True
+
+    def _forget_cleared_locked(self, *, workspace_path: str = "", run_only: bool = False,
+                               global_scope: bool = False) -> None:
+        """What a reset cleared is not moved: it is no longer counted there."""
+        if not self._guessed:
+            return
+        for calls in self._guessed.values():
+            for entry in calls:
+                if global_scope:
+                    entry["global"] = False
+                elif entry["workspace"] == workspace_path:
+                    entry["run_id"] = ""
+                    if not run_only:
+                        entry["workspace"] = ""
+        self._save_guessed_locked()
+
+    def move_guessed(
+        self, session_id: str, *, pane_id: str, stage_id: str, group_id: str,
+        profile_for: Callable[[str], str],
+    ) -> list[dict[str, Any]]:
+        """The pane only guessed to be on ``session_id`` was not: give every call
+        counted on it meanwhile to the pane that claimed the session, on each
+        bucket that names a pane (pane, stage, group, account, the account's
+        days and slices). No total changes, and nothing cleared since moves.
+        ``profile_for(timestamp)`` is the claiming pane's account at that time;
+        where it is not known the call stays on the account it was counted on.
+        Returns the calls moved, with the account each went to (``to_profile``)."""
+        with self._lock:
+            calls = self._guessed.pop(session_id, [])
+            self._guessed_to.pop(session_id, None)
+            if not calls:
+                return []
+            for entry in calls:
+                to = normalize_profile_id(profile_for(entry["timestamp"]))
+                entry["to_profile"] = entry["profile"] if to == UNKNOWN_PROFILE_ID else to
+                self._move_locked(entry, pane_id, stage_id, group_id)
+            self._save_guessed_locked()
+        return calls
+
+    def forget_guessed(self, session_id: str) -> None:
+        with self._lock:
+            if self._guessed.pop(session_id, None) is not None:
+                self._guessed_to.pop(session_id, None)
+                self._save_guessed_locked()
+
+    def _move_locked(self, entry: dict[str, Any], pane_id: str, stage_id: str, group_id: str) -> None:
+        delta, old, new = entry["delta"], entry["profile"], entry["to_profile"]
+
+        def move(buckets: dict[str, Any], was: str | None, to: str | None) -> None:
+            """None is "not counted under this dimension" (a manual pane has no stage)."""
+            if was == to or not any(delta.get(f) for f in ("input", "output", "calls")):
+                return
+            if was is None:
+                moved = dict(delta)
+            elif was in buckets:
+                moved = {f: min(int(delta.get(f, 0)), int(buckets[was].get(f, 0))) for f in ("input", "output", "calls")}
+                _add(buckets[was], {f: -n for f, n in moved.items()})
+            else:
+                return  # cleared since
+            if to is not None:
+                _add(buckets.setdefault(to, _empty_bucket()), moved)
+
+        if ws := entry["workspace"]:
+            doc = self._load_workspace(ws)
+            run = doc["current_run"]
+            places = [doc["cumulative"]]
+            if run and entry["run_id"] and run.get("run_id") == entry["run_id"]:
+                places.append(run)
+                move(run["by_pane"], entry["pane"], pane_id)
+            for place in places:
+                # A pipeline pane has a stage and a manual one has none: each side alone.
+                move(place["by_stage"], entry["stage"] or None, stage_id or None)
+                move(place["by_group"], entry["group"], group_id)
+            move(doc["cumulative"]["by_account"], old, new)
+            self._dirty_workspaces.add(ws)
+        if entry["global"] and old != new:
+            g = self._global_data
+            move(g["by_account"], old, new)
+            detail, vendor = entry["detail"], entry["vendor"]
+            when = _event_time(entry["timestamp"])
+            days = g.setdefault("by_account_day", {}).setdefault(vendor, {})
+            day = _day_of(when)
+            if day in days.get(old, {}):
+                was = days[old][day]
+                taken = {f: min(int(detail.get(f, 0)), int(was.get(f, 0))) for f in _DETAIL_FIELDS}
+                _add_detail(was, {f: -n for f, n in taken.items()})
+                _add_detail(days.setdefault(new, {}).setdefault(day, _empty_detail_bucket()), taken)
+            slice_start = int(when // SLICE_S) * SLICE_S
+            if (vendor, old, slice_start) in self._slices:
+                was = self._slices[(vendor, old, slice_start)]
+                taken = {f: min(int(detail.get(f, 0)), int(was.get(f, 0))) for f in _DETAIL_FIELDS}
+                _add_detail(was, {f: -n for f, n in taken.items()})
+                _add_detail(self._slices.setdefault((vendor, new, slice_start), _empty_detail_bucket()), taken)
+                for key in ((vendor, old, slice_start), (vendor, new, slice_start)):
+                    self._dirty_slices.add(key)
+                    self._quota_changes.add(key)
+            self._dirty_global = True
+
     def _credit_account_detail_locked(
         self, vendor: str, profile: str, timestamp: str, detail: dict[str, int]
     ) -> None:
@@ -1502,10 +1699,12 @@ class TokensStore:
             self._quota_changes.add(key)
 
     def record_turn(
-        self, vendor: str, profile_id: str, timestamp: str = ""
+        self, vendor: str, profile_id: str, timestamp: str = "", guessed_session: str = "",
+        guessed_pane_ids: Iterable[str] = (),
     ) -> None:
         """Count one finished turn (a reader's turn_complete) for the account
-        the pane was pinned to, on the event's day and slice."""
+        the pane was pinned to, on the event's day and slice. guessed_session:
+        kept to be moved with the session's calls (record)."""
         if not vendor:
             return
         profile = normalize_profile_id(profile_id)
@@ -1514,6 +1713,13 @@ class TokensStore:
                 vendor, profile, timestamp, {"turns": 1}
             )
             self._dirty_global = True
+            if guessed_session:
+                self._keep_guessed_locked(guessed_session, {
+                    "workspace": "", "run_id": "", "global": True, "vendor": vendor, "pane": "",
+                    "pane_ids": sorted(guessed_pane_ids), "stage": "",
+                    "group": "", "profile": profile, "timestamp": timestamp,
+                    "delta": {"input": 0, "output": 0, "calls": 0}, "detail": {"turns": 1}, "ledger_key": "",
+                })
 
     def account_window_totals(
         self, vendor: str, profile_id: str, start: float | None, end: float
@@ -1752,6 +1958,7 @@ class TokensStore:
                     # Without a run the panel's top block shows the live
                     # per-session tally, so that is what its reset clears.
                     self._live_by_session.pop(workspace_path, None)
+                self._forget_cleared_locked(workspace_path=workspace_path, run_only=True)
                 self._dirty_workspaces.add(workspace_path)
             elif scope == "workspace" and workspace_path:
                 self._workspace_cache[workspace_path] = _empty_workspace_doc()
@@ -1763,7 +1970,9 @@ class TokensStore:
                     pair for pair in self._dirty_checkpoints if pair[1] != workspace_path
                 }
                 self._deleted_scopes.add(workspace_path)
+                self._forget_cleared_locked(workspace_path=workspace_path)
             elif scope == "global":
+                self._forget_cleared_locked(global_scope=True)
                 self._global_data = _empty_global_doc()
                 self._dirty_global = True
                 self._slices.clear()

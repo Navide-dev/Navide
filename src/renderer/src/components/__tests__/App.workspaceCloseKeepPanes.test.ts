@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import ts from 'typescript'
+import { describe, expect, it, vi } from 'vitest'
+import { createMessageLogPersistence } from '../../composables/useMessageLogPersistence'
 
 // The sidebar's plain "Close Workspace" lets go of the workspace and leaves its
 // CLIs running; "Close Workspace and Its Panes" (closeWorkspace) is the one
@@ -58,6 +60,29 @@ describe('closing a workspace while keeping its panes', () => {
     expect(drop).toBeGreaterThan(-1)
     expect(drop).toBeGreaterThan(detach.indexOf('await switchToWorkspace(fallback)'))
     expect(drop).toBeLessThan(detach.indexOf('detachWorkspace?.({'))
+  })
+
+  it.each([
+    ['dropWorkspacePanes', '/ws/alpha'],
+    ['handleGroupDetached', 'rg-1'],
+  ])('%s writes what failed as the panes left at once: the other window reads it there', (name, arg) => {
+    const send = vi.fn(async () => ({}))
+    const msgLog = createMessageLogPersistence({ send: send as never, isConnected: () => true, hydrate: () => {} })
+    msgLog.persistAppend([{ uid: 'u1', status: 'queued' } as never])
+    const deps = {
+      msgLog, panes: { value: [{ id: 'p1', workspacePath: '/ws/alpha', runGroupId: 'rg-1' }] }, paneRefs: {},
+      unregisterPaneMessaging: () => msgLog.persistUpdate([{ uid: 'u1', status: 'failed' } as never]),
+      normWs: (path: string) => path, richTurns: { forget: () => {} }, sysNotify: { forgetPane: () => {} },
+      setPaneMuted: () => {}, setPaneFavorite: () => {}, syncViews: () => {},
+      isDetachedWindow: false, detachedGroupIds: { value: new Set() }, activeTab: { value: '' },
+      runGroups: { value: [] }, resolveActiveTab: () => '',
+    }
+    const text = body(appSource, name)
+    const javascript = ts.transpileModule(`${text.slice(0, text.lastIndexOf('\n}') + 2)}\nreturn ${name}`, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022 },
+    }).outputText
+    new Function(...Object.keys(deps), javascript)(...Object.values(deps))(arg)
+    expect(send.mock.calls).toEqual([['agent_msg.log_append', { rows: [{ uid: 'u1', status: 'failed' }] }]])
   })
 
   it('steps off the workspace on screen before letting go, and needs somewhere to land', () => {

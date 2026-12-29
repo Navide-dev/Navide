@@ -84,6 +84,10 @@ describe('useTerminal — a reattach-only spawn', () => {
     expect(mock.sent.some((s) => s.type === 'terminal.reattach')).toBe(true)
     expect(mock.sent.some((s) => s.type === 'terminal.create')).toBe(false)
     expect(result.sessionId.value).toBe('sess-old')
+    // Text typed before the reload may still be in its input box.
+    expect(result.inputKnownEmpty(0)).toBe(false)
+    result.noteLineSubmitted()
+    expect(result.inputKnownEmpty(0)).toBe(true)
     scope.stop()
   })
 

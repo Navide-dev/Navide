@@ -194,6 +194,40 @@ and chat relays cannot accept it for you: `cli_answer_prompt` refuses
 `allow` with `permanent-allow-refused`, as for any choice that grants more than
 one prompt.
 
+### Options that cost extra
+
+Navide never picks an option it recognises as buying credits, turning on extra
+usage, upgrading the plan or lifting a spending limit, whether Navide Guard is
+on or off. An agent's answer to one is refused (`paid-option-refused`), and a
+new pane's task, a loop or a skill that starts with `/usage-credits`,
+`/extra-usage`, `/upgrade` or `/rate-limit-options` is not sent
+(`paid-command-refused` from `cli_open_agent`). A chat or a paired phone shows
+the option without a button and refuses its number; raw keys from a phone are
+then limited to Escape and the numbers of the other options. While such a menu
+is up, messages for that pane wait in the queue. Pick the option yourself, at
+the computer. Navide goes by the option's own wording, or by the question right
+above it when a row only says "Yes", in the languages Navide speaks; one worded
+in a way it does not know is not recognised.
+
+A model that Claude's `/model` picker marks as drawing on extra usage or credits
+is not switched to for an agent, a chat or a phone either (`model-extra-usage`):
+the pane keeps its model. Pick it from the pane's model menu yourself. The same
+goes for a model the picker does not list while it marks another one. When the
+picker does not come up on a second try either, nothing is switched
+(`picker-not-shown`), unless it is the model the pane is on already. Without any
+mark on the picker, or on another CLI, a switch goes ahead as before.
+
+An account switch still moves a pane that ran out of quota on such a menu. It
+restarts the CLI or swaps its account, and picks none of the options.
+
+In a Claude pane, `/fast` and `/code-review ultra` (or `/ultrareview`, its old
+name) are refused the same way, as they can draw on extra usage where you have
+turned it on. `/fast off` is sent, and so is what you start yourself: a skill, a
+loop, an arena question or the Continue button.
+
+A command is only recognised at the very start of what is typed. Text that
+mentions one, and a message from another pane or a chat, is sent as usual.
+
 ### Claude: hooks carried by the panes
 
 Navide's Claude hooks are no longer written into `~/.claude/settings.json`.
@@ -334,7 +368,8 @@ How a connection proves it is a Navide main window: the backend opens every
 connection alone. The window asks Electron main (`backend:proveWindow`, which
 answers main windows only) for HMAC-SHA256(host token,
 `"navide-window/v2\0" + nonce`) and sends it back as `window.prove { proof }`.
-A right proof is accepted once per connection; a wrong one is refused. A
+A right proof is accepted once per connection; a wrong one is refused. A window
+main answers null for sends `{ proof: null }`: it is no main window. A
 reconnect gets a fresh nonce and proves again, and the plugin broker socket
 never proves. The host token is handed to the backend on stdin (the first line,
 after the confirm key and a space) and lives only in main's and the backend's memory —

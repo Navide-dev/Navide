@@ -32,6 +32,9 @@ export interface Toast {
   /** Set by a caller that wants one toast per subject: a later toast with the
    *  same key replaces this one in place rather than stacking under it. */
   key?: string
+  /** Runs when the user closes the toast by clicking it: not for its buttons,
+   *  a timeout or `dismissToast`. */
+  onClose?: () => void
 }
 
 export interface ToastAction {
@@ -113,7 +116,7 @@ export function setErrorToastListener(
 // ── Toast ─────────────────────────────────────────────────────────────────
 function toast(
   message: string,
-  opts: { type?: ToastType; duration?: number; variant?: ToastVariant; title?: string; icon?: string; action?: ToastAction; secondaryAction?: ToastAction; key?: string; report?: ToastReport } = {}
+  opts: { type?: ToastType; duration?: number; variant?: ToastVariant; title?: string; icon?: string; action?: ToastAction; secondaryAction?: ToastAction; key?: string; onClose?: () => void; report?: ToastReport } = {}
 ): void {
   const existing = opts.key ? toasts.value.findIndex((t) => t.key === opts.key) : -1
   const id = existing >= 0 ? toasts.value[existing].id : ++seq
@@ -139,6 +142,7 @@ function toast(
     ...(opts.action ? { action: opts.action } : {}),
     ...(opts.secondaryAction ? { secondaryAction: opts.secondaryAction } : {}),
     ...(opts.key ? { key: opts.key } : {}),
+    ...(opts.onClose ? { onClose: opts.onClose } : {}),
   }
   if (existing >= 0) toasts.value.splice(existing, 1, entry)
   else toasts.value.push(entry)

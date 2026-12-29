@@ -93,18 +93,21 @@ def test_a_pane_on_the_live_login_runs_on_the_active_account_whatever_its_pin_sa
 ) -> None:
     assert pane_accounts.pane_status_account("pf", "claude") == {
         "profile_id": "a13", "runs_on": "live", "live_profile_id": "a13", "pin": "a14",
+        "switch_pending": False,
     }
 
 
 def test_a_pane_in_an_account_folder_runs_on_that_account(world: _FakeProfilesStore) -> None:
     assert pane_accounts.pane_status_account("pd", "claude") == {
         "profile_id": "a14", "runs_on": "account-dir", "live_profile_id": "a13", "pin": "a14",
+        "switch_pending": False,
     }
 
 
 def test_a_closed_terminal_and_no_active_account_fall_back_to_the_default(world: _FakeProfilesStore) -> None:
     assert pane_accounts.pane_status_account("pc", "codex") == {
         "profile_id": "__default__", "runs_on": "live", "live_profile_id": "__default__", "pin": "c1",
+        "switch_pending": False,
     }
 
 
@@ -125,6 +128,7 @@ async def test_get_status_adds_account_and_keeps_every_other_key(
 
     assert result["account"] == {
         "profile_id": "a14", "runs_on": "account-dir", "live_profile_id": "a13", "pin": "a14",
+        "switch_pending": False,
     }
     assert {"ok", "name", "agent_key", "busy"} <= set(result)
     assert (result["ok"], result["name"], result["agent_key"]) == (True, "fixed", "claude")
@@ -140,13 +144,13 @@ async def test_accounts_list_adds_panes_and_reads_the_store_once(world: _FakePro
     assert result["active"] == {"claude": "a13", "codex": "__default__"}
     assert sorted(result["panes"], key=lambda row: row["address"]) == [
         {"paneId": "pa", "name": "caller", "address": "alpha/caller", "agentKey": "claude",
-         "profileId": "a13", "runsOn": "live"},
+         "profileId": "a13", "runsOn": "live", "switchPending": False},
         {"paneId": "pc", "name": "coder", "address": "alpha/coder", "agentKey": "codex",
-         "profileId": "__default__", "runsOn": "live"},
+         "profileId": "__default__", "runsOn": "live", "switchPending": False},
         {"paneId": "pd", "name": "fixed", "address": "alpha/fixed", "agentKey": "claude",
-         "profileId": "a14", "runsOn": "account-dir"},
+         "profileId": "a14", "runsOn": "account-dir", "switchPending": False},
         {"paneId": "pf", "name": "follower", "address": "alpha/follower", "agentKey": "claude",
-         "profileId": "a13", "runsOn": "live"},
+         "profileId": "a13", "runsOn": "live", "switchPending": False},
     ]
     assert world.calls == 1
 
@@ -198,4 +202,50 @@ def test_a_claude_pane_reports_the_account_whose_folder_it_runs_in(
 
     assert pane_accounts.pane_status_account("ps", "claude") == {
         "profile_id": account, "runs_on": runs_on, "live_profile_id": "a13", "pin": "unknown",
+        # Following, and still on another account than the active one.
+        "switch_pending": not fixed,
     }
+
+
+def test_a_following_pane_is_no_longer_pending_once_it_runs_on_the_active_account(
+    world: _FakeProfilesStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = _owner(t9=_scheme_a_term("pf", "a13", home=True, fixed=False),
+                   t8=_scheme_a_term("pa", "a14", home=False, fixed=False))
+    monkeypatch.setattr(backend_app, "_PTY_OWNERS", {"t9": owner, "t8": owner})
+    rows = {r["paneId"]: r for r in pane_accounts.pane_rows(world.list())}
+    assert (rows["pf"]["profileId"], rows["pf"]["switchPending"]) == ("a13", False)
+    assert (rows["pa"]["profileId"], rows["pa"]["runsOn"], rows["pa"]["switchPending"]) == ("a14", "live", True)
+    # A codex switch swaps the login under the pane: nothing is left waiting.
+    assert rows["pc"]["switchPending"] is False
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+def test_a_pane_keeps_its_account_when_a_window_reload_gives_it_a_new_id(
+    world: _FakeProfilesStore, monkeypatch: pytest.MonkeyPatch, fixed: bool,
+) -> None:
+    # The terminal outlives the reload and stays filed under the pane's old id.
+    monkeypatch.setattr(backend_app, "_PTY_OWNERS",
+                        {"t9": _owner(t9=_scheme_a_term("before", "a14", home=False, fixed=fixed))})
+    agent_messaging.register("after", "reloaded", "/ws/alpha", agent_key="claude")
+    assert agent_messaging.add_aliases("after", ["before"], "/ws/alpha") == ["before"]
+    assert pane_accounts.pane_status_account("after", "claude") == {
+        "profile_id": "a14", "runs_on": "account-dir" if fixed else "live",
+        "live_profile_id": "a13", "pin": "unknown", "switch_pending": not fixed,
+    }
+    # Rebuilt since: its own terminal answers, not the one it replaced.
+    owner = _owner(t9=_scheme_a_term("before", "a14", home=False, fixed=fixed),
+                   t10=_scheme_a_term("after", "a13", home=True, fixed=False))
+    monkeypatch.setattr(backend_app, "_PTY_OWNERS", {"t9": owner, "t10": owner})
+    assert pane_accounts.pane_status_account("after", "claude") == {
+        "profile_id": "a13", "runs_on": "live", "live_profile_id": "a13", "pin": "unknown", "switch_pending": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_accounts_list_says_a_pane_is_not_open_and_counts_it_nowhere(world: _FakeProfilesStore) -> None:
+    agent_messaging.register("pz", "asleep", "/ws/alpha", agent_key="claude", realized=False)
+    result = await plan_mcp.cli_accounts_list(_ctx(), agent="claude", include_panes=True)
+    [row] = [r for r in result["panes"] if r["paneId"] == "pz"]
+    assert (row["runsOn"], row["profileId"], row["switchPending"]) == ("not-open", "", False)
+    assert result["paneCounts"] == {"claude": {"a13": 2, "a14": 1}}

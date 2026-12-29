@@ -42,6 +42,7 @@ async def _offer(tmp_path, monkeypatch, record):
     """A sends *record* as-is (a compromised device, past its own store)."""
     server, a, b, a_store, b_store = _mcp_pair(tmp_path, monkeypatch)
     a.adapter.local_snapshot = lambda: {record["name"]: record}
+    a.adapter.unconfirmed = lambda _snapshot: set()
     await a.sync(); await b.sync()
     b.use()
     return server, a, b, a_store, b_store

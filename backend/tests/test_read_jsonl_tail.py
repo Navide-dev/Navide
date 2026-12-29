@@ -46,3 +46,67 @@ def test_a_checkpoint_without_an_anchor_resumes_as_before(tmp_path: Path) -> Non
     assert rotated is False
     assert [rec["n"] for _end, rec in records] == [2]
     assert after["anchor"]
+
+
+# ── the disk gets another device number (macOS at boot) ─────────────────────
+
+
+def _other_device(checkpoint: dict) -> dict:
+    """The checkpoint as it would read had the disk had another number then."""
+    dev, ino = checkpoint["identity"].split(":")
+    return {**checkpoint, "identity": f"{int(dev) + 1}:{ino}"}
+
+
+def test_the_same_file_under_another_device_number_is_read_on(tmp_path: Path) -> None:
+    log = tmp_path / "session.jsonl"
+    _write(log, [{"n": 1}, {"n": 2}])
+    before = _other_device(read_jsonl_tail(log, {})[1])
+
+    records, after, rotated = read_jsonl_tail(log, before)
+    assert (records, rotated) == ([], False)
+    # Unchanged, so whatever is keyed on it (event dedup) still matches.
+    assert after["identity"] == before["identity"]
+
+    with log.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"n": 3}) + "\n")
+    records, _after, rotated = read_jsonl_tail(log, after)
+    assert rotated is False
+    assert [rec["n"] for _end, rec in records] == [3]
+
+
+def test_another_file_under_another_device_number_starts_over(tmp_path: Path) -> None:
+    log = tmp_path / "session.jsonl"
+    _write(log, [{"n": 1}, {"n": 2}])
+    before = _other_device(read_jsonl_tail(log, {})[1])
+
+    # Same path and inode number, other content, long enough to hold the offset.
+    _write(log, [{"n": 10, "pad": "x" * 40}, {"n": 11}])
+    records, after, rotated = read_jsonl_tail(log, before)
+    assert rotated is True
+    assert [rec["n"] for _end, rec in records] == [10, 11]
+    stat = log.stat()
+    assert after["identity"] == f"{stat.st_dev}:{stat.st_ino}"
+
+    # Another inode: a new file, whatever it holds.
+    dev, ino = before["identity"].split(":")
+    _records, _after, rotated = read_jsonl_tail(log, {**after, "identity": f"{dev}:{int(ino) + 1}"})
+    assert rotated is True
+
+
+def test_a_truncated_file_under_another_device_number_starts_over(tmp_path: Path) -> None:
+    log = tmp_path / "session.jsonl"
+    _write(log, [{"n": 1}, {"n": 2}, {"n": 3}])
+    before = _other_device(read_jsonl_tail(log, {})[1])
+    _write(log, [{"n": 1}])
+    records, _after, rotated = read_jsonl_tail(log, before)
+    assert rotated is True
+    assert [rec["n"] for _end, rec in records] == [1]
+
+
+def test_without_an_anchor_another_device_number_needs_a_line_end(tmp_path: Path) -> None:
+    log = tmp_path / "session.jsonl"
+    _write(log, [{"n": 1}, {"n": 2}])
+    before = _other_device(read_jsonl_tail(log, {})[1])
+    del before["anchor"]
+    assert read_jsonl_tail(log, before)[2] is False
+    assert read_jsonl_tail(log, {**before, "offset": before["offset"] - 3})[2] is True

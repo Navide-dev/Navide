@@ -16,6 +16,9 @@ from __future__ import annotations
 
 import asyncio
 import plistlib
+import re
+import time
+from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import Context
@@ -105,12 +108,151 @@ def _shown_command(command: str) -> dict[str, Any]:
     except ValueError:
         parts = tuple(command.split())
     shown = native_mcp._mask_args(parts)
-    return {"command": " ".join(shown), "hidden_args": hidden_args(shown[1:], parts[1:])}
+    return {"command": " ".join(shown), "hidden_args": hidden_args(shown[1:], parts[1:]),
+            **in_window(shown[:1], shown[1:], parts[1:])}
+
+
+def in_window(program: Any, shown: Any, original: Any) -> dict[str, Any]:
+    """What the card on this computer says instead, when an argument masked
+    whole is a command line ("sh -c <line>"): only the values in it are masked,
+    where they can be told apart. A chat and a phone have it masked whole."""
+    from agent_team_backend import native_mcp
+
+    here = [a != b and i and re.fullmatch(r"-[A-Za-z]*c", original[i - 1]) and native_mcp.mask_command_line(b) or a
+            for i, (a, b) in enumerate(zip(shown, original))]
+    if here == list(shown):
+        return {}
+    return {"in_window": {"command": " ".join([*program, *here]), "hidden_args": hidden_args(here, original)}}
 
 
 def hidden_args(shown: Any, original: Any) -> list[int]:
     """The 1-based positions of the arguments masking changed."""
     return [index for index, (a, b) in enumerate(zip(shown, original), start=1) if a != b]
+
+
+#: Environment names that never hold a credential.
+_PLAIN_ENV = frozenset({"HOME", "LANG", "LOGNAME", "PATH", "SHELL", "TMPDIR", "TZ", "USER"})
+_MAY_BE_SECRET = re.compile(
+    r"pass(word|wd|phrase)|secret|token|api.?key|bearer|authorization|credential|cookie|private.?key"
+    r"|://|(?<!\S)-[uUpH]|(?<!\S)-[ak][\s=]+[^\s/~.-]"
+    r"|(?<!\S)--?(user|header|auth|key|pw|pwd|pass|pin|sig|cred)(?![A-Za-z])", re.IGNORECASE)
+_NUMBER = re.compile(r"[\d*/,:.-]{1,6}")
+_OPTION = re.compile(r"-[A-Za-z]{1,3}|--[A-Za-z][A-Za-z-]{0,40}")
+_PATH = re.compile(r"(?:~|\.{1,2}|\$HOME)?(?:/[\w.+@-]*)+")
+_WORD = re.compile(r"[\w.+-]{1,60}")
+#: What long random text looks like, in a file name too.
+_RANDOM = re.compile(r"(?<![A-Za-z0-9_-])(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,}")
+#: The keys of a plist that hold words of their own, and what may stand there.
+_PLIST_TEXT = re.compile(r"[\w .:/~+@-]{0,200}")
+
+
+def _plain_value(text: str) -> bool:
+    """A path, several of them, a number, or a plain word of an environment
+    name that holds no credential."""
+    return not _RANDOM.search(text) and all(
+        _PATH.fullmatch(part) or _WORD.fullmatch(part) for part in text.split(":"))
+
+
+def _plain_argument(text: str) -> bool:
+    """Only a path, an option or a number is taken for no secret: a password
+    given bare looks like any other word."""
+    name, eq, value = text.partition("=")
+    if eq and _OPTION.fullmatch(name):
+        return bool(_NUMBER.fullmatch(value) or _PATH.fullmatch(value)) and not _RANDOM.search(value)
+    if eq and name in _PLAIN_ENV:
+        return _plain_value(value)
+    return bool(_NUMBER.fullmatch(text) or _OPTION.fullmatch(text) or _PATH.fullmatch(text)) and not _RANDOM.search(text)
+
+
+def _plain_command(command: str) -> bool:
+    """Whether a command line holds nothing but programs, paths, options and
+    numbers. The first word of each part is the program it runs."""
+    import shlex
+
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split, lexer.commenters = True, ""
+    try:
+        words = list(lexer)
+    except ValueError:
+        return False
+    program = True
+    for word in words:
+        if set(word) <= set("();<>|&"):
+            program = not set(word) & set("<>")
+        elif _plain_argument(word):
+            # NAME=value goes before the program.
+            program = program and word.partition("=")[0] in _PLAIN_ENV
+        elif program and _WORD.fullmatch(word) and not _RANDOM.search(word):
+            program = False
+        else:
+            return False
+    return True
+
+
+def _plain_job(data: Any) -> bool:
+    """The same of a LaunchAgent: what it runs, and every other text in it."""
+    if not isinstance(data, dict):
+        return False
+    args = data.get("ProgramArguments") or []
+    env = data.get("EnvironmentVariables") or {}
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args) or not isinstance(env, dict):
+        return False
+    if set(env) - _PLAIN_ENV or not all(isinstance(value, str) and _plain_value(value) for value in env.values()):
+        return False
+    for n, arg in enumerate(args):
+        # The program itself, or a command line handed to a shell.
+        if not (_plain_command(arg) if n == 0 or " " in arg.strip() else _plain_argument(arg)):
+            return False
+    rest = {key: value for key, value in data.items() if key not in ("ProgramArguments", "EnvironmentVariables")}
+    return all(_PLIST_TEXT.fullmatch(text) and not _RANDOM.search(text) for text in _strings(rest))
+
+
+def _strings(value: Any) -> list[str]:
+    """Every string in a plist, its keys too."""
+    if isinstance(value, dict):
+        return [s for pair in value.items() for part in pair for s in _strings(part)]
+    if isinstance(value, list):
+        return [s for part in value for s in _strings(part)]
+    if isinstance(value, (bytes, bytearray)):
+        return ["secret"]  # unreadable here: taken as one
+    return [value] if isinstance(value, str) else []
+
+
+def _kept_content(kind: str, target: str, detail: dict[str, Any]) -> str:
+    """The whole of a job, for the record to put it back from: the crontab
+    line, or the plist as XML. "" when it may hold a secret, which the record
+    must not keep, or cannot be read."""
+    from agent_team_backend import executions_service, guard_off
+
+    if kind == "crontab":
+        texts, content = [target], target
+        plain = executions_service._DISABLED_RE.sub("", target.strip(), count=1).strip()
+        # The schedule: a word like @daily, or five fields.
+        parts = plain.split(None, 1 if plain.startswith("@") else 5)
+        ok = _plain_command(parts[-1]) if len(parts) in (2, 6) else False
+    else:
+        try:
+            with open(str(detail.get("location") or ""), "rb") as handle:
+                data = plistlib.load(handle)
+            content = plistlib.dumps(data).decode("utf-8")
+        except (OSError, ValueError, TypeError, OverflowError, plistlib.InvalidFileException):
+            return ""
+        ok = _plain_job(data)
+        # An option stands before its value: the arguments are looked at as one.
+        texts = [" ".join(data.get("ProgramArguments") or []), *_strings(data)] if ok else []
+    if not ok or detail.get("hidden_args") or any(_MAY_BE_SECRET.search(text) for text in texts) or not guard_off.may_keep(content):
+        return ""
+    return content
+
+
+def _job_label(entry: dict[str, Any], shown: dict[str, Any]) -> str:
+    """A crontab entry's name; one read off a NAME=value may be a secret, so
+    the program after it names the job."""
+    name = str(entry.get("name") or "")
+    if name and "=" not in name:
+        return name
+    words = [word for word in str(shown["command"]).split() if "=" not in word]
+    return words[0].rsplit("/", 1)[-1] if words else "crontab"
 
 
 async def _system_job(kind: str, target: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -125,7 +267,8 @@ async def _system_job(kind: str, target: str) -> tuple[dict[str, Any] | None, di
         if entry is None:
             return None, _bad("no crontab entry has that raw line", "NOT_FOUND")
         shown = _shown_command(str(entry.get("command") or target))
-        return {"id": f"crontab:{target}", "label": str(entry.get("name") or shown["command"]),
+        return {"id": executions_service.crontab_id(target), "label": _job_label(entry, shown),
+                "enabled": entry.get("enabled") is True,
                 "detail": {**shown, "schedule": entry.get("schedule") or ""}}, None
     agent = next((a for a in listing["launch_agents"].get("agents") or [] if a.get("label") == target), None)
     if agent is None:
@@ -134,6 +277,7 @@ async def _system_job(kind: str, target: str) -> tuple[dict[str, Any] | None, di
         return None, _bad(f"{target} is a system-level launchd job: it is read-only here", "READ_ONLY")
     command = await asyncio.to_thread(_program, str(agent.get("plist_path") or ""))
     return {"id": f"launchagent:{target}", "label": str(agent.get("name") or target),
+            "enabled": agent.get("loaded") is True,
             "detail": {**_shown_command(command), "location": agent.get("plist_path") or ""}}, None
 
 
@@ -184,8 +328,10 @@ async def scheduler_system_set_enabled(kind: str, target: str, enabled: bool, ct
             await executions_service.set_launch_agent_enabled(target, enabled)
 
     async def apply_one() -> dict[str, Any]:
+        now, _gone = await _system_job(kind, target)
         out = await _system_job_done(change)
-        return {**out, "before": {"enabled": not enabled}, "after": {"enabled": enabled}} if out["ok"] else out
+        return {**out, "before": {"enabled": (now or card)["enabled"]}, "after": {"enabled": enabled}} \
+            if out["ok"] else out
 
     job_kind = "execution.enable" if enabled else "execution.disable"
     return await _gated(caller, job_kind, f"{'Enable' if enabled else 'Disable'} {kind} job {card['label']}",
@@ -207,7 +353,7 @@ async def scheduler_system_remove(kind: str, target: str, ctx: Context, user_ins
     asked to confirm in Navide and the answer is {ok: true, status:
     "pending_confirmation", request_id}: follow it with change_request_status.
     """
-    from agent_team_backend import executions_service
+    from agent_team_backend import change_gate, executions_service
 
     caller, failure = _caller(ctx)
     if failure:
@@ -216,6 +362,9 @@ async def scheduler_system_remove(kind: str, target: str, ctx: Context, user_ins
     if failure:
         return failure
 
+    content = await asyncio.to_thread(_kept_content, kind, target, card["detail"])
+    card["kept"] = bool(content)
+
     async def change() -> None:
         if kind == "crontab":
             await executions_service.remove_crontab_entry(target)
@@ -223,8 +372,19 @@ async def scheduler_system_remove(kind: str, target: str, ctx: Context, user_ins
             await executions_service.remove_launch_agent(target)
 
     async def apply_one() -> dict[str, Any]:
+        # As it is when it goes: a card may have waited a while.
+        now, _gone = await _system_job(kind, target)
+        held = await asyncio.to_thread(_kept_content, kind, target, (now or card)["detail"])
+        if content and not held and change_gate.unasked():
+            return {"ok": False, "error": "the job changed since; look at it again", "error_code": "CHANGED"}
+        # What may hold a secret is not recorded, its command included; what is
+        # for the card on this computer alone never is.
+        shown = {k: v for k, v in card["detail"].items() if k != "in_window"}
+        before = {"kind": kind, **{k: v for k, v in shown.items() if held or k in ("schedule", "location")},
+                  **({"content": held, "loaded": (now or card)["enabled"]} if held else {})}
+        await change_gate.record_first({card["id"]: before})
         out = await _system_job_done(change)
-        return {**out, "before": {"kind": kind, **card["detail"]}, "after": {"removed": True}} if out["ok"] else out
+        return {**out, "after": {"removed": True}} if out["ok"] else out
 
     return await _gated(caller, "execution.remove", f"Remove {kind} job {card['label']}", card, "",
                         user_instruction, apply_one)
@@ -245,6 +405,15 @@ async def _trigger(trigger_id: str) -> tuple[dict[str, Any] | None, dict[str, An
     if trigger is None:
         return None, _bad("no such trigger", "NOT_FOUND")
     return trigger, None
+
+
+async def _starts(pipeline_id: str) -> dict[str, str]:
+    """The name of the pipeline a trigger starts, for a card and for what the
+    user is told after: nothing for one that is gone or has no name."""
+    from agent_team_backend import webhook_ws
+
+    record = await asyncio.to_thread(webhook_ws._service()._pipeline, str(pipeline_id or "")) or {}
+    return {"pipeline": str(record["name"])} if record.get("name") else {}
 
 
 def _trigger_card(trigger: dict[str, Any]) -> dict[str, Any]:
@@ -339,7 +508,7 @@ async def pipeline_webhook_create(name: str, pipeline_id: str, ctx: Context, kin
         return {"ok": True, "trigger": trigger, "problem": problem, "note": _KEY_NOTE, "before": None,
                 "after": {"id": trigger["id"], "name": trigger["name"], "kind": trigger["kind"]}}
 
-    detail: dict[str, Any] = {"workspace": workspace, "source": kind}
+    detail: dict[str, Any] = {"workspace": workspace, "source": kind, **await _starts(pipeline_id)}
     if no_gate:
         detail["unattended_warning"] = True
     if form_public:
@@ -376,15 +545,20 @@ async def pipeline_webhook_set_enabled(id: str, enabled: bool, ctx: Context, use
     if failure:
         return failure
 
+    asked_at_ms = int(time.time() * 1000)
+
     async def apply_one() -> dict[str, Any]:
-        refused = await webhook_ws.set_trigger_enabled(trigger["id"], enabled)
+        refused = await webhook_ws.set_trigger_enabled(trigger["id"], enabled, asked_at_ms=asked_at_ms)
         if refused is not None:
             return {"ok": False, "error": refused[1], "error_code": refused[0]}
         return {"ok": True, "before": {"enabled": trigger["enabled"]}, "after": {"enabled": enabled}}
 
     kind = "webhook.enable" if enabled else "webhook.disable"
+    card = _trigger_card(trigger)
+    if enabled:
+        card["detail"].update(await _starts(trigger["pipeline_id"]))
     return await _gated(caller, kind, f"{'Turn on' if enabled else 'Turn off'} trigger {trigger['name']!r}",
-                        _trigger_card(trigger), trigger["workspace"], user_instruction, apply_one)
+                        card, trigger["workspace"], user_instruction, apply_one)
 
 
 @core.server.tool()
@@ -430,7 +604,7 @@ async def pipeline_webhook_set_unattended(id: str, unattended: bool, ctx: Contex
     kind = "webhook.unattended_on" if unattended else "webhook.attended"
     card = _trigger_card(trigger)
     if unattended:
-        card["detail"]["unattended_warning"] = True
+        card["detail"].update(unattended_warning=True, **await _starts(trigger["pipeline_id"]))
     return await _gated(caller, kind, f"{'Run' if unattended else 'Stop running'} trigger {trigger['name']!r} unattended",
                         card, trigger["workspace"], user_instruction, apply_one)
 
@@ -722,6 +896,42 @@ def _runs_command(server: Any) -> bool:
     return isinstance(server, dict) and (server.get("transport") or "stdio") == "stdio"
 
 
+def _here_now(parsed: dict[str, Any], keys: list[tuple[str, str]]) -> dict[tuple[str, str], Any]:
+    """What importing these (scope, id) would write over, whole, for the
+    record; None where nothing is. One it may not hold whole is left out."""
+    from agent_team_backend import app, guard_off, settings_bundle, sync_scopes
+
+    from agent_team_backend.skills_store import SkillsStoreError
+
+    from .gated_admin_tools import _keeps_secrets, _public_server
+
+    local = {scope: settings_bundle._local_state(scope) for scope, _ in keys}
+    out: dict[tuple[str, str], Any] = {}
+    for scope, name in keys:
+        here = local[scope].get(name)
+        try:
+            if scope == "memory":
+                # Not from the listing, which leaves out a file it cannot read.
+                path = Path(sync_scopes.MemoryScope._resolve(name) or "")
+                here = {"text": path.read_bytes().decode("utf-8")} if path.exists() else None
+            elif scope == "skills" and (app.skills_store.root / name).exists():
+                files, folder = app.skills_store.export_content(name) or {}, app.skills_store.root / name
+                there = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_symlink() or p.is_file()}
+                if there - {".navide"} != set(files) or any(f["t"] != "text" for f in files.values()):
+                    continue
+                here = {"files": files}
+            elif scope == "mcp" and here is not None:
+                if not _keeps_secrets(here, settings_bundle.restore_secrets(parsed["mcp"][name], here)):
+                    continue
+                here = _public_server(here)
+        except (AttributeError, OSError, ValueError, SkillsStoreError):
+            continue
+        # A server is masked already, and its mask would read as a secret.
+        if here is None or scope == "mcp" or guard_off.may_keep(*_strings(here)):
+            out[scope, name] = here
+    return out
+
+
 @core.server.tool()
 async def share_import_apply(bundle: dict[str, Any], selection: dict[str, list[str]], ctx: Context,
                              user_instruction: str = "") -> dict:
@@ -732,8 +942,8 @@ async def share_import_apply(bundle: dict[str, Any], selection: dict[str, list[s
     share_import_preview; each item is one the user may approve or not. A
     bundle that brings an MCP server that runs a command on this machine
     shows that command on its card. Returns {ok, status:
-    "executed", results: [{id, ok, error?}]} or {ok: false, error,
-    error_code}.
+    "executed", results: [{id, ok, action, reason?, error?}]} (action "skip":
+    not imported, reason says why) or {ok: false, error, error_code}.
 
     user_instruction: the receipt id of the user's instruction that asked
     for this ("local" for what the user last typed into this pane). With a valid one it runs at once; without one the user is
@@ -769,29 +979,71 @@ async def share_import_apply(bundle: dict[str, Any], selection: dict[str, list[s
             targets.append({"id": f"{scope}/{item_id}", "label": item_id, "detail": detail})
     if not targets:
         return _bad("select at least one item", "INVALID_SELECTION")
+    keys = [tuple(t["id"].split("/", 1)) for t in targets]
+    here = await asyncio.to_thread(_here_now, parsed, keys)
+    for target, key in zip(targets, keys):
+        # With Guard off, one the record cannot hold is told as lost, not asked;
+        # one that is not imported loses nothing.
+        target["kept"] = key in here or plan[key]["action"] == settings_bundle.SKIP
+        target["last_kept"] = key[0] == "memory"
     runs_command = any(_runs_command(parsed["mcp"].get(t["label"])) for t in targets if t["id"].startswith("mcp/"))
 
     async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        chosen: dict[str, list[str]] = {}
-        for item in items:
-            scope, _, item_id = item["id"].partition("/")
-            chosen.setdefault(scope, []).append(item_id)
-        try:
-            outcome = await asyncio.to_thread(settings_bundle.apply_import, bundle, chosen)
-        except settings_bundle.BundleError as err:
-            return [{"id": item["id"], "ok": False, "error": err.message} for item in items]
-        for delta in outcome["settings_deltas"]:
-            await app.broadcast(make_event("ui.settings_changed", {"settings": delta}))
-        if outcome["mcp_changed"]:
-            await app.mcp_manager.reload(app.mcp_settings_store.path)
-            await app.broadcast(make_event("mcp.servers_changed", {"revision": str(app.mcp_settings_store.revision)}))
-        results = []
-        for row in outcome["results"]:
+        rows: list[dict[str, Any]] = []
+        left: dict[tuple[str, str], Any] = {}
+
+        def stop(scope: str, ids: list[str], why: str) -> None:
+            known = {row["id"] for row in rows if row["scope"] == scope}
+            rows.extend({"scope": scope, "id": item_id, "reason": why} for item_id in ids if item_id not in known)
+
+        # A sort at a time, each read again and recorded before it is written
+        # over: one that breaks off leaves the record of what is in.
+        for scope in settings_bundle.SCOPES:
+            ids = [item["id"].partition("/")[2] for item in items if item["id"].startswith(f"{scope}/")]
+            if not ids:
+                continue
+            try:
+                now = await asyncio.to_thread(_here_now, parsed, [(scope, item_id) for item_id in ids])
+                if change_gate.unasked() and any((scope, i) in here and (scope, i) not in now for i in ids):
+                    stop(scope, ids, "not written: what is here changed since; preview the import again")
+                    break
+                await change_gate.record_first({f"{scope}/{item_id}": now.get((scope, item_id), {"not_kept": True})
+                                                for item_id in ids})
+            except Exception as err:  # noqa: BLE001 - told item by item
+                core._log.warning("import of %s: what is here was not recorded: %r", scope, err)
+                stop(scope, ids, "not written: what is here could not be recorded first")
+                break
+            try:
+                part = await asyncio.to_thread(settings_bundle.apply_import, bundle, {scope: ids})
+                rows.extend(part["results"])
+                for delta in part["settings_deltas"]:
+                    await app.broadcast(make_event("ui.settings_changed", {"settings": delta}))
+                if part["mcp_changed"]:
+                    await app.mcp_manager.reload(app.mcp_settings_store.path)
+                    await app.broadcast(make_event("mcp.servers_changed",
+                                                   {"revision": str(app.mcp_settings_store.revision)}))
+            except Exception as err:  # noqa: BLE001 - told item by item
+                core._log.warning("import of %s broke off: %r", scope, err)
+                stop(scope, ids, change_gate.BROKE_OFF)
+                break
+            try:
+                left.update(await asyncio.to_thread(_here_now, parsed, [(scope, item_id) for item_id in ids]))
+            except Exception as err:  # noqa: BLE001 - it is in: the record only lacks what it is now
+                core._log.warning("import of %s: what it left was not recorded: %r", scope, err)
+        reached = {f"{row['scope']}/{row['id']}" for row in rows}
+        results = [{"id": item["id"], "ok": False, "error": "not reached: the import broke off before it"}
+                   for item in items if item["id"] not in reached]
+        for row in rows:
             entry = {"id": f"{row['scope']}/{row['id']}", "ok": bool(row.get("ok")), "action": row.get("action")}
             if row.get("ok"):
-                entry.update(before=None, after={"action": row.get("action")})
+                # A bundle's own keys are not the record's: these say how a change went (change_log._not_made).
+                now = {k: v for k, v in (left.get((row["scope"], row["id"])) or {}).items()
+                       if k not in ("approval_id", "deferred")}
+                entry.update(after={**now, "action": row.get("action")})
             else:
                 entry["error"] = row.get("reason") or "not imported"
+            if row.get("action") == settings_bundle.SKIP and row.get("reason"):
+                entry["reason"] = row["reason"]  # ok, but not imported: say why
             results.append(entry)
         return results
 

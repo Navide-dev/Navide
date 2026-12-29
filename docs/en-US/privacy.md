@@ -2,6 +2,8 @@
 
 English | [繁體中文](../zh-TW/privacy.md) | [日本語](../ja-JP/privacy.md) | [Documentation](README.md)
 
+Correction, [2026-12-30]: This page used to say that settings export redacts API keys and tokens. Only common forms are redacted, and not every kind is recognized. If you have shared an exported file, please check it for keys or tokens.
+
 Navide is **local-first**, not universally offline. Its Electron application, Python backend, terminal sessions, private project intelligence, workspace state, and orchestration logic run on your machine. Data can leave the machine when you enable or use an external service.
 
 ## Data kept locally by Navide
@@ -9,7 +11,7 @@ Navide is **local-first**, not universally offline. Its Electron application, Py
 Depending on enabled features, Navide stores:
 
 - Private per-user project intelligence and run artifacts under `<workspace>/.agent-team/`
-- Roles, pipelines, recent workspaces, UI settings, analyzer settings, and AI provider settings in the application data directory
+- Roles, pipelines, recent workspaces, UI settings, and analyzer settings in the application data directory
 - Host-managed plugin storage partitions in the application data directory;
   these are keyed by authenticated plugin/package and, for workspace scope, by
   authenticated workspace, and are not sent to Navide or plugin registries
@@ -18,10 +20,10 @@ Depending on enabled features, Navide stores:
   local `navide.db` (`plugin_activity`): the plugin, the `namespace.method`, the
   time, the workspace, whether it was allowed, refused or failed, a
   workspace-relative file path (a path outside the workspace is only
-  `<outside-workspace>`; file contents are never stored) and, for shell calls,
+  `<outside-workspace>`; file contents are not stored) and, for shell calls,
   the executable and subcommand only. Detail rows are kept 7 days, then only
   per-day counts for 90 days. The bundled Plans, Git and Mini-IDE are not
-  logged. It never leaves this machine
+  logged. It is not sent off this machine
 - Previews of chat messages kept for an offline pane, in the local `navide.db`
   (`channels.wake_kept`, then `channels.wake_lost` across a restart): the first
   40 characters of each message a bound chat sent while its pane was not
@@ -29,18 +31,17 @@ Depending on enabled features, Navide stores:
   typed, without masking, so a secret at the start of a message is stored too.
   They are deleted once the message is sent in or the chat has been told, when
   the chat is unbound, or when its bot is removed; while that bot stays
-  disabled they wait for it. They never leave this machine
-- Optional AI provider API keys in a local settings file protected with restrictive file permissions (`0600` on supported systems)
-- API key accounts for Claude Code and Codex: the keys, and a local record of each account's name, the key's last four characters, the monthly budget note and the automatic-switch choice. See [Credentials](#credentials) for where each key is kept
+  disabled they wait for it. When the chat is told, the previews are sent back
+  to that chat
+- If you entered cloud AI API keys in Navide 0.1.70 or earlier, those keys may still be on this computer. The app no longer uses them, and it has no button to delete them. Revoke keys you no longer need in the provider's console
+- API key accounts: the keys, and a local record of each account's name, the key's last four characters, the monthly budget note and the automatic-switch choice. See [Credentials](#credentials) for where each key is kept
 - Action buttons in `workbench.json` in the app's data folder, and which version of a repository's `.navide/workbench.json` you accepted. Neither is written to the repository
 
-By default Navide collects nothing about how you use it, and it does not require a Navide account. Anonymous usage statistics and crash reports are sent only if you turn them on; see [Anonymous usage statistics and crash reports](#anonymous-usage-statistics-and-crash-reports).
+By default Navide collects nothing about how you use it, and it does not require a Navide account. Anonymous usage statistics and crash reports are sent only once they are turned on; see [Anonymous usage statistics and crash reports](#anonymous-usage-statistics-and-crash-reports).
 
-Uninstalling a Navide plugin removes its local storage after the cleanup step
-succeeds; a later reinstall does not restore it. The bundled Git plugin's
-preferences use the same authenticated package and workspace storage
-partitions, and an upgrade can clone the prior active snapshot into the new
-candidate while retaining the old snapshot for rollback.
+Removing a Navide plugin deletes the data it stored on this computer. You can choose to keep
+the data and keys of its backend and use them again after a reinstall. Bundled plugins can only
+be disabled, and their data is kept. An upgrade keeps the previous version's data for rollback.
 
 ## Private project intelligence
 
@@ -55,27 +56,30 @@ A future portability feature should use explicit local export/import with redact
 | Connection | Destination | When | How to turn it off |
 |---|---|---|---|
 | Update checks | dl.navide.dev, then GitHub when it cannot be reached | On by default | **Check for updates automatically**, in Settings › System › Updates or Settings › System › Privacy & network |
-| Navide Marketplace trust refresh | server.navide.dev/registry, or the self-hosted Registry you approved | At start-up and every 15 minutes while a Navide plugin from the Navide Marketplace is installed; on by default | **Navide Marketplace trust refresh** in Settings › System › Privacy & network. When it is off, installing or updating a Navide plugin still checks its trust once, live |
-| Navide Cloud connection | The Navide Cloud server you sign in to | Only after you sign in; sends the app version, device name and device ID | Sign out; the connection stops |
+| Navide Marketplace trust refresh | server.navide.dev/registry, or the self-hosted Registry you approved | At start-up and every 15 minutes, even when no marketplace plugin is installed; on by default | **Navide Marketplace trust refresh** in Settings › System › Privacy & network. When it is off, installing or updating a Navide plugin still checks its trust once, live, and opening Settings still connects |
+| Navide Cloud connection | The Navide Cloud server you sign in to | Only when you register or sign in, and while you are signed in. Registration and sign-in send your email address and password, and registration also sends your display name. Connecting sends the app version, device name and device ID, and the names, states and other details of your open panes; the server can also see your IP address. See [Cross-device messaging](#cross-device-messaging) | Sign out; the connection stops |
+| Marketplace developer account sync | server.navide.dev/registry, or the self-hosted Registry you approved | Only while you are signed in to Navide Cloud. Navide checks after the app opens and every 5 minutes, connects only when its token is missing or about to expire, and sends data that proves which account it is | Sign out of Navide Cloud. The **Navide Marketplace trust refresh** switch does not affect this |
+| The `context7` MCP server | The npm package registry, and the services Context7 uses | On by default. At start-up, and again when MCP settings change, Navide runs `npx -y @upstash/context7-mcp`; when the package is not on this computer, it is downloaded and then run. It does not start on a computer without Node.js | Settings › Agent Assets › MCP: open `context7` and switch off **Enabled** |
 | Actions you start yourself | Navide Marketplace search, share links, Skills install | Only when you press them | Not needed |
-| Anonymous usage statistics and crash reports | server.navide.dev/telemetry/v1 | Off by default; only after you agree | **Anonymous usage statistics** and **Crash reports** in Settings › System › Privacy & network |
+| Anonymous usage statistics and crash reports | server.navide.dev/telemetry/v1 | Off by default; only once turned on | **Anonymous usage statistics** and **Crash reports** in Settings › System › Privacy & network |
 
 ## Anonymous usage statistics and crash reports
 
-By default Navide collects nothing. First launch does not ask: both switches, under **Share with Navide (off by default)** in Settings › System › Privacy & network, stay off until you turn them on.
+Usage statistics and crash reports are off by default. Our servers have not started receiving them yet. From 0.2.60, the app does not send them until our servers start receiving them, and what was recorded before then is not sent later. 0.2.59 tries to send them once you turn the switch on, but the server does not receive them or keep their content. What has not been sent stays on your computer, and 0.2.59 will try to send it again later.
+
+First launch does not ask: both switches, under **Share with Navide (off by default)** in Settings › System › Privacy & network, are off by default. When Guard is off, agents and outside programs you have allowed to connect can also turn them on directly, and Navide notifies you afterwards.
 
 - **Anonymous usage statistics**, once a week: bucketed counts of feature use, how many calls each kind of CLI made, how many panes you used, and error counts in four groups; plus the app version, update channel, operating system and architecture.
 - **Crash reports**, on the next launch after a crash: the crash kind, reason, exit code, a fixed error code, the app version, operating system, architecture and a count.
 
-Never sent: any content, prompts or replies, file contents, paths, repository, workspace or pane names, Navide plugin names, accounts, email, host name, device identifiers, keys or tokens, error message text, stacks or minidumps.
+Not sent: any content, prompts or replies, file contents, paths, repository, workspace or pane names, Navide plugin names, accounts, email, host name, device identifiers, keys or tokens, error message text, stacks or minidumps.
 
-Each report includes a random install ID, unrelated to your account or device, so that what was sent can be deleted. It is replaced after a delete.
+An install ID is sent with the data and is used to tell which data to delete.
 
-Before you turn either switch on, Navide shows the exact content it will send, byte for byte, and turns it on only when you choose **Agree and Turn On**. **Preview Content** shows it again at any time. **Delete Sent Data** deletes what was sent from the server's live data immediately, from inside the app; turning a switch off asks whether to delete it too.
+Before you turn on usage statistics in Settings, Navide shows the exact content it will send, byte for byte; before you turn on crash reports, it shows an example. In Settings, either is turned on only when you choose **Agree and Turn On**. When an agent or an outside program turns it on, the content is not shown first. **Preview Content** shows it again at any time, or an example when no crash report is waiting. Our servers are not receiving this data yet, so they do not have it. If you choose **Delete Too** when you turn off usage statistics or crash reports in the app, the statistics and crash reports on this computer that have not been sent yet are deleted too. If usage statistics are still on, new ones will be generated later.
 
-Reports go only to `https://server.navide.dev/telemetry/v1`, over HTTPS, without passing through a CDN, and are stored in Tokyo, Japan. The server's load balancer keeps no access logs. The server keeps usage statistics for 12 months and crash reports for 90 days, then deletes them.
+Reports go only to `https://server.navide.dev/telemetry/v1`, over HTTPS, without passing through a CDN. The server's load balancer keeps no access logs.
 <!-- TODO(q27): IP retention pending infra/log review -->
-Automatic backups are kept for 7 days, and database snapshots taken before a deployment are deleted automatically after 30 days. After you delete your data, all copies are removed within 30 days.
 
 The Navide mobile app sends no statistics.
 
@@ -84,40 +88,70 @@ The Navide mobile app sends no statistics.
 | Feature | Possible recipient | Data involved |
 |---|---|---|
 | Coding-agent CLI | The CLI vendor or configured model provider | Prompts, selected context, tool results, and provider-defined telemetry |
-| API key accounts | The vendor that issued the key (Anthropic or OpenAI) | The key, sent by the CLI with its calls and by **Test key**. See [Credentials](#credentials) |
-| Cloud AI (inline editing and code review) | Anthropic, OpenAI, Google, Groq, DeepSeek, Mistral, xAI, or a custom endpoint | Selected code, prompts, and model parameters |
+| API key accounts | The service the CLI is configured to use, by default the vendor that issued the key | The key, sent by the CLI with its calls. For Claude Code and Codex, **Test key** also sends it to Anthropic or OpenAI. See [Credentials](#credentials) |
+| AI rewrite in the editor, and AI Review | The service Claude Code is configured to use, by default Anthropic; sent by Claude Code on this computer | The selected code and your instruction; for AI Review, the code diff |
 | Context7 injection | Context7 and its MCP distribution/runtime dependencies | Detected library names and documentation queries |
 | Web search | Search provider | Search query text |
 | Git operations and Issue detection | Configured Git host, through local `git`, `gh`, or `glab` CLIs | Repository and Issue data, plus credentials handled by the CLI or Host account flow |
 | Update checks | dl.navide.dev, then GitHub Releases when the mirror cannot be reached | Application version and normal network metadata. On by default; see [Where the app connects](#where-the-app-connects-and-how-to-turn-it-off) |
-| Navide Cloud sign-in | The Navide Cloud server you sign in to | This machine's host name, used as its device name |
+| Navide Cloud sign-in | The Navide Cloud server you sign in to | Your email address, password, display name and IP address, this machine's host name (used as its device name), and the names, states and other details of your open panes; see [Cross-device messaging](#cross-device-messaging) |
 | Plugin Registry trust refresh | The selected Official Registry or an explicitly approved self-hosted Registry | The namespace/name of an installed marketplace plugin; no plugin source or archive is sent by the refresh. On by default; can be turned off in Settings › System › Privacy & network |
 | Anonymous usage statistics and crash reports | server.navide.dev/telemetry/v1 | Off by default; see [Anonymous usage statistics and crash reports](#anonymous-usage-statistics-and-crash-reports) |
 | Skills package retrieval | GitHub API and codeload | Requested repository/ref and normal network metadata; downloads a public archive without uploading local skill contents |
 | CLI risk DNS lookups | Operating system resolver and its configured upstream service | Declared expected hostnames and configured allowed hostnames |
 | MCP servers | The configured MCP server and any service it uses | Depends entirely on that server's tools and configuration |
-| Chat channels | The chat platform a pane is bound to (Telegram, Slack, Discord, ...) and everyone in that chat | Replies to messages sent from the chat; above the "Chat replies only" mirror level also local prompts, turn results, delegation text and child panes. Redaction only masks the channel's own bot credentials — API keys or other secrets in prompts or results are sent as is |
+| Chat channels | The chat platform a pane is bound to (Telegram, Slack, Discord, ...) and everyone in that chat | Replies to messages sent from the chat; above the "Chat replies only" mirror level also local prompts, turn results, delegation text and child panes. While the Guard master switch and **Mask keys and passwords** are both on, the keys of common services and the user name and password inside a web address are masked; not every kind of key or password is recognized, so do not rely on this alone. While either is off, this content is sent as is. The credentials of chat bots in use are still masked. The contents of files a pane sends to a chat are not masked |
+| Navide mobile app | The Navide Cloud server and the phone you paired | The content of confirmation cards, permission prompts and replies, and the computer's settings; the keys and passwords Navide recognizes are masked first only while the Guard master switch and **Mask keys and passwords** are both on, and not every kind is recognized. What is sent to the phone passes through our server. Permission prompts, questions, pane replies, confirmation cards and settings are not sent when they cannot be encrypted, and the computer does not accept messages or answers from the phone that are not encrypted. Pane names, status and similar data are not encrypted, and the server can read them. This applies from 0.2.60; while the computer is still on 0.2.59, confirmation cards and settings are not encrypted and the server can read them, and in some cases it can also read permission prompts, questions and pane replies |
+
+AI completion in the editor (sent only when you trigger it), generating commit messages (when you press ✦, or automatically while Auto Commit is on), and the pipeline Analyzer connect to Ollama on this computer by default. If you change the address to another machine, the contents of the open file, the code diff, and the pane's output are sent to that machine.
 
 Read each provider's policy before sending private code or regulated data.
 
 ### Cross-device messaging
 
-When you sign in to a Navide account and address a pane on another device, the
-message body is sealed for that device's public key before it leaves. Navide’s
-relay stores and forwards it without being able to read it — it holds no
-corresponding private key.
+When you are signed in and send a message to a pane on another computer, the
+content of the message is encrypted before it leaves your machine. When your
+computer does not yet have the other computer's encryption key (for example,
+when the other computer runs an older version), it is not encrypted and the
+server can read it. When your computer is not yet
+paired with the other computer, Navide encrypts with the key the server
+provides; once you pair and check the six-digit number, it uses the key
+you checked. Until you pair, the other computer refuses the message, but the
+message still stays on the server for a period of time. For
+important content, pair first and then send. If the computers were paired with
+version 0.2.3 or earlier, this applies only after you update both computers to
+the latest version, unpair them while both are connected, and pair them again.
+Navide does not upload your device's private key. Messages between computers
+that are stored on the server are kept for a period of time, and are deleted
+sooner if you delete your account. The same applies to messages the
+other computer refuses. When the other computer is offline or no longer exists,
+the message is not stored on the server. The message records on the two
+computers are not deleted with them. Automatic backups are kept only for a
+period of time. Backups made separately before an update are kept longer and are
+gone only once they are deleted. These backups may still contain data that you
+have deleted.
 
-What the relay *does* see is the metadata around the message: the sending and
-receiving device ids, the workspace label and pane name on both ends, delivery
-state, and timestamps. It also holds the session directory, which is how devices
-find each other at all.
+- Once you sign in, the server can see, for open panes, the project folder name,
+  the pane name and id, the CLI in use and the pane's state.
+- When you send a message, it can also see your account, the computers on both
+  ends, the project folder names, the names and ids of the panes, the message's
+  size, id, signature and times, and its delivery state and the reason for a
+  failure.
+
+The data two computers exchange when they pair is encrypted on its way to the
+server, but our server can read it, including the pairing steps, the public keys
+of both computers, the account and computer ids, the times, whether it was
+delivered and the reason for a failure, and the ids, random values and signatures
+used to confirm identity. It contains none of the messages you write. Once
+pairing is complete, the key used to sync your data is encrypted separately
+before it is passed to the other computer on your own account.
 
 The absolute filesystem path of a workspace is **not** published. It used to be:
-the session directory carried `workspacePath` verbatim, which in practice meant
+the server's list of panes carried `workspacePath` verbatim, which in practice meant
 the whole local path including your account name. Devices now publish a salted
 digest instead. The salt is generated per install, kept in the local credential
-vault, and never leaves the machine — so the digest is stable enough to group
-panes from one workspace and cannot be turned back into a path by the relay or
+vault, and is not sent to the server or to other devices — so the digest is stable enough to group
+panes from one workspace and cannot be turned back into a path by the server or
 by another device. An unsalted digest would not be enough here, because a path
 is short and highly structured and would fall to a dictionary.
 
@@ -139,7 +173,7 @@ call. When no Host account is bound to the workspace, v2 can still use an
 interactive credential flow owned by the Host: the Host creates an opaque,
 instance-bound owner for that operation, forwards Git's prompts to the exact
 originating Git view, and validates request ownership before accepting a
-response. The entered secret is held only for that exchange and is never
+response. The entered secret is held only for that exchange and is not
 persisted in plugin storage. A credential response from another view or for a
 different workspace is rejected.
 
@@ -151,12 +185,14 @@ destination is the App-pinned Official Registry when the Official URL is used,
 or the exact self-hosted URL and root that the user explicitly approved. This
 refresh does not upload plugin source, package archives, or workspace files.
 
+The same refresh round does a few more things. For a test-channel plugin, it asks whether the plugin has been withdrawn, and that request carries your account's sign-in token. Navide downloads the takedown list and compares it on your computer with plugins you installed from a file, without sending what you have installed. Navide also checks for new versions of the official plugins built into the app, sending their names; a new version that asks for no additional permissions is downloaded right away and applied the next time the app opens. Navide downloads the takedown list and checks the built-in official plugins even when no marketplace plugin is installed.
+
 Navide retains the latest signed trust snapshot locally with the plugin
 installation so restart checks can continue; the Registry controls retention
 of its own request logs. Turning off **Navide Marketplace trust refresh** in
-Settings › System › Privacy & network, or removing the installed marketplace
-plugins, stops this flow; installing or updating a Navide plugin still checks its
-trust once, live. Other external-service flows are governed by their own
+Settings › System › Privacy & network stops these periodic connections and the background plugin
+update notices; Navide still connects to the Registry when you install or update a plugin (including
+from a file) and when you open Settings. Other external-service flows are governed by their own
 settings and configuration.
 
 ## CLI risk observation data
@@ -169,33 +205,33 @@ Building the expected-address snapshot performs forward DNS lookups for declared
 
 ## Credentials
 
-Agent CLI credentials remain in each CLI's own configuration, except API key accounts, described below. If you enter cloud AI keys in Navide, Navide stores them locally so AI features (inline editing, code review) can use them. Settings export redacts API keys and tokens.
+Agent CLI credentials remain in each CLI's own configuration, with two exceptions: when you add or switch CLI accounts in Navide, each account's sign-in credentials are stored on this computer; API key accounts are described below. In a settings export, common forms of API keys and tokens are redacted, but not every kind is recognized. Check the file before you share it.
 
-**API key accounts** (Claude Code and Codex). A key is stored only on this computer:
+**API key accounts** (Claude Code, Codex and other supported CLIs). A key is stored on this computer:
 
 | Key | Where it is stored |
 |---|---|
-| Claude Code on macOS | An item in your login Keychain |
-| Claude Code on Linux | An owner-only file in Navide's data folder, not encrypted and not in a keychain |
-| Claude Code on Windows | Not available in this version |
-| Codex on macOS and Linux | An owner-only `auth.json` in the account's folder under Navide's data folder, not encrypted and not in a keychain |
-| Codex on Windows | The same file, encrypted with DPAPI for your Windows account |
+| Supported CLIs on macOS | An item in your login Keychain |
+| Claude Code and other CLIs except Codex, on Linux | An owner-only file in Navide's data folder, not encrypted and not in a keychain |
+| Supported CLIs on Windows | A file in Navide's data folder, encrypted with DPAPI for your Windows account |
+| Codex on Linux | The system's Secret Service (keyring); if there is none or it cannot be used, an owner-only file in Navide's data folder, not encrypted |
 | Codex, while the account is active | Also in Codex's own `auth.json`, owner-only and not encrypted, which is where Codex reads it |
+| When a pane uses the key of some CLIs, such as Codex, Pi or MiniMax Code | It may also be written to that pane's own folder, owner-only and not encrypted |
 
-Navide's local account record holds the name, the key's last four characters, the monthly budget note and the automatic-switch choice, never the key.
+Navide's local account record holds the name, the key's last four characters, the monthly budget note and the automatic-switch choice, not the key.
 
-A key is sent to one place, the vendor that issued it:
+The CLI sends a key to the service it is configured to use, by default the vendor that issued the key:
 
-- The CLI sends it with each call it makes, to the address the CLI is configured to use. By default that is Anthropic for Claude Code and OpenAI for Codex. The folder of a Claude API key account gets a copy of your Claude `settings.json`, so a different endpoint set there applies to the key too.
-- **Test key** sends one request to `api.anthropic.com` or `api.openai.com`, which lists models, to see whether the vendor accepts the key. It runs only when you press the button.
+- The CLI sends it with each call it makes, to the address the CLI is configured to use. By default that is Anthropic for Claude Code, OpenAI for Codex, and the CLI's own service or the provider you choose for other CLIs. The folder of a Claude API key account gets a copy of your Claude `settings.json`, so if you set a different endpoint there, the key is sent to it too.
+- **Test key** sends one request to `api.anthropic.com` or `api.openai.com`, which lists models, to see whether the vendor accepts the key. It runs only when you press the button. Keys for other CLIs are not sent anywhere by the test.
 
-It does not go through Navide Cloud, and it is not in Cloud sync, a settings export, a share bundle or a Navide message: no MCP tool returns it, and `cli_accounts_list` says only which accounts are API key accounts.
+The current version does not put the stored key in Cloud sync, a settings export, a share bundle or a Navide message, and does not send it through Navide Cloud: no MCP tool returns it, and `cli_accounts_list` says only which accounts are API key accounts.
 
-**Programs in a pane can obtain the key.** A Claude pane reaches its key through a small helper, `navide-api-key-helper`, in the account's folder. The helper holds no key, but when run it prints the key, so a program or agent running in that pane can run it too. Codex's `auth.json` can be read by anything running as you. Do not count on a key being hidden from what runs in a pane. Deleting an account removes its key from this computer; the key stays valid until you revoke it in the vendor's console.
+**Programs in a pane can obtain the key.** A Claude pane reaches its key through a small helper, `navide-api-key-helper`, in the account's folder. The helper holds no key, but when run it prints the key, so a program or agent running in that pane can run it too. Codex's `auth.json` can be read by anything running as you. Keys for most other CLIs are placed in the pane's environment variables, where other programs running as you can read them. Do not count on a key being hidden from what runs in a pane. Deleting an account removes its key from this computer; the key stays valid until you revoke it in the vendor's console.
 
 **Portable CLI credentials** (a pasted value such as the token `claude setup-token` prints) were removed in Navide 0.2.32. On a device that used them, the first start of 0.2.32 erased the encrypted values, the key that encrypted them and any copies older versions pulled from Cloud sync; a device that never used them is not touched.
 
-Account credentials and keys never leave your machine: Settings → Sync has no Credentials & Keys section, a Credentials & Keys switch an older build left on is treated as off, and Navide Cloud refuses credential records from any version. MCP settings, if you turn their sync on, sync only which servers are installed (name, transport, command, arguments, URL, on/off and the names of their environment variables and headers); the values of environment variables and headers never leave your machine, and neither does a credential inside a URL or an argument (a `user:password@` part, an `api_key=` query value, a token such as `ghp_…`, or the value after `--token`): it is sent empty, and each machine fills in its own. What does sync is encrypted on your machine before it is uploaded, and the server has no key to decrypt it.
+The current version does not upload the stored sign-in credentials and keys of your CLI accounts to our server. A key written into a conversation, skill, prompt, or an MCP argument or URL goes wherever that content goes. Settings → Sync has no Credentials & Keys section, a Credentials & Keys switch an older build left on is treated as off, and Navide Cloud refuses credential records from any version. MCP settings, if you turn their sync on, sync only which servers are installed (name, transport, command, arguments, URL, on/off and the names of their environment variables and headers); the values of environment variables and headers are not synced. `user:password@` and `?api_key=` in a URL, and `ghp_…` and the value after `--token` in the arguments, are emptied before syncing. Nothing is emptied in the command or the URL path. MCP servers and prompts that may still hold a key sync only after you confirm. Not every kind is recognized, and what is not is encrypted and synced, so put keys in environment variables or headers. Each machine fills in its own. What does sync is encrypted on your machine before it is uploaded. However, an item's name, type, times and source computer are not encrypted, and the server can read them.
 
 Local file permissions reduce accidental access by other users on the same machine but do not protect against malware, a compromised user account, unrestricted agents, backups, or processes with equivalent permissions.
 
@@ -207,13 +243,13 @@ YOLO mode may bypass CLI confirmation or sandbox protections. Use it only in tru
 
 ## Local ports and files opened for agent CLIs
 
-Some CLIs accept an inter-CLI message through a channel other than their terminal input. Navide gives those panes what that channel needs at launch, all of it on this machine: a loopback-only HTTP port the CLI itself serves (`opencode`, `kilo`), or a per-pane file in the Navide application data directory that the CLI watches. Nothing here leaves the machine.
+Some CLIs accept an inter-CLI message through a channel other than their terminal input. Navide gives those panes what that channel needs at launch, all of it on this machine: a loopback-only HTTP port the CLI itself serves (`opencode`, `kilo`), or a per-pane file in the Navide application data directory that the CLI watches. Once a CLI receives a message, it sends it to its vendor or the model provider you configured, just like anything you type.
 
 An `opencode` pane's port carries no password, because that CLI's own interface cannot authenticate against its own server. Any process running as you can therefore drive that pane. A `kilo` pane's port is protected by a per-pane secret passed in its environment.
 
 A `qwen` pane's file holds the text of each message sent to it in the clear. It is removed when the pane closes, and any file an interrupted backend left behind is removed the next time Navide starts.
 
-A `claude` pane's channel is a hook in that CLI's own settings file instead. It carries a secret Navide keeps in one owner-only file in its application data directory, which marks the hook as one this machine installed; it is not readable by other users and never leaves the machine.
+A `claude` pane's channel is a hook in that CLI's own settings file instead. It carries a secret Navide keeps in one owner-only file in its application data directory, which marks the hook as one this machine installed; it is not readable by other users, and Navide does not upload it to a server.
 
 Every one of these is per CLI and can be switched off in Settings → CLI Agents → Push channels, after which messages to those panes are typed into the terminal as before. See [Inter-CLI messaging](inter-cli-messaging.md) for the full trade-off.
 
@@ -224,6 +260,10 @@ Cross-agent handoffs can include task context and prior-stage output. Automatic 
 ## Removing local data
 
 Private project intelligence can be removed from the workspace's `.agent-team/` directory after active sessions are stopped. Deleting it can remove resumability, run history, attribution, and accumulated context without deleting the source repository. Application-wide settings and histories live in the Navide application data directory. Back up any configuration you intend to preserve before deletion.
+
+## Asking about, correcting or deleting your data
+
+To ask about, correct or delete your data, email navide.dev@gmail.com.
 
 For vulnerability reporting, see the [Security Policy](../../SECURITY.md).
 
@@ -237,7 +277,7 @@ Successful observations from the existing Claude quota polling service are saved
 
 Preparing a public GitHub skill sends its repository and ref, plus normal connection metadata, to `api.github.com`, then downloads the resolved commit archive from `codeload.github.com`. Sources accept `owner/repo` or an HTTPS `github.com/owner/repo` URL; private repositories, arbitrary download URLs and redirects are rejected. Navide adds no GitHub authorization credentials and uploads no local skill contents during retrieval. System proxy settings may still apply. Preparing a local package only reads the selected local skill directory and makes no GitHub request.
 
-Prepared bytes stay in backend memory and become unusable after 15 minutes or backend restart. At most eight packages may be active, with up to eight lightweight completed retry receipts held separately in memory. Installation uses the reviewed snapshot without rereading its source, writes to the existing shared Skills root, and never executes scripts or plugin hooks. A retained receipt lets a retry return the original result without another write; it expires at the original preview deadline or may be evicted earlier. Retry after expiry or eviction returns missing/expired without reinstalling. Inspection and preparation return skill text, file information and source paths to the requesting coding agent; its configured model provider may receive those results under the CLI's own data policy. Avoid secrets in skill packages.
+Prepared bytes stay in backend memory and become unusable after 15 minutes or backend restart. At most eight packages may be active, with up to eight lightweight completed retry receipts held separately in memory. Installation uses the reviewed snapshot without rereading its source, writes to the existing shared Skills root, and does not execute scripts or plugin hooks. A retained receipt lets a retry return the original result without another write; it expires at the original preview deadline or may be evicted earlier. Retry after expiry or eviction returns missing/expired without reinstalling. Inspection and preparation return skill text, file information and source paths to the requesting coding agent; its configured model provider may receive those results under the CLI's own data policy. Avoid secrets in skill packages.
 
 Skills sync, when enabled, can carry eligible installed content and delivery settings to paired devices through the existing flow. The selected package uses the same limits as Skills content export: 64 files, 256 KiB per file and 512 KiB total. These limits do not guarantee that synchronization completed. Backend-generated source, digest and timestamp records are stored in a local Navide marker, survive local edits and restart, and are excluded from export and Skills sync.
 

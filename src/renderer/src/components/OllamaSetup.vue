@@ -44,7 +44,7 @@ const ollamaStartFailed = ref(false)
 async function startOllama(): Promise<void> {
   ollamaStartFailed.value = false
   const result = await ob.startOllamaService()
-  ollamaStartFailed.value = !result?.ok
+  ollamaStartFailed.value = !result?.ok && !result?.cancelled
   if (result?.ok) emit('changed')
 }
 

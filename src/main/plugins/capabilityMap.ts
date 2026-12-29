@@ -182,6 +182,9 @@ export const CAP_EVENTS: Readonly<Record<string, string>> = {
   // fan-out fallback for sessions with no registered owner.
   'terminal.output': 'terminal',
   'terminal.exit': 'terminal',
+  // The user answered for a folder a start waits in ({path, state}): the panel's
+  // own start goes on, or is off.
+  'folder_start.changed': 'terminal',
 }
 
 /** The namespace gating a server-push event, or `null` when not forwardable. */

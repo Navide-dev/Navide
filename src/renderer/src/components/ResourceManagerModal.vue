@@ -395,7 +395,7 @@ const diskState = computed<'unscanned' | 'scanning' | 'failed' | 'scanned'>(() =
                   ? t('resource.disk-failed')
                   : storage.report.value
                     ? t('resource.disk-free', {
-                        free: formatBytes(storage.report.value.disk.freeBytes),
+                        free: storage.diskOutdated.value ? '—' : formatBytes(storage.report.value.disk.freeBytes),
                         total: formatBytes(storage.report.value.disk.totalBytes),
                       })
                     : t('resource.disk-unscanned') }}

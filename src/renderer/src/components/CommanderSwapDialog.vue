@@ -70,12 +70,28 @@ function pick(key: string): void {
 
 async function submit(): Promise<void> {
   if (!canSubmit.value) return
+  cancelling.value = false
   if (willSwitchInPlace.value) {
-    if (await store.switchCliInPlace(bodyPaneId.value, agentKey.value, accountId.value, label(props.commander.agent_key))) emit('switched', label(agentKey.value))
+    if (await store.switchCliInPlace(bodyPaneId.value, agentKey.value, accountId.value, label(props.commander.agent_key), label(agentKey.value))) emit('switched', label(agentKey.value))
     return
   }
-  const result = await store.swapCli(props.commander.id, agentKey.value, accountId.value, retireOld.value)
+  const result = await store.swapCli(props.commander.id, agentKey.value, accountId.value, retireOld.value, label(agentKey.value))
   if (result) emit('done', result)
+}
+
+/** An in-place switch the user asked to call off; it may be too late for that. */
+const cancelling = ref(false)
+/** That switch waits for the old CLI's handoff: only then can it be called off. */
+const writing = computed(() => !!bodyPaneId.value && store.writingPaneId.value === bodyPaneId.value)
+/** Closes the dialog. While an in-place switch still waits for the old CLI, calls it off. */
+async function cancel(): Promise<void> {
+  if (!store.busy.value) {
+    emit('close')
+    return
+  }
+  if (!writing.value || cancelling.value) return
+  cancelling.value = true
+  if (await store.cancelSwitchInPlace(bodyPaneId.value)) emit('close')
 }
 
 function onKeydown(e: KeyboardEvent): void {
@@ -83,7 +99,7 @@ function onKeydown(e: KeyboardEvent): void {
   // The detail modal behind this closes on Escape too; only this one should.
   e.preventDefault()
   e.stopPropagation()
-  if (!store.busy.value) emit('close')
+  void cancel()
 }
 </script>
 
@@ -160,10 +176,11 @@ function onKeydown(e: KeyboardEvent): void {
         </section>
       </template>
 
+      <p v-if="writing" class="cs-text cs-writing" data-testid="commander-swap-writing">{{ t('paneCliSwitch.writing', { agent: label(commander.agent_key) }) }}</p>
       <p v-if="store.opError.value" class="cs-error" data-testid="commander-swap-error">{{ store.opError.value }}</p>
 
       <footer class="cs-foot">
-        <button type="button" class="cs-btn" :disabled="store.busy.value" @click="emit('close')">{{ t('commander.swap.cancel') }}</button>
+        <button type="button" class="cs-btn" :disabled="store.busy.value && (!writing || cancelling)" data-testid="commander-swap-cancel" @click="cancel">{{ t('commander.swap.cancel') }}</button>
         <button
           type="button"
           class="cs-btn cs-btn--primary"
@@ -196,6 +213,7 @@ function onKeydown(e: KeyboardEvent): void {
 .cs-ok { color: var(--success-fg); }
 .cs-warn { color: var(--attention-fg, var(--warning-fg)); }
 .cs-text { margin: 0; font-size: var(--font-xs); color: var(--text-primary); line-height: var(--lh-base); }
+.cs-writing { margin-top: 14px; }
 .cs-radios { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; font-size: var(--font-xs); color: var(--text-primary); }
 .cs-radios--first { margin: 0 0 8px; }
 .cs-radios label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }

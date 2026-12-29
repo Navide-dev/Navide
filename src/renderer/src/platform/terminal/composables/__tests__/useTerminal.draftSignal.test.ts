@@ -146,6 +146,28 @@ describe('useTerminal — draft and keystroke signals', () => {
     scope.stop()
   })
 
+  it('knows the input box is empty only right after the line was sent', async () => {
+    let now = 1_000
+    vi.spyOn(Date, 'now').mockImplementation(() => (now += 10))
+    const { scope, terminal } = await spawnedTerminal()
+    expect(terminal.inputKnownEmpty(0)).toBe(true) // nobody typed yet
+    expect(terminal.inputKnownEmpty(now)).toBe(false) // Navide typed, no Enter yet
+
+    type('review this')
+    expect(terminal.inputKnownEmpty(0)).toBe(false)
+    now += 10 * 60_000
+    expect(terminal.inputKnownEmpty(0)).toBe(false) // however long ago
+    captured.dataHandler!('\r')
+    expect(terminal.inputKnownEmpty(0)).toBe(true)
+
+    captured.dataHandler!('\x1b[A') // a prompt recalled from history leaves no draft
+    expect(terminal.draftText()).toBe('')
+    expect(terminal.inputKnownEmpty(0)).toBe(false)
+    terminal.noteLineSubmitted() // Navide's own Enter
+    expect(terminal.inputKnownEmpty(now)).toBe(true)
+    scope.stop()
+  })
+
   it('clears the draft when backspace empties the line', async () => {
     const { scope, terminal } = await spawnedTerminal()
     type('ab')
@@ -370,6 +392,26 @@ describe('useTerminal — draft and keystroke signals', () => {
     scope.stop()
   })
 
+  it.each(['a permission prompt', 'a question'])('does not take an Enter that answers %s for the line being sent', async (what) => {
+    const { mock, scope, terminal } = await spawnedTerminal()
+    await output(mock, 'Do you want to proceed?')
+    type('half a thought')
+    if (what === 'a question') terminal.markQuestion()
+    else terminal.holdNeedsInput('Edit')
+    expect(terminal.displayStatus.value).toBe('awaiting')
+    captured.dataHandler!('\r')
+    expect(terminal.inputKnownEmpty(0)).toBe(false)
+
+    // Answered and the turn over: the next Enter does send the line.
+    terminal.markTurnComplete()
+    terminal.clearQuestion()
+    expect(terminal.displayStatus.value).not.toBe('awaiting')
+    type('go on')
+    captured.dataHandler!('\r')
+    expect(terminal.inputKnownEmpty(0)).toBe(true)
+    scope.stop()
+  })
+
   it('clears a question answered the same way', async () => {
     const { mock, scope, terminal } = await spawnedTerminal()
     await output(mock, 'Which one?')
@@ -528,7 +570,7 @@ describe('useTerminal — last submitted prompt', () => {
     const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend))
     result.mount(document.createElement('div'))
     await result.spawn({ command: 'bash', cwd: '/tmp', agentKey: 'claude' })
-    return { scope, terminal: result }
+    return { mock, scope, terminal: result }
   }
 
   function type(text: string): void {
@@ -588,6 +630,68 @@ describe('useTerminal — last submitted prompt', () => {
     terminal.pasteText('[Navide MSG] from: Navide指揮 hi')
     terminal.pasteText('\r')
     expect(terminal.lastSubmittedPrompt()).toBe('my prompt')
+    scope.stop()
+  })
+
+  it('tells when: not for an empty Enter or a line break', async () => {
+    const { scope, terminal } = await spawnedTerminal()
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    try {
+      expect(terminal.lastSubmittedAt()).toBe(0)
+      type('my prompt')
+      captured.dataHandler!('\r')
+      expect(terminal.lastSubmittedAt()).toBe(1_000)
+      now.mockReturnValue(2_000)
+      captured.dataHandler!('\r')
+      type('more\\')
+      captured.dataHandler!('\r')
+      expect(terminal.lastSubmittedAt()).toBe(1_000)
+    } finally {
+      now.mockRestore()
+      scope.stop()
+    }
+  })
+
+  it.each([['do this instead', '\r'], ['1', '\r'], ['1'], ['y'], ['\r'], ['\x1b']])('tells when they answered a pane that reads as asking (%j %j)', async (...keys) => {
+    const { mock, scope, terminal } = await spawnedTerminal()
+    mock.emit('terminal.output', { terminal_session_id: 'sess-1', data: 'Do you want to proceed?' })
+    await new Promise((r) => setTimeout(r, 150))
+    terminal.markNeedsInput()
+    await nextTick()
+    expect(terminal.displayStatus.value).toBe('awaiting')
+    captured.dataHandler!('\x1b[A') // moving in a menu, and what the terminal itself reports
+    captured.dataHandler!('\x1b[I')
+    expect(terminal.lastSubmittedAt()).toBe(0)
+    for (const key of keys) captured.dataHandler!(key)
+    expect(terminal.lastSubmittedAt()).toBeGreaterThan(0)
+    scope.stop()
+  })
+
+  it('tells when they answered from a chat, and what they typed ahead of a pane being prepared', async () => {
+    const chat = await spawnedTerminal()
+    chat.terminal.noteAnswerKeys('1', 'Do you want to proceed?')
+    expect(chat.terminal.lastSubmittedAt()).toBeGreaterThan(0)
+    chat.scope.stop()
+    const early = await spawnedTerminal()
+    early.terminal.setDisableStdin(true)
+    type('do this')
+    captured.dataHandler!('\r')
+    expect(early.terminal.lastSubmittedAt()).toBe(0)
+    early.terminal.setDisableStdin(false)
+    expect(early.terminal.lastSubmittedAt()).toBeGreaterThan(0)
+    early.scope.stop()
+  })
+
+  it('starts over with each session the terminal is attached to', async () => {
+    const { mock, scope, terminal } = await spawnedTerminal()
+    type('my prompt')
+    captured.dataHandler!('\r')
+    expect(terminal.lastSubmittedAt()).toBeGreaterThan(0)
+    mock.emit('terminal.exit', { terminal_session_id: 'sess-1', exit_code: 0 })
+    mock.setResponse('terminal.create', { terminal_session_id: 'sess-2', pid: 43 })
+    await terminal.spawn({ command: 'bash', cwd: '/tmp', agentKey: 'claude' })
+    expect(terminal.sessionId.value).toBe('sess-2')
+    expect(terminal.lastSubmittedAt()).toBe(0)
     scope.stop()
   })
 

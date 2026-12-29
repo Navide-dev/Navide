@@ -419,6 +419,8 @@
     "hold-busy": "目标尚未就绪，无法接收",
     "hold-paused": "投递已暂停",
     "hold-behind": "前面还有 {n} 则消息",
+    "hold-folder-ask": "等你同意在这个文件夹启动",
+    "hold-session-choice": "等你选要用哪一段对话",
     "hold-gone": "目标分格已不存在",
     "hold-not-ready": "目标分格未在运行",
     "hold-starting": "目标分格仍在启动中",
@@ -429,6 +431,8 @@
     "hold-composer": "输入框仍握着上一次推送的文字",
     "hold-model-switch": "目标分格正在切换模型",
     "hold-quota": "目标分格停在额度用完的菜单，菜单离开后送出",
+    "hold-paid-menu": "目标分格停在付费菜单，离开后送出",
+    "left-to-user": "文字没有送到“{pane}”，可能还在输入框里。请打开那个分格确认。",
     "hold-pty-blocked": "已写入，等待目标读取输入",
     "hold-remote-ack": "已送出，等待对方窗口回报",
     "hold-cancelling": "撤回中，等待对方窗口回应",
@@ -442,6 +446,7 @@
     "loop-paused-body": "{a} 和 {b} 一直互传相同的消息，两者之间重复的内容暂停 {minutes} 分钟。",
     "reason-pane-closed": "目标分格在投递前已关闭",
     "reason-pane-exited": "目标分格的 CLI 已结束，请重新打开该分格后再发送",
+    "reason-folder-start-declined": "你没有同意在这个文件夹启动",
     "reason-dropped": "消息在投递前已从记录中移除",
     "reason-inject-failed": "注入失败 — 目标 CLI 没有回应这则消息",
     "reason-inject-timeout": "送达超时 — Navide 后端多次重试仍未及时响应",
@@ -454,6 +459,7 @@
     "reason-delivery-failed": "投递失败",
     "reason-read": "已被收件 agent 主动读取，未注入其输入框",
     "reason-window-reloaded": "窗口在投递前重新加载",
+    "reason-choice-expired": "等了超过 3 天，没有送出 — 选好要用哪一段对话后，请重送",
     "reason-empty-target": "没有指定目标",
     "reason-missing-pane-name": "“{to}”缺少分格名称",
     "reason-unknown-workspace": "找不到名为“{ws}”的已打开工作区",
@@ -495,6 +501,8 @@
     "cross-workspace-badge": "跨工作区",
     "reply-badge": "回复",
     "notice-badge": "系统通知",
+    "notice-unsure-title": "不确定是否送达",
+    "notice-unsure": "无法确认“{name}”有没有收到这条消息。请先查看该分格，再决定要不要重新发送。",
     "ack-badge": "仅记录",
     "delivered-while-busy": "对方忙碌中，仍已送达",
     "hook-badge": "经由 hook",
@@ -549,6 +557,17 @@
     "open-workspace": "请先打开工作区以使用 Git。"
   },
   "pane": {
+    "restoreWithheld": {
+      "retry-confirm": "重试会结束当前的对话，并重新执行你的启动命令。这段对话不会接回。",
+      "note-retry": "暂时无法确认这个启动命令，所以没有自动执行。请先重试；信得过的话，也可以复制到终端分格执行。",
+      "retry": "重试",
+      "copied-warning": "已复制命令——它包含隐藏或控制字符，粘贴前请先确认。",
+      "note": "这个文件夹附带的启动命令没有自动执行。",
+      "copy": "复制命令",
+      "dismiss": "关闭",
+      "copied": "已复制命令",
+      "copy-failed": "复制失败"
+    },
     "acp": {
       "picked": "已选：{label}",
       "unconfirmed": "未确认",
@@ -563,6 +582,7 @@
       "resumed": "已接回之前的对话。",
       "resume-unsupported": "这个 agent 无法接回之前的对话，已改开新的对话。",
       "resume-failed": "无法接回之前的对话，已改开新的对话。",
+      "handed-over": "这是新的对话，之前的工作已整理成交接给它。",
       "reconnect": "接回",
       "guard-denied": "{why}，已拦下",
       "guard-ask": "{why}，请确认后再决定",
@@ -655,6 +675,8 @@
       "session-resumed": "后端重启后已接回 {count} 个工作阶段",
       "session-resume-failed": "后端重启后有 {count} 个工作阶段无法接回 — 可用“重建”重试",
       "spawn-retrying": "正在重新启动（第 {attempt}/{max} 次）…",
+      "start-waiting": "等你同意在这个文件夹启动",
+      "start-declined": "没有启动",
       "spawn-failed-title": "CLI 没有启动",
       "spawn-failed-body": "电脑当前负载较高，自动重试 3 次后仍未启动。",
       "spawn-restart": "重新启动",
@@ -689,6 +711,7 @@
       "rebuild-busy-skipped-batch": "{count} 个 CLI 正在运行中，已保留现有工作，略过重建",
       "rebuild-no-session": "这个分格没有可以接续的工作阶段",
       "rebuild-in-progress": "重建已在进行中",
+      "rebuild-shared-terminal": "“{a}”和“{b}”共用同一个终端，先不重新打开。请先关闭其中一个分格，再重新打开另一个。",
       "rebuild-not-resumable": "找不到工作阶段文件，无法接续重建",
       "rebuild-probe-failed": "无法确认工作阶段状态，服务没有回应，请稍后再试",
       "rebuild-running-confirm-title": "CLI 正在运行中",
@@ -731,6 +754,7 @@
       "skill-cast-failed": "无法将技能“{name}”送入此分格",
       "skill-cast-busy": "Loop 正在送出下一则提示词 — 请稍后再施放“{name}”",
       "loop-start-failed": "无法在此分格以“{name}”启动 Loop",
+      "paid-command-refused": "“{name}”没有发送：开头是付费指令，请你在电脑上自己输入。",
       "loop-badge-tooltip": "已对此分格送出 Loop 提示词 — 点击标签可关闭 Loop",
       "loop-waiting-tooltip": "Loop 暂停 — 已达工作阶段上限；将于 {time} 自动续跑，点击标签可立即续跑",
       "loop-badge-estimate": "∞ Loop · 约 {time}",
@@ -812,6 +836,34 @@
       "ready": "就绪",
       "failed": "设置失败"
     },
+    "newer": {
+      "title": "有较新的对话",
+      "badge-tooltip": "这个分格有较新的对话还没接上，回复可能不会发出。点一下选择要用哪一段。",
+      "continue": "接回这段",
+      "pick": "选一段",
+      "keep": "保持现在这段",
+      "pick-title": "这个分格有 {count} 段对话，要用哪一段？",
+      "current": "现在这段",
+      "kept": "切换后不会删除其他对话，也不会合并。",
+      "when-free": "这个分格忙完后会自动切换。",
+      "use-selected": "使用选中的这段",
+      "switch": "切换到另一段对话",
+      "none": "没有其他对话可以切换。",
+      "moved": "{name} 已切换到选中的对话。要换回来，请点标题栏的 ⋯。",
+      "chosen-badge": "忙完后切换",
+      "error-held": "这段对话正在另一个分格使用，请选别的一段。",
+      "error-held-by": "这段对话正在“{name}”使用，请选别的一段。",
+      "error-failed": "没有切换成功，请再试一次。",
+      "failed": "{name} 没有切换成功，请再试一次。",
+      "bar": "{count} 个分格有较新的对话",
+      "bar-left": "还有 {count} 个分格要选",
+      "take-all": "全部接回",
+      "look-each": "逐一查看",
+      "look": "查看",
+      "taken": "已接回 {count} 个分格的较新对话。",
+      "account-moved": "{count} 个分格已接上换账号后的对话。",
+      "account-moved-one": "{name} 已接上换账号后的对话。"
+    },
     "rich": {
       "group": "输出视图",
       "terminal": "终端",
@@ -847,8 +899,13 @@
       "input": {
         "placeholder": "输入要给 CLI 的内容：Enter 发送，Shift+Enter 换行",
         "placeholder-files-commands": "输入要给 CLI 的内容：{'@'} 引用文件，/ 指令，Enter 发送，Shift+Enter 换行",
+        "answer-on-card": "请在卡片上选择，或切到终端",
+        "sign-in-in-terminal": "请切到终端粘贴授权码",
+        "partly-sent": "前面一段已在终端输入行，请切到终端完成",
         "placeholder-commands": "输入要给 CLI 的内容：/ 指令，Enter 发送，Shift+Enter 换行",
         "label": "给 CLI 的输入",
+        "send": "发送",
+        "send-title": "发送给 CLI",
         "closed": "这个窗格的 CLI 已结束，无法输入。"
       },
       "prompt": {
@@ -1561,6 +1618,9 @@
         "task-routing": {
           "summary": "设置每类工作按顺序使用哪个 CLI、模型和账号。"
         },
+        "change-log": {
+          "summary": "查看 Agent 改了什么，需要时撤销。"
+        },
         "appearance-pane-text": {
           "title": "分格文字",
           "summary": "对话文字，以及代码与终端的大小、字体和颜色。"
@@ -1575,14 +1635,39 @@
       "title": "设置管理",
       "export-bundle": "导出设置全集",
       "import-bundle": "导入设置全集",
-      "bundle-hint": "导出角色、Pipeline、MCP、分析器、AI 聊天与外观设置，API 密钥与 token 会被遮蔽。",
+      "bundle-hint": "导出角色、Pipeline、MCP、分析器、AI 聊天与外观设置。常见写法的 API 密钥与 token 会遮住，不是每一种都认得出来。分享前请先检查文件。",
       "export-dialog-title": "导出设置全集",
       "exported": "设置全集已导出",
       "export-failed": "导出失败",
       "import-dialog-title": "导入设置全集 JSON",
       "imported": "已导入：{items}",
       "mcp-needs-secrets": "这台电脑需要自行填写的 MCP 密钥：{items}",
-      "import-failed": "导入失败"
+      "import-failed": "导入失败",
+      "import-incomplete": "导入没有全部完成，有些设置已经换成文件里的。请检查设置，或再导入一次。",
+      "import-confirm": {
+        "title": "导入设置全集？",
+        "intro": "这台电脑上的设置会换成文件里的。",
+        "removed": "会移除（文件里没有）",
+        "replaced": "会替换（内容不同）",
+        "refill": "密钥要重填",
+        "roles": "角色：{items}",
+        "pipelines": "Pipeline：{items}",
+        "mcp": "MCP：{items}",
+        "mcp-all": "会移除全部 {count} 个 MCP：{items}",
+        "sync-kept": "其他电脑上的这些 MCP 会保留。",
+        "other": "分析器、AI 聊天和外观也会应用文件里的设置。",
+        "none": "现有的角色、Pipeline 和 MCP 都不会被移除或替换。",
+        "turned-on": "会从关闭变为开启的 MCP",
+        "incoming": "会新增或改变的 MCP",
+        "incoming-runs": "有命令的 MCP，会在这台电脑上执行那个命令。",
+        "incoming-names": "环境变量和标头只列名称，值不会显示。",
+        "incoming-trust": "只导入你信任的文件。",
+        "analyzer-program": "导入后，分析器会改用这个程序或模型：{path}",
+        "analyzer-url": "导入后，分析器会改连到这个网址：{url}",
+        "changed": "设置刚刚有变动，请再确认一次。",
+        "ok": "导入并替换",
+        "cancel": "取消"
+      }
     },
     "executionPolicy": {
       "unavailable": "执行策略目前无法使用。请检查 Navide 主程序后再试。",
@@ -2187,7 +2272,8 @@
           "share": "通过你的 Navide Cloud 账号发布这个项目的计划文档，并把链接发到你的聊天；每次发布前 Navide 都会先问你。",
           "secrets": "Navide 插件会在本机加密保存它自己的密钥与 token；Navide 不会上传、不会显示。",
           "shell": "在你的电脑上运行指令。",
-          "terminal": "打开并操作 Navide 终端。"
+          "terminal": "打开并操作 Navide 终端。",
+          "ui": "读取并修改 Navide 的所有设置，包括让 AI CLI 跳过权限确认，以及 Navide 信任的远程主机。"
         }
       },
       "getPrereleases": "接收预览版",
@@ -2419,6 +2505,8 @@
       "confirm-close-workspace-hint": "侧栏关闭工作区并结束其中的 CLI 分格前先询问。",
       "idle-reclaim": "回收闲置的 CLI",
       "idle-reclaim-hint": "结束闲置的 CLI 以释放内存，分格保留为点一下就能接续的占位（不含焦点所在、等你回答或有未送出文字的分格）。",
+      "browser-return": "用完浏览器自动交还给 agent",
+      "browser-return-hint": "你接手网页后停手、关掉浏览器面板或发消息给 agent，就自动交还。有密码、验证码或付款的页面会等你。",
       "idle-reclaim-moved": "在「资源限制」的「自动回收闲置分格」下设置。",
       "idle-reclaim-open": "前往设置",
       "idle-reclaim-after": "闲置多久后回收",
@@ -2485,7 +2573,7 @@
       "resume-behavior-never": "一律开新对话",
       "resume-behavior-ask": "每次询问",
       "resume-menu-auto": "自动唤醒时的接续方式",
-      "resume-menu-auto-hint": "分格被消息、定时任务或聊天唤醒时，遇到“从摘要接续／完整接续”的选择要怎么做。你自己打开的分格一律会问你。",
+      "resume-menu-auto-hint": "分格被消息、定时任务或聊天唤醒时，遇到“从摘要接续／完整接续”的选择要怎么做。你自己打开的分格一律会问你。整批换账号，或额度用完自动换走的分格，也照这里选的方式接续；选“每次都问我”时，从摘要接续。换账号后只能完整接续时会问你，除非这里选“自动完整接续”。在 Windows 或使用 API 密钥的分格，换账号后一律会问你。",
       "resume-menu-auto-ask": "每次都问我",
       "resume-menu-auto-summary": "自动从摘要接续",
       "resume-menu-auto-full": "自动完整接续",
@@ -2685,7 +2773,7 @@
             "title": "搜索索引不是全覆盖",
             "text": "索引是一份人工维护的清单，<strong>{agents}、{layout}、{notifications}、{security}、{channels} 这五个标签页没有任何条目</strong>，搜索不到它们里面的东西，得自己点进去。CLI Agents 的条目点下去会直接打开某一家的设置抽屉（见“CLI Agent 与账号”标签页）。"
           },
-          "h2": "二十八个标签页",
+          "h2": "二十九个标签页",
           "tabTable": {
             "group": "分组",
             "tab": "标签页",
@@ -2756,6 +2844,10 @@
             "security": {
               "what": "Navide Guard 的规则与等级、受保护分支、自订规则，以及一般终端的指令防护",
               "more": "本页第 9 章"
+            },
+            "changeLog": {
+              "what": "Agent 改过的设置、调度、技能、计划等，每一条的原来和现在",
+              "more": "可以撤销的旁边有“撤销”"
             },
             "channels": {
               "what": "把 Telegram、Slack 等聊天软件的 bot 接到 CLI 分格：bot、配对、允许名单、账号链接",
@@ -2886,7 +2978,7 @@
               "fallback": "—"
             },
             "settingsBundle": {
-              "desc": "“导出设置全集”／“导入设置全集”两颗钮，旁边是层级徽章与设置档路径。导出内容是 Roles、Pipelines、MCP、Analyzer 与外观偏好；API key 与 token 会被屏蔽，导入时不覆盖你现有的值。这是纯本机的文件交换，没有分享码，也不需要登录或连接。",
+              "desc": "“导出设置全集”／“导入设置全集”两颗钮，旁边是层级徽章与设置档路径。导出内容是 Roles、Pipelines、MCP、Analyzer 与外观偏好；导入文件里的角色、Pipeline 和 MCP 会整份取代现有的；原有但文件里没有的会被移除。MCP 被遮的密钥，只有这台电脑上已有同名而且设置相同的 MCP 时才会保留，否则要重新填。常见写法的 API 密钥与 token 会遮住，不是每一种都认得出来。分享前请先检查文件。这是纯本机的文件交换，没有分享码，也不需要登录或连接。",
               "fallback": "—"
             }
           },
@@ -3099,7 +3191,7 @@
           "title": "Navide Cloud",
           "p1": "Navide Cloud 把你的几台机器接成一个<strong>私有网络</strong>，让这台上的 agent 可以把消息送到另一台上的 agent。两个入口分工明确：",
           "entries": {
-            "account": "<strong>账号窗口</strong> — 标题栏齿轮左边那颗云朵图标，或菜单 <strong>Window ▸ Navide Cloud</strong>。登录、贴 token、退出登录、配对、信任管理都在这里。",
+            "account": "<strong>账号窗口</strong> — 标题栏齿轮左边那颗云朵图标，或菜单 <strong>窗口 ▸ Navide Cloud</strong>。登录、贴 token、退出登录、配对、信任管理都在这里。退出登录后，这台电脑仍占一个名额，移除电脑后才会空出来。",
             "settings": "<strong>设置 ▸ Navide Cloud</strong> — 连接状态、本机指纹，以及授权规则。<strong>登录相关的动作在这一页是唯读的</strong>，页面自己会提示你去标题栏那颗按钮。"
           },
           "h1": "登录",
@@ -3155,7 +3247,7 @@
             "shape": "一条规则就是“<em>来源</em>（哪个账号／哪台设备）→ <em>可访问</em>（哪个工作区／哪个分格）”，字段<strong>留空表示不限</strong>。",
             "ownDevices": "有一个现成的开关 <strong>允许我自己的其他设备</strong>：登录同一账号的任何设备都能碰这里的任何分格，包含之后才加入的。",
             "online": "规则存在服务器上，<strong>只有连接时才能改</strong>；脱机时显示的是最后收到的那一份。",
-            "signed": "规则用这台设备的密钥签章。若出现“你的规则验证不过”，在验证前什么都不会被接受，按 <em>立即签署规则</em> 重签。"
+            "signed": "规则用这台设备的密钥签章。若出现“你的规则验证不过”，在验证前什么都不会被接受。这时按 <em>立即签署规则</em> 会清空原本的规则，请先到 GitHub 反馈。"
           },
           "h5": "跨设备传讯",
           "p10": "地址是三段式 <code>&lt;设备&gt;/&lt;工作区&gt;/&lt;分格&gt;</code>。两段 <code>&lt;工作区&gt;/&lt;分格&gt;</code> 是同一台机器，一段就是自己工作区里的分格名。<strong>本机解析永远优先</strong>，本机找不到才去问跨设备名册。设备那一段可以写设备 ID 或它的名字；名字如果对到不只一台，会直接回报歧义而不是猜一个。",
@@ -3166,7 +3258,7 @@
           "h6": "同步（让几台机器的设置一致）",
           "p11": "设置 ▸ Navide Cloud 最上面那一块叫“同步”。连上 Navide Cloud 时，这一页有 <strong>{sync}</strong>、<strong>{share}</strong>、<strong>{devices}</strong> 三个子标签页，同步是第一个；没连上时，整页只显示同步的内容。每个可同步的范围一行一个开关；打开之后那一块会在登录<strong>同一个账号</strong>的每台设备上保持一致，内容<strong>在本机加密</strong>，服务器只存它没有密钥的密文。",
           "sync": {
-            "scopes": "<strong>共五行，跟侧栏“Agent 资产”一页一行、顺序相同；可以打开的有三个</strong>：<em>MCP</em>（你在 Navide 加的 server，其中的秘密加密后才离开这台机器）、<em>技能</em>（哪些技能开着、各自送给哪几家 CLI，以及在 Navide 创建的技能的文件；你自己放进文件夹的技能只同步设置）、<em>Prompt 技能</em>（提示技能与 Loop 提示词）。",
+            "scopes": "<strong>共五行，跟侧栏“Agent 资产”一页一行、顺序相同；可以打开的有三个</strong>：<em>MCP</em>（你在 Navide 加的 server；环境变量和标头的值不会同步，可能含有密钥的项目要你确认才同步，但不是每一种都认得出来）、<em>技能</em>（哪些技能开着、各自送给哪几家 CLI，以及在 Navide 创建的技能的文件；你自己放进文件夹的技能只同步设置）、<em>Prompt 技能</em>（提示技能与 Loop 提示词）。",
             "credentials": "<em>记忆</em>、<em>扩展</em>这两行<strong>列出来但呈灰色禁用</strong>，说明写的是“尚未支持同步”。它们不是“默认关闭、等你去打开”——现在按不动。旧版留下开着的记忆开关，仍可以关掉。<em>凭据与密钥</em>完全没有这一行：账号凭据与密钥不会离开这台机器。旧版留下开着的凭据开关一律视为关闭。MCP 设置若打开同步，会先在这台机器加密才上传，服务器没有解密密钥。",
             "states": "两种状态会写在区块底下：<em>未连接</em>（已开的范围会在连接恢复后自动补上）与<em>这台设备还没有同步密钥</em>（拿到之前不会上传任何东西）。另有一颗<em>立即同步</em>，只有连接时能按。",
             "key": "<strong>同步密钥只显示 id 的前 8 码</strong>，密钥本身永远不出现。<em>更换密钥</em>是<strong>两段式</strong>：按第一次会变成<em>立即更换</em>，旁边多一颗<em>取消</em>。更换会让现有密钥退役、所有同步记录改用新密钥重新加密，其他设备在下次交换密钥时取得新的——怀疑密钥外泄时才用它。",
@@ -3179,7 +3271,7 @@
         },
         "s6": {
           "title": "菜单、独立窗口与调度",
-          "h1": "Window 菜单",
+          "h1": "窗口菜单",
           "windowTable": {
             "item": "项目",
             "what": "作用"
@@ -3206,23 +3298,23 @@
               "label": "Token 监看"
             }
           },
-          "note1": "流程管理、资源控管与每轮消耗是<strong>在主窗口里开的对话框</strong>，不是另外的操作系统窗口；<strong>Token 监看才是真正的独立原生窗口</strong>（1200×800），它不随工作区窗口关掉。Window 菜单这几项<strong>都没有快捷键</strong>。",
+          "note1": "流程管理、资源控管与每轮消耗是<strong>在主窗口里开的对话框</strong>，不是另外的操作系统窗口；<strong>Token 监看才是真正的独立原生窗口</strong>（1200×800），它不随工作区窗口关掉。“窗口”菜单这几项<strong>都没有快捷键</strong>。",
           "pipeline": {
             "p1": "两个标签页。<strong>流程</strong> 一条流程由数个 stage 组成，stage 可设 ID、标题、<em>终止标记</em>（结束标记，例如 <code>---DONE---</code>）与是否 <em>暂停以等待用户回答</em>；每个 stage 底下至少挂一个 slot，slot 要指定 <em>Agent</em>、<em>角色识别码</em>、显示名称与 <em>启动提示</em>（开场提示），并可勾 <strong>🎯 指定为全域管理者</strong>——被指定的 slot 做完自己的事之后转为跨 stage 的协调者，<strong>一条流程只能有一个</strong>。内置流程被改坏了可以按 <em>重设为原厂阶段</em> 还原（会先确认，不可恢复）。",
             "p2": "<strong>角色</strong> 标签页管角色本身（识别码、名称、一句话摘要、系统提示词），并注明<strong>改动只影响之后新开的分格</strong>。两个标签页都有 <em>⬇ 导出 JSON</em>／<em>⬆ 导入 JSON</em>／<em>↺ 还原默认值</em>。"
           },
           "h2": "Help 菜单",
           "helpMenu": {
-            "github": "<strong>在 GitHub 上的 Navide</strong>、<strong>回报问题…</strong> — 开到 GitHub 项目与 issue 页。",
+            "github": "<strong>在 GitHub 上的 Navide</strong>、<strong>报告问题…</strong> — 开到 GitHub 项目与 issue 页。",
             "shortcuts": "<strong>键盘快捷键</strong> — 开设置的快捷键标签页。这个菜单项<strong>不带快捷键标示</strong>，键盘走的是 <kbd class=\"syh-kbd\">{shortcutsKey}</kbd> 这组和弦。",
             "legal": "法律页面六条，依序 <em>隐私权</em>、<em>安全性政策</em>、<em>行为准则</em>、<em>使用界线</em>、<em>授权条款</em>、<em>法律信息</em>，都开到 navide.dev 上对应的页。（<strong>没有服务条款</strong>，这是刻意的。）"
           },
           "callout1": {
-            "title": "View 菜单少了几个东西是故意的",
+            "title": "“查看”菜单少了几个东西是故意的",
             "text": "Electron 内置的整窗缩放（<em>Zoom In</em>／<em>Zoom Out</em>／<em>Actual Size</em>）被拿掉了，因为 Navide 自己有两条缩放轴：<kbd class=\"syh-kbd\">⌘=</kbd>／<kbd class=\"syh-kbd\">⌘-</kbd>／<kbd class=\"syh-kbd\">⌘0</kbd> 改终端<strong>内容</strong>的字级，<kbd class=\"syh-kbd\">⇧⌘=</kbd>／<kbd class=\"syh-kbd\">⇧⌘-</kbd>／<kbd class=\"syh-kbd\">⇧⌘0</kbd> 改<strong>整体界面缩放</strong>（设置 ▸ 外观 ▸ 界面缩放）。原生 role 留着的话，它们的 accelerator 会抢在这两者前面。<kbd class=\"syh-kbd\">⌘R</kbd> 也改成“重建焦点分格”，重新加载整个窗口改用 <kbd class=\"syh-kbd\">⇧⌘R</kbd>，菜单里则是一个不带快捷键的 <em>重新加载窗口</em>。<kbd class=\"syh-kbd\">⌘W</kbd> 在 macOS 上留给了“关闭标签页”，所以关窗口只剩红绿灯或 <kbd class=\"syh-kbd\">⌘Q</kbd>。"
           },
           "h3": "Schedule（调度）— 不是独立窗口",
-          "p1": "这台机器的背景调度列在<strong>右侧槽的一个标签页</strong>里，标签页名称是 <strong>调度</strong>（🗓），也可以搬到上下两槽。它不是从 Window 菜单开的窗口。Navide 自己的调度、你的 crontab 与 macOS 的 launchd 工作放在同一份清单：最上面是<strong>接下来</strong>：先放算得准下次时间的项目、依时间排序，再隔一条细线<strong>固定间隔</strong>，放每隔几分钟运行或算不出确切时间的项目，只显示间隔、不显示时刻，频率高的在前；其下是默认折叠的<strong>常驻／按需</strong>与<strong>已禁用</strong>。Linux 只有 crontab 这个来源；Windows 只会列出 Navide 自己的调度——机器上的工作由工作调度器管理。",
+          "p1": "这台机器的背景调度列在<strong>右侧槽的一个标签页</strong>里，标签页名称是 <strong>调度</strong>（🗓），也可以搬到上下两槽。它不是从“窗口”菜单开的窗口。Navide 自己的调度、你的 crontab 与 macOS 的 launchd 工作放在同一份清单：最上面是<strong>接下来</strong>：先放算得准下次时间的项目、依时间排序，再隔一条细线<strong>固定间隔</strong>，放每隔几分钟运行或算不出确切时间的项目，只显示间隔、不显示时刻，频率高的在前；其下是默认折叠的<strong>常驻／按需</strong>与<strong>已禁用</strong>。Linux 只有 crontab 这个来源；Windows 只会列出 Navide 自己的调度——机器上的工作由工作调度器管理。",
           "scheduleTable": {
             "section": "区块",
             "source": "来源",
@@ -3307,7 +3399,7 @@
             "text": "一个闲着的 CLI 仍然抓着它启动时要走的内存，<strong>常常是每个 200–300 MB</strong>。这是启动成本，不会因为你“定期重启它”而变少——重启只是把同样的地板重新付一次。真正能把内存拿回来的手段只有<strong>回收</strong>：结束那个进程，分格变成点一下就继续的占位卡，对话从 CLI 自己的 transcript 接回来（见本面板的“工作区与分格”标签页第 3 章）。"
           },
           "h2": "保存空间（磁盘用量与清理）",
-          "p2": "资源控管进程表下方的 <strong>保存空间</strong> 区段（点标题展开／收合）。扫描这个 app、各家 CLI 的家目录、以及你开过的工作区占了多少磁盘，共 <strong>25 个项目分四大类</strong>，其中 17 项可清理。",
+          "p2": "资源控管进程表下方的 <strong>保存空间</strong> 区段（点标题展开／收合）。扫描这个 app、各家 CLI 的家目录、以及你开过的工作区占了多少磁盘，共 <strong>25 个项目分四大类</strong>，其中 17 项可清理。另外还有<strong>分格暂存</strong>，按项目列出。",
           "storageTable": {
             "category": "分类",
             "examples": "内容举例"
@@ -3330,7 +3422,7 @@
           "p4": "标题栏的两颗清理钮：<em>清理安全项目</em> 一次清掉所有安全项；<em>清理已选项目</em> 清你自己勾的。两者都会跳确认框写明大约发布多少空间，勾到“危险”项时另外警告。",
           "callout2": {
             "title": "删掉就没了",
-            "text": "确认钮写的是 <em>永久删除</em>——不是丢到垃圾桶。真正需要用到 <em>清理已选项目</em> 的只有一项：<strong>CLI 对话历史</strong>（各家 CLI 的对话历史），它是唯一既标“危险”又可清理的项目。清掉之后那些对话就接不回来了。"
+            "text": "确认钮写的是 <em>永久删除</em>——不是丢到垃圾桶。可清理的项目中，标“注意”或“危险”的，还有<strong>分格暂存</strong>，都要先勾选，再点 <em>清理已选项目</em>。分格暂存删掉就救不回来。<strong>CLI 对话历史</strong>（各家 CLI 的对话历史）是唯一既标“危险”又可清理的项目，清掉之后那些对话就接不回来了。"
           },
           "h3": "孤儿进程与 Backend",
           "orphans": {
@@ -3382,7 +3474,7 @@
             },
             "tokenSpend": {
               "symptom": "想知道 token 花在哪一轮",
-              "where": "Window ▸ 每轮消耗；整台机器的 Claude 历史看 Window ▸ Token 监看"
+              "where": "窗口 ▸ 每轮消耗；整台机器的 Claude 历史看 窗口 ▸ Token 监看"
             }
           }
         },
@@ -3396,12 +3488,12 @@
           },
           "surfaces": {
             "tokenMonitor": {
-              "where": "只有 <strong>Window ▸ Token 监看</strong>一个入口，开出来是独立原生窗口",
+              "where": "只有 <strong>窗口 ▸ Token 监看</strong>一个入口，开出来是独立原生窗口",
               "scope": "这台机器上的 Claude 历史（扫 session 记录档）。<strong>没有账号维度。</strong>",
               "label": "Token 监看"
             },
             "turnStats": {
-              "where": "Window ▸ 每轮消耗、命令 <code>ui.window.openTurnStats</code>，或右侧 TOKENS 面板的 <code>≡</code> 钮——三个入口都是主窗口里的同一个对话框",
+              "where": "窗口 ▸ 每轮消耗、命令 <code>ui.window.openTurnStats</code>，或右侧 TOKENS 面板的 <code>≡</code> 钮——三个入口都是主窗口里的同一个对话框",
               "scope": "你选的<strong>单一分格</strong>的 transcript，实时扫描；有账号筛选与每一回合的 CLI 版本"
             },
             "quotaCycles": {
@@ -3459,7 +3551,7 @@
             "audit": "<strong>{audit}</strong>：Guard 最近做过的判断。"
           },
           "h2": "{terminal}",
-          "p3": "一般终端分格（不是 CLI agent 的那种）会拒绝 <code>rm -rf /</code>、<code>format C:</code> 这类破坏性指令，每一行都用各种 shell 的读法判断。这里可以逐类开关（关闭类别要确认，打开不用）、加“{block}”与“{allowEx}”，并用“{termTest}”试一条指令。"
+          "p3": "Guard 开着时，一般终端分格（不是 CLI agent 的那种）会拒绝 <code>rm -rf /</code>、<code>format C:</code> 这类破坏性指令，每一行都用各种 shell 的读法判断。这里可以逐类开关（关闭类别要确认，打开不用）、加“{block}”与“{allowEx}”，并用“{termTest}”试一条指令。"
         }
       },
       "codeWorkflow": {
@@ -4446,7 +4538,7 @@
           "apiKeys": {
             "title": "API 密钥账号",
             "p1": "<strong>Claude Code 和 Codex</strong> 也能使用 API 密钥运行，按用量计费，不占用订阅额度。点击<strong>“+ 添加账号”</strong>，再选<strong>“粘贴 API 密钥”</strong>。保存后只显示最后四位。Claude API 密钥账号第一版不支持 Windows。Codex API 密钥账号尚未使用真实密钥实测，欢迎反馈问题。",
-            "p2": "Claude Code 通过<strong>“用于新分格”</strong>让新分格使用这个密钥，已打开的分格在重启前保持原账号。Codex 只有一份使用中的凭据，切换到密钥会重启所有 Codex 分格。Agent 不能自行选择 API 密钥账号，但 Agent 打开的分格会跟随你的 API 密钥默认设置，子分格也会继承。",
+            "p2": "Claude Code 和 Codex 通过<strong>“用于新分格”</strong>让新开的分格改用这个密钥；已经开着的分格会保持原账号，重启也一样。把 Codex 的使用中账号设成密钥时，所有 Codex 分格都会重启。密钥打开“允许 Agent 用这个密钥开分格”时，指挥或 Agent 开新分格可以选这个密钥，Agent 打开的分格会跟随你的 API 密钥默认设置，子分格也会继承；没打开的话，Agent 不能用这个密钥打开分格。",
             "p3": "<strong>费用的真正上限是厂商后台的设置。</strong>每月预算备注不是硬性上限，这一版也只会记下金额，Navide 不会统计费用或发出通知。自动切换需逐个账号开启；订阅额度恢复时只会提示。额度用完时，只在自己文件夹登录的订阅账号不算候选，因此仍可能切换到 API 密钥。",
             "p4": "密钥只保存在这台电脑上，不经过 Navide Cloud，只会发送给签发它的厂商。分格中运行的程序可以取得密钥，请把分格视为能够使用这个密钥。降回旧版后，点击 API 密钥账号会清除当前登录，切回原账号即可恢复；建议降级前先删除 API 密钥账号。"
           },
@@ -4964,7 +5056,7 @@
             "standard": "<strong>{standard}</strong>：再加上本机指令的通知、进度与子分格的完整结果。",
             "full": "<strong>{full}</strong>：全部都送。"
           },
-          "p3": "同一个分格以前绑过同一个聊天时，沿用上次的等级。屏蔽只会遮掉这个 bot 自己的凭据，其他内容照原样送出——对话框也会这样写。绑定之后标题栏会出现一个显示等级的 chip，点开可以改等级、看子分格。由它开出的子分格会在同一个聊天底下自动开子主题；分格换到别的聊天，子主题一起搬过去。",
+          "p3": "同一个分格以前绑过同一个聊天时，沿用上次的等级。Guard 开着时会遮住认得出来的密钥和密码，关闭时按原文发送；对话框也会这样写。绑定之后标题栏会出现一个显示等级的 chip，点开可以改等级、看子分格。由它开出的子分格会在同一个聊天底下自动开子主题；分格换到别的聊天，子主题一起搬过去。",
           "h3": "从聊天回答 CLI 的提问",
           "answer": {
             "bare": "权限提示与问题会一则一则贴到聊天。只有一则还没回答时，直接回 <code>1</code>–<code>9</code>、<code>yes</code> 或 <code>no</code> 就行；有好几则时，在答案后面加上编号（例如 <code>yes &lt;id&gt;</code>）。其他文字会立刻收到提示，不会排队。",
@@ -5540,7 +5632,7 @@
             "p1": "<strong>这里设置的 server 不会出现在 CLI agent 的工具清单里。</strong>它们只服务“读取上下文 → 注入开场提示”这一件事，而且<strong>只在跑流程时</strong>触发，你手动开的分格完全不会用到。",
             "p2": "想让 Claude Code 或 Codex 自己能用某个 MCP server（例如让它直接查 GitHub），请用那个 CLI 自己的 MCP 设置，不是这里。"
           },
-          "p3": "每一行 server 都会显示状态与工具数，启动失败时还有它最后打印的几行。通过 Node.js 启动的 server 在找不到 Node.js 时会标“需要 Node.js”，并提供引导安装。留空的值（例如环境变量与 header）要在这台电脑上填，永远不会在设备之间同步。“对照”会用矩阵列出哪家 CLI 有哪个 server。"
+          "p3": "每一行 server 都会显示状态与工具数，启动失败时还有它最后打印的几行。通过 Node.js 启动的 server 在找不到 Node.js 时会标“需要 Node.js”，并提供引导安装。留空的值（例如环境变量与 header）要在这台电脑上填，不会在设备之间同步。“对照”会用矩阵列出哪家 CLI 有哪个 server。"
         },
         "s3": {
           "title": "方向三：外部 client 控制 Navide",
@@ -6799,8 +6891,8 @@
           "list": {
             "controls": "这三颗按钮<strong>永远在最上层</strong>，包含还没开任何项目时的欢迎画面在内，没有任何浮层盖得住它们。",
             "menubar": "Windows 与 Linux 的<strong>原生菜单行默认是收起来的</strong>，按 <kbd class=\"cph-kbd\">Alt</kbd> 叫出来，免得跟自绘的标题栏叠成上下两条。",
-            "appMenu": "这两个平台没有 macOS 那种 App 菜单，所以 <em>Settings…</em>、<em>Check for Updates…</em>、<em>Quit</em> 都改放在 <strong>File</strong> 菜单里。",
-            "closeItem": "<strong>Window</strong> 菜单多一项 <em>Close</em> 用来关窗口。macOS 没有这一项，因为那里的 <kbd class=\"cph-kbd\">⌘W</kbd> 留给了关闭分格。",
+            "appMenu": "这两个平台没有 macOS 那种 App 菜单，所以 <em>设置…</em>、<em>检查更新…</em>、<em>Quit</em> 都改放在 <strong>文件</strong>菜单里。",
+            "closeItem": "<strong>窗口</strong>菜单多一项 <em>Close</em> 用来关窗口。macOS 没有这一项，因为那里的 <kbd class=\"cph-kbd\">⌘W</kbd> 留给了关闭分格。",
             "pluginWindows": "由 Navide 插件画出来的窗口（Git 窗口是其中之一）在 Windows 与 Linux 上用的是<strong>系统原生的窗口框</strong>，不是自绘的那一组：那些窗口里跑的是 Navide 插件自己的内容，接不到主程序的桥接，画不出自己的按钮。"
           },
           "h2": "关掉最后一个窗口会先问你",
@@ -6911,7 +7003,7 @@
         "guard": "Navide 不会拦截它。Navide Guard 会用和内置 shell 相同的规则，判断它的命令、文件、注册表和进程工具。"
       },
       "fill-locally": "有些值为空，请在这台电脑上填写。环境变量和标头的值不会在设备之间同步。",
-      "fill-credentials-locally": "网址或参数中有空值。如果原本是凭证，请在这台电脑上填写。网址和参数中的凭证不会在设备之间同步。",
+      "fill-credentials-locally": "网址或参数中有空值。如果原本是凭证，请在这台电脑上填写。网址和参数中认得出来的凭证不会同步；没认出来的会加密后同步，请先检查。",
       "headers": "标头",
       "no-headers": "没有标头",
       "show": "显示",
@@ -7404,6 +7496,10 @@
       "approval-executable": "可运行：{files}",
       "approve": "核准",
       "reject": "拒绝",
+      "confirm-title": "确认后才同步（{count}）",
+      "confirm-hint": "这些项目可能含有密钥，所以新的内容还没同步。是密钥的话，请先移除（MCP 可改填到环境变量或标头）；不是的话，请按“确认同步”。",
+      "confirm-uploaded": "云端已有这一项。如果含有密钥，请换一个新的。",
+      "confirm-button": "确认同步",
       "secret-warnings-title": "可能含有秘密（{count}）",
       "secret-warnings-hint": "这些项目看起来带有密钥或 token。仍会加密同步；请检查后略过。",
       "secret-warning-fields": "位于 {fields}",
@@ -7415,7 +7511,7 @@
       "scope-memory": "记忆",
       "scope-hint-prompts": "已存指令，以及哪一个是默认技能。",
       "error-load": "读不到同步设置。",
-      "scope-hint-mcp": "你在 Navide 加的 MCP。其中的秘密会加密后才离开这台机器。",
+      "scope-hint-mcp": "你在 Navide 加的 MCP。环境变量和标头的值不会同步。可能含有密钥的项目，要你确认才同步，但不是每一种都认得出来。",
       "scope-hint-skills": "哪些技能开着、各自送给哪几家 CLI，以及在 Navide 创建的技能的文件（大型技能以加密 blob 发送）。你自己放进文件夹的技能只同步设置。",
       "scope-hint-memory": "全域指示档，例如 ~/.claude/CLAUDE.md。项目里的那些留给 git。",
       "scope-credentials": "凭据与密钥",
@@ -7442,6 +7538,7 @@
       "scope-skill-files": "Skill 文件",
       "result-gave-up": "卡住，会持续重试：{items}",
       "result-reset-throttled": "服务器状态异常，已暂停重新同步此区块，一小时后重试。",
+      "result-mcp-next-sync": "这次没有同步 MCP。下次同步时会再试。",
       "secrets-title": "隐藏的值 — 选择保留哪一边，会改到两边不同的那些：",
       "secret-same": "相同",
       "secret-differs": "两边不同",
@@ -7504,7 +7601,8 @@
         "applied": "{total} 项中写入了 {count} 项。",
         "needs-credentials": "需要补上凭据",
         "needs-credentials-hint": "它的秘密值没有放进设置包：{fields}。只有在 server 运行的指令或 URL 与这台相同时，才会沿用这台的值；否则会留空，需要自行填入。",
-        "replaces-here": "会取代这台的：{what}"
+        "replaces-here": "会取代这台的：{what}",
+        "unreadable-here": "读不出这台电脑上的文件，所以跳过，不会取代它。"
       },
       "cloud": {
         "title": "云端盘点",
@@ -7745,7 +7843,7 @@
         "readonly-short": "只有在连接状态才能修改这些规则。",
         "readonly": "规则存在服务器上，只有连接时才能改。以下是最后收到的一份。",
         "resign": "立即签署规则",
-        "resign-hint": "只有在看到“规则验证不过”时才需要按。",
+        "resign-hint": "看到“规则验证不过”时请先不要按，原本的规则会被清空。请先到 GitHub 反馈。",
         "resigned": "已用这台设备的密钥签署规则。",
         "own-devices": "允许我自己的其他设备",
         "own-devices-hint": "任何登录这个账号的设备都可以对这里的任何分格传讯，之后添加的也算。",
@@ -7870,9 +7968,9 @@
         "fp-offered": "对方提供",
         "key-changed-what-to-do": "先跟那台设备的持有人核对这两串。这里刻意不放按钮。",
         "policy-unverified": "你的规则验证不过",
-        "policy-unverified-body": "在规则通过验证之前，其他设备送来的一律不收。打开规则重新签署。",
+        "policy-unverified-body": "在规则通过验证之前，其他设备送来的一律不收。请先到 GitHub 反馈，不要重新签署。",
         "policy-sign": "立即签署规则",
-        "policy-sign-when": "只有看到这个警告时才需要按。",
+        "policy-sign-when": "请先不要按，原本的规则会被清空。",
         "policy-open-rules": "打开规则",
         "policy-signed-default": "没有规则可重新签署，所以签的是默认值：目前不允许任何设备。",
         "locked-title": "Navide Cloud 已停止",
@@ -7908,7 +8006,7 @@
         "title": "移动 App",
         "intro": "将手机与这台电脑配对，即可在 Navide App 中查看你的分格。",
         "sees-title": "这台手机可以看到的内容",
-        "sees": "分格名称、每个分格运行的 CLI、状态、是否在等你处理（核准或提问）以及工作区名称。不会包含终端输出、文件路径、凭证或 API 密钥。",
+        "sees": "电脑、工作区和分格的名称、每个分格运行的是哪个 CLI、它的状态、是否在等你（核准或提问）。也看得到提问、确认卡和回复的内容，里面可能有终端画面上的文字、命令和文件路径。Guard 开着时，会遮住认得出来的密钥和密码，但不是每一种都认得出来；Guard 关闭时按原文发送。在手机上打开设置时，还看得到设置的内容，例如账号名称或 email、机器人和聊天室的名称、分享文档的标题。",
         "add": "添加手机",
         "scan": "在手机上打开 Navide App，扫描这个二维码。",
         "expires-in": "{time} 后过期",
@@ -7927,10 +8025,10 @@
         "never-seen": "尚未连接",
         "remove": "移除这台手机",
         "remove-hint": "移除后，这台手机会立刻看不到这台电脑。之后随时可以重新配对。",
-        "legacy-banner": "有 {n} 台手机的 Navide App 需要更新。更新前，发到这些手机的提示和回复不会加密。",
-        "unencrypted": "未加密",
-        "unencrypted-hint": "请在这台手机上更新 Navide App",
-        "e2e-paused": "这台手机已加密，当前连接的服务器不支持加密，已暂停发送到这台手机",
+        "server-no-encryption": "目前的服务器还不支持内容加密，所以不会发送提问、回复、设置和确认卡，这台电脑也不接受从手机发出的消息、回答和设置更改。分格列表照常发送，服务器能读取这些内容。",
+        "legacy-banner": "有 {n} 台手机还收不到提问和回复，也不能从手机回答或发消息。请在手机上打开 Navide App；如果还是这样，请更新 App。",
+        "unencrypted": "还不能传送内容",
+        "unencrypted-hint": "请在这台手机上打开 Navide App。如果一直这样，请更新 App。",
         "needs-repair": "这台手机需要重新配对。",
         "pairing-rebuilt": "手机配对数据无法读取，已重新建立。如果手机收不到内容，请重新配对。",
         "pairing-rebuilt-dismiss": "知道了",
@@ -8224,7 +8322,7 @@
           "in-use": "新分格正在使用",
           "use-for-new-panes": "用于新分格",
           "stop-using": "新分格不再使用",
-          "switch-hint": "新打开的分格会使用此账号。已打开的分格需要重启才会更换。",
+          "switch-hint": "新打开的分格会使用此账号。已经开着的分格不会换过来，重开也一样。",
           "pane-unavailable": "分格暂时无法使用此账号。",
           "allow-agents": "允许 Agent 用这个密钥开分格",
           "allow-agents-hint": "开启后，指挥或 Agent 开新分格时可以选这个密钥，费用记在这个密钥上。",
@@ -8246,7 +8344,7 @@
           "store-failed": "无法保存到这台电脑。",
           "secret-missing": "这台电脑上已没有这个密钥，请重新粘贴。",
           "not-found": "这个 API 密钥已不存在。",
-          "main-window-only": "API 密钥只能在设置中管理。",
+          "main-window-only": "现在还不能处理，请稍后再试一次。",
           "internal-error": "出错了，请重试。",
           "unsupported-platform": "Claude Code 的 API 密钥账号暂不支持 Windows。",
           "login-policy": "你的组织要求使用指定方式登录，因此无法添加 API 密钥账号。",
@@ -8257,6 +8355,7 @@
       "title": "Git 账号",
       "encrypted-note": "Token 会通过操作系统密钥链加密，只保存在本机。",
       "unavailable": "此系统无法使用加密功能，因此无法添加账号。通常代表操作系统密钥链无法访问。",
+      "weak-encryption": "系统密钥环已锁定或不可用，Git 令牌目前没有用高强度加密保存。请解锁密钥环后重新打开 Navide。",
       "empty": "尚未添加任何账号。",
       "new-account": "＋ 添加账号",
       "edit": "编辑",
@@ -8576,7 +8675,8 @@
       "save-failed": "流程设置没有保存成功"
     },
     "privacy": {
-      "intro": "Navide 默认不收集你的使用数据。下面列出 App 会连接到哪些地方，每一项都可以关闭。",
+      "intro": "Navide 默认不收集你的使用数据。下面列出 App 会连接到的主要地方。",
+      "not-sent-yet": "Navide 还没有开始接收这些数据，目前不会发送。",
       "section": {
         "share": "分享给 Navide（默认关闭）",
         "connections": "连接",
@@ -8594,7 +8694,8 @@
         "title": "已发送的数据",
         "last": "上次发送：{date}（{kind}）",
         "none": "还没有发送过任何数据。",
-        "pending": "正在删除，下次连上网络时完成。"
+        "pending": "正在删除，下次连上网络时完成。",
+        "kept": "删除请求会保留在这台电脑上，尚未发送。"
       },
       "preview-button": "预览内容",
       "delete-button": "删除已发送的数据",
@@ -9138,7 +9239,8 @@
     "done-title": "CLI 已完成",
     "done-body": "{label} 已完成本回合",
     "attention-title": "CLI 需要你的回复",
-    "attention-body": "{label} 正在等待你的输入"
+    "attention-body": "{label} 正在等待你的输入",
+    "opening-lost-body": "分格“{name}”的任务没有送进去，请重新交代一次。"
   },
   "updater": {
     "section-hint": "让 Navide 保持在最新版本。更新会应用到所有工作区。",
@@ -9231,7 +9333,11 @@
       },
       "impact": {
         "relogin-claude": "需要重新登录 Claude",
-        "finished-schedules-may-rerun": "已结束的计划任务可能再次执行"
+        "finished-schedules-may-rerun": "已结束的计划任务可能再次执行",
+        "relogin-other-clis": "需要重新登录 Claude 以外的 CLI 账号",
+        "unbind-group-channels": "需先解除群组频道连接",
+        "minimax-chats-deleted": "部分 MiniMax Code 对话会被删除",
+        "claude-panes-to-api-key": "Claude 分格可能改用 API 密钥"
       },
       "show-all": "显示全部 {count} 个版本",
       "show-recent": "只显示最近 {count} 个版本",
@@ -9295,7 +9401,11 @@
         "red-reattach": "之后更新回新版时，可以一键接回原来的数据；在 {version} 期间新增的数据会另外保存，不会合并。",
         "impact": {
           "relogin-claude": "这个版本需要重新登录 Claude 账号。",
-          "finished-schedules-may-rerun": "已结束的计划任务可能再次执行，建议先停用不需要的任务。"
+          "finished-schedules-may-rerun": "已结束的计划任务可能再次执行，建议先停用不需要的任务。",
+          "relogin-other-clis": "这个版本需要重新登录 Codex、Gemini 等 Claude 以外的账号。",
+          "unbind-group-channels": "切换前请先在「聊天室」解除群组频道的连接，这个版本无法使用这些连接。",
+          "minimax-chats-deleted": "部分用 API 密钥打开的 MiniMax Code 分格，对话会被删除、无法恢复，请先另存需要的内容。",
+          "claude-panes-to-api-key": "如果有把 Claude 的 API 密钥设成「用于新分格」，原本用订阅账号的 Claude 分格可能改用密钥、按用量计费，再更新回新版也不会自己改回；换回前先按「新分格不再使用」，就不会因为换回而改用密钥。"
         },
         "manual-backup": "会先完整备份当前数据。",
         "manual-current-data": "这个版本需要自行安装，安装后会直接使用当前数据。",
@@ -9324,6 +9434,7 @@
     "whats-new-none": "这个版本没有可显示的更新说明。",
     "load-more": "加载更多（还有 {count} 则）",
     "mcp-tools-changed": "MCP 工具可能已变更",
+    "unshown": "部分通知无法显示。",
     "mcp-tools-changed-note": "CLI agent 只在启动时读一次 Navide 的 MCP 工具清单。从上一个版本（{from}）就连着的对象 — CLI 分格或外部 MCP client — 拿到的还是当时那份清单；重开分格或重新连接才会拿到新的工具。",
     "backend-restart": {
       "title": "后端在 {time} 重新启动",
@@ -9374,8 +9485,8 @@
         "folder-login-takeover-unrecorded": "无法记录移到另一个订阅账号的操作，所以没有移动。",
         "folder-login-takeover-failed": "移到另一个订阅账号失败，没有移动。这次仍计入自动切换次数。",
         "no-candidate": "没有可切换的账号。可登录其他账号，或等待重置。",
-        "auto_budget_exhausted": "自动切换两次至少间隔 10 分钟。可手动切换，或几分钟后再试。",
-        "chained-exhaustion": "{target} 也已耗尽。未再尝试其他账号。",
+        "auto_budget_exhausted": "刚换过账号，10 分钟内会自动再试。",
+        "chained-exhaustion": "{target} 也用完了。",
         "current-usable": "当前使用中的账号还有额度，没有切换账号。",
         "pane-unowned": "此次切换中有分格不属于任何打开中的窗口。",
         "pane-no-session": "有分格没有可接续的 session，未进行切换。",
@@ -9409,10 +9520,11 @@
         "target-signed-out": "{target} 尚未登录。",
         "target-expired": "{target} 的登录已过期。",
         "target-login-pending": "{target} 仍在登录中。",
-        "swap-failed": "切换到 {target} 失败；{source} 维持不变。未再尝试其他账号。",
+        "swap-failed": "切换到 {target} 失败，仍在使用 {source}。",
+        "swap-failed-next": "切换到 {target} 失败，会改试其他账号。",
         "default-persist-failed": "凭据已切换，但默认账号无法保存；继续前请到设置确认。",
         "resume-failed": "已切换到 {target}，但接续失败。分格保留原状，不会重播任何任务。",
-        "target-exhausted": "{target} 也没有额度。未再尝试其他账号。",
+        "target-exhausted": "{target} 也用完了。",
         "quota-unconfirmed": "已切换到 {target}，但 120 秒内没有读数能确认其额度。之后的读数只会更新此行。",
         "manual-switch": "手动切换已接手。",
         "policy-changed": "切换途中自动切换被关闭。",
@@ -9450,13 +9562,15 @@
         "limit-not-reset": "有限制尚未重置",
         "exhausted": "有限制尚未重置",
         "tried": "本轮已试过",
-        "wrong-scope": "认证范围不同"
+        "wrong-scope": "认证范围不同",
+        "api-key-auto-off": "未开启自动切换"
       },
       "scope": "影响 {workspaces} 个工作区、{panes} 个分格 · {scope}",
       "candidate": "{label} — {tier}",
       "candidate-detail": "{label} — {tier} · {detail}",
       "excluded-line": "{label} — {reason}",
       "reset-expected": "{source} 预计约 {time} 恢复（未验证）。不会自动切回。",
+      "recovered": "{agent}：{source} 额度已恢复",
       "actions-withdrawn": "这些选项已不是最新状态。",
       "untrusted": "未验证：未启动任何切换。",
       "not-switched": "{count} 个分格未切换：其凭据来自环境变量。",
@@ -9468,12 +9582,22 @@
       "switch-back": "切回 {label}",
       "switch-refused": "账号切换被拒（{code}）：{message}",
       "pane-not-switched": "分格「{pane}」没有切换账号：它的凭据来自环境变量，请手动处理。",
-      "stuck": "{agent} 额度用完后的自动接续停住了（{reason}），已经 {minutes} 分钟没有处理，请切换账号。",
+      "stuck": "{agent} 额度用完，没有自动换账号：{reason}",
+      "stuck-plain": "{agent} 额度用完，没有自动换账号，请手动切换。",
+      "key-held": "读不到 {account} 的额度，所以不会自动用 API 密钥。请到“设置 → 账号”重新登录或移除这个账号，或在额度徽章的账号列表自己改用 API 密钥。",
+      "key-held-default": "读不到 {account} 的额度，所以不会自动用 API 密钥。请到“设置 → 账号”重新登录这个账号，或在额度徽章的账号列表自己改用 API 密钥。",
+      "key-held-signing-in": "{account} 正在登录，暂不自动使用 API 密钥。登录完成后请关掉登录分格，会再检查一次。",
+      "key-held-signed-out": "{account} 已登出，所以不会自动使用 API 密钥。请到“设置 → 账号”重新登录，或移除这个账号。也可以在额度徽章的账号列表改用 API 密钥。",
+      "key-held-signed-out-default": "{account} 已登出，所以不会自动使用 API 密钥。请到“设置 → 账号”重新登录。也可以在额度徽章的账号列表改用 API 密钥。",
+      "key-held-reads-off": "额度查询已关闭，无法确认订阅账号是否用完，所以暂不使用 API 密钥。请到“设置 → 一般”开启“CLI 额度徽章”。",
+      "all-spent-until": "{agent} 的全部账号都用完了，最早 {time} 恢复。",
+      "all-spent": "{agent} 的全部账号都用完了。",
       "stuck-awaiting": "{agent} 额度用完后的自动接续停住了：分格「{pane}」在等你回答，已经 {minutes} 分钟。请到那个分格回答，或切换账号。",
+      "stuck-busy": "{agent} 额度用完，还没换账号：等了 30 分钟，分格{panes}看起来还在忙。请切换账号。\n\n切换会重启这些分格，对话会接回，进行中的操作会中断。",
       "held-unanswered": "分格「{pane}」一直没有回答，已停止等待，留在原账号。回答后请到账号窗口切换。",
       "held-no-account": "没有可以换过去的账号，分格「{pane}」留在原账号。",
       "held-failed": "换号失败，分格「{pane}」留在原账号，请到账号窗口手动切换。",
-      "stuck-expired": "{agent} 停住的自动接续已到期结束（{reason}），下次额度用完会重新自动接续。",
+      "stuck-expired": "{agent} 的自动换账号等太久，先停下来了。要马上继续，请切换账号。",
       "confirm-new-conversation-title": "另开新对话？",
       "confirm-new-conversation-body": "{agent} 无法在另一个账号上接续对话。切换到 {target} 会保留此分格原状（留在旧账号、不接续），并以 {target} 另开一个新对话。你确认后才会更动凭据。",
       "confirm-new-conversation-confirm": "保留此分格并另开新对话",
@@ -9632,7 +9756,11 @@
       "take-over": "接手",
       "give-back": "交还",
       "live": "实时画面 · 每秒更新",
-      "taken-hint": "你在操作这个网页；按「交还」让 agent 继续"
+      "taken-hint": "你在操作这个网页；按「交还」让 agent 继续",
+      "returning-idle": "你停手了，{n} 秒后交还给 agent",
+      "returning-asked": "agent 想继续，{n} 秒后交还给它",
+      "returning-asked-note": "agent 想继续：{note}（{n} 秒后交还给它）",
+      "hold": "先别动"
     }
   },
   "restore": {
@@ -9657,7 +9785,9 @@
     "scope-fresh": "全部全新开始",
     "session-not-found": "找不到 {agent} 的先前对话，已改开新对话。",
     "session-unavailable": "{agent} 已保存的对话无法使用，因此保留 placeholder。",
-    "session-unknown": "无法确认 {agent} 已保存的对话，因此保留 placeholder。"
+    "session-unknown": "无法确认 {agent} 已保存的对话，因此保留 placeholder。",
+    "same-conversation": "“{a}”和“{b}”是同一段对话，只打开“{a}”。",
+    "twin-closed": "同一段对话的另一个分格关掉了，这个分格已经重新接上。"
   },
   "backfill": {
     "title": "背景整理历史 token 用量",
@@ -9722,9 +9852,16 @@
     "failed": "无法接回这段对话，其历史记录可能已不存在"
   },
   "cli-account": {
-    "api-key-takeover-partial": "额度已用完，新分格将使用 {name}，改为按用量计费。保持不变的分格：{count} 个。",
-    "api-key-login-back": "订阅额度已恢复。分格仍在使用 API 密钥，如需切换回来请到账号页。",
-    "api-key-takeover": "额度已用完，分格已切换到 {name}，改为按用量计费。额度重置后请到账号页切换回来。",
+    "api-key-takeover-partial": "登录账号的额度都用完了，新开的分格会使用 {name}，按用量计费，直到额度恢复。有 {count} 个分格维持原状。已切换过去的分格不会自动换回，可在分格的账号列表按“全部改为跟随”。",
+    "api-key-login-back": "订阅额度已恢复。已切换到 API 密钥的分格仍会按用量计费，要换回请在分格的账号列表按“全部改为跟随”。",
+    "api-key-login-back-active": "订阅额度已恢复。使用中账号仍是 API 密钥，新开的分格和跟随的分格会继续按用量计费。要换回，请在已开启“跟随账号切换”的分格，从账号列表选择一个登录账号。",
+    "api-key-login-back-codex": "订阅额度已恢复。新开的 Codex 分格仍会使用 API 密钥，按用量计费。要停用，请到“设置 → 账号”点那把密钥，按“新分格不再使用”。已经在用密钥的分格不会跟着改变。",
+    "api-key-login-back-codex-active": "订阅额度已恢复。Codex 的使用中账号仍是 API 密钥，分格会继续按用量计费。要换回，请在 Codex 分格的账号列表选择一个登录账号。",
+    "api-key-takeover": "登录账号的额度都用完了，分格已切换到 {name}，按用量计费。额度恢复前，新开的分格也会使用它。已切换过去的分格不会自动换回，可在分格的账号列表按“全部改为跟随”。",
+    "api-key-takeover-chosen": "登录账号的额度都用完了，分格已切换到 {name}，按用量计费。你已把它设为用于新分格，新开的分格会继续使用它。已切换过去的分格不会自动换回，可在分格的账号列表按“全部改为跟随”。",
+    "api-key-takeover-chosen-partial": "登录账号的额度都用完了，分格会切换到 {name}，按用量计费。你已把它设为用于新分格，新开的分格会继续使用它。有 {count} 个分格维持原状。已切换过去的分格不会自动换回，可在分格的账号列表按“全部改为跟随”。",
+    "api-key-takeover-active": "登录账号的额度都用完了，分格已切换到 {name}，按用量计费。它是你选的使用中账号，额度恢复后，新开的分格和跟随的分格仍会使用它。要换回，请在已开启“跟随账号切换”的分格，从账号列表选择一个登录账号。",
+    "api-key-takeover-active-partial": "登录账号的额度都用完了，分格会切换到 {name}，按用量计费。它是你选的使用中账号，额度恢复后，新开的分格和跟随的分格仍会使用它。有 {count} 个分格维持原状。要换回，请在已开启“跟随账号切换”的分格，从账号列表选择一个登录账号。",
     "folder-login-takeover": "额度已用完，分格已移到 {name}，这个订阅账号还有额度。",
     "folder-login-takeover-partial": "额度已用完，新分格将使用 {name}，这个订阅账号还有额度。保持不变的分格：{count} 个。",
     "default": "原始登录",
@@ -9735,6 +9872,26 @@
     "switch-rate-limited": "账号切换过于频繁，请于 {seconds} 秒后再试。",
     "switch-restart-partial": "账号切换后有 {failed}/{total} 个分格未能重启，详情请见记录。",
     "switch-interrupted": "切换账号时，窗格「{pane}」正在进行的那一轮被中断了；已换到 {account} 并接回原来的对话。",
+    "pending-label": "还没换账号",
+    "pending-stopped-label": "后台工作已停止",
+    "pending-queued": "还没换到 {account}，稍后会自动换过去",
+    "pending-turn": "做完这一轮就会换到 {account}",
+    "carry-switched": "账号已切换到 {account}，这一格已重开并接回对话。",
+    "carry-rebuilt": "这一格已重开并接回对话。",
+    "carry-question": "刚才有一个等用户回答的问题或确认没有得到回答，请原样再问一次，不要自己假设答案。",
+    "carry-background": "这些后台工作已中断：{tasks}。请先看各自做到哪里，再决定要不要重跑，不要直接重跑。",
+    "carry-turn": "上一轮做到一半被中断，请先确认做到哪里，再接着做；已完成的步骤不要重做。",
+    "draft-waiting": "没发送的字稍后会放回来",
+    "continue-failover": "额度已从 {from} 切换到 {to}，请从中断处继续；已完成的步骤不要重做。",
+    "continue-switched": "账号已切换到 {account}，上一轮因额度用完而中断，请从中断处继续；已完成的步骤不要重做。",
+    "pending-background": "后台工作还在运行，运行完会换到 {account}。",
+    "pending-background-stopped": "已换到 {account}，后台工作已停止",
+    "pending-needs-user": "这一格有等你回答的问题或还没发送的文字，处理完会换到 {account}。",
+    "pending-failed": "这一格没有换到 {account}，请重建这一格。",
+    "pending-no-resume": "这一格的对话无法接续，要用 {account} 请开新的分格。",
+    "pending-newer-conversation": "这一格有较新的对话，选好要用哪一段后会换到 {account}。",
+    "pending-move-now": "现在就换（会停止后台工作）",
+    "pending-toast": "有 {count} 个分格还没换到 {account}，请看标题栏有标记的分格。",
     "needs-login": "这个账号未登录，正在打开登录流程。",
     "needs-login-expired": "这个账号闲置期间 token 已过期，正在打开登录流程重新取得授权。",
     "preflight-unknown-scope": "此账号的 provider 不在 {agent} 声明的清单内，请从清单选择。",
@@ -10185,6 +10342,7 @@
     "dir-sign-in-tooltip": "这个账号还没在自己的文件夹登录，目前仍使用共用的登录。登录一次后，就能和其他账号同时使用。",
     "continue-with-confirm-title": "要用 {account} 接续这个分格吗？",
     "continue-with-confirm-body": "这个分格会用 {account} 重开并接续对话，正在进行的这一轮会中断。其他分格不受影响。",
+    "continue-with-confirm-body-key": "这个分格会用 {account} 重开并接续对话，正在进行的这一轮会中断。其他分格不受影响。这是 API 密钥，之后这个分格会按用量计费。",
     "continue-with-confirm-confirm": "重开并接续",
     "continue-with-confirm-cancel": "取消",
     "settings-title": "CLI 额度徽章",
@@ -10210,7 +10368,7 @@
     "auto-switch-next-none": "目前没有其他账号还有额度",
     "auto-switch-block-hint": "账号额度用完时 Navide 的做法。和“一般”页的“额度耗尽时的账号切换”是同一个设置，改哪一边都会同步。",
     "auto-switch-next-headroom": "下一个：{name}（剩 {pct}%）",
-    "auto-switch-order": "接续顺序：有最新读数、剩余额度最多的账号优先",
+    "auto-switch-order": "接续顺序：先按你排的顺序，其他的先用最快重置的账号",
     "auto-switch-log": "切换记录（{n}）›",
     "auto-switch-log-short": "记录 ›",
     "auto-switch-queued": "切换到 {to} 排队中：等 {n} 个分格空闲",
@@ -10250,11 +10408,13 @@
     "window-unlimited-note": "这个账号没有 5 小时限制",
     "duration-hours": "{n} 小时",
     "duration-minutes": "{n} 分钟",
+    "duration-days": "{n} 天",
     "acct-resets-in": "{time}后重置",
     "acct-resets-at": "{date} {time} 重置（{city}）",
     "acct-recovers-in": "已用完・{time}后恢复",
     "acct-recovers-at": "已用完・{date} {time}（{city}）恢复",
     "acct-used-up": "已用完",
+    "acct-used-up-back-in": "已用完，约 {time}后恢复",
     "acct-reset-passed": "已过重置时间・应已恢复",
     "acct-reset-signed-out": "登录后才能看到重置时间",
     "tz-city": {
@@ -10486,6 +10646,7 @@
     "weekday-6": "周六"
   },
   "scheduler": {
+    "not-started-key": "流程“{pipeline}”没有运行：新分格会用 API 密钥“{account}”，但你没有允许 Agent 使用。请到“设置 → 账号”打开“允许 Agent 用这个密钥开分格”（会计费），或让新分格改用订阅账号。",
     "pipeline-title": "此计划任务每次运行都会启动一轮 Pipeline，会打开 CLI 分格并消耗额度",
     "pipeline-tag": "Pipeline",
     "pipeline-target": "启动 Pipeline {name}",
@@ -10904,7 +11065,8 @@
         "appData": "App 数据",
         "electron": "Electron 缓存",
         "cliHomes": "CLI agent 家目录",
-        "workspaces": "工作区"
+        "workspaces": "工作区",
+        "paneTemp": "分格暂存"
       },
       "risk": {
         "safe": "安全",
@@ -10982,7 +11144,7 @@
         },
         "shimPanesRecent": {
           "label": "仍被参照的 MCP 分格家目录",
-          "desc": "仍在使用中的每个分格各自的 Kimi、Grok、Antigravity 家目录。"
+          "desc": "使用中的 Kimi、Grok、Antigravity 分格家目录，以及用 API 密钥打开的 MiniMax Code 分格文件夹。MiniMax Code 的对话在分格关闭后仍会保留。"
         },
         "manualLogsOrphan": {
           "label": "孤儿 agent 日志",
@@ -11012,6 +11174,42 @@
           "label": "其他工作区数据",
           "desc": "各工作区 .agent-team 目录中的其余内容。"
         }
+      },
+      "pane-temp": {
+        "panes": "{count} 格",
+        "cleanable": "可以清 {size}",
+        "last-used": "{ago}用过",
+        "folders": "{count} 个文件夹",
+        "other": "其他暂存",
+        "unassigned": "无法分辨项目的暂存",
+        "unnamed": "名称已不在的分格",
+        "expand": "展开",
+        "incomplete": "还没算完",
+        "pending": "有些文件夹还没算完，按“重新扫描”接着算。",
+        "confirm-ignored": "没有纳入 git 的文件（例如 .env）也会一起删除。",
+        "confirm-shared": "有些文件共用空间，实际空出的可能比较少。",
+        "status": {
+          "inUse": "使用中",
+          "uncommitted": "有未提交的代码",
+          "unpushed": "有未推送的代码",
+          "unknown": "无法判断",
+          "closed": "已关闭"
+        },
+        "why": {
+          "uncommitted": "里面有还没提交的代码，清掉就找不回来。",
+          "unpushed": "里面有只存在这里的提交，推送出去后才能清。"
+        },
+        "not-cleaned": {
+          "inUse": "又在使用中，没有清。",
+          "uncommitted": "有还没提交的代码，没有清。",
+          "unpushed": "有还没推送的代码，没有清。",
+          "unknown": "无法确认能不能清，没有清。",
+          "outOfTime": "这次时间不够，还没清。可以再清一次。",
+          "failed": "没有全部清完。"
+        },
+        "project-missing": "找不到这个项目的文件夹。",
+        "unsupported": "无法判断。这台电脑看不出分格暂存是不是还在使用，所以不能在这里清理。",
+        "in-project": "{name}（{project}）"
       }
     },
     "auto-reclaimed": "内存吃紧，已回收 {count} 个已完成的闲置分格：{names}。点一下卡片即可接续。",
@@ -11373,7 +11571,7 @@
       "group-verbosity-minimal-hint": "只发送结论与摘要，成员的发言不会发送",
       "group-verbosity-standard-hint": "发送每位成员的发言、你在 Navide 输入的消息、结论与摘要",
       "group-verbosity-full-hint": "全部发送，也包括成员选择不发言、系统消息与主持段的提示",
-      "redact-note": "镜像内容原样送出：屏蔽只涵盖这个频道自己的机器人凭据，指令或结果中的 API 密钥等其他机密不会被屏蔽。",
+      "redact-note": "Guard 开着时，发送到聊天软件的文字，以及手机上的提问、回复和确认卡，会遮住认得出来的密钥和密码，不保证每一种都遮得到；Guard 关闭时按原文发送。分格发送到聊天的文件和图片，内容不会遮。",
       "children": "子代理",
       "child-topic": "子代理话题"
     },
@@ -11584,7 +11782,7 @@
     },
     "terminal": {
       "title": "终端指令防护",
-      "hint": "Agent、MCP 用户端或调度工作往一般终端分格打这些指令时，Navide 一律拒绝，不看 Guard 开关。你自己打的内容不受检查。",
+      "hint": "Guard 开着时，Agent、MCP 用户端或调度工作往一般终端分格打这些指令，Navide 会一律拒绝。Guard 关闭时，这一整段都不检查，包括你加的封锁样式。你自己打的内容不受检查。",
       "more": "详细说明",
       "hint-detail": "一行会在 ; && {'|'}{'|'} {'|'} & 与换行处切开逐段检查，任一段被拒就整行拒绝。",
       "default-off": "默认关闭",
@@ -11673,22 +11871,50 @@
     "cancel": "取消",
     "master": {
       "title": "Guard 总开关",
-      "descOn": "开着时，下面的保护按各自的设置运作；关闭后全部停用。只能在这台电脑上切换。即使关闭，终端指令防护也照常运作。",
-      "descOff": "已关闭，下面的保护都不起作用。打开后会按下面的设置恢复。即使关闭，终端指令防护也照常运作。"
+      "descOn": "开着时，下面的保护按各自的设置运作；关闭后全部停用，包括终端指令防护。只能在这台电脑上切换。",
+      "descOff": "已关闭，下面的保护都不起作用，包括终端指令防护。打开后会按下面的设置恢复。"
+    },
+    "group": {
+      "acting": "AI 要动手时",
+      "project": "打开别人的项目时",
+      "outgoing": "数据传出去时"
     },
     "commands": {
       "title": "检查危险指令",
-      "desc": "根据危险程度与请求来源，用固定规则（不经过 AI）拦下危险的 CLI 操作或先要求确认。"
+      "desc": "拦下危险的操作，或先问你。收过外部消息的分格，会多问一些。",
+      "off": "已关闭：危险操作不会被拦下。"
+    },
+    "recheck": {
+      "title": "收到别的消息后再问一次",
+      "desc": "你交代的修改，动手前又收到别的消息时。",
+      "off": "已关闭：动手前又收到别的消息时，不会再问你。"
+    },
+    "mask": {
+      "title": "遮住密钥和密码",
+      "desc": "发送到聊天软件的文字，以及手机上的提问、回复和确认卡，遮住认得出来的；聊天发送失败的记录也是。",
+      "off": "已关闭：发送到聊天软件的文字，以及手机上的提问、回复和确认卡，不会遮住密钥和密码。"
+    },
+    "review": {
+      "title": "AI 审查用你自己的设置",
+      "desc": "不套用项目带来的设置，禁止规则除外。",
+      "off": "已关闭：AI 审查会套用项目带来的设置。"
+    },
+    "git": {
+      "title": "查看 Git 时不执行项目的程序",
+      "desc": "有些文件会改成显示原始内容。",
+      "off": "已关闭：查看 Git 时，可能会执行项目指定的程序。"
     },
     "network": {
       "title": "Navide 插件网络",
-      "hint": "开启的 Navide 插件只能连接它声明的主机，其他连接一律拒绝并记录。",
-      "empty": "没有可设置的 Navide 插件。"
+      "row": "Navide 插件网络：{name}",
+      "desc": "打开后，只能连到它声明的网站。"
     },
     "webhooks": {
       "title": "Webhook 无人值守",
-      "hint": "开启的触发器运行时不会停下来等你确认。",
-      "empty": "还没有 Webhook 触发器。"
+      "empty": "还没有 Webhook 触发器。",
+      "badge": "打开后不等你确认",
+      "desc": "运行时不会停下来等你确认。",
+      "unchecked": "“检查危险指令”关闭中：这项工作没有任何检查。"
     },
     "place": {
       "on": "开",
@@ -12376,6 +12602,14 @@
     "state-aborted": "已中止",
     "folder-not-found": "找不到文件夹"
   },
+  "pane-default-ask": {
+    "title": "新分格要用 API 密钥吗？",
+    "claude": "Claude Code：新打开的分格正在使用“{name}”，按用量计费。",
+    "claude-keep": "继续使用",
+    "claude-login": "改用登录账号",
+    "note": "已经开着的分格不会改变。",
+    "failed": "没有保存成功，请再按一次。"
+  },
   "account-follow": {
     "switch-title": "已切换到 {account}，这些分格也要一起换吗？",
     "switch-body": "这些 Claude 分格在其他账号自己的文件夹里运行，所以这次切换没有换到它们。勾选的分格会用新账号重新打开，并接回原本的对话。",
@@ -12409,7 +12643,9 @@
     "pin-default-refused": "内置的 Default 账号没有自己的文件夹，无法固定。请先切换到其他账号。",
     "pin-needs-dir-login": "要把这个分格固定在 {account}，需要先在它的账号文件夹登录一次。已打开登录窗口。",
     "pin-released": "{pane} 在 {account} 的额度用完，已改用当前登录的账号继续。",
+    "now-on-key": "已改用 API 密钥“{name}”继续，会按用量计费。",
     "account-substituted": "{pane}：{requested} 尚未登录，改用 {account} 运行。",
+    "login-spent-fixed": "登录账号的额度已用完，分格先固定在“{name}”。登录账号的额度回来后，请再打开“{switch}”。",
     "fix-children-title": "把旗下子分格固定到 {account}？",
     "fix-children-body": "勾选的 Claude 子分格会在 {account} 自己的账号文件夹重新打开并接回对话，之后切换账号时不会跟着换。空闲的立即重开；忙碌中的等这一轮跑完才重开，不会中断。",
     "fix-children-parent-follows": "母分格本身仍跟随账号切换。",
@@ -13779,6 +14015,7 @@
       "skip": "不要",
       "mix-hint": "每个文件整份取自你选的那一格，组合在新分支 arena/场次/mix 上；请确认拼起来仍然兼容。",
       "into": "合并到主工作目录的 {branch}。",
+      "not-looked": "有子项目没有检查：{names}。",
       "new-commits": "发起后这个分支又多了 {n} 个 commit；不会自动 rebase。",
       "already": "这场已经合并过了。",
       "dirty": "主工作目录有未提交的修改，请先提交或丢弃。",
@@ -14222,6 +14459,7 @@
       "current-tag": "当前",
       "account-current": "{name}（当前）",
       "unchanged-note": "这是当前使用中的 CLI 和账号。请改选其他 CLI 或账号再切换。",
+      "key-not-allowed": "没有换成 {agent}：要用的 API 密钥还没开放给 Agent。请到“设置 → 账号”，在那个 API 密钥账号打开“允许 Agent 用这个密钥开分格”，再试一次。",
       "carry": "会带过去",
       "carry-name": "名称和职责",
       "carry-memory": "长期记忆 {count} 行",
@@ -14605,7 +14843,9 @@
       "trust-folder": "信任文件夹提示",
       "hung-busy": "很久没有输出",
       "quota": "额度用完，等重置",
-      "resume-menu": "停在菜单等回答"
+      "resume-menu": "停在菜单等回答",
+      "session-choice": "有较新的对话要选",
+      "session-not-switched": "选好的对话还没换过去，有消息在排队"
     },
     "fail": {
       "no-conversation": "找不到原来的对话",
@@ -14630,17 +14870,23 @@
   },
   "paneCliSwitch": {
     "menu": "切换 CLI…",
-    "button": "切换 CLI",
     "button-tooltip": "换成其他 CLI 接手这个分格",
     "title": "切换 CLI · {name}",
     "current": "当前：{agent}",
     "current-chip": "{label}（当前）",
     "how": "{agent} 会在同一个分格接手，最近的工作整理成交接给它；聊天、排程与排队中的消息都留在这个分格。{agent} 没有启动时，会接回原来的对话。",
     "failed": "读取不到可切换的 CLI。",
+    "writing": "正在等 {agent} 写交接，写好就切换。",
+    "handoff-waiting": "已切换到 {agent}。交接还没送进去，等它准备好会自动送。",
+    "handoff-unverified": "已切换到 {agent}，但不确定交接有没有送到。可以问它刚才在做什么来确认。",
+    "handoff-failed": "已换成新的 CLI，但交接还没有送进去。交接已排在最前面，等它能收消息就会自动送。",
+    "not-back": "没有换回成功，原来的 {old} 没有启动。目前还是 {agent}，交接已排在最前面，等它能收消息就会自动送。",
+    "not-back-unsure": "没有换回成功，原来的 {old} 没有启动。目前还是 {agent}。交接之前送过一次，不确定有没有送到，可以问它刚才在做什么来确认。",
     "restored": "没有切换成功（{reason}），已接回原来的 {agent}。",
     "refused": "无法切换：{reason}",
     "reason": {
       "busy": "分格还在忙，稍后再试",
+      "still-writing": "{agent} 还没写完交接，稍后再试",
       "spawn-failed": "新的 CLI 没有启动",
       "not-installed": "这台电脑没有安装这个 CLI",
       "same-cli": "分格已经在用这个 CLI",
@@ -14761,5 +15007,28 @@
   "windowName": {
     "tooltip": "双击可为此窗口命名",
     "placeholder": "窗口名称"
+  },
+  "changeLog": {
+    "title": "Agent 做过的事",
+    "search": "搜索记录",
+    "filterAll": "全部",
+    "filterUndo": "可以撤销",
+    "filterOutside": "刚读过外部内容",
+    "before": "原来",
+    "after": "现在",
+    "undo": "撤销",
+    "undone": "已撤销",
+    "changed": "之后又改过了，没有撤销。",
+    "gone": "项目已经不在了，无法撤销。",
+    "failed": "撤销失败：{reason}",
+    "empty": "还没有记录",
+    "noMatch": "找不到符合的记录",
+    "noUndo": "无法在这里撤销。请按原来的内容手动改回。",
+    "noBefore": "没有留下原来的内容。",
+    "nothingBefore": "原来没有内容，所以不能撤销。",
+    "hidden": "密钥已隐藏",
+    "undoneByYou": "你在 {time} 撤销",
+    "undoneBy": "{who} 在 {time} 撤销",
+    "brokeOff": "可能没有完成"
   }
 }

@@ -209,8 +209,10 @@ export function growthNeededFor(normalizedLength: number): number {
  *  The spaces are optional: Claude Code skips cells that were already blank
  *  with a column move (`[Pasted\x1b[11Gtext\x1b[16G#2…`), so the stripped
  *  clean buffer holds "[Pastedtext#2+58lines]". Requiring a space read a
- *  landed kickoff as "never appeared", cleared it and pasted it again. */
-export const PASTE_PLACEHOLDER_RE = /\[pasted?\s*text\b[^\]]*\]/i
+ *  landed kickoff as "never appeared", cleared it and pasted it again.
+ *
+ *  Codex words it "[Pasted Content 2706 chars]" (issue #973). */
+export const PASTE_PLACEHOLDER_RE = /\[pasted?\s*(?:text\b|content\s*\d)[^\]]*\]/i
 
 /** The opening of that summary, closing bracket not required. A pane only
  *  ~23 columns wide clips the summary at its right edge — "[Pasted text #1 +2"
@@ -219,7 +221,7 @@ export const PASTE_PLACEHOLDER_RE = /\[pasted?\s*text\b[^\]]*\]/i
  *  (0.2.54 Windows high-load run, 25 panes in one window). On the stream it
  *  counts only for what arrived after we typed (pastePlaceholderSince); on a
  *  rendered screen, which holds only the current state, see showsPastePlaceholder. */
-export const PASTE_PLACEHOLDER_START_RE = /\[pasted?\s*text\s*#/i
+export const PASTE_PLACEHOLDER_START_RE = /\[pasted?\s*(?:text\s*#|content\s*\d)/i
 
 /** Does this rendered screen (or a part of it) show a collapsed-paste
  *  summary, whole or clipped at the pane's edge? Used where the answer means
@@ -227,6 +229,22 @@ export const PASTE_PLACEHOLDER_START_RE = /\[pasted?\s*text\s*#/i
  *  an Enter that never took as a submit. */
 function showsPastePlaceholder(screen: string): boolean {
   return PASTE_PLACEHOLDER_RE.test(screen) || PASTE_PLACEHOLDER_START_RE.test(screen)
+}
+
+/** Whether Codex's box holds a collapsed paste. It draws no frame round it, and
+ *  the banner of a new session is one: the box starts at the last row with "›"
+ *  below any frame, and below any text already sent. null: no such row, or no
+ *  summary of Codex's below the frame, so every other CLI is left to its own
+ *  box, one that quotes Codex's screen too. */
+function markedBoxHoldsPaste(screen: string): boolean | null {
+  let below = ''
+  let box = ''
+  for (const line of screen.split('\n')) {
+    if (BOX_ONLY_LINE_RE.test(line)) below = box = ''
+    else [below, box] = [`${below}\n${line}`, /^\s*›/.test(line) ? line : box && `${box}\n${line}`]
+  }
+  if (!box || !/\[pasted\s*content\s*\d/i.test(below)) return null
+  return /^\s*›\s*\[pasted\s*content\s*\d/i.test(box)
 }
 
 /** Did a collapsed-paste summary arrive in the last `grownBy` characters of
@@ -347,6 +365,7 @@ export function composerHoldsPayload(screen: string, tail: string): boolean {
  *  Code redraws ABOVE the box after a submit that took must read as released,
  *  not held. No frame means no answer, so nothing presses Enter on a guess. */
 export function framedComposerHolds(screen: string, tail: string): boolean | null {
+  if (markedBoxHoldsPaste(screen)) return null // the frame found is not the box, and the paste may be the user's
   const framed = framedComposer(screen)
   if (framed === null) return null
   return (!!tail && normalizeForMatch(framed).includes(tail)) || showsPastePlaceholder(framed)
@@ -461,10 +480,12 @@ export function submitEvidence(opts: {
   // A summary on a screen where no box can be found is not a success either:
   // it may be in the box or echoed above it, and nothing here can tell.
   const visible = opts.visibleScreen ?? opts.screen
+  const marked = markedBoxHoldsPaste(visible)
+  if (marked) return null
   const framed = framedComposer(visible)
   if (framed !== null) {
     if (showsPastePlaceholder(framed)) return null
-  } else if (opts.grownBy > 0 && showsPastePlaceholder(visible)) {
+  } else if (marked === null && opts.grownBy > 0 && showsPastePlaceholder(visible)) {
     return 'unconfirmed'
   }
   return opts.grownBy > 0 ? 'growth' : null

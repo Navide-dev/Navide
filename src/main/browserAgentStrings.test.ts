@@ -23,7 +23,7 @@ describe('browserAgentStrings', () => {
       expect(prompt.message, locale).toContain('Browser 0.1.0')
       expect(prompt.message.toLowerCase(), locale).not.toContain('file')
       expect(prompt.buttons).toHaveLength(2)
-      expect(prompt.origin, locale).toContain('agent')
+      expect(prompt.origin, locale).toMatch(/agent|агент/i)
     }
     expect(webAgentWritePrompt('zh-TW', 't', 'Browser', '0.1.0').message).toContain('操作網頁（點擊、輸入、送出）')
   })

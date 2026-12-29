@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { restartPaneForAccountSwitch } from '../../lib/accountSwitchRestart'
 import { switchContinueText } from '../../lib/loopFailoverResume'
+import { createSwitchPendingPanes } from '../../lib/switchPendingPanes'
 
 // 12-06: a pane stopped at its usage limit was moved by a chat's account
 // switch and then sat idle for two hours. These run the real App functions
@@ -19,20 +20,44 @@ function transpile(code: string): string {
   return ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
 }
 
+// What a followed pane waits for is App.switchFollow.behavior's; nothing here has any.
+const nothingToKeep = {
+  newerLeftBehind: async () => false,
+  userDialogShown: () => false, paneHasBackgroundTasks: () => false, switchQuestionOpen: () => false, switchNeedsUser: () => false,
+  switchHoldsDraft: () => false, writingInBox: () => false, switchMayForce: () => false, paneIsDead: () => false, limitMenuShown: () => false,
+  paneTurnActiveAt: new Map(), switchQuietTurn: () => false, paneLastActiveAt: new Map(),
+  // Nor is anything taken along: an agent's switch waits as any other here.
+  switchStaysPut: () => false, switchMovesNow: () => false, leftByTwin: () => false,
+}
+type Rebuild = (id: string, opts: any) => Promise<string | undefined>
+const plainRebuild = (scope: Record<string, unknown>): Rebuild => (id, opts) => (scope.rebuildPaneViaResume as Rebuild)(id, opts)
+
 // App.vue names these helpers reach that the scopes below do not exercise
 // (G4 pane check, G6 resume after the quota reset).
 const appDefaults: Record<string, unknown> = {
   schedulePaneRecoveryCheck: () => {},
   noteAccountSwitchStart: () => {},
   resumeAfterQuotaReset: async () => {},
+  // Which turn ends back a limit: App.staleReadingLimit.behavior.
+  noteErroredTurn: () => {},
+  paneHealthWatchers: new Map(),
   leaveLimitMenuOnly: async () => true,
-  limitMenuShown: () => false,
+  // An earlier carry-on still queued for the pane: App.switchContinue.behavior.
+  dropWaitingContinue: () => {},
+  // How a pane is followed: App.switchFollow.behavior.
+  switchPending: createSwitchPendingPanes({ log: () => {}, attention: () => {} }),
+  logSwitchPane: () => {},
+  // What the pane was on before: App.sessionMisattach.
+  pinsSessionAtLaunch: () => false, noteSessionBefore: () => {},
+  paneOnPaidLimitMenu: () => false, screenShowsPaidMenu: () => false, paneVisibleScreen: () => '', switchedOnPaidMenu: new Set(),
+  ...nothingToKeep,
 }
 
 function appFunctions(names: string[], scope: Record<string, unknown>) {
   const selected = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ''))
   if (selected.length !== names.length) throw new Error('Missing App declaration')
   const js = transpile(selected.map((node) => node.getText(ast)).join('\n'))
+  scope = { rebuildCarrying: plainRebuild(scope), ...scope }
   return new Function(...Object.keys({ ...appDefaults, ...scope }), `${js}\nreturn { ${names.join(',')} }`)(...Object.values({ ...appDefaults, ...scope })) as Record<string, (...args: any[]) => any>
 }
 
@@ -62,12 +87,16 @@ describe('a manual switch of a pane stopped at its usage limit', () => {
       clearPaneUsageLimits: () => { for (const p of panes.value) { p.usageLimitAt = null; p.usageLimitUntil = null } },
       forcedRestartAgentKey: () => 'claude',
       restartAgentPanes,
+      // Its flag was lit by its own words, not by its account's reading alone.
+      limitOnlyRead: () => false,
     })
     handler({ reason: 'set_default', agent_key: 'claude', forced: true, unattended: true, defaults: { claude: 'a10' } })
     expect(restartAgentPanes).toHaveBeenCalledTimes(1)
     const opts = (restartAgentPanes.mock.calls[0] as unknown[])[1] as { limitedAtSwitch: Map<string, number | null> }
     // Clicked or not, the restart treats it the same (12-11).
     expect(opts).not.toHaveProperty('unattended')
+    // Only the user's own switch may stop background work at the limit.
+    expect(opts).toHaveProperty('byUser', false)
     expect([...opts.limitedAtSwitch]).toEqual([['p-limit', 1234]])
   })
 
@@ -75,6 +104,7 @@ describe('a manual switch of a pane stopped at its usage limit', () => {
     // The flag is already cleared, as it is by the time the restart runs.
     const old = { id: 'p-limit', agentKey: 'claude', usageLimitAt: null, usageLimitUntil: null }
     const armPaneContinue = vi.fn()
+    const dropWaitingContinue = vi.fn()
     const announceResumedFromLimit = vi.fn()
     const carryLimitDismissal = vi.fn()
     const fns = appFunctions(['restartAgentPanes'], {
@@ -84,6 +114,7 @@ describe('a manual switch of a pane stopped at its usage limit', () => {
       switchMovesPane: () => true,
       accountFollow: new Map(),
       accountSwitchBusy: () => false,
+      switchPaneWaits: () => false,
       accountSwitchQueue: { enqueue: vi.fn() },
       pipelineLog: () => {},
       paneResumeSessionId: () => 'sess',
@@ -97,6 +128,7 @@ describe('a manual switch of a pane stopped at its usage limit', () => {
       announceSwitchInterrupted: vi.fn(),
       carryLimitDismissal,
       armPaneContinue,
+      dropWaitingContinue,
       announceResumedFromLimit,
       switchContinueText,
       promptSafeAccountName: () => 'Account 10',
@@ -107,7 +139,10 @@ describe('a manual switch of a pane stopped at its usage limit', () => {
     })
     await fns.restartAgentPanes('claude', { limitedAtSwitch: new Map([['p-limit', 1234]]) })
     expect(carryLimitDismissal).toHaveBeenCalledWith(1234, 'p-new')
-    expect(armPaneContinue).toHaveBeenCalledWith('p-new', switchContinueText('Account 10'))
+    // One still queued from an earlier switch is taken back first, or it carries on twice.
+    expect(dropWaitingContinue).toHaveBeenCalledWith('p-new')
+    expect(dropWaitingContinue.mock.invocationCallOrder[0]).toBeLessThan(armPaneContinue.mock.invocationCallOrder[0])
+    expect(armPaneContinue).toHaveBeenCalledWith('p-new', switchContinueText('Account 10', (key) => key))
     expect(announceResumedFromLimit).toHaveBeenCalledWith('claude', 'p-new', 'p-limit', 'a10')
   })
 })
@@ -125,6 +160,7 @@ function switchScope(over: { busy: () => boolean; rebuild: (...args: any[]) => P
     switchMovesPane: () => true,
     accountFollow: new Map(),
     accountSwitchBusy: over.busy,
+    switchPaneWaits: over.busy,
     accountSwitchQueue: { enqueue: (job: { run: () => Promise<{ status: string }> }) => queued.push(job) },
     pipelineLog: () => {},
     paneResumeSessionId: () => 'sess',
@@ -167,14 +203,22 @@ describe('a switch whose idle pane starts a turn while it waits for a slot', () 
   // second batch waited for a slot, and was then forced and cut off.
   it('queues it for the end of that turn instead of forcing it', async () => {
     let busy = false
+    let startsTurn = true
     const rebuild = vi.fn(async (_id: string, opts: { onReplaced: (id: string) => void }) => { opts.onReplaced('p-new'); return undefined })
-    const s = switchScope({ busy: () => busy, rebuild, waitForSlot: async () => { busy = true } })
+    const s = switchScope({ busy: () => busy, rebuild, waitForSlot: async () => { if (startsTurn) busy = true } })
     await s.fns.restartAgentPanes('claude', { limitedAtSwitch: new Map() })
     expect(rebuild).not.toHaveBeenCalled()
     expect(s.announceSwitchInterrupted).not.toHaveBeenCalled()
     expect(s.queued).toHaveLength(1)
+    // The same again on its next try: it waits for that turn too.
+    busy = false
+    expect(await s.queued[0].run()).toEqual({ status: 'queued' })
+    expect(rebuild).not.toHaveBeenCalled()
+    startsTurn = false
     busy = false
     expect(await s.queued[0].run()).toEqual({ status: 'restarted' })
+    expect(rebuild).toHaveBeenCalledTimes(1)
+    expect((rebuild.mock.calls[0] as unknown[])[1]).not.toHaveProperty('forceWhenRunning')
     expect(s.announceSwitchInterrupted).not.toHaveBeenCalled()
   })
 })
@@ -188,7 +232,7 @@ describe('a switch that finds a pane at the limit still busy', () => {
     expect(rebuild).toHaveBeenCalledTimes(1)
     expect(s.announceSwitchInterrupted).not.toHaveBeenCalled()
     expect(s.carryLimitDismissal).toHaveBeenCalledWith(1234, 'p-new')
-    expect(s.armPaneContinue).toHaveBeenCalledWith('p-new', switchContinueText('Account 10'))
+    expect(s.armPaneContinue).toHaveBeenCalledWith('p-new', switchContinueText('Account 10', (key) => key))
     expect(s.announceResumedFromLimit).toHaveBeenCalledWith('claude', 'p-new', 'p', 'a10')
   })
 })
@@ -199,6 +243,7 @@ describe('the reset carried onto a replacement pane', () => {
     const paneHealthWatchers = new Map<string, any>()
     const fns = appFunctions(['carryLimitDismissal', 'startPaneHealthWatcher', 'stopPaneHealthWatcher'], {
       carriedLimitDismissals: new Map<string, number>(),
+      switchedOnPaidMenu: new Set<string>(),
       paneHealthWatchers,
       paneCleanBytes: () => 0,
       panes: ref([]),
@@ -255,7 +300,7 @@ describe('a turn that ended normally', () => {
   it('drops the pane\'s limit flag, without remembering it as a judgement', () => {
     const pane = { id: 'p', usageLimitAt: 1 as number | null }
     const clearPaneUsageLimit = vi.fn()
-    const fns = appFunctions(['clearUsageLimitAfterTurn'], { panes: ref([pane]), clearPaneUsageLimit })
+    const fns = appFunctions(['clearUsageLimitAfterTurn'], { panes: ref([pane]), clearPaneUsageLimit, paneIdleSinceLimit: new Set() })
     fns.clearUsageLimitAfterTurn('p')
     expect(clearPaneUsageLimit).toHaveBeenCalledWith(pane, 'turn-completed', false)
     pane.usageLimitAt = null
@@ -269,6 +314,7 @@ describe('a turn that ended normally', () => {
       API_ERROR_TURN_ENDS: new Set(['api_error', 'hook:stop_failure']),
       checkUsageLimitNow: () => {},
       clearUsageLimitAfterTurn,
+      noteTurnEndedNormally: () => {},
       panePendingSubagents: { set: () => { throw new Error('stop') } },
       questionActionFor: () => { throw new Error('stop') },
     })

@@ -157,13 +157,15 @@ async def commander_upgrade_pane(session: Any, msg_id: str, msg_type: str, paylo
     if summary is not None:
         await session.send_json(make_response(msg_id, msg_type, {"commander": summary}))
         await broadcast_changed(summary["id"])
-        await _apply_model(str(payload.get("pane_id") or ""), str(payload.get("model") or "").strip())
+        await _apply_model(str(payload.get("pane_id") or ""), str(payload.get("model") or "").strip(),
+                           source="user")
 
 
-async def _apply_model(pane_id: str, model: str) -> None:
+async def _apply_model(pane_id: str, model: str, *, source: str = "agent") -> None:
     """The model chosen for a commander made from a running pane goes onto
     that pane, the way /model would. Never restarts it: a switch that would
-    is left for the user, and the commander keeps the model for its next body."""
+    is left for the user, and the commander keeps the model for its next body.
+    source "user" is for a main window's own request only."""
     pane = agent_messaging.current(pane_id) if model else None
     if pane is None:
         return
@@ -171,7 +173,7 @@ async def _apply_model(pane_id: str, model: str) -> None:
 
     try:
         result = await pane_model_tool.switch_pane_model(
-            pane, model, "", caller=None, who="commander settings", source="agent", restart=False,
+            pane, model, "", caller=None, who="commander settings", source=source, restart=False,
         )
     except Exception as err:  # noqa: BLE001 — the commander itself is made
         result = {"ok": False, "error": str(err)}
@@ -287,7 +289,7 @@ async def commander_swap_cli(session: Any, msg_id: str, msg_type: str, payload: 
         await session.send_json(make_error(msg_id, msg_type, "NOT_FOUND", "no such commander"))
         return
     except CommanderInvalid as err:
-        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", str(err)))
+        await session.send_json(make_error(msg_id, msg_type, getattr(err, "code", "BAD_REQUEST"), str(err)))
         return
     summary = await asyncio.to_thread(lambda: _svc().summary(_svc().store.get(commander_id)))
     await session.send_json(make_response(msg_id, msg_type, {**result, "commander": summary}))

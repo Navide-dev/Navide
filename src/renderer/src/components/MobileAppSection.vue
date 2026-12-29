@@ -32,8 +32,6 @@ interface TrustedPhone {
   lastSeenAt?: number | string | null
   /** Its prompts and replies are end-to-end encrypted. */
   encrypted?: boolean
-  /** Encrypted, on a server that cannot carry it: nothing is sent to it. */
-  paused?: boolean
   /** Encrypted, but its stored key is not usable: it needs pairing again. */
   needsRepair?: boolean
 }
@@ -44,8 +42,10 @@ interface MobileState {
   offer: { expiresAt: number } | null
   requests: PhoneRequest[]
   phones: TrustedPhone[]
-  /** The server encrypts for phones: an unencrypted phone runs an old app. */
+  /** The server encrypts for phones: an unencrypted phone has not sent its key. */
   e2eAvailable?: boolean
+  /** Connected to a server that cannot carry it: nothing is sent to any phone. */
+  e2eUnsupported?: boolean
   /** The paired-phone list could not be read and was rebuilt; not yet dismissed. */
   trustRebuilt?: boolean
 }
@@ -61,13 +61,17 @@ const actionError = ref('')
 
 const requests = computed(() => state.value?.requests ?? [])
 const phones = computed(() => state.value?.phones ?? [])
-/** Phones whose app cannot encrypt yet; they still get everything, unencrypted. */
-const unencryptedPhones = computed(() =>
-  state.value?.e2eAvailable ? phones.value.filter((p) => !p.encrypted) : [],
-)
+/** A phone paired just now is still sending its key: nothing is said this long. */
+const KEY_GRACE_MS = 10_000
+/** No key came from this phone: no prompts or replies are sent to it. */
 function unencrypted(phone: TrustedPhone): boolean {
-  return Boolean(state.value?.e2eAvailable) && !phone.encrypted
+  return (
+    Boolean(state.value?.e2eAvailable) &&
+    !phone.encrypted &&
+    now.value - (phone.pairedAt ?? 0) * 1000 > KEY_GRACE_MS
+  )
 }
+const unencryptedPhones = computed(() => phones.value.filter(unencrypted))
 /** The QR stays up only while the backend still holds the offer: a phone that
  *  redeemed it consumes it, and the digits card takes its place. */
 const offerLive = computed(
@@ -211,6 +215,9 @@ onUnmounted(() => {
 
       <p v-if="unavailableMessage" class="hint" data-mobile-unavailable>{{ unavailableMessage }}</p>
       <p v-else-if="loadError" class="hint" data-mobile-unavailable>{{ loadError }}</p>
+      <p v-else-if="state?.e2eUnsupported" class="hint" data-mobile-server-no-encryption>
+        {{ t('settings.p2p.mobile.server-no-encryption') }}
+      </p>
 
       <div v-if="state?.trustRebuilt" class="rebuilt" data-mobile-trust-rebuilt>
         <p class="req-what">{{ t('settings.p2p.mobile.pairing-rebuilt') }}</p>
@@ -292,7 +299,6 @@ onUnmounted(() => {
         </div>
         <p v-if="unencrypted(phone)" class="req-what">{{ t('settings.p2p.mobile.unencrypted-hint') }}</p>
         <p v-if="phone.needsRepair" class="req-what" data-mobile-needs-repair>{{ t('settings.p2p.mobile.needs-repair') }}</p>
-        <p v-else-if="phone.paused" class="req-what" data-mobile-e2e-paused>{{ t('settings.p2p.mobile.e2e-paused') }}</p>
         <div class="req-acts">
           <button
             class="btn ghost small danger"

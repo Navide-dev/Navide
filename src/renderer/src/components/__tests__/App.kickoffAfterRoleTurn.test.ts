@@ -90,11 +90,17 @@ async function slotRun(opts: {
   /** The real paneTurnBusy, its 120s fuse included, with the badge this
    *  reads at each moment (ms after T0). */
   badge?: (at: number) => string
+  /** The trust dialog its role waits behind: gone at `until` (ms after T0),
+   *  the role typed a second later when `answered`. */
+  trust?: { until: number; answered: boolean }
+  /** The run is stopped at this moment. */
+  runStopsAt?: number
 }) {
   const STAGE = { id: 'L1', title: 'L1', slots: [{ label: 'wk', agentKey: 'claude', roleKey: 'worker' }] }
   const pane = {
     id: 'wk', stageId: 'L1', slotLabel: 'wk', origin: 'pipeline', realized: true, roleKey: 'worker', agentKey: 'claude',
-    injectionStatus: opts.injectionStatus, kickoffStatus: 'none', sessionMarker: 'm', roleSentAt: opts.roleSentAt,
+    injectionStatus: (opts.trust ? 'scheduled' : opts.injectionStatus) as string, kickoffStatus: 'none', sessionMarker: 'm', roleSentAt: opts.roleSentAt,
+    startupTrustHeld: !!opts.trust,
   }
   const panes = { value: [pane] }
   const runSlots = createRunSlotPanes()
@@ -116,6 +122,13 @@ async function slotRun(opts: {
         paneTurnCompleteAt.set('wk', at)
       }
     }
+    const at = Date.now() - T0
+    if (opts.trust && at >= opts.trust.until) {
+      pane.startupTrustHeld = false
+      if (!opts.trust.answered) pane.injectionStatus = 'failed'
+      else if (at >= opts.trust.until + 1_000) pane.injectionStatus = 'sent'
+    }
+    if (opts.runStopsAt !== undefined && at >= opts.runStopsAt) pipeline.state = 'aborted'
   }
   const sleep = async (ms: number): Promise<void> => {
     vi.setSystemTime(Date.now() + ms)
@@ -127,6 +140,7 @@ async function slotRun(opts: {
     if (evidence) { evidence.echo = 'placeholder'; evidence.submit = 'growth'; evidence.enters = 1 }
     return true
   })
+  const failRunOnKickoff = vi.fn(async (..._args: unknown[]) => { pipeline.state = 'aborted' })
   const realBusy = opts.badge ? functionSource('paneTurnBusy') : ''
   const badge = opts.badge
   const paneRefs = badge ? { wk: { get displayStatus() { return badge(Date.now() - T0) } } } : {}
@@ -146,7 +160,13 @@ async function slotRun(opts: {
     MAX_KICKOFF_ATTEMPTS,
     injectPane,
     paneAlive: () => true,
-    paneParkedOnPrompt: () => false,
+    heldStarts: { settled: async () => {}, state: () => null },
+    paneParkedOnPrompt: () => !!opts.trust && !opts.trust.answered,
+    PARKED_ON_PROMPT_REASON: 'parked',
+    markRunEnding: () => {},
+    syncViews: () => {},
+    applyProjectPaths: () => {},
+    failRunOnKickoff,
     paneLastActiveAt, paneTurnCompleteAt, paneTurnStartedAt,
     waitUntilTurnEnds,
     waitForRoleTurn: delivery.waitForRoleTurn,
@@ -169,7 +189,7 @@ async function slotRun(opts: {
   })
   deliver()
   await api.activateStage(0)
-  return { typed, log: pipeline.log, pane }
+  return { typed, log: pipeline.log, pane, failRunOnKickoff, endedAt: Date.now() - T0 }
 }
 
 const kickoffAt = (typed: Array<{ what: string; at: number }>): number => typed.find((t) => t.what === 'kickoff')?.at ?? -1
@@ -200,6 +220,29 @@ describe('r2: a role typed at pre-spawn, its turn seen 2s after its Enter', () =
       events: [{ at: -50_000, kind: 'active' }, { at: -40_000, kind: 'complete' }],
     })
     expect(kickoffAt(typed)).toBeLessThan(1_000)
+  })
+})
+
+describe('a slot whose role waits behind a trust dialog left to a person', () => {
+  it('is waited on past the minute a role gets, and takes its kickoff once answered', async () => {
+    const { typed, failRunOnKickoff } = await slotRun({ injectionStatus: 'sent', events: [], trust: { until: 5 * 60_000, answered: true } })
+    expect(failRunOnKickoff).not.toHaveBeenCalled()
+    expect(typed.map((t) => t.what)).toEqual(['kickoff'])
+    expect(kickoffAt(typed)).toBeGreaterThanOrEqual(5 * 60_000 + 1_000)
+  })
+
+  it('stops the run for the user when nobody answered in time, with nothing typed', async () => {
+    const { typed, failRunOnKickoff, endedAt } = await slotRun({ injectionStatus: 'sent', events: [], trust: { until: 10 * 60_000, answered: false } })
+    expect(typed).toEqual([])
+    expect(failRunOnKickoff).toHaveBeenCalledTimes(1)
+    expect(endedAt).toBeGreaterThanOrEqual(10 * 60_000)
+    expect(endedAt).toBeLessThan(11 * 60_000)
+  })
+
+  it('stops waiting once the run was stopped', async () => {
+    const { typed, endedAt } = await slotRun({ injectionStatus: 'sent', events: [], trust: { until: 10 * 60_000, answered: true }, runStopsAt: 2 * 60_000 })
+    expect(typed).toEqual([])
+    expect(endedAt).toBeLessThan(3 * 60_000)
   })
 })
 
@@ -296,7 +339,9 @@ describe('a pipeline kickoff the CLI queued', () => {
 
   it('both kickoff sites hand the check over', () => {
     expect(appSource.match(/confirmQueued: \(\) => confirmQueuedKickoff\(pane\.id, kickoffStartedAt, tag, /g) ?? []).toHaveLength(2)
-    expect(appSource.match(/return \{ injected, echo: evidence\.echo, submit: evidence\.submit, stopped: evidence\.stopped \}/g) ?? []).toHaveLength(2)
+    // 2e1407c98e: a switch's handoff whose Enter went out is held, not typed again, on a CLI whose turns nothing tells.
+    expect(appSource.split("return { injected, echo: evidence.echo ?? (once ? 'growth' : null), submit: evidence.submit, stopped: evidence.stopped }")).toHaveLength(2)
+    expect(appSource.split('return { injected, echo: evidence.echo, submit: evidence.submit, stopped: evidence.stopped }')).toHaveLength(2)
   })
 })
 
@@ -397,6 +442,6 @@ describe('the spawn path', () => {
     const wait = schedule.indexOf('await awaitRoleTurn(pane.id, pane.roleSentAt, tag,')
     expect(wait).toBeGreaterThan(-1)
     expect(wait).toBeLessThan(schedule.indexOf('const kickoffResult = await runPipelineKickoff({'))
-    expect(schedule).toContain('parkedOnPrompt: () => roleParked || paneParkedOnPrompt(pane.id),')
+    expect(schedule).toContain('parkedOnPrompt: () => roleParked || paneHoldsTyping(pane.id),')
   })
 })

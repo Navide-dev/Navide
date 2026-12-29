@@ -34,6 +34,9 @@ export interface AutoRestartInfo {
 /** Consecutive failed reconnects before asking main whether the backend moved. */
 const RECHECK_AFTER_FAILURES = 3
 
+/** Between two tries to have main sign the window challenge. */
+const PROVE_RETRY_MS = 1_000
+
 export function useBackend() {
   const status = ref<BackendStatus>('starting')
   const wsUrl = ref<string>('')
@@ -119,17 +122,26 @@ export function useBackend() {
   // main window only; the answer marks this connection as a Navide window, as
   // opposed to any other client holding the token. A reconnect brings a fresh
   // nonce and proves again. Anything else main refuses stays a ws client.
+  // A try that fails is no refusal: it is made again for as long as this
+  // connection lasts, or the backend would turn this window down until the next.
+  let challenge = ''
   on('ws.welcome', (payload) => {
     const nonce = (payload as { windowChallenge?: unknown } | null)?.windowChallenge
     if (typeof nonce !== 'string') return
+    challenge = nonce
     void (async () => {
       let proof: string | null | undefined
-      try {
-        proof = await window.agentTeam?.proveWindow?.(nonce)
-      } catch {
-        return
+      for (;;) {
+        try {
+          proof = await window.agentTeam?.proveWindow?.(nonce)
+          break
+        } catch {
+          await new Promise((r) => setTimeout(r, PROVE_RETRY_MS))
+          if (disposed || challenge !== nonce || status.value !== 'connected') return
+        }
       }
-      if (typeof proof === 'string' && proof) send('window.prove', { proof }).catch(() => {})
+      // null: main says this is not a main window, and so does this.
+      if (proof || proof === null) send('window.prove', { proof }).catch(() => {})
     })()
   })
 

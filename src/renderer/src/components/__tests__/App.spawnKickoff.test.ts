@@ -72,7 +72,9 @@ describe('kickoffRequestedPane owns no decision of its own', () => {
 
   it('bounds the attempts at 2', () => {
     expect(appSource).toContain('const KICKOFF_MAX_ATTEMPTS = 2')
-    expect(kickoff()).toContain('maxAttempts: KICKOFF_MAX_ATTEMPTS')
+    // Fewer, never more: a switch's handoff goes once into a CLI whose turns nothing tells.
+    expect(kickoff()).toContain('maxAttempts: opts.onHandoff && TURN_START_SIGNAL[pane.agentKey] !== true ? 1 : KICKOFF_MAX_ATTEMPTS,')
+    expect(kickoff().match(/\bmaxAttempts:/g)).toHaveLength(1)
   })
 
   it('settles the pane and the diagnostics on the outcome it was handed', () => {

@@ -236,7 +236,7 @@ async def _send(pane_id: str, text: str) -> None:
 
     # The text names only this pane's own processes (base names), so the
     # pane is not marked as receiving another agent's words.
-    answer = await mcp._send(mcp._Caller(kind="host"), "", text, pane_id=pane_id)
+    answer = await mcp._send(mcp._Caller(kind="host"), "", text, pane_id=pane_id, notice=True)
     if not answer.get("ok", True):
         log.info("stuck-child watch: notice to %s not sent: %s", pane_id, answer.get("error") or answer)
 

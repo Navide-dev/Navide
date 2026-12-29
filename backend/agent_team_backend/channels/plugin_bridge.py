@@ -251,6 +251,7 @@ class PluginChannelAdapter:
 
     def on_status(self, raw: dict[str, Any]) -> None:
         connected = raw.get("connected") is True
+        reconnected = connected and not self.status.connected
         self.status.connected = connected
         identity, name, error = raw.get("identity"), raw.get("displayName"), raw.get("error")
         if isinstance(identity, str):
@@ -261,7 +262,8 @@ class PluginChannelAdapter:
             self.status.lifecycle = "ready"
             self.status.last_error = ""
             self.status.reconnect_attempts = 0
-            self.status.last_connected_at = time.time()
+            if reconnected:  # one still connected may say so again and again
+                self.status.last_connected_at = time.time()
         else:
             self.status.lifecycle = "blocked" if raw.get("fatal") is True else "recovering"
             self.status.last_error = redact.redact_text(error.strip()[:300]) if isinstance(error, str) else ""

@@ -176,3 +176,85 @@ def test_a_cross_project_parent_flag_round_trips_and_defaults_off(store_ws: tupl
     assert ProjectStore().peek(ws).panes[0].report_cross is False
     store.set_pane_resume_state(ws, pane_id="p1", report_to="alpha/lead", report_cross=True)
     assert ProjectStore().peek(ws).panes[0].report_cross is True
+
+
+# ── how its last turn ended: by a usage limit, by the user ────────────────────
+#
+# Two times on the record (epoch ms, 0 = none), so a relaunched window still
+# knows a pane the limit stopped from one that had finished, and one the user
+# stopped by hand.
+
+
+def test_turn_end_times_round_trip_and_clear(store_ws: tuple[ProjectStore, str]) -> None:
+    store, ws = store_ws
+    store.record_manual_pane_spawn(ws, pane_id="p1", agent="claude")
+    assert (PaneRecord(pane_id="x").limit_ended_at, PaneRecord(pane_id="x").interrupted_at) == (0.0, 0.0)
+    store.set_pane_resume_state(ws, pane_id="p1", limit_ended_at=1_800_000_000_000.0)
+    store.set_pane_resume_state(ws, pane_id="p1", interrupted_at=1_800_000_005_000.0)
+    pane = ProjectStore().peek(ws).panes[0]
+    assert (pane.limit_ended_at, pane.interrupted_at) == (1_800_000_000_000.0, 1_800_000_005_000.0)
+    # A turn that ended normally: the limit's time goes, the other stays as it is.
+    store.set_pane_resume_state(ws, pane_id="p1", limit_ended_at=0.0, last_turn_state="idle")
+    pane = ProjectStore().peek(ws).panes[0]
+    assert (pane.limit_ended_at, pane.interrupted_at, pane.last_turn_state) == (0.0, 1_800_000_005_000.0, "idle")
+
+
+def test_turn_end_times_follow_the_record_through_a_restore_rekey(store_ws: tuple[ProjectStore, str]) -> None:
+    store, ws = store_ws
+    store.record_manual_pane_spawn(ws, pane_id="old", agent="claude", session_id="s1")
+    store.set_pane_resume_state(ws, pane_id="old", limit_ended_at=5.0, interrupted_at=7.0)
+    store.record_manual_pane_spawn(ws, pane_id="new", previous_pane_id="old", agent="claude", session_id="s1")
+    pane = next(p for p in ProjectStore().peek(ws).panes if p.pane_id == "new")
+    assert (pane.limit_ended_at, pane.interrupted_at) == (5.0, 7.0)
+
+
+def test_records_without_the_turn_end_times_load_with_none(store_ws: tuple[ProjectStore, str]) -> None:
+    store, ws = store_ws
+    store.record_manual_pane_spawn(ws, pane_id="p1", agent="claude")
+    project = store.load_or_create(ws)
+    raw = project.to_dict()
+    for key in ("limit_ended_at", "interrupted_at"):
+        del raw["panes"][0][key]
+    loaded = type(project).from_dict(raw)
+    assert (loaded.panes[0].limit_ended_at, loaded.panes[0].interrupted_at) == (0.0, 0.0)
+
+
+def test_a_field_this_version_does_not_know_is_left_out_on_load(store_ws: tuple[ProjectStore, str]) -> None:
+    """What an older Navide does with a record that carries these two fields:
+    its loader keeps the fields it knows (the same filter since 0.2.59)."""
+    store, ws = store_ws
+    store.record_manual_pane_spawn(ws, pane_id="p1", agent="claude")
+    project = store.load_or_create(ws)
+    raw = project.to_dict()
+    raw["panes"][0]["a_field_of_a_later_version"] = 12.5
+    loaded = type(project).from_dict(raw)
+    assert loaded.panes[0].pane_id == "p1"
+    assert not hasattr(loaded.panes[0], "a_field_of_a_later_version")
+
+
+@pytest.mark.asyncio
+async def test_handler_writes_the_turn_end_times_and_refuses_what_is_no_time(tmp_path: Path) -> None:
+    ws = str(tmp_path)
+    await app.handle_message(_session(), {
+        "id": "m0",
+        "type": "manual_pane.spawn",
+        "payload": {"workspace_path": ws, "pane_id": "P1", "agent": "claude", "command": "claude"},
+    })
+
+    async def send(payload: dict[str, Any]) -> None:
+        await app.handle_message(_session(), {
+            "id": "m", "type": "project.set_pane_resume_state",
+            "payload": {"workspace_path": ws, "pane_id": "P1", **payload},
+        })
+
+    await send({"limit_ended_at": 1_800_000_000_000, "interrupted_at": 1_800_000_005_000})
+    pane = ProjectStore().peek(ws).panes[0]
+    assert (pane.limit_ended_at, pane.interrupted_at) == (1_800_000_000_000.0, 1_800_000_005_000.0)
+    # Not a time: nothing is written, and the other fields sent still are.
+    for bad in ("soon", True, -1, 1e15, None, [1]):
+        await send({"limit_ended_at": bad, "interrupted_at": bad, "last_turn_state": "idle"})
+    pane = ProjectStore().peek(ws).panes[0]
+    assert (pane.limit_ended_at, pane.interrupted_at, pane.last_turn_state) == (1_800_000_000_000.0, 1_800_000_005_000.0, "idle")
+    await send({"limit_ended_at": 0, "interrupted_at": 0})
+    pane = ProjectStore().peek(ws).panes[0]
+    assert (pane.limit_ended_at, pane.interrupted_at) == (0.0, 0.0)

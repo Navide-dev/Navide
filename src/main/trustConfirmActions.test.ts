@@ -51,6 +51,10 @@ describe('trust:confirm action list', () => {
     expect(actions()).toContain('p2p.account.device.remove')
   })
 
+  it('mints confirmations for importing a settings bundle', () => {
+    expect(actions()).toContain('settings.bundle.import')
+  })
+
   it('is only reachable from an app window', () => {
     const handler = source.slice(source.indexOf("ipcMain.handle('trust:confirm'"))
     const body = handler.slice(0, handler.indexOf('\n})'))

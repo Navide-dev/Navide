@@ -13,6 +13,7 @@
  * part, not the yes.
  */
 import { composerOwner, isDraftLength } from './claudeComposer'
+import { PROMPT_ROW, PROMPT_RULE } from './paneAnswerKeys'
 
 /** Everything the decision reads, flattened out of App.vue's pane state. */
 export interface ReclaimCandidate {
@@ -61,11 +62,14 @@ export interface ReclaimCandidate {
   stageWatched: boolean
   /** Undelivered cross-pane messages are queued for it. */
   hasQueuedMessages: boolean
+  /** A newer conversation goes on without it: kept by the reclaims nobody asked for. */
+  sessionDrifted?: boolean
 }
 
 /** Why this pane is not reclaimable, or null when it is. */
 export type ReclaimBlock =
   | 'not-realized'
+  | 'session-drifted'
   | 'restoring'
   | 'focused'
   | 'no-resume-id'
@@ -167,6 +171,19 @@ export function reclaimBlockedBy(
  *  late instead of the pane for good. */
 export const UNVERIFIED_DRAFT_HOLD_MS = 4 * 60 * 60_000
 
+type StyledRow = { runs: { text: string; style: string }[] }
+/** Whether the box holds more than the CLI's own suggestion, drawn dim but for the
+ *  cursor's cell. Yes when it cannot be told: a pane kept costs less than a line lost. */
+function boxTyped(rows: StyledRow[]): boolean {
+  const lines = rows.map((row) => row.runs.map((run) => run.text).join(''))
+  const top = lines.map((line, at) => PROMPT_ROW.test(line) && PROMPT_RULE.test(lines[at - 1] ?? '')).lastIndexOf(true)
+  if (top < 0) return true
+  const end = lines.findIndex((line, at) => at > top && PROMPT_RULE.test(line))
+  const drawn = rows.slice(top, end < 0 ? undefined : end).flatMap((row) => row.runs)
+    .filter((run) => !run.style.includes('opacity:0.5')).map((run) => run.text).join('')
+  return drawn.replace(/[│❯>\s]/g, '').length > 1
+}
+
 /** Whether a pane still holds a line the user typed and has not sent, for the
  *  has-draft guard.
  *
@@ -184,23 +201,34 @@ export const UNVERIFIED_DRAFT_HOLD_MS = 4 * 60 * 60_000
  *
  *  Where the box can be read it decides, the way the delivery gate reads it
  *  (composerOwner): the user's line, or a collapsed paste of theirs — whose
- *  content is not on screen and which may have left nothing in the tracker.
+ *  content is not on screen and which may have left nothing in the tracker. So
+ *  does what no longer reads as their line: words around a paste, an image, or
+ *  a line edited in the middle. Reclaimed, none of it could be put back.
  *  Otherwise the tracked line counts when it is longer than a single-key
- *  answer, for UNVERIFIED_DRAFT_HOLD_MS after the last key. */
+ *  answer, for UNVERIFIED_DRAFT_HOLD_MS after the last key, or with `keepOld`
+ *  however long ago that was. */
 export function reclaimDraftHeld(input: {
+  /** The screen's rows as drawn; empty when they cannot be read. */
+  styledRows?: () => StyledRow[]
+  /** Taken over after a reload: no tracker heard its line. */
+  reattached?: boolean
   draft: string
   box: string | null
   navideTypedLast: boolean
   lastKeyAt: number
   now: number
+  keepOld?: boolean
 }): boolean {
   const { draft, box } = input
   if (box !== null) {
     if (!box) return false
     const owner = composerOwner(box, { draft, navideTypedLast: input.navideTypedLast })
     return owner === 'user' || owner === 'user-paste'
+      || (owner === 'restored' && (/\[(?:pasted?\s*text|image)\b/i.test(box)
+        || ((isDraftLength(draft) || !!input.reattached) && boxTyped(input.styledRows?.() ?? []))))
   }
-  return isDraftLength(draft) && input.lastKeyAt > 0 && input.now - input.lastKeyAt < UNVERIFIED_DRAFT_HOLD_MS
+  return isDraftLength(draft) && input.lastKeyAt > 0
+    && (!!input.keepOld || input.now - input.lastKeyAt < UNVERIFIED_DRAFT_HOLD_MS)
 }
 
 /** Whether this pane is the one in front of the user.
@@ -238,7 +266,11 @@ export function focusedReclaimBlockedBy(
   now: number
 ): ReclaimBlock | null {
   const stale = focusedThresholdMs > 0 && pane.lastTouchedAt > 0 && now - pane.lastTouchedAt >= focusedThresholdMs
-  return reclaimBlockedBy(pane.focused && stale ? { ...pane, focused: false } : pane, thresholdMs, now)
+  return unasked(pane, reclaimBlockedBy(pane.focused && stale ? { ...pane, focused: false } : pane, thresholdMs, now))
+}
+
+function unasked(pane: ReclaimCandidate, blocked: ReclaimBlock | null): ReclaimBlock | null {
+  return blocked ?? (pane.sessionDrifted ? 'session-drifted' : null)
 }
 
 /** Threshold for a reclaim the user asked for by name.
@@ -400,7 +432,21 @@ export function idleReclaimThresholdMs(stored: string): number {
  *  idleMinutes as the threshold. The focused pane is always kept. Anything but
  *  a positive number of minutes reads as one minute, never as "now". */
 export function autoReclaimBlockedBy(pane: ReclaimCandidate, idleMinutes: number, now: number): ReclaimBlock | null {
-  return reclaimBlockedBy(pane, autoReclaimThresholdMs(idleMinutes), now)
+  return unasked(pane, reclaimBlockedBy(pane, autoReclaimThresholdMs(idleMinutes), now))
+}
+
+/** Guard for the reclaim of a finished pipeline stage's panes. */
+export function stageReclaimBlockedBy(pane: ReclaimCandidate, now: number): ReclaimBlock | null {
+  return unasked(pane, reclaimBlockedBy(pane, RECLAIM_NOW_THRESHOLD_MS, now))
+}
+
+const TALK_HOLD_MS = 30 * 60_000
+/** The least idle time before the timed sweep or the live-CLI limit takes a pane: an hour with
+ *  a chat bound, half an hour after it and another pane last wrote (it may wait for an answer).
+ *  0: the user's own time alone. Not for memory pressure. */
+export function heldIdleMs(chatBound: boolean, lastTalkAt: number | null, now: number): number {
+  if (chatBound) return 60 * 60_000
+  return lastTalkAt !== null && now - lastTalkAt < TALK_HOLD_MS ? TALK_HOLD_MS : 0
 }
 
 /** The memory auto-reclaim's threshold for the user's idleMinutes. */
@@ -422,6 +468,10 @@ export interface ReclaimProbe {
   no_session?: boolean
   /** Seconds since its PTY last printed, by the backend's clock. */
   output_idle_s?: number | null
+  /** It sent another pane a message nothing has answered yet (reply_wait.py). */
+  awaiting_reply?: boolean
+  /** Memory is short: a round takes a pane that awaits a reply too. */
+  memory_short?: boolean
 }
 
 /** Lines of the screen's bottom read for the shell hint below. */

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import type { useBackend } from '../../composables/useBackend'
@@ -10,10 +10,11 @@ import SettingsCard from './SettingsCard.vue'
 import ToggleSwitch from './ToggleSwitch.vue'
 
 /**
- * The protections under Guard's master switch, each adjustable on its own:
- * the dangerous-command check, each plugin's "Only allow declared network
- * hosts", and each webhook trigger's "Run unattended". The page greys them
- * out while the master is off; their own settings are kept.
+ * The protections under Guard's master switch, each adjustable on its own and
+ * grouped by when they matter: the dangerous-command check and the switches
+ * below, each plugin's network limit, and each webhook trigger's "Run
+ * unattended". They grey out while the master is off; their own settings are
+ * kept.
  */
 const props = defineProps<{
   backend: Pick<ReturnType<typeof useBackend>, 'send' | 'on' | 'status'>
@@ -23,6 +24,9 @@ const emit = defineEmits<{ run: [op: () => Promise<{ ok: boolean; error?: string
 
 const { t } = useI18n()
 const store = useGuard(props.backend)
+
+/** The backend's guard.<name>_enabled switches, by the group they are shown in. */
+const SWITCHES = { acting: ['recheck'], project: ['git', 'review'], outgoing: ['mask'] } as const
 
 // ── Plugins' network ─────────────────────────────────────────────────────────
 const { installed, refresh: refreshInstalled } = usePluginInventory()
@@ -78,11 +82,16 @@ async function setUnattended(id: string, unattended: boolean): Promise<{ ok: boo
 function toggleUnattended(id: string, on: boolean): void {
   // Turning it on asks first, as the trigger's own options did.
   if (on) {
+    if (!store.enabled.value) return
     confirming.value = { id, ticked: false }
     return
   }
   emit('run', () => setUnattended(id, false))
 }
+
+watch(store.enabled, (on) => {
+  if (!on) confirming.value = null
+})
 
 onMounted(() => {
   void refreshInstalled().catch(() => undefined)
@@ -92,13 +101,14 @@ onMounted(() => {
 
 <template>
   <div class="gp" data-testid="guard-protections">
-    <!-- The row names the check; a heading above it would only repeat it. -->
-    <SettingsSection>
+    <!-- With the master off, what it covers greys out and keeps its own settings. -->
+    <div :class="{ 'gd-off': !store.enabled.value }" :inert="!store.enabled.value || undefined" data-testid="guard-under-master">
+    <SettingsSection :label="t('guard.group.acting')">
       <SettingsCard>
         <div class="gd-item" data-testid="guard-commands-row">
           <div class="gd-item-text">
             <span class="gd-item-name" v-truncate>{{ t('guard.commands.title') }}</span>
-            <span class="gd-item-meta">{{ t('guard.commands.desc') }}</span>
+            <span class="gd-item-meta">{{ t(store.commandsEnabled.value ? 'guard.commands.desc' : 'guard.commands.off') }}</span>
           </div>
           <ToggleSwitch
             data-testid="guard-commands-toggle"
@@ -109,37 +119,89 @@ onMounted(() => {
           />
         </div>
         <slot name="counts" />
+        <div v-for="name in SWITCHES.acting" :key="name" class="gd-item" data-testid="guard-switch-row" :data-switch="name">
+          <div class="gd-item-text">
+            <span class="gd-item-name" v-truncate>{{ t(`guard.${name}.title`) }}</span>
+            <span class="gd-item-meta">{{ t(`guard.${name}.${store.switchOn(name) ? 'desc' : 'off'}`) }}</span>
+          </div>
+          <ToggleSwitch
+            data-testid="guard-switch-toggle"
+            :model-value="store.switchOn(name)"
+            :disabled="busy || !store.available.value"
+            :aria-label="t(`guard.${name}.title`)"
+            @update:model-value="(v: boolean) => emit('run', () => store.setSwitch(name, v))"
+          />
+        </div>
       </SettingsCard>
     </SettingsSection>
 
-    <SettingsSection :label="t('guard.network.title')">
-      <p class="gd-hint">{{ t('guard.network.hint') }}</p>
+    <SettingsSection :label="t('guard.group.project')">
       <SettingsCard>
+        <div v-for="name in SWITCHES.project" :key="name" class="gd-item" data-testid="guard-switch-row" :data-switch="name">
+          <div class="gd-item-text">
+            <span class="gd-item-name" v-truncate>{{ t(`guard.${name}.title`) }}</span>
+            <span class="gd-item-meta">{{ t(`guard.${name}.${store.switchOn(name) ? 'desc' : 'off'}`) }}</span>
+          </div>
+          <ToggleSwitch
+            data-testid="guard-switch-toggle"
+            :model-value="store.switchOn(name)"
+            :disabled="busy || !store.available.value"
+            :aria-label="t(`guard.${name}.title`)"
+            @update:model-value="(v: boolean) => emit('run', () => store.setSwitch(name, v))"
+          />
+        </div>
+      </SettingsCard>
+    </SettingsSection>
+
+    <SettingsSection :label="t('guard.group.outgoing')">
+      <SettingsCard>
+        <div v-for="name in SWITCHES.outgoing" :key="name" class="gd-item" data-testid="guard-switch-row" :data-switch="name">
+          <div class="gd-item-text">
+            <span class="gd-item-name" v-truncate>{{ t(`guard.${name}.title`) }}</span>
+            <span class="gd-item-meta">{{ t(`guard.${name}.${store.switchOn(name) ? 'desc' : 'off'}`) }}</span>
+          </div>
+          <ToggleSwitch
+            data-testid="guard-switch-toggle"
+            :model-value="store.switchOn(name)"
+            :disabled="busy || !store.available.value"
+            :aria-label="t(`guard.${name}.title`)"
+            @update:model-value="(v: boolean) => emit('run', () => store.setSwitch(name, v))"
+          />
+        </div>
         <div v-for="p in plugins" :key="p.id" class="gd-item" data-testid="guard-network-row" :data-plugin="p.id">
           <div class="gd-item-text">
-            <span class="gd-item-name" v-truncate>{{ pluginName(p.id) }}</span>
-            <span class="gd-item-meta">{{ t('settings.extensions.networkStrict') }}</span>
+            <span class="gd-item-name" v-truncate>{{ t('guard.network.row', { name: pluginName(p.id) }) }}</span>
+            <span class="gd-item-meta">{{ t('guard.network.desc') }}</span>
           </div>
           <ToggleSwitch
             data-testid="guard-network-toggle"
             :model-value="!!p.networkStrict"
             :disabled="busy"
-            :aria-label="`${pluginName(p.id)} — ${t('settings.extensions.networkStrict')}`"
+            :aria-label="t('guard.network.row', { name: pluginName(p.id) })"
             @update:model-value="(v: boolean) => emit('run', () => setNetworkStrict(p.id, v))"
           />
         </div>
-        <div v-if="!plugins.length" class="gd-item gd-empty">{{ t('guard.network.empty') }}</div>
       </SettingsCard>
     </SettingsSection>
+    </div>
 
     <SettingsSection :label="t('guard.webhooks.title')">
-      <p class="gd-hint">{{ unattendedSupported ? t('guard.webhooks.hint') : t('webhooks.unattended.unsupported') }}</p>
+      <template #label-note><span class="gp-note" data-testid="guard-unattended-note">{{ t('guard.webhooks.badge') }}</span></template>
+      <p v-if="!unattendedSupported" class="gd-hint">{{ t('webhooks.unattended.unsupported') }}</p>
       <SettingsCard>
         <template v-for="tr in triggers" :key="tr.id">
-          <div class="gd-item" data-testid="guard-unattended-row" :data-trigger="tr.id">
+          <!-- Work a trigger starts runs with no checks while the master is off, so
+               one that is on can still be turned off; turning one on needs Guard. -->
+          <div
+            class="gd-item"
+            :class="{ 'gd-off': !store.enabled.value && !tr.unattended }"
+            :inert="(!store.enabled.value && !tr.unattended) || undefined"
+            data-testid="guard-unattended-row"
+            :data-trigger="tr.id"
+          >
             <div class="gd-item-text">
               <span class="gd-item-name" v-truncate>{{ tr.name }}</span>
-              <span class="gd-item-meta">{{ t('webhooks.unattended.title') }}</span>
+              <span v-if="tr.unattended" class="gd-item-meta">{{ t(store.enabled.value && !store.commandsEnabled.value ? 'guard.webhooks.unchecked' : 'guard.webhooks.desc') }}</span>
             </div>
             <ToggleSwitch
               data-testid="guard-unattended-toggle"
@@ -183,6 +245,9 @@ onMounted(() => {
 <style scoped>
 .gd-hint { margin: 0 0 8px; font-size: var(--font-row-desc); color: var(--text-secondary); line-height: 1.5; }
 .gd-footnote { margin: 8px 0 0; }
+.gd-off { opacity: 0.45; }
+/* On the section label's line, without its capitals. */
+.gp-note { margin-left: 8px; font-weight: 400; text-transform: none; letter-spacing: normal; color: var(--attention-fg); }
 .gd-item { display: flex; align-items: center; gap: 10px; padding: 8px var(--space-row-x); }
 .gd-empty { font-size: var(--font-xs); color: var(--text-secondary); }
 .gd-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }

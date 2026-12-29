@@ -287,3 +287,19 @@ def test_prompt_images_become_image_steps(db, tmp_path, monkeypatch):
     first, second = user.entries
     assert first["label"] == "[Image #1]" and Path(first["path"]).read_bytes() == b"\x89PNG-goose"
     assert second == {"kind": "image", "label": "[Image #2]"}
+
+
+def test_db_under_another_device_number_is_read_on_unless_it_lost_rows(db):
+    path, con = db
+    reader = GooseLogReader()
+    _session(con, "20261020_1")
+    _usage(con, "20261020_1", 120, 12)
+    checkpoint = reader.parse_incremental(path, {}).checkpoint
+    dev, ino = checkpoint["identity"].split(":")
+    moved = {**checkpoint, "identity": f"{int(dev) + 1}:{ino}"}
+    assert reader.parse_incremental(path, moved).events == []
+    _usage(con, "20261020_1", 7, 2)
+    assert [u.input_tokens for u in reader.parse_incremental(path, moved).events] == [7]
+    # Fewer rows than were read: another store on a reused inode, read whole.
+    beyond = reader.parse_incremental(path, {**moved, "row_id": 99})
+    assert [u.input_tokens for u in beyond.events] == [120, 7]

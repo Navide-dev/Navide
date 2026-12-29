@@ -30,6 +30,7 @@ import {
   splitLogChunk,
   type LogLevel,
 } from '../lib/debugLog'
+import { pasteThenEnter } from '../lib/paidMenuGuard'
 import type { useBackend } from '../composables/useBackend'
 import type { TerminalDockPort } from '@navide/terminal'
 import { AiCliTerminal } from '@navide/plugin-shell'
@@ -269,6 +270,8 @@ watch(aiAgent, (v) => settingsSet('agentTeam.debug.agent', v))
 
 const shellBusy = ref(false)
 const aiBusy = ref(false)
+/** The log paths went into the box and were not submitted: said until a key is pressed. */
+const aiUnsent = ref(false)
 
 function shellStatus(): string {
   return shellRef.value?.status ?? 'idle'
@@ -329,6 +332,7 @@ async function startAi(): Promise<void> {
   const before = term.status
   if (before === 'starting' || before === 'running') return
   aiBusy.value = true
+  aiUnsent.value = false
   try {
     const shell = props.backend.shell.value || 'bash'
     const command = resolveCliCommand({
@@ -350,6 +354,9 @@ async function startAi(): Promise<void> {
   finally { aiBusy.value = false }
 }
 
+/** The rows a menu needs: a window lower than that shows only the end of one. */
+const MENU_SCREEN_LINES = 25
+
 /** Paste the log paths once the CLI's startup output goes quiet. Best-effort:
  *  a failure here never blocks the CLI the user just started. */
 async function injectAiContext(term: InstanceType<typeof AiCliTerminal>): Promise<void> {
@@ -361,11 +368,17 @@ async function injectAiContext(term: InstanceType<typeof AiCliTerminal>): Promis
       await new Promise((r) => setTimeout(r, 250))
       if (term.status !== 'running') return
     }
-    // Skip the submitting CR when the context itself never left, so a dropped
+    // No submitting CR when the context itself never left, so a dropped
     // transport cannot submit an empty prompt in its place.
-    if (!term.pasteText(bracketedPaste(buildAiContext()))) return
-    await new Promise((r) => setTimeout(r, 300))
-    term.pasteText('\r')
+    const pane = {
+      screens: () => {
+        const visible = term.readVisibleScreen()
+        return visible.split('\n').length < MENU_SCREEN_LINES ? [visible, term.readScreenTail(MENU_SCREEN_LINES)] : [visible]
+      },
+      paste: (text: string) => term.pasteText(bracketedPaste(text)),
+      enter: () => term.pasteText('\r'),
+    }
+    aiUnsent.value = await pasteThenEnter(pane, buildAiContext(), aiAgent.value) === 'left'
   } catch { /* best-effort */ }
 }
 
@@ -592,7 +605,8 @@ onUnmounted(() => stopTail())
               {{ t('debug.term.stop') }}
             </button>
           </div>
-          <div class="dbg-term">
+          <p v-if="aiUnsent && isActive(aiStatus())" class="dbg-unsent" role="alert">{{ t('ai-cli.left-in-box') }}</p>
+          <div class="dbg-term" @keydown.capture="aiUnsent = false">
             <AiCliTerminal
               v-if="aiVisited"
               :key="aiPaneId"
@@ -770,6 +784,12 @@ onUnmounted(() => stopTail())
 .dbg-count {
   font-size: var(--font-2xs);
   color: var(--text-secondary);
+}
+.dbg-unsent {
+  color: var(--danger-fg);
+  font-size: var(--font-2xs);
+  margin: 0;
+  padding: 4px 12px;
 }
 .dbg-cwd {
   font-size: var(--font-2xs);

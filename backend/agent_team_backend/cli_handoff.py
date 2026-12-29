@@ -347,18 +347,18 @@ def _session_path(pane_id: str) -> str:
     """The pane's conversation log file, when the live-scan registry knows it."""
     from . import app
 
-    for (workspace, _key), state in list(app._live_scans.items()):
-        if not app._holds_pane(state, pane_id):
-            continue
-        reader = next((r for r in app._readers if r.vendor == state["vendor"]), None)
-        if reader is None:
-            return ""
-        try:
-            path = app._resolve_session_log(reader, workspace, state["session_id"], state["session_file"])
-        except Exception:  # noqa: BLE001
-            return ""
-        return str(path) if path is not None else ""
-    return ""
+    found = app.pane_live_scan(pane_id)
+    if found is None:
+        return ""
+    (workspace, _key), state = found
+    reader = next((r for r in app._readers if r.vendor == state["vendor"]), None)
+    if reader is None:
+        return ""
+    try:
+        path = app._resolve_session_log(reader, workspace, state["session_id"], state["session_file"])
+    except Exception:  # noqa: BLE001
+        return ""
+    return str(path) if path is not None else ""
 
 
 __all__ = [

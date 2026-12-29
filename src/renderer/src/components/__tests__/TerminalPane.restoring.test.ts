@@ -7,6 +7,7 @@ import { createTerminalDockStub } from '../../ports/__tests__/terminalDock.stub'
 
 const mockTerminal = vi.hoisted(() => ({
   displayStatus: null as unknown as Ref<string>,
+  startHeld: null as unknown as Ref<{ path: string; state: string } | null>,
   onFirstOutput: undefined as (() => void) | undefined,
 }))
 
@@ -21,6 +22,7 @@ vi.mock('@navide/terminal', async (importOriginal) => {
       options?: { onFirstOutput?: () => void },
     ) => {
       mockTerminal.displayStatus = ref('starting')
+      mockTerminal.startHeld = ref(null)
       mockTerminal.onFirstOutput = options?.onFirstOutput
       return {
         mount: vi.fn(),
@@ -28,6 +30,7 @@ vi.mock('@navide/terminal', async (importOriginal) => {
         updateXtermTheme: vi.fn(),
         setDisableStdin: vi.fn(),
         displayStatus: mockTerminal.displayStatus,
+        startHeld: mockTerminal.startHeld,
         sessionId: ref(''),
         isAltBuffer: ref(false),
       }
@@ -75,6 +78,20 @@ describe('TerminalPane restored-session startup', () => {
 
     await wrapper.setProps({ restoring: false })
     expect(wrapper.find('.restoring-overlay').exists()).toBe(false)
+  })
+
+  it('does not cover the question whether to start in this folder, and is back once the start goes on', async () => {
+    wrapper = mountPane()
+
+    for (const state of ['waiting', 'declined']) {
+      mockTerminal.startHeld.value = { path: '/ws', state }
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.restoring-overlay').exists()).toBe(false)
+    }
+
+    mockTerminal.startHeld.value = null
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.restoring-overlay').exists()).toBe(true)
   })
 
   it('does not cover terminal errors while waiting for output', async () => {

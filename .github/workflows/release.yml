@@ -1126,7 +1126,7 @@ jobs:
     # job are skipped so the release stays a draft until the Windows
     # installers are signed locally; scripts/sign-windows-local.mjs then runs
     # mirror.yml itself.
-    if: github.event_name == 'push' && github.ref_name != 'v0.1.40' && github.ref_name != 'v0.1.41' && github.ref_name != 'v0.1.49' && vars.WINDOWS_SIGN_LOCALLY != 'true'
+    if: github.event_name == 'push' && github.ref_name != 'v0.1.40' && github.ref_name != 'v0.1.41' && github.ref_name != 'v0.1.49' && vars.WINDOWS_SIGN_LOCALLY != 'true' && github.ref_name != 'v0.2.60'
     needs: [release-macos-arm64, release-linux-x64, smoke-linux-x64, release-windows-arm64]
     uses: ./.github/workflows/mirror.yml
     with:
@@ -1143,7 +1143,8 @@ jobs:
     # "Re-run failed jobs" on the run finishes it once the cause is fixed.
     # Skipped under WINDOWS_SIGN_LOCALLY (see mirror-release): the release
     # manager publishes after signing.
-    if: github.event_name == 'push' && github.ref_name != 'v0.1.40' && github.ref_name != 'v0.1.41' && github.ref_name != 'v0.1.49' && vars.WINDOWS_SIGN_LOCALLY != 'true'
+    # v0.2.60 skips both jobs and stays a draft: it is published by hand.
+    if: github.event_name == 'push' && github.ref_name != 'v0.1.40' && github.ref_name != 'v0.1.41' && github.ref_name != 'v0.1.49' && vars.WINDOWS_SIGN_LOCALLY != 'true' && github.ref_name != 'v0.2.60'
     needs: [release-macos-arm64, release-linux-x64, smoke-linux-x64, release-windows-gates, release-windows-x64, release-windows-arm64, mirror-release]
     name: Publish the GitHub Release
     runs-on: ubuntu-22.04

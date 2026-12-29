@@ -9,7 +9,7 @@ import stat
 
 import pytest
 
-from agent_team_backend import pane_rescue
+from agent_team_backend import agent_messaging, pane_rescue
 
 _REAL_LANGUAGE = pane_rescue._language  # the fixture below stubs it
 
@@ -160,6 +160,18 @@ def test_every_language_names_every_rescue_problem():
         assert set(labels) == names, lang
 
 
+def test_a_pane_left_alone_for_the_other_one_says_so(_data_dir):
+    asyncio.run(pane_rescue.record(_entry(
+        name="摘要分析", problems=["exited", "open-elsewhere"], needs_user=["open-elsewhere"], ok=False, done=[])))
+    assert _data_dir["chats"][0][1] == "分格「摘要分析」沒辦法接回：這段對話已經在另一個分格開著，請到那個分格繼續。"
+
+
+def test_a_pane_the_user_brings_back_beside_it_keeps_its_own_reason():
+    from agent_team_backend.channels import quick_menu
+
+    assert quick_menu.rescue_problems_text("zh-TW", ["exited", "open-elsewhere"]) == "CLI 已退出"
+
+
 def test_an_unknown_problem_falls_back_to_the_windows_text(_data_dir):
     asyncio.run(pane_rescue.record(_entry(problems=["something-new"], problems_text="新的原因")))
     assert "新的原因" in _data_dir["chats"][0][1]
@@ -202,6 +214,37 @@ def test_a_pane_not_brought_back_offers_to_try_again_or_reclaim_it(_data_dir):
     ]
 
 
+async def test_a_pane_waiting_for_the_user_to_pick_its_conversation_is_told_without_buttons(_data_dir, monkeypatch):
+    clock = [pane_rescue.time.monotonic()]
+    monkeypatch.setattr(pane_rescue.time, "monotonic", lambda: clock[0])
+    choosing = ["session-choice"]
+    await pane_rescue.record(_entry(name="摘要分析", problems=choosing, needs_user=choosing, ok=False, done=[], missed_sent=0))
+    assert _data_dir["chats"][0][1] == "⚠️ 分格「摘要分析」停住了（有較新的對話要選），需要你處理。"
+    assert _data_dir["buttons"] == [[]]
+    clock[0] += pane_rescue.NOTICE_GAP_S + 1
+    late = ["session-not-switched"]
+    await pane_rescue.record(_entry(name="摘要分析", problems=late, needs_user=late, ok=False, done=[], missed_sent=0))
+    assert _data_dir["chats"][1][1] == "⚠️ 分格「摘要分析」停住了（選好的對話還沒換過去，有訊息在排隊），需要你處理。"
+    assert _data_dir["buttons"] == [[], []]
+
+
+def test_a_pane_left_after_two_tries_says_why_it_is_left(_data_dir):
+    asyncio.run(pane_rescue.record(_entry(name="a", ok=False, done=[], missed_sent=0, reason="backed-off")))
+    text = _data_dir["chats"][0][1]
+    assert text.startswith("⚠️ 分格「a」30 分鐘內已自動接回 2 次又停住（") and "先不再自動接回" in text
+
+
+def test_a_cli_that_never_printed_offers_no_button(_data_dir):
+    from agent_team_backend.channels import notice_text
+
+    silent = {"problems": ["hung-busy"], "done": [], "missed_sent": 0, "ok": False}
+    asyncio.run(pane_rescue.record(_entry(name="a", needs_user=["hung-busy"], reason="needs-user", **silent)))
+    # Quiet in the middle of a turn: another try can still help there.
+    asyncio.run(pane_rescue.record(_entry(name="b", reason="backed-off", **silent)))
+    t = lambda key: notice_text.text("zh-TW", key)  # noqa: E731
+    assert _data_dir["buttons"] == [[], [t("rescue_again_button"), t("reclaim_button")]]
+
+
 async def test_the_same_user_only_finding_is_not_told_again_for_half_an_hour(_data_dir, monkeypatch):
     # 12-17: reclaimed, woken by a message, back on the resume menu under a new
     # pane id, told again every time: the user saw it as an endless loop.
@@ -219,6 +262,20 @@ async def test_the_same_user_only_finding_is_not_told_again_for_half_an_hour(_da
     clock[0] += pane_rescue.RETELL_GAP_S + 1
     await pane_rescue.record(_entry(pane_id="p4", **menu))  # half an hour on: told again
     assert len(_data_dir["chats"]) == 3
+
+
+async def test_the_notice_names_the_pane_by_the_name_it_is_messaged_by(_data_dir):
+    """Two panes of one conversation share a title; only one can hold it as its address. The
+    title in the notice sent the reader to the other pane."""
+    agent_messaging._reset_for_test()
+    try:
+        agent_messaging.register("old-1", "執行-1225", "/ws", "claude", realized=False)
+        agent_messaging.register("new-2", "執行-1226", "/ws", "claude")
+        row = await pane_rescue.record(_entry(pane_id="gone-0", new_pane_id="new-2", name="執行-1225"))
+    finally:
+        agent_messaging._reset_for_test()
+    assert row["name"] == "執行-1226"
+    assert "執行-1226" in _data_dir["commander"][0][1] and "執行-1225" not in _data_dir["commander"][0][1]
 
 
 async def test_a_pane_that_came_back_is_still_told_every_time(_data_dir, monkeypatch):

@@ -277,12 +277,23 @@ Sessions should publish structured progress back to the Project Intelligence Lay
   session, which an agent does not have. No tool takes or returns a bot
   credential. Because pane identity is not a process boundary (below), "its
   own workspace" is the workspace of the pane the caller presents itself as.
-- **Secrets never leave the machine.** No API key, token, password or signing
-  key — the user's or a third-party service's — is synced to Navide Cloud or
-  Navide Server, uploaded to S3 or any backup, attached to a plan, report or
-  chat message, or written into a commit, branch, PR, issue, CHANGELOG, test
-  fixture, log or screenshot. Secrets stay on this device: encrypted with
-  Electron `safeStorage`, in the OS keychain, or in a 0600 file. Tests build
+- **The keys Navide keeps for accounts, chat bots and plugins are not synced
+  or uploaded.** They are stored on this device: encrypted with Electron
+  `safeStorage`, in the OS keychain, or in a 0600 file. The `mcp` sync scope
+  sends server definitions with the environment variable and header values
+  emptied. Credentials recognized in a URL or in arguments are emptied too. A
+  server or prompt in which something that may be a key is left waits until the
+  user confirms it in Settings (`sync_confirm.py`); not every kind is
+  recognized, and what is not is encrypted on this device and then sent. Text sent to
+  phones, names on the phone's settings pages and text sent to chat apps have
+  the keys and passwords Navide recognizes masked only while both the Guard
+  master switch and "Mask keys and passwords" are on; not every kind is
+  recognized, and it recognizes fewer forms for chat apps than for phones.
+  While either is off this text is sent as it is, apart from the credentials of
+  the chat bots in use and the secrets in a setting's old and new values on the card for an
+  agent's request to change it. In
+  development, do not put a secret into a plan, report, chat message, commit,
+  branch, PR, issue, CHANGELOG, test fixture, log or screenshot; tests build
   fake values at run time. A Navide plugin keeps its own keys through the
   `secrets` namespace: safeStorage ciphertext in
   `<userData>/plugin-secrets/<pluginId>.json` (0600), keyed by plugin id,
@@ -290,8 +301,9 @@ Sessions should publish structured progress back to the Project Intelligence Lay
   `SECRETS_UNAVAILABLE`). Checked against the code: the Navide Cloud sync
   scopes are `prompts`, `mcp`, `skills` and `memory` (`credentials` is
   local-only, `sync_engine.LOCAL_ONLY_SCOPES`); the settings export
-  (`app._settings_bundle`) holds roles, pipelines, MCP servers with their
-  secrets redacted, analyzer and AI chat settings with keys redacted; a share
+  (`app._settings_bundle`) holds roles, pipelines, MCP servers, and
+  analyzer and AI chat settings, with common forms of secrets redacted (not
+  every kind is recognized); a share
   bundle (`settings_bundle.py`) holds prompts, MCP servers, skills and memory.
   None of the three reads `plugin-secrets/` or a plugin's Host-managed storage,
   both of which live in the Electron main process's data directory. Activity

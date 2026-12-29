@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import app
+from agent_team_backend import app, window_queue
 
 
 class _Window:
@@ -71,7 +71,7 @@ async def test_a_requester_hanging_up_mid_broadcast_still_reaches_every_window(w
 async def test_a_stuck_window_holds_up_neither_the_others_nor_the_caller(
     windows: set, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.setattr(app, "BROADCAST_SEND_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(window_queue, "WAIT_S", 0.3)
     stuck, healthy = _Window(stuck=True), _Window()
     windows.update({stuck, healthy})
 

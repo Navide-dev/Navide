@@ -34,6 +34,7 @@ def _clean_registry() -> Any:
     yield
     agent_messaging._reset_for_test()
     plan_mcp._ui_invoke_pending.pending.clear()
+    plan_mcp._ui_late_results.clear()
 
 
 def _ctx() -> Any:
@@ -295,6 +296,108 @@ async def test_ui_diagnostics_also_returns_the_persisted_error_ledger(
 
     assert result["ok"] is True
     assert [e["message"] for e in result["persisted"]] == ["boom"]
+
+
+def _diagnostics_with_a_key(tmp_path, monkeypatch: pytest.MonkeyPatch, guard: bool) -> tuple[Any, str]:
+    """A window's entries and the ledger, a made up key in the message of each."""
+    from agent_team_backend import error_ledger
+    from agent_team_backend.guard import runtime
+
+    key = "gh" + "p_" + "Ab3xY7qLm2Zp9Wd4" * 2 + "Ab3x"
+    monkeypatch.setattr(runtime, "master_cached", lambda: guard)
+    led = error_ledger.ErrorLedger(tmp_path / "errors.jsonl")
+    monkeypatch.setattr(error_ledger, "_ledger", led)
+    led.record("backend", "error", "ws.internal_error", f"refused {key} on disk")
+    return led, key
+
+
+def _window_entries(key: str) -> dict[str, Any]:
+    return {"entries": [{"seq": 7, "level": "warn", "code": "toast.error", "message": f"refused {key} in the window"}], "nextSeq": 8}
+
+
+@pytest.mark.asyncio
+async def test_diagnostics_are_masked_while_guard_is_on(
+    broadcasts: list[dict[str, Any]], tmp_path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    led, key = _diagnostics_with_a_key(tmp_path, monkeypatch, guard=True)
+    entries = _window_entries(key)
+    task = asyncio.create_task(_answer_with(entries))
+    asked = await plan_mcp.ui_diagnostics("/ws/alpha", _ctx())
+    await task
+    # The same entries, asked for by the name of the action.
+    task = asyncio.create_task(_answer_with(entries))
+    invoked = await plan_mcp.ui_invoke("/ws/alpha", "ui.diagnostics.read", _ctx())
+    await task
+    # And where the window answered after the wait was over.
+    plan_mcp._expect_ui_late_result("late", "ui.diagnostics.read")
+    plan_mcp.resolve_ui_invoke("late", {"ok": True, "result": entries, "error": None})
+    late = await plan_mcp.ui_invoke_result("late", _ctx())
+    led.close()
+
+    shown = [asked["result"], invoked["result"], late["result"]["result"]]
+    for answer in shown:
+        (entry,) = answer["entries"]
+        assert key not in entry["message"]
+        assert entry["message"].startswith("refused ") and entry["message"].endswith(" in the window")
+        assert (entry["seq"], entry["code"], answer["nextSeq"]) == (7, "toast.error", 8)
+    (kept,) = asked["persisted"]
+    assert key not in kept["message"] and kept["message"].endswith(" on disk")
+    assert kept["code"] == "ws.internal_error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("guard", [True, False])
+@pytest.mark.parametrize("action", ["ui.pane.create", "ui.diagnostics.read"])
+async def test_the_warnings_of_an_action_follow_guard_too(
+    broadcasts: list[dict[str, Any]], tmp_path, monkeypatch: pytest.MonkeyPatch, action: str, guard: bool,
+) -> None:
+    led, key = _diagnostics_with_a_key(tmp_path, monkeypatch, guard=guard)
+    led.close()
+    answer = {"ok": True, "result": {"id": "pane-1"}, "error": None, "warnings": [f"[x.y] refused {key} once", 7]}
+
+    async def window() -> None:
+        while not plan_mcp._ui_invoke_pending.pending:
+            await asyncio.sleep(0.005)
+        plan_mcp.resolve_ui_invoke(next(iter(plan_mcp._ui_invoke_pending.pending)), answer)
+
+    task = asyncio.create_task(window())
+    invoked = await plan_mcp._ui_request("/ws", "invoke", action=action)
+    await task
+    plan_mcp._expect_ui_late_result("late", action)
+    plan_mcp.resolve_ui_invoke("late", answer)
+    late = (await plan_mcp.ui_invoke_result("late", _ctx()))["result"]
+
+    if not guard:
+        assert invoked == late == answer
+        return
+    for shown in (invoked, late):
+        said, other = shown["warnings"]
+        assert key not in said and said.startswith("[x.y] refused ") and said.endswith(" once") and other == 7
+        assert shown["result"] == {"id": "pane-1"}
+    assert key in answer["warnings"][0]
+
+
+@pytest.mark.asyncio
+async def test_diagnostics_are_as_they_were_while_guard_is_off(
+    broadcasts: list[dict[str, Any]], tmp_path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    led, key = _diagnostics_with_a_key(tmp_path, monkeypatch, guard=False)
+    entries = _window_entries(key)
+    task = asyncio.create_task(_answer_with(entries))
+    asked = await plan_mcp.ui_diagnostics("/ws/alpha", _ctx())
+    await task
+    task = asyncio.create_task(_answer_with(entries))
+    invoked = await plan_mcp.ui_invoke("/ws/alpha", "ui.diagnostics.read", _ctx())
+    await task
+    plan_mcp._expect_ui_late_result("late", "ui.diagnostics.read")
+    plan_mcp.resolve_ui_invoke("late", {"ok": True, "result": entries, "error": None})
+    late = await plan_mcp.ui_invoke_result("late", _ctx())
+    on_disk = led.read()
+    led.close()
+
+    assert key in entries["entries"][0]["message"] and key in on_disk[0]["message"]
+    assert asked["result"] == invoked["result"] == late["result"]["result"] == entries
+    assert asked["persisted"] == on_disk
 
 
 def _scoped_ledger(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Any:
@@ -1011,6 +1114,23 @@ async def test_reading_or_turning_yolo_off_still_passes_through_ui_invoke(
     await task
     assert result["ok"] is True
     assert broadcasts[0]["payload"]["action"] == action
+
+
+@pytest.mark.parametrize("by_user", [True, False, "yes"])
+@pytest.mark.parametrize("action", ["ui.pane.open", "ui.pane.focus"])
+@pytest.mark.asyncio
+async def test_a_caller_of_ui_invoke_cannot_say_the_user_pressed(
+    broadcasts: list[dict[str, Any]], action: str, by_user: Any
+) -> None:
+    """A pane the user reopens may start on their API key; an agent's may not."""
+    given = {"paneId": "pb", "byUser": by_user}
+    task = asyncio.create_task(_answer("ok"))
+    result = await plan_mcp.ui_invoke("/ws/alpha", action, _ctx(), given)
+    await task
+
+    assert result["ok"] is True
+    assert broadcasts[0]["payload"]["args"] == {"paneId": "pb"}
+    assert given == {"paneId": "pb", "byUser": by_user}
 
 
 @pytest.mark.asyncio

@@ -35,6 +35,7 @@ from typing import Any, Iterable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .. import osplat
+from ..applog import cli_query_dir
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import (
     API_KEY_HELPER,
@@ -99,8 +100,14 @@ EARLIER_TURN_MSGS_MAX_BYTES = 4 * 1024 * 1024
 
 
 def earlier_turn_msgs(path: Path, final_text: str) -> str:
+    """``earlier_turn_msg_items`` as one text, blank-line separated; "" when none."""
+    return "\n\n".join(m["text"] for m in earlier_turn_msg_items(path, final_text))
+
+
+def earlier_turn_msg_items(path: Path, final_text: str) -> list[dict[str, str]]:
     """The assistant messages of a transcript's last turn, before its final one, that
-    hold MSG blocks (raw, oldest first, blank-line separated); "" when none.
+    hold MSG blocks (raw, with their own time as parse_activity gives it, oldest
+    first); [] when none.
 
     For a Stop hook, which carries only the turn's final message: an MSG block
     written earlier in the same turn (the agent said more afterwards) would
@@ -108,7 +115,7 @@ def earlier_turn_msgs(path: Path, final_text: str) -> str:
     turn's end (an end_turn or API-error record) or to the prompt or interrupt the
     turn started from (parse_activity's own boundary); the final message is left out
     by its text, whether or not it has been written yet. Reads at most
-    EARLIER_TURN_MSGS_MAX_BYTES; "" on any read error."""
+    EARLIER_TURN_MSGS_MAX_BYTES; [] on any read error."""
     try:
         with path.open("rb") as fh:
             size = fh.seek(0, os.SEEK_END)
@@ -116,12 +123,12 @@ def earlier_turn_msgs(path: Path, final_text: str) -> str:
             fh.seek(start)
             data = fh.read()
     except OSError:
-        return ""
+        return []
     lines = data.split(b"\n")
     if start > 0:
         lines = lines[1:]  # cut mid-line
     final = final_text.strip()
-    found: list[str] = []
+    found: list[dict[str, str]] = []
     skipped_final = False
     past_delivery = False
     for raw in reversed(lines):
@@ -158,8 +165,8 @@ def earlier_turn_msgs(path: Path, final_text: str) -> str:
             # unless a handed-over message came after it instead of the words.
             break
         if MSG_START_MARK in text:
-            found.append(text)
-    return "\n\n".join(reversed(found))
+            found.append({"text": text, "timestamp": str(rec.get("timestamp") or "")})
+    return found[::-1]
 
 
 #: System records Claude Code writes once a turn has ended and its Stop hooks ran.
@@ -322,7 +329,9 @@ BACKGROUND_END_DETAIL = "background:end"
 # The frontend keeps the STOP badge on it; with no such record the badge reads
 # "STOP not applied" (Ctrl-C only cleared the input box).
 INTERRUPT_DETAIL = "user:interrupted"
+_COMMAND_OUTPUT_TAGS = ("<local-command-stdout>", "<local-command-stderr>")
 _INTERRUPT_PREFIX = "[Request interrupted by user"
+_INTERRUPT_RECORDS = (f"{_INTERRUPT_PREFIX}]", f"{_INTERRUPT_PREFIX} for tool use]")
 
 
 def _is_interrupt_record(content: Any) -> bool:
@@ -337,6 +346,20 @@ def _is_interrupt_record(content: Any) -> bool:
         if _is_interrupt_record(text):
             return True
     return False
+
+
+def _is_command_note(msg: Any) -> bool:
+    """The note the CLI writes before a command it runs itself."""
+    content = msg.get("content") if isinstance(msg, dict) else None
+    return isinstance(content, str) and content.startswith("<local-command-caveat>")
+
+
+def _ends_the_turn(content: Any) -> bool:
+    """The record the CLI writes when the user stops a turn: that one block and
+    nothing else. A tool result or a prompt may quote the words
+    (_is_interrupt_record takes those too) while the turn goes on."""
+    return (isinstance(content, list) and len(content) == 1 and isinstance(content[0], dict)
+            and content[0].get("type") == "text" and content[0].get("text") in _INTERRUPT_RECORDS)
 
 
 # Tools the agent uses to stop a background task itself. Such a stop writes no
@@ -474,6 +497,10 @@ _session_cwds: dict[tuple[str, int], str] = {}
 # Files whose first SESSION_CWD_SCAN_LINES lines name no cwd: they never will, and
 # re-scanning them on every parse would read those lines again on each append.
 _session_cwd_misses: set[tuple[str, int]] = set()
+#: The transcript field a copied (or forked) conversation carries on every record
+#: after its header lines: {"sessionId": the one it came from, "messageUuid": …}.
+FORKED_FROM_FIELD = "forkedFrom"
+_forked_from: dict[tuple[str, int], str] = {}
 
 
 class ClaudeLogReader(LogReader):
@@ -500,7 +527,7 @@ class ClaudeLogReader(LogReader):
         self._activity_resume: dict[str, dict[int, tuple[int, int]]] = {}
         # path -> the current turn's earlier assistant messages holding MSG blocks,
         # handed to its turn_complete as ``turn_msgs``. Memory only.
-        self._turn_msgs: dict[str, list[str]] = {}
+        self._turn_msgs: dict[str, list[dict[str, str]]] = {}
         # Paths whose held messages already rode on a wordless turn end (kept for
         # its words half): a handed-over message after it must not carry them on.
         self._turn_msgs_rode: set[str] = set()
@@ -604,6 +631,30 @@ class ClaudeLogReader(LogReader):
                     _session_cwd_misses.add((str(path), os.fstat(fh.fileno()).st_ino))
         except OSError as err:
             log.debug("read cwd of %s failed: %s", path, err)
+        return ""
+
+    def forked_from(self, path: Path) -> str:
+        """The session a transcript was copied from, or "". Nothing else is kept of
+        the lines read. A file still shorter than the scan is read again next time:
+        a new copy can hold only its header lines yet."""
+        try:
+            with path.open(encoding="utf-8", errors="replace") as fh:
+                key = (str(path), os.fstat(fh.fileno()).st_ino)
+                if key in _forked_from:
+                    return _forked_from[key]
+                scanned = 0
+                for raw in islice(fh, SESSION_CWD_SCAN_LINES):
+                    scanned += 1
+                    try:
+                        origin = json.loads(raw)[FORKED_FROM_FIELD]["sessionId"]
+                    except (ValueError, KeyError, TypeError, IndexError, RecursionError):
+                        continue
+                    if origin and isinstance(origin, str):
+                        return _forked_from.setdefault(key, origin)
+                if scanned >= SESSION_CWD_SCAN_LINES:
+                    _forked_from[key] = ""
+        except OSError as err:
+            log.debug("read origin of %s failed: %s", path, err)
         return ""
 
     def cwd_from_file(self, path: Path) -> str:
@@ -1011,7 +1062,8 @@ class ClaudeLogReader(LogReader):
                                 dedup_key=f"turn:{line_no}", timestamp=ts,
                                 detail="api_error" if api_error else stop_reason,
                                 text=(final := _assistant_text(msg)),
-                                turn_msgs="\n\n".join(turn_msgs),
+                                turn_msgs="\n\n".join(m["text"] for m in turn_msgs),
+                                turn_msg_items=list(turn_msgs),
                             ))
                             # A textless end_turn may be the first half of a turn end written
                             # in two lines (thinking, then the words): the held messages ride
@@ -1023,7 +1075,7 @@ class ClaudeLogReader(LogReader):
                             elif turn_msgs:
                                 rode.add(resume_key)
                         elif MSG_START_MARK in (said := _assistant_text(msg)):
-                            turn_msgs.append(said)
+                            turn_msgs.append({"text": said, "timestamp": ts})
                             rode.discard(resume_key)
                     elif rtype in ("tool_use", "user"):
                         # Real human prompts (same test as first_user_prompts:
@@ -1031,6 +1083,8 @@ class ClaudeLogReader(LogReader):
                         # carry their text so the frontend can name the pane.
                         # tool_result lists / command wrappers stay text-less.
                         text = ""
+                        turn_mark = "compact" if rec.get("isCompactSummary") else (
+                            "command" if rec.get("isMeta") and _is_command_note(rec.get("message")) else "")
                         entries: list[dict] = []
                         # A compaction summary is written as a plain-string user
                         # record but nobody typed it, and an idle compaction has
@@ -1044,6 +1098,8 @@ class ClaudeLogReader(LogReader):
                             content = msg.get("content") if isinstance(msg, dict) else None
                             if isinstance(content, str):
                                 text = user_prompt_text(content)
+                                if content.lstrip().startswith(_COMMAND_OUTPUT_TAGS):
+                                    turn_mark = "command-output"
                             elif _has_pasted_images(content):
                                 text = user_prompt_text(join_text_blocks(content, "text"))
                             entries = _user_entries(content, text)
@@ -1053,6 +1109,7 @@ class ClaudeLogReader(LogReader):
                             cwd=cwd, session_id=session_id, file_path=str(path),
                             dedup_key=key, timestamp=ts,
                             detail=str(rtype), text=text, entries=entries,
+                            turn_mark=turn_mark,
                         ))
                         msg = rec.get("message")
                         if rtype == "user" and isinstance(msg, dict) and _is_interrupt_record(msg.get("content")):
@@ -1062,6 +1119,7 @@ class ClaudeLogReader(LogReader):
                                 cwd=cwd, session_id=session_id, file_path=str(path),
                                 dedup_key=f"int:{line_no}", timestamp=ts,
                                 detail=INTERRUPT_DETAIL,
+                                turn_mark="interrupt" if _ends_the_turn(msg.get("content")) else "",
                             ))
                         started = _background_task_started(rec) if rtype == "user" else ""
                         if started:
@@ -1447,7 +1505,7 @@ async def read_usage_panel(binary: str, config_dir: str | None = None) -> str:
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        env=_panel_probe_env(config_dir), start_new_session=True,
+        env=_panel_probe_env(config_dir), start_new_session=True, cwd=cli_query_dir(),
     )
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=USAGE_TIMEOUT_S)
@@ -1687,6 +1745,7 @@ async def _run_probe(binary: str, timeout: float) -> tuple[bool, str]:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
             env=_refresh_probe_env(),
+            cwd=cli_query_dir(),
             start_new_session=True,
         )
     except Exception as exc:  # noqa: BLE001 — a broken spawn is just a failure
@@ -2105,6 +2164,7 @@ SPEC = VendorSpec(
     ),
     # login_home_secret_file stays None: claude's login-home secret lives in
     # a path-hashed Keychain item, not a peekable file (see credential_vault).
+    login_home_conversations=(("projects",),),
     # The vault's claude behavior branches (Keychain dual-track, oauthAccount,
     # wiped guard, login CLAUDE_CONFIG_DIR + env removals) are the documented
     # exemption list and are NOT routed through this spec.

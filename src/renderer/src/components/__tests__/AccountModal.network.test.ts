@@ -58,7 +58,7 @@ describe('account modal — your network', () => {
     // The backend keeps its copy current from the server's sessions.changed and
     // presence.changed pushes, so this is a cache read, not server traffic.
     expect(MODAL).toMatch(/async function refresh\(\)[\s\S]{0,200}loadStatus\(\)[\s\S]{0,80}loadNetwork\(\)/)
-    expect(MODAL).toContain('timer = setInterval(() => void refresh(), 3000)')
+    expect(MODAL).toContain('timer = setInterval(() => void poll(), 3000)')
     expect(MODAL.match(/setInterval\(/g)?.length).toBe(1)
     // Both events are named where the reason for reading a cache is explained,
     // because dropping either one silently stops the view updating.
@@ -1220,8 +1220,8 @@ describe('the two title-bar windows are loaded before they are asked for', () =>
   it('does not make the account window wait for its first read', () => {
     // Reported as a suspect and it is not one: the poll is started, not
     // awaited, and the template has a "reading" state for the gap.
-    expect(MODAL).toContain('void refresh()')
-    expect(MODAL).not.toMatch(/watch\(\(\) => props\.open[\s\S]{0,200}await refresh\(\)/)
+    expect(MODAL).toContain('void poll()')
+    expect(MODAL).not.toMatch(/watch\(\(\) => props\.open[\s\S]{0,200}await (refresh|poll)\(\)/)
     expect(MODAL).toMatch(/v-else-if="!network"[\s\S]{0,160}settings\.p2p\.network\.loading/)
   })
 })

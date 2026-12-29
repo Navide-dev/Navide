@@ -142,6 +142,8 @@ export function createMockBackend(initialStatus: BackendStatus = 'connected') {
       login_profile_id: payload.loginProfileId,
       is_login: payload.isLogin,
       replaces_terminal_id: payload.replacesTerminalId,
+      ...(payload.userInitiated ? { user_initiated: true } : {}),
+      ...(payload.openedByHand ? { opened_by_hand: true } : {}),
       ...(payload.quotaTransactionId ? { quota_transaction_id: payload.quotaTransactionId } : {}),
       ...(payload.quotaOriginalPaneId ? { quota_original_pane_id: payload.quotaOriginalPaneId } : {}),
       ...(payload.remote ? { remote: payload.remote } : {}),

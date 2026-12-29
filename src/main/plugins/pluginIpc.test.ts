@@ -1936,6 +1936,29 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
     }
   })
 
+  it('a v1 package that only asks for the settings is asked about while Guard\'s master switch is on, not while it is off', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'navide-plugin-ipc-guard-ui-'))
+    const manager = new FrontendPluginManager()
+    try {
+      const prepare = register(root, manager)
+      const { bytes, digest } = buildLegacyPkg(['ui'])
+      installFetch(signedDetail(digest), bytes, digest)
+      const prepared = () => prepare(null, { namespace: 'acme', name: 'demo' })
+      const commit = () => handlers.get('plugins:commitInstall')!(null, { id: 'acme.demo', publisherConfirmed: true })
+
+      expect(await prepared()).toMatchObject({ sensitive: ['ui'], requiresConfirmation: true })
+      await expect(commit()).rejects.toThrow(/risk confirmation/)
+      handlers.get('plugins:setGuardMaster')!(null, false)
+      expect(await prepared()).toMatchObject({ sensitive: ['ui'], requiresConfirmation: false })
+      await expect(commit()).resolves.toMatchObject({ id: 'acme.demo' })
+      handlers.get('plugins:setGuardMaster')!(null, true)
+      expect(await prepared()).toMatchObject({ requiresConfirmation: true })
+    } finally {
+      await manager.closeBackendPlugins()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('P4: the "Notify agent panes" switch is off by default, only for a package that declares agentNotify', async () => {
     const declares = buildPkg('acme.demo', 'acme', { system: ['agentNotify'] }, '1.0.0')
     const root = mkdtempSync(join(tmpdir(), 'navide-plugin-ipc-notify-'))

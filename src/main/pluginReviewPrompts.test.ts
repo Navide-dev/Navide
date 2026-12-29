@@ -6,6 +6,7 @@ import {
   sharePublishPromptText,
   sharePublishCardLines,
 } from './pluginReviewPrompts'
+import type { SupportedLocale } from './hostLocale'
 
 const base = { pluginName: 'Acme Share', packageVersion: '1.2.0', fileName: 'feature.html', title: 'Feature', expiresAt: '2026-12-11T09:30:00.000Z' }
 
@@ -60,7 +61,7 @@ describe('third-party review prompts', () => {
   })
 
   it('falls back to English for a locale without its own table', () => {
-    expect(sharePublishPromptText('de-DE', { ...base, findings: [] }).title).toBe('Publish to Navide Cloud')
+    expect(sharePublishPromptText('xx-XX' as SupportedLocale, { ...base, findings: [] }).title).toBe('Publish to Navide Cloud')
   })
 })
 

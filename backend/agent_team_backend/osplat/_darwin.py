@@ -128,6 +128,11 @@ class DarwinLayout(DarwinPaths):
     def config_home(self, home: Path) -> Path:
         return home / "Library" / "Application Support"
 
+    def gathering_dirs(self) -> list[Path]:
+        cloud = Path.home() / "Library" / "Mobile Documents" / "com~apple~CloudDocs"
+        return [*_posix_paths.gathering_dirs(), Path("/Users/Shared"), Path("/Volumes"),
+                cloud, *(cloud / name for name in ("Desktop", "Documents", "Downloads"))]
+
     def system_dirs(self) -> list[Path]:
         return _posix_paths.system_dirs()
 
@@ -219,6 +224,9 @@ class DarwinLayout(DarwinPaths):
     def quote_arg(self, arg: str) -> str:
         return _posix_paths.quote_arg(arg)
 
+    def git_program_dirs(self, exec_path: str) -> list[str]:
+        return [exec_path]
+
     def resolve_program(self, name_or_path: str, *, path: str | None = None) -> str | None:
         return _posix_paths.resolve_program(name_or_path, path=path)
 
@@ -227,6 +235,9 @@ class DarwinLayout(DarwinPaths):
 
     def launch_argv(self, program: str, args: Sequence[str] = ()) -> list[str]:
         return _posix_paths.launch_argv(program, args)
+
+    def prompts_through_stdin(self) -> bool:
+        return False
 
     def pty_launch_parts(
         self, program: str, args: Sequence[str] = (), *, path: str | None = None

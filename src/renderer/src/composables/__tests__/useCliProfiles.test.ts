@@ -1056,6 +1056,27 @@ describe('useCliProfiles – claude accounts with their own config dir', () => {
     expect(result.newPaneProfileId('claude')).toBe('p2')
     scope.stop()
   })
+
+  it('the keys to ask about follow the backend, and one is answered by either choice', async () => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('cli_profiles.list', {
+      profiles: [], defaults: {}, supported_agents: SUPPORTED, paneDefaultAsks: { claude: 'k1' },
+    })
+    mock.setResponse('cli_profiles.set_pane_default', { paneDefaults: {} })
+    const { result, scope } = withScope(() => useCliProfiles(mock.backend))
+    await flush()
+    expect(result.paneDefaultAsks.value).toEqual({ claude: 'k1' })
+    expect(result.newPaneProfileId('claude')).toBeNull()
+
+    await result.setPaneDefault('claude', null)
+    expect(result.paneDefaultAsks.value).toEqual({})
+
+    mock.emit('cli_profiles.changed', { paneDefaultAsks: { claude: 'k2' } })
+    expect(result.paneDefaultAsks.value).toEqual({ claude: 'k2' })
+    mock.emit('cli_profiles.changed', { profiles: [] })
+    expect(result.paneDefaultAsks.value).toEqual({ claude: 'k2' })
+    scope.stop()
+  })
 })
 
 describe('useCliProfiles – deleting an account its own-dir panes still use', () => {

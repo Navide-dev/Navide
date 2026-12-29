@@ -313,6 +313,49 @@ async def test_open_agent_reports_a_launch_prompt_it_did_not_answer(
     assert "did not hand this pane" in " ".join(result["advisories"])
 
 
+@pytest.mark.asyncio
+async def test_open_agent_says_why_a_task_waits_when_there_is_no_prompt_to_answer(
+    captured: list[dict[str, Any]],
+) -> None:
+    agent_messaging.register("pa", "lead", "/ws/alpha", agent_key="claude")
+
+    async def window() -> None:
+        plan_mcp.resolve_kickoff(await _answer_spawn(), {
+            "pane_id": "child-1", "kickoff": "blocked-by-prompt",
+            "reason": "the input box holds a line the user has not sent",
+        })
+
+    task = asyncio.create_task(window())
+    result = await plan_mcp.cli_open_agent("claude", "reviewer", "review the PR", _ctx())
+    await task
+
+    assert result["kickoff"] == "blocked-by-prompt"
+    assert "the input box holds a line the user has not sent" in result["hint"]
+    assert "do NOT resend" in result["hint"]
+    assert "cli_answer_prompt" not in result["hint"] and "launch prompt" not in result["hint"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kickoff", "says"), [
+    ("waiting-for-user", "do NOT resend it and do not open another pane"),
+    ("folder-start-declined", "Do not open a pane there or send this again"),
+])
+async def test_open_agent_in_a_folder_the_user_is_asked_about(
+    captured: list[dict[str, Any]], kickoff: str, says: str,
+) -> None:
+    agent_messaging.register("pa", "lead", "/ws/alpha", agent_key="claude")
+
+    async def window() -> None:
+        plan_mcp.resolve_kickoff(await _answer_spawn(), {"pane_id": "child-1", "kickoff": kickoff, "reason": "why"})
+
+    task = asyncio.create_task(window())
+    result = await plan_mcp.cli_open_agent("claude", "reviewer", "review the PR", _ctx())
+    await task
+    assert result["kickoff"] == kickoff
+    assert says in result["hint"]
+    assert "cli_send(to=" not in result["hint"]
+
+
 def test_the_kickoff_deadline_outlasts_the_windows_own_budget() -> None:
     """The window decides within its prompt-ready wait (90 s for a resumed CLI)
     plus its echo wait (120 s); the backend must not answer before it does."""

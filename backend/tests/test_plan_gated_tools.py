@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_team_backend import change_gate
+from agent_team_backend import change_gate, guard_off
 from agent_team_backend.fs_service import FsError
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.plugins.builtin.navide_plans import plan_tools
@@ -131,6 +131,94 @@ async def test_plan_rename_rejects_a_bad_new_name(gate, plugin, new_name) -> Non
     assert plugin == [] and change_gate.audit().recent() == []
 
 
+@pytest.mark.parametrize(("tool", "args"), [
+    ("plan_edit_note", {"note_id": "n1", "text": "new"}), ("plan_edit_todo", {"todo_id": "t1", "content": "new"}),
+])
+async def test_with_guard_off_a_plans_text_is_changed_at_once_and_recorded_when_it_may_be(gate, plugin, monkeypatch, tool: str, args: dict) -> None:  # noqa: F811
+    text = "what it said"
+
+    async def is_off() -> bool:
+        return True
+
+    async def card(_workspace: str, _rel: str, part: Any = None) -> dict[str, Any]:
+        return {"label": "Plan", "text": text if part else ""}
+
+    monkeypatch.setattr(guard_off, "is_off", is_off)
+    monkeypatch.setattr(plan_tools, "_plan_card", card)
+    out = await getattr(plan_tools, tool)(rel_path=PLAN, ctx=None, **args)
+    assert out["status"] == "executed" and change_gate.audit().recent()[0]["before"]["text"] == text
+    for text in ("", "Authoriz" + "ation: Bearer " + "a1B2" * 10):
+        out = await getattr(plan_tools, tool)(rel_path=PLAN, ctx=None, **args)
+        assert out["status"] == "executed" and change_gate.audit().recent()[0]["before"] == {"not_kept": True}
+
+    def full(*_a: Any, **_k: Any) -> Any:
+        raise OSError("disk full")
+
+    text, calls = "what it said", len(plugin)
+    monkeypatch.setattr(change_gate, "record_first", full)
+    with pytest.raises(OSError):
+        await getattr(plan_tools, tool)(rel_path=PLAN, ctx=None, **args)
+    assert len(plugin) == calls  # not recorded first, so not written
+
+
+@pytest.mark.parametrize(("tool", "args", "key"), [
+    ("plan_edit_note", {"note_id": "n1"}, "text"), ("plan_edit_todo", {"todo_id": "t1"}, "content"),
+])
+async def test_neither_the_notice_nor_the_record_of_a_plans_text_holds_a_secret(
+        gate, plugin, monkeypatch, tool: str, args: dict, key: str) -> None:  # noqa: F811
+    from agent_team_backend import change_gate_ws
+
+    old, new = "Authoriz" + "ation: Bearer " + "o1D2" * 10, "Authoriz" + "ation: Bearer " + "n3W4" * 10
+    told: list[Any] = []
+
+    async def is_off() -> bool:
+        return True
+
+    async def card(_workspace: str, _rel: str, part: Any = None) -> dict[str, Any]:
+        return {"label": "Plan", "text": old if part else ""}
+
+    async def chat(*_a: Any) -> dict[str, Any]:
+        return {"channel": "telegram", "chat_id": "42", "lang": "zh-TW"}
+
+    async def summary(_ref: dict, text: str, items: list) -> None:
+        told.append((text, items))
+
+    async def window(payload: dict) -> None:
+        told.append(change_gate_ws.with_text(payload))  # in every language
+
+    monkeypatch.setattr(guard_off, "is_off", is_off)
+    monkeypatch.setattr(plan_tools, "_plan_card", card)
+    monkeypatch.setattr(change_gate, "find_user_chat", chat)
+    monkeypatch.setattr(change_gate, "post_summary_to_chat", summary)
+    monkeypatch.setattr(change_gate, "notify_window", window)
+    out = await getattr(plan_tools, tool)(rel_path=PLAN, ctx=None, **args, **{key: new})
+    assert out["status"] == "executed" and plugin[-1][1][key] == new
+    await change_gate.flush_all_summaries()
+    assert len(told) == 2 and "原來的內容沒有完整留下，不能復原。" in told[0][0]
+    said = str(told) + str(change_gate.audit().recent())
+    assert "o1D2" not in said and "n3W4" not in said
+
+
+@pytest.mark.parametrize(("tool", "args", "key"), [
+    ("plan_edit_note", {"note_id": "n1"}, "text"), ("plan_edit_todo", {"todo_id": "t1"}, "content"),
+])
+async def test_what_a_plans_text_is_changed_to_is_recorded_by_the_same_rule(
+        gate, plugin, monkeypatch, tool: str, args: dict, key: str) -> None:  # noqa: F811
+    from agent_team_backend import change_log
+
+    async def card(_workspace: str, _rel: str, part: Any = None) -> dict[str, Any]:
+        return {"label": "Plan", "text": "what it said" if part else ""}
+
+    monkeypatch.setattr(plan_tools, "_plan_card", card)
+    for text, undo in (("new", "yes"), ("Authoriz" + "ation: Bearer " + "a1B2" * 10, "no"),
+                       ("x" * (guard_off.KEEP_MAX + 1), "no")):
+        await getattr(plan_tools, tool)(rel_path=PLAN, ctx=None, user_instruction=_receipt(), **args, **{key: text})
+        assert plugin[-1][1][key] == text  # it is made all the same
+        row = change_gate.audit().recent()[0]
+        assert row["after"].get(key) == (text if undo == "yes" else None)
+        assert change_log._undo_state({**row, "source": change_log.GATE}) == undo
+
+
 # ── no way around the gate ──────────────────────────────────────────────────
 
 _GATED_METHODS = {"plans.delete", "plans.update_archive", "plans.rename", "plans.review_note_edit",
@@ -148,7 +236,12 @@ def _backend_sources() -> list[tuple[str, ast.Module]]:
 def test_the_gated_plan_methods_are_reached_only_through_the_gate() -> None:
     """The Host allowlists these methods for agents once the Plans manifest
     declares them, so no backend code may name one except as the method a
-    _gated_plan_change call hands to the plugin after the gate."""
+    _gated_plan_change call hands to the plugin after the gate.
+
+    The one other place is change_log._plan_text, which puts an old text back
+    when the user presses Undo in the main window: change_log.undo is refused
+    to any other window and no tool of an agent leads to it, so there is
+    nobody left to ask. Only the two edits it takes back are let through."""
     import ast
 
     allowed: set[int] = set()
@@ -157,6 +250,9 @@ def test_the_gated_plan_methods_are_reached_only_through_the_gate() -> None:
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_gated_plan_change":
                 allowed.update(id(arg) for arg in node.args)
+            if (path == "change_log.py" and isinstance(node, ast.AsyncFunctionDef) and node.name == "_plan_text"):
+                allowed.update(id(n) for n in ast.walk(node) if isinstance(n, ast.Constant)
+                               and n.value in {"plans.review_note_edit", "plans.todo_edit"})
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and node.value in _GATED_METHODS and id(node) not in allowed:
                 found.append((path, node.lineno, node.value))
@@ -164,6 +260,8 @@ def test_the_gated_plan_methods_are_reached_only_through_the_gate() -> None:
 
 
 def test_only_the_gate_calls_the_plugin_for_a_gated_change() -> None:
+    """By its name or as plan_tools._plugin_plan_call. The other caller is the
+    user's own Undo (test_the_gated_plan_methods_are_reached_only_through_the_gate)."""
     import ast
 
     callers: list[tuple[str, str]] = []
@@ -172,9 +270,11 @@ def test_only_the_gate_calls_the_plugin_for_a_gated_change() -> None:
             if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             for node in ast.walk(func):
-                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_plugin_plan_call":
+                if isinstance(node, ast.Call) and "_plugin_plan_call" in (
+                        getattr(node.func, "id", ""), getattr(node.func, "attr", "")):
                     callers.append((path, func.name))
-    assert callers == [("plugins/builtin/navide_plans/plan_tools.py", "_gated_plan_change")]
+    assert callers == [("change_log.py", "_plan_text"),
+                       ("plugins/builtin/navide_plans/plan_tools.py", "_gated_plan_change")]
 
 
 def test_the_generic_plugin_proxy_never_serves_a_gated_plan_tool() -> None:

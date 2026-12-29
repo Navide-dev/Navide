@@ -47,6 +47,7 @@ from typing import Any
 import httpx
 
 from .applog import app_data_dir
+from .http_ssl import local_mounts
 from .osplat import paths, secret_files, terminal_backend
 from .cli_vendors import registry
 from .cli_vendors.base import PushChannel
@@ -551,7 +552,7 @@ async def _push_http(state: PaneChannel, text: str) -> tuple[bool, str]:
         if state.password
         else None
     )
-    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_S, auth=auth) as client:
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_S, auth=auth, mounts=local_mounts(base)) as client:
         try:
             appended = await client.post(f"{base}{channel.append_path}", json={"text": text})
         except httpx.ConnectError:

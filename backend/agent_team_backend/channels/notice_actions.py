@@ -265,12 +265,73 @@ async def _send_menu_when_up(manager: "ChannelManager", pane_id: str, loc: "Loca
         await asyncio.sleep(OPEN_MENU_POLL_S)
 
 
+def choice_card(lang: str, pane_id: str, workspace_path: str, pane: str,
+                choice: dict[str, str]) -> tuple[str, list[tuple[str, str]]]:
+    """When the newer conversation was last written to ("" when not known), and the two answers."""
+    from .manager import _local_reset
+
+    at = _local_reset(choice["last_at"])
+    args = {"pane_id": pane_id, "workspace_path": workspace_path, "pane": pane,
+            "current": choice["current"], "newer": choice["newer"]}
+    return notice_text.text(lang, "choice_last_at", at=at) if at else "", [
+        button(lang, "choice_take_button", "cs", keep=False, **args),
+        button(lang, "choice_keep_button", "cs", keep=True, **args)]
+
+
+#: What the window made of the answer -> what is said, and what becomes of the button: it can
+#: be pressed again where the user may still answer.
+_CHOICE_SAID: dict[str, tuple[str, bool | str | None]] = {
+    "moved": ("rescue_ok", True), "waiting": ("choice_waiting", True), "kept": ("choice_kept", True),
+    "chosen": ("choice_chosen", REFUSED), "more": ("choice_more", REFUSED), "held": ("open_failed_elsewhere", None)}
+#: Told "when it is free": pane id -> (the press, the conversation, the pane's name).
+_choice_waiting: dict[str, tuple["InboundMessage", str, str]] = {}
+
+
+@action("cs")
+async def _choose_conversation(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any],
+                               lang: str) -> bool | str | None:
+    """Answer which conversation the pane goes on with, the way its card in the window does
+    (ui.pane.chooseConversation); the window checks that the question still stands."""
+    from .. import agent_messaging
+
+    entry = agent_messaging.current(args["pane_id"])  # it may have been opened or restarted since
+    if entry is None:
+        await manager._reply(msg, notice_text.text(lang, "open_failed_gone", pane=args["pane"]))
+        return None
+    reply = await _ui(args["workspace_path"], "ui.pane.chooseConversation", {
+        "paneId": entry.pane_id, "currentSessionId": args["current"], "newerSessionId": args["newer"],
+        "keep": args["keep"]}, route_pane_id=entry.pane_id)
+    result = reply.get("result") if reply.get("ok") else None
+    said = _CHOICE_SAID.get(str(result.get("result") or "")) if isinstance(result, dict) else None
+    if said is None:
+        await manager._reply(msg, notice_text.text(lang, "no_window" if _unanswered(reply) else "failed"))
+        return None
+    if said[0] == "choice_waiting":
+        _choice_waiting[str(result.get("paneId") or entry.pane_id)] = (msg, args["newer"], args["pane"])
+    await manager._reply(msg, notice_text.text(lang, said[0], pane=args["pane"]))
+    return said[1]
+
+
+async def choice_taken(old_pane_id: str, pane_id: str, session_id: str) -> None:
+    """A pane changed over to the conversation picked for it: tell the chat that was told to wait."""
+    from .. import agent_messaging, channels
+
+    manager = channels.get_manager()
+    for waiting, (msg, session, pane) in list(_choice_waiting.items()):
+        now = agent_messaging.current(waiting)
+        if waiting not in (old_pane_id, pane_id) and (now is None or now.pane_id != pane_id):
+            continue
+        del _choice_waiting[waiting]
+        if manager is not None and session == session_id:
+            await manager._reply(msg, notice_text.text(await manager._lang(), "rescue_ok", pane=pane))
+
+
 @action("rb")
 async def _rebuild(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """Restart the pane's CLI on its own conversation, as cli_rebuild_pane does (ui.pane.rebuild,
     its guards unchanged: a busy or asking pane is not restarted)."""
     pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
-    reply = await _ui(ws, "ui.pane.rebuild", {"paneId": pane_id}, route_pane_id=pane_id)
+    reply = await _ui(ws, "ui.pane.rebuild", {"paneId": pane_id, "byUser": True}, route_pane_id=pane_id)
     payload = reply.get("result") if reply.get("ok") else None
     if not isinstance(payload, dict):
         await manager._reply(msg, notice_text.text(lang, "no_window" if _unanswered(reply) else "failed"))
@@ -440,7 +501,7 @@ async def _update_force(manager: "ChannelManager", msg: "InboundMessage", args: 
     state = app_update.current_state() or {}
     registered = agent_messaging.list_panes()
     app_update.remember_request(str(state.get("currentVersion") or ""),
-                                [{"name": p.name, "workspace": p.workspace_path} for p in registered])
+                                [{"name": p.name, "workspace": p.workspace_path} for p in registered if p.realized])
     if await _ask_update(manager, msg, lang, "force-install") is True:
         await manager._reply(msg, notices.text(lang, "update_restarting", version=str(state.get("availableVersion") or "")))
         return True
@@ -489,7 +550,7 @@ async def _pipeline_resume(manager: "ChannelManager", msg: "InboundMessage", arg
     only the run the card was about."""
     if await _run_ended(manager, msg, args, lang):
         return True
-    reply = await _ui(args["workspace_path"], "ui.pipeline.resume", {})
+    reply = await _ui(args["workspace_path"], "ui.pipeline.resume", {"byUser": True})
     if reply.get("ok"):
         await manager._reply(msg, notice_text.text(lang, "pipeline_resumed", name=args["name"]))
         return True
@@ -506,7 +567,7 @@ async def _gate(manager: "ChannelManager", msg: "InboundMessage", args: dict[str
     if await _run_ended(manager, msg, args, lang):
         return True
     ui_action = "ui.pipeline.gate_pass" if op == "pass" else "ui.pipeline.gate_reject"
-    reply = await _ui(args["workspace_path"], ui_action, {"nodeId": args["node_id"]})
+    reply = await _ui(args["workspace_path"], ui_action, {"nodeId": args["node_id"], "byUser": True})
     if reply.get("ok"):
         key = "gate_passed" if op == "pass" else "gate_rejected"
         await manager._reply(msg, notice_text.text(lang, key, gate=args["gate"], name=args["name"]))

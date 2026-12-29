@@ -55,6 +55,18 @@ export const KNOWN_CAPABILITIES: readonly string[] = [
  *  warrant a second confirmation before install. Mirror of the registry. */
 export const SENSITIVE_CAPABILITIES: readonly string[] = ['fs', 'aiCli', 'web', 'agentMessages', 'secrets', 'agentNotify', 'gitAccounts', 'share', 'groupChat', 'shell', 'terminal']
 
+/** Sensitive in a Manifest v1 package only: its `ui` reads and writes the
+ *  whole app settings document, permission-prompt skipping and the trusted
+ *  remote hosts included (a v2 `ui` grant is a different, narrower surface). */
+export const LEGACY_SENSITIVE_CAPABILITIES: readonly string[] = ['ui']
+
+/** Whether these sensitive capabilities hold an install for the user's
+ *  confirmation. The ones of a Manifest v1 package only do while Guard is on;
+ *  with it off they are still listed as sensitive. */
+export function sensitiveNeedsConfirmation(sensitive: readonly string[], guardOn: boolean): boolean {
+  return sensitive.some((c) => guardOn || !LEGACY_SENSITIVE_CAPABILITIES.includes(c))
+}
+
 export const TRUST_SIGNED = 'signed-verified'
 export const TRUST_UNSIGNED = 'unsigned'
 export type TrustTier = typeof TRUST_SIGNED | typeof TRUST_UNSIGNED
@@ -205,8 +217,8 @@ export function assertOfficialPublisher(
 }
 
 /** Subset of declared capabilities flagged sensitive. */
-export function sensitiveCapabilities(requires: readonly string[]): string[] {
-  return requires.filter((c) => SENSITIVE_CAPABILITIES.includes(c))
+export function sensitiveCapabilities(requires: readonly string[], legacy = false): string[] {
+  return requires.filter((c) => SENSITIVE_CAPABILITIES.includes(c) || (legacy && LEGACY_SENSITIVE_CAPABILITIES.includes(c)))
 }
 
 /**
@@ -318,6 +330,8 @@ export interface VerifyPackageInput {
   claimedTrustTier?: string | null
   /** The manifest's declared capability namespaces. */
   requires?: readonly string[]
+  /** A Manifest v1 package (LEGACY_SENSITIVE_CAPABILITIES apply). */
+  legacy?: boolean
 }
 
 export interface VerifyPackageResult {
@@ -372,5 +386,5 @@ export function verifyPackage(input: VerifyPackageInput): VerifyPackageResult {
     trustTier = TRUST_SIGNED
   }
 
-  return { digest, trustTier, sensitive: sensitiveCapabilities(requires) }
+  return { digest, trustTier, sensitive: sensitiveCapabilities(requires, input.legacy === true) }
 }

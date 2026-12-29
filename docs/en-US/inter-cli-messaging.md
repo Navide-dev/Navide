@@ -102,7 +102,11 @@ Rules the parser applies:
   end of the turn and the blocks after it are never sent on their own. Left open
   before any block, it hides every later block, and no format notice is sent
   for them.
-- One turn may contain several blocks; all of them are sent.
+- One turn may contain several blocks; all of them are sent, in the order
+  written, when the turn ends. For Claude Code that includes blocks written
+  before the turn's last message (between tool calls); each message is parsed
+  on its own, and a block that repeats one from an earlier message of the turn
+  (same target, `re:` and body) is sent once.
 - Any `---MARKER---` token inside the body is broken with zero-width spaces
   before delivery, so forwarded text can never re-trigger a parser.
 
@@ -168,7 +172,7 @@ The rest follows from that:
   message is failed with a reason — send one line at a time.
 - A message still queued for a terminal after 2 minutes is failed, never typed
   late: a command held that long is no longer the one the sender meant to run
-  now.
+  now. The time the backend held it for a window that was away counts too.
 - A terminal cannot reply: it has no MCP tools, and its output is never scanned
   for message or spawn blocks.
 - **Destructive commands are refused, never typed.** Guard's tool hooks cannot
@@ -178,7 +182,7 @@ The rest follows from that:
   own injections (checked again at the PTY write, the whole line at once even
   when it arrives in pieces). The line is split into segments (`;` `&&` `||`
   `|` `&`, newlines, `$( )`, backticks) and one refused segment refuses all of
-  it. Refused, whatever the Guard switch says: anything Guard's classifier
+  it. Refused, unless Guard is switched off: anything Guard's classifier
   rates critical, plus recursive deletes of the root, your home or
   outside the workspace (including `Remove-Item -Recurse C:\` and
   `rmdir /s`), `sudo`/`su`/`doas`, disk formatting and raw device writes,
@@ -602,8 +606,12 @@ other CLI that takes `--model`, and any switch that names an `effort`, is
 rebuilt instead: the pane is restarted on the new model and resumes the same
 conversation (`method: "restart"`; the answer's `pane_id` is the new one). A
 claude switch the picker cannot make — a model with no row on its list or one
-under "More models", no picker or no `s` key, a screen that changed mid-way —
-closes the picker and takes the restart too, with `fallback` naming why. Only an idle pane is switched — mid-turn, starting, awaiting
+under "More models", no `s` key, a screen that changed mid-way — closes the
+picker and takes the restart too, with `fallback` naming why. A model the picker
+marks as drawing on extra usage or credits is refused (`model-extra-usage`), and
+so is any switch while the picker does not come up on a second try
+(`picker-not-shown`): the pane keeps its model, for the user to change at the
+computer. Only an idle pane is switched — mid-turn, starting, awaiting
 a prompt answer, being typed in or holding a draft answers `pane-busy` with
 `hold` naming why. Your own pane (`self-set-model`), terminal, ACP and sign-in
 panes, restore placeholders and other devices are refused. Model ids are not
@@ -723,8 +731,19 @@ embedded newline from submitting half a prompt.
 **Cross-workspace delivery belongs to the receiving window.** The sending
 window hands the address to the backend registry, and the window that owns the
 target pane queues, injects and reports the outcome. Until that report arrives
-the message stays queued. If the report never comes — the other window was
-killed, the machine slept — the message is failed after about 30 minutes.
+the message stays queued, however long its pane is busy or unopened. If no
+window ever took it — the other window was killed, the machine slept — the
+message is failed after about 10 minutes; if a window took it and then closed
+for good, after about 30. After a sleep or a restart windows first get 10 minutes to
+come back. After a reload, a message whose pane is not back yet still waits for
+as long as the pane may take it. A message to another device is failed after 30 minutes without an
+answer.
+
+A report the backend did not answer is sent again: when the connection is back,
+every minute while connected, every ten minutes once 35 have passed, and not at
+all after six hours or once the reporting window is closed or reloaded. If the
+message was already failed by then, it turns to delivered; the failure notice
+the sender got is not taken back or corrected.
 
 **ACP panes are delivered to as prompts, not typed** (experimental, only while
 Settings → CLI Agents → ACP (experimental) is on). An ACP pane runs its agent
@@ -1249,8 +1268,11 @@ the chip. A bind request that names no level gets Chat replies only, and a
 binding made before mirroring existed was migrated to it. Linking a chat from the
 chat side (the invite code) binds no pane, so nothing is mirrored until you bind
 one here.
-Mirrored text is sent as is: redaction only masks the channel's own bot
-credentials, not API keys or other secrets in prompts or results.
+While the Guard master switch and **Mask keys and passwords** are both on, the
+keys of common services and the user name and password inside a web address are masked; not every kind of key or
+password is recognized, so do not rely on this alone. While either is off,
+this content is sent as is. The credentials of chat bots in use are still
+masked. The contents of files a pane sends to a chat are not masked.
 
 ### Platforms
 

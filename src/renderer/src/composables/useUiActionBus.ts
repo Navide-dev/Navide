@@ -105,12 +105,21 @@ export interface UseUiActionBusOptions {
   }
 }
 
+const RUN_START_ACTIONS = new Set(['ui.pipeline.start', 'ui.pipeline.restart', 'ui.pipeline.restart_from'])
+
+/** The actions that move a run on without starting it again. */
+const RUN_ON_ACTIONS = new Set(['ui.pipeline.next', 'ui.pipeline.resume', 'ui.pipeline.gate_pass', 'ui.pipeline.gate_reject'])
+
 /** A request's args as the window acts on them. A pipeline run started over
  *  the bus never counts as started by the person at the window: from a pane
  *  it is an agent's, and from the backend itself a schedule's or a webhook's
  *  when it says so, an agent's otherwise (recorded with its plugin nodes). */
 function remoteArgs(req: Partial<UiInvokeRequest>): Record<string, unknown> | undefined {
-  if (req.action !== 'ui.pipeline.start') return req.args ?? undefined
+  // The user's only from a button of a chat's card, which says so and comes from no pane (ui_invoke takes byUser out).
+  if (RUN_ON_ACTIONS.has(req.action ?? '')) return { ...(req.args ?? {}), byAgent: !!req.caller_pane_id || req.args?.byUser !== true }
+  // Its one caller at the window is a button; over the bus it is an agent.
+  if (req.action === 'ui.pane.create') return { ...(req.args ?? {}), byUser: false }
+  if (!RUN_START_ACTIONS.has(req.action ?? '')) return req.args ?? undefined
   const said = req.args?.origin
   const origin = !req.caller_pane_id && (said === 'schedule' || said === 'webhook') ? said : 'agent'
   return { ...(req.args ?? {}), origin }

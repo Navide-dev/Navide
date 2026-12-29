@@ -33,13 +33,13 @@ export type WebCredentialPromptRequest =
 interface Deps {
   store: Pick<WebCredentialStore, 'available' | 'list' | 'record' | 'remove' | 'setRisk' | 'save' | 'update'>
   isAppWindow: (event: IpcMainInvokeEvent) => boolean
-  provePresence: (origin: string) => Promise<boolean>
+  provePresence: (event: IpcMainInvokeEvent, origin: string) => Promise<boolean>
   /** The same proof, worded for lowering a sign-in to normal risk. */
-  proveRiskLowering: (origin: string) => Promise<boolean>
+  proveRiskLowering: (event: IpcMainInvokeEvent, origin: string) => Promise<boolean>
   /** The same proof, worded for adding a sign-in (no site known yet). */
-  proveAdd: () => Promise<boolean>
+  proveAdd: (event: IpcMainInvokeEvent) => Promise<boolean>
   /** The same proof, worded for editing the sign-in for `origin`. */
-  proveEdit: (origin: string) => Promise<boolean>
+  proveEdit: (event: IpcMainInvokeEvent, origin: string) => Promise<boolean>
   /** Main's own sign-in dialog, over the window that asked. */
   prompt: (event: IpcMainInvokeEvent, request: WebCredentialPromptRequest) => { done: Promise<CredentialPromptSubmission | null>; close(): void }
   log?: (message: string) => void
@@ -73,7 +73,7 @@ export function registerWebCredentialSettingsIpc(ipc: Pick<IpcMain, 'handle'>, d
     if (removing) return { ok: false, error: 'busy' }
     removing = true
     try {
-      if (!(await deps.provePresence(record.origin))) return { ok: false, error: 'not-verified' }
+      if (!(await deps.provePresence(event, record.origin))) return { ok: false, error: 'not-verified' }
       return (await store.remove(handle)) ? { ok: true } : { ok: false, error: 'not-found' }
     } catch (error) {
       deps.log?.(`web credential removal failed: ${error instanceof Error ? error.name : 'error'}`)
@@ -92,7 +92,7 @@ export function registerWebCredentialSettingsIpc(ipc: Pick<IpcMain, 'handle'>, d
     if (changingRisk) return { ok: false, error: 'busy' }
     changingRisk = true
     try {
-      if (risk === 'normal' && !(await deps.proveRiskLowering(record.origin))) return { ok: false, error: 'not-verified' }
+      if (risk === 'normal' && !(await deps.proveRiskLowering(event, record.origin))) return { ok: false, error: 'not-verified' }
       return (await store.setRisk(handle, risk as WebCredentialRisk)) ? { ok: true } : { ok: false, error: 'not-found' }
     } catch (error) {
       deps.log?.(`web credential risk change failed: ${error instanceof Error ? error.name : 'error'}`)
@@ -117,7 +117,7 @@ export function registerWebCredentialSettingsIpc(ipc: Pick<IpcMain, 'handle'>, d
     if (composing) return { ok: false, error: 'busy' }
     composing = true
     try {
-      if (!(await deps.proveAdd())) return { ok: false, error: 'not-verified' }
+      if (!(await deps.proveAdd(event))) return { ok: false, error: 'not-verified' }
       const typed = await deps.prompt(event, { mode: 'add' }).done
       if (!typed) return { ok: false, error: 'cancelled' }
       if (!typed.origin) return { ok: false, error: 'invalid' }
@@ -144,7 +144,7 @@ export function registerWebCredentialSettingsIpc(ipc: Pick<IpcMain, 'handle'>, d
     if (composing) return { ok: false, error: 'busy' }
     composing = true
     try {
-      if (!(await deps.proveEdit(record.origin))) return { ok: false, error: 'not-verified' }
+      if (!(await deps.proveEdit(event, record.origin))) return { ok: false, error: 'not-verified' }
       const typed = await deps.prompt(event, { mode: 'edit', origin: record.origin, username: record.username, risk: record.risk }).done
       if (!typed) return { ok: false, error: 'cancelled' }
       const updated = await store.update(handle, { risk: typed.risk, ...(typed.password === '' ? {} : { password: typed.password }) })

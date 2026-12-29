@@ -40,6 +40,9 @@ interface Conflict {
   /** The cloud never held this item (a rev-0 synthetic tombstone): keeping
    *  "theirs" would only delete the local copy, and the backend refuses it. */
   remoteAbsent?: boolean
+  /** The other copy is in the cloud but did not open here. Not a delete:
+   *  there is nothing to keep of it, and the backend refuses it. */
+  remoteUnreadable?: boolean
   /** MCP only: per env/header name, how the two hidden values compare
    *  ('same' | 'differs' | 'local-only' | 'remote-only'), as the backend saw
    *  them. The values themselves never reach the renderer. */
@@ -64,6 +67,8 @@ interface ScopeResult {
   /** The server asked for a second start-over within an hour and the backend
    *  refused it: nothing was pulled, pushed or cleared this round. */
   resetThrottled?: boolean
+  /** Nothing was sent this round; the next one tries again. */
+  nextSync?: boolean
   /** ISO-8601 UTC. */
   at?: string
 }
@@ -95,6 +100,18 @@ interface SecretWarning {
   lines?: number[]
 }
 
+/** An item that is not sent until the user says so here: where, never what. */
+interface Confirmation {
+  scope: string
+  itemId: string
+  label: string
+  fields: string[]
+  /** Digest of what would be sent; handed back so what goes up is what was shown. */
+  digest: string
+  /** The cloud already has a copy of this item. */
+  uploaded?: boolean
+}
+
 interface ResultLine {
   text: string
   error?: boolean
@@ -119,6 +136,7 @@ const approvals = ref<Approval[]>([])
 /** Scopes whose approval queue is full: new records there are refused. */
 const approvalsFull = ref<string[]>([])
 const secretWarnings = ref<SecretWarning[]>([])
+const confirmations = ref<Confirmation[]>([])
 /** Held records still asking; a rejected one is not asked about again. */
 const waiting = computed(() => approvals.value.filter((a) => a.status !== 'rejected'))
 /** The latest outcome per scope ('all' when the round never reached one). */
@@ -170,6 +188,7 @@ function toResult(value: unknown): ScopeResult | null {
     refused: itemIds(value.refused),
     tooLarge: itemIds(value.tooLarge),
     resetThrottled: value.resetThrottled === true,
+    nextSync: value.nextSync === true,
     at: typeof value.at === 'string' ? value.at : undefined,
   }
 }
@@ -186,6 +205,7 @@ function noteResult(value: unknown): void {
 }
 
 function resultLines(r: ScopeResult): ResultLine[] {
+  if (r.nextSync) return [{ text: t('settings.sync.result-mcp-next-sync'), error: true }]
   if (r.error) return [{ text: t('settings.sync.result-error', { error: r.error }), error: true }]
   if (r.skipped) {
     return [
@@ -278,15 +298,32 @@ function strings(value: unknown): string[] {
 }
 
 async function loadApprovals(): Promise<void> {
-  const [held, warned] = await Promise.all([
+  const [held, warned, asked] = await Promise.all([
     props.backend.send<{ approvals?: unknown }>('sync.approvals', {}),
     props.backend.send<{ warnings?: unknown }>('sync.secret_warnings', {}),
+    props.backend.send<{ confirmations?: unknown }>('sync.confirmations', {}),
   ])
   const rows = held?.ok ? held.payload?.approvals : null
   approvals.value = Array.isArray(rows) ? (rows as Approval[]) : []
   approvalsFull.value = held?.ok ? strings((held.payload as { full?: unknown } | undefined)?.full) : []
   const found = warned?.ok ? warned.payload?.warnings : null
   secretWarnings.value = Array.isArray(found) ? (found as SecretWarning[]) : []
+  const toConfirm = asked?.ok ? asked.payload?.confirmations : null
+  confirmations.value = Array.isArray(toConfirm) ? (toConfirm as Confirmation[]) : []
+}
+
+async function confirmItem(c: Confirmation): Promise<void> {
+  busy.value = c.scope + '/' + c.itemId
+  error.value = ''
+  try {
+    const resp = await props.backend.send('sync.confirm', { scope: c.scope, itemId: c.itemId, digest: c.digest })
+    if (!resp?.ok) error.value = resp?.error?.message ?? t('settings.sync.error-load')
+    await loadApprovals()
+  } catch (err) {
+    error.value = String(err)
+  } finally {
+    busy.value = ''
+  }
 }
 
 /** An MCP server's install-only record travels as `i:<name>`; the card
@@ -391,6 +428,7 @@ async function setScope(scope: string, enabled: boolean): Promise<void> {
       return
     }
     scopes.value = toScopes(resp.payload?.scopes)
+    await loadApprovals()
   } catch (err) {
     error.value = String(err)
   } finally {
@@ -485,7 +523,7 @@ interface SecretState {
 /** The hidden-value comparison of an MCP conflict, env before headers. An
  *  unknown state reads as "differs": the safe assumption about a secret. */
 function secretStates(c: Conflict): SecretState[] {
-  if (!isRecord(c.masked)) return []
+  if (!isRecord(c.masked) || c.remoteUnreadable) return []
   const out: SecretState[] = []
   for (const field of ['env', 'headers']) {
     const entries = c.masked[field]
@@ -669,6 +707,27 @@ onBeforeUnmount(() => offResult?.())
       </div>
     </div>
 
+    <div v-if="confirmations.length" class="sync-conflicts">
+      <h3>{{ t('settings.sync.confirm-title', { count: confirmations.length }) }}</h3>
+      <p class="sync-hint">{{ t('settings.sync.confirm-hint') }}</p>
+      <ul class="sync-results">
+        <li v-for="c in confirmations" :key="c.scope + '/' + c.itemId" class="sync-result sync-confirmation">
+          <strong>{{ t('settings.sync.scope-' + c.scope) }}</strong>
+          <span class="sync-result-line">{{ c.label }}</span>
+          <span class="sync-result-line">{{ t('settings.sync.secret-warning-fields', { fields: strings(c.fields).join(', ') }) }}</span>
+          <span v-if="c.uploaded" class="sync-result-line">{{ t('settings.sync.confirm-uploaded') }}</span>
+          <button
+            type="button"
+            class="nv-btn nv-btn--sm"
+            :disabled="busy === c.scope + '/' + c.itemId"
+            @click="confirmItem(c)"
+          >
+            {{ t('settings.sync.confirm-button') }}
+          </button>
+        </li>
+      </ul>
+    </div>
+
     <div v-if="secretWarnings.length" class="sync-conflicts">
       <h3>{{ t('settings.sync.secret-warnings-title', { count: secretWarnings.length }) }}</h3>
       <p class="sync-hint">{{ t('settings.sync.secret-warnings-hint') }}</p>
@@ -713,9 +772,9 @@ onBeforeUnmount(() => offResult?.())
         </div>
         <div class="sync-conflict-side">
           <span class="sync-side-label">{{ c.remoteDevice || t('settings.sync.other-device') }}</span>
-          <code class="sync-side-body" v-truncate="previewFull(shown(c.scope, c.remote), c.sealed)">{{ preview(shown(c.scope, c.remote), c.sealed) }}</code>
+          <code class="sync-side-body" v-truncate="previewFull(shown(c.scope, c.remote), c.sealed)">{{ c.remoteUnreadable ? t('settings.sharing.cloud.state-unreadable') : preview(shown(c.scope, c.remote), c.sealed) }}</code>
           <button
-            v-if="!c.remoteAbsent"
+            v-if="!c.remoteAbsent && !c.remoteUnreadable"
             type="button"
             class="nv-btn nv-btn--sm"
             :disabled="busy === c.scope + '/' + c.itemId"

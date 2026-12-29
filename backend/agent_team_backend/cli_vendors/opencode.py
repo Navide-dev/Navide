@@ -76,6 +76,7 @@ from ..log_readers.base import (
     IncrementalParseResult,
     LogReader,
     TokenUsage,
+    checkpoint_identity,
     image_entry,
     text_entry,
     tool_call_entry,
@@ -677,7 +678,7 @@ class OpencodeLogReader(LogReader):
             "SELECT COALESCE(MAX(rowid), 0) FROM session_message"
             if v2 else "SELECT COALESCE(MAX(rowid), 0) FROM message"
         )
-        identity = f"{stat.st_dev}:{stat.st_ino}"
+        identity = checkpoint_identity(stat, str(checkpoint.get("identity") or ""))
         replaced = bool(checkpoint.get("identity") and checkpoint.get("identity") != identity)
         last_row_id = 0 if replaced else max(0, int(checkpoint.get("row_id") or 0))
         anchor = "" if replaced else str(checkpoint.get("anchor") or "")

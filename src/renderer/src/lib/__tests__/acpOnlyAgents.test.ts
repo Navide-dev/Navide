@@ -66,10 +66,17 @@ describe('duringAcpSpawn', () => {
 describe('App.vue reaches an ACP-only spec from onAcpSpawn only', () => {
   const app = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
 
-  it('paneAgentSpec asks for it as an ACP spawn only inside duringAcpSpawn, which only onAcpSpawn uses', () => {
+  // Two ACP spawns, each asked for on purpose: a pane opened as ACP, and an ACP
+  // pane put back as one after a switch to another CLI (spawnAcpBack).
+  it('paneAgentSpec asks for it as an ACP spawn only inside duringAcpSpawn, which only onAcpSpawn and spawnAcpBack use', () => {
     expect(app).toContain("?? acpOnlyAgentSpec(agentKey, acpSpawnInProgress() ? 'acp' : undefined, acpEnabled.value)")
-    expect(app.match(/duringAcpSpawn\(/g)).toHaveLength(1)
-    const fn = app.slice(app.indexOf('async function onAcpSpawn('), app.indexOf('async function onManualSpawn('))
+    expect(app.match(/duringAcpSpawn\(/g)).toHaveLength(2)
+    const body = (head: string): string => app.slice(app.indexOf(head), app.indexOf('\n}\n', app.indexOf(head)))
+    const fn = body('async function onAcpSpawn(')
+    expect(fn.match(/duringAcpSpawn\(/g)).toHaveLength(1)
     expect(fn).toContain('await duringAcpSpawn(() => spawnPane(opts))')
+    const back = body('function spawnAcpBack(')
+    expect(back.match(/duringAcpSpawn\(/g)).toHaveLength(1)
+    expect(back).toContain('return duringAcpSpawn(() => spawnPane(asAcp))')
   })
 })

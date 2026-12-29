@@ -5,6 +5,8 @@
 // added lines only. acp-unchanged-main.json holds main's text of each one and
 // the exact lines ACP adds to it; the test removes those and requires main's
 // text back, byte for byte.
+// The question about a folder no AI was started in yet (lib/heldPaneStarts.ts)
+// is held to the same: its lines are listed as hooks too.
 //
 // Regenerate after main itself changes one of these (keeps the hook lists):
 //   node src/renderer/src/components/__tests__/fixtures/acpUnchanged.mjs <main commit>

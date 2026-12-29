@@ -269,6 +269,8 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
   const duplicates = ref<CliProfileDuplicates>({})
   const accountDirs = ref<CliProfileAccountDirs>({})
   const paneDefaults = ref<CliProfilePaneDefaults>({})
+  /** Per CLI: the API key chosen for new panes that the user has yet to be asked about. */
+  const paneDefaultAsks = ref<CliProfilePaneDefaults>({})
   const slotOrder = ref<CliProfileSlotOrder>({})
   const supportedAgents = ref<string[]>([])
   const apiKeyAgents = ref<Record<string, ApiKeyAgentDelivery>>({})
@@ -300,6 +302,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
         duplicates?: CliProfileDuplicates
         accountDirs?: CliProfileAccountDirs
         paneDefaults?: CliProfilePaneDefaults
+        paneDefaultAsks?: CliProfilePaneDefaults
         slotOrder?: CliProfileSlotOrder
         supported_agents: string[]
         account_capabilities?: Record<string, CliAccountCapability>
@@ -319,6 +322,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
       duplicates.value = resp.payload.duplicates ?? {}
       accountDirs.value = resp.payload.accountDirs ?? {}
       paneDefaults.value = resp.payload.paneDefaults ?? {}
+      paneDefaultAsks.value = resp.payload.paneDefaultAsks ?? {}
       slotOrder.value = resp.payload.slotOrder ?? {}
       supportedAgents.value = resp.payload.supported_agents
       accountCapabilities.value = resp.payload.account_capabilities ?? {}
@@ -660,6 +664,8 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
       return { ok: false, code: resp.error?.code, message: resp.error?.message }
     }
     paneDefaults.value = resp.payload.paneDefaults
+    const { [agentKey]: _answered, ...asks } = paneDefaultAsks.value
+    paneDefaultAsks.value = asks
     return { ok: true }
   }
 
@@ -690,6 +696,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
       duplicates?: CliProfileDuplicates
       accountDirs?: CliProfileAccountDirs
       paneDefaults?: CliProfilePaneDefaults
+      paneDefaultAsks?: CliProfilePaneDefaults
       slotOrder?: CliProfileSlotOrder
     }
     if (payload?.profiles) profiles.value = payload.profiles
@@ -705,6 +712,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
     if (payload?.accountDirs !== undefined) accountDirs.value = payload.accountDirs
     // Presence, not truthiness: clearing the last choice broadcasts {}.
     if (payload?.paneDefaults !== undefined) paneDefaults.value = payload.paneDefaults
+    if (payload?.paneDefaultAsks !== undefined) paneDefaultAsks.value = payload.paneDefaultAsks
     if (payload?.slotOrder !== undefined) slotOrder.value = payload.slotOrder
   })
 
@@ -783,6 +791,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
     duplicateFor,
     accountDirs,
     paneDefaults,
+    paneDefaultAsks,
     accountDirFor,
     newPaneProfileId,
     setPaneDefault,

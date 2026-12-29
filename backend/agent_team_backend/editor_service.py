@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx
 
+from .http_ssl import local_mounts
+
 _REWRITE_SYSTEM = (
     "You are a precise code-editing assistant embedded in an editor. "
     "Rewrite the user's selected code to satisfy their instruction. "
@@ -41,7 +43,7 @@ def _strip_fences(text: str) -> str:
 
 async def _generate(base_url: str, model: str, system: str, prompt: str, n_predict: int) -> dict[str, Any]:
     try:
-        async with httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=60.0) as client:
+        async with httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=60.0, mounts=local_mounts(base_url)) as client:
             resp = await client.post(
                 "/api/generate",
                 json={

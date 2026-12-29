@@ -66,6 +66,7 @@ def media_env(env: Env, tmp_path: Path, ws: Path) -> Env:
 
 
 PHOTO = InboundAttachment(kind="photo", name="", size=1024, mime="image/jpeg", ref="file-1")
+MISSED = "[附件] photo photo.jpg 下載失敗，沒有收到"
 
 
 async def _send(env: Env, text: str, attachments: list[InboundAttachment], *, sender: str = "7",
@@ -119,7 +120,64 @@ async def test_a_failed_download_is_reported_and_the_text_still_goes(media_env: 
     m = Media(media_env.tg)
     m.fail = ChannelSendError("HTTP 500")
     await _send(media_env, "caption", [PHOTO])
-    assert media_env.fake.delivered[-1][1] == "caption" and _said(media_env, "HTTP 500")
+    assert media_env.fake.delivered[-1][1] == f"caption\n{MISSED}" and _said(media_env, "HTTP 500")
+
+
+async def test_a_failed_file_alone_is_not_a_message_to_the_pane(media_env: Env) -> None:
+    m = Media(media_env.tg)
+    m.fail = ChannelSendError("HTTP 500")
+    await _send(media_env, "", [PHOTO])
+    assert media_env.fake.delivered == [] and _said(media_env, "photo.jpg")
+
+
+async def test_the_pane_is_told_which_of_several_files_did_not_arrive(media_env: Env) -> None:
+    m = Media(media_env.tg)
+    get = m.download
+
+    async def first_fails(att, dest, max_bytes):
+        m.fail = None if m.downloads else ChannelSendError("HTTP 500")
+        return await get(att, dest, max_bytes)
+
+    media_env.tg.download = first_fails
+    doc = InboundAttachment(kind="document", name="report.pdf", size=None, mime="application/pdf", ref="f")
+    await _send(media_env, "", [PHOTO, doc])
+    assert media_env.fake.delivered[-1][1] == f"{MISSED}\n[附件] document report.pdf 7 B → {m.downloads[1][1]}"
+
+
+class BrokeOff(ChannelSendError):
+    again = True
+
+
+@pytest.mark.parametrize(("failure", "send_again"), [
+    (BrokeOff("connection lost"), True), (ChannelSendError("HTTP 404"), False), (MediaTooLarge("over"), False),
+    (OSError(28, "No space left on device"), False),
+], ids=["broke-off", "404", "too-large", "disk-full"])
+async def test_only_a_file_that_broke_off_gets_its_own_sentence(
+    media_env: Env, monkeypatch, failure: Exception, send_again: bool,
+) -> None:
+    for strings in media.STRINGS.values():
+        monkeypatch.setitem(strings, "download_broke_off", "SEND AGAIN {name}")
+    m = Media(media_env.tg)
+    m.fail = failure
+    await _send(media_env, "caption", [PHOTO])
+    assert bool(_said(media_env, "SEND AGAIN photo.jpg")) is send_again
+    assert send_again or _said(media_env, "photo.jpg")
+
+
+async def test_a_file_that_broke_off_is_asked_for_again_without_the_reason(media_env: Env) -> None:
+    Media(media_env.tg).fail = BrokeOff("connection lost")
+    await _send(media_env, "caption", [PHOTO])
+    assert _said(media_env, "檔案「photo.jpg」沒有收到，請再傳一次。") and not _said(media_env, "connection lost")
+
+
+async def test_why_a_file_failed_is_logged_without_what_the_error_says(media_env: Env, caplog) -> None:
+    m = Media(media_env.tg)
+    secret = "s3" + "cr3t" * 5
+    m.fail = ChannelSendError(f"cannot get https://files.test/bot1:{secret}/a.jpg")
+    await _send(media_env, "caption", [PHOTO])
+    line, = [r.getMessage() for r in caplog.records if "was not received" in r.getMessage()]
+    assert "telegram" in line and line.endswith("ChannelSendError")
+    assert secret not in caplog.text and "files.test" not in line
 
 
 class SlowMedia(Media):
@@ -398,7 +456,7 @@ async def test_a_media_folder_that_cannot_be_made_still_delivers_the_text(media_
     Media(media_env.tg)
     (tmp_path / "media").write_text("a file where the folder should be")
     await _send(media_env, "caption", [PHOTO])
-    assert media_env.fake.delivered[-1][1] == "caption"
+    assert media_env.fake.delivered[-1][1] == f"caption\n{MISSED}"
     assert _said(media_env, "photo.jpg")
 
 
@@ -407,9 +465,9 @@ async def test_files_still_go_when_the_reply_text_falls_back_to_the_turn_text(
     real_post = media_env.m._post_reply
     calls: list[str] = []
 
-    async def first_fails(pending, body):
+    async def first_fails(pending, body, *, first=True):
         calls.append(body)
-        return False if len(calls) == 1 else await real_post(pending, body)
+        return False if len(calls) == 1 else await real_post(pending, body, first=first)
 
     monkeypatch.setattr(media_env.m, "_post_reply", first_fails)
     m = Media(media_env.tg)

@@ -129,6 +129,36 @@ describe('Install another version', () => {
     expect(bridge.install).toHaveBeenCalledWith({ version: '0.2.50' })
   })
 
+  it('lists the 0.2.58 boundary impacts: non-Claude sign-ins and group chat connections', async () => {
+    const { bridge } = makeBridge()
+    const rows = (await bridge.list()).catalog!.releases
+    rows.splice(1, 0, release('0.2.53', 'yellow', ['finished-schedules-may-rerun', 'relogin-other-clis', 'unbind-group-channels'], mac('0.2.53')))
+    const w = await mountSection(bridge)
+    expect(w.get('[data-testid="iv-row-0.2.53"]').text()).toContain('Ended schedules may run again')
+    await w.get('[data-testid="iv-install-0.2.53"]').trigger('click')
+    expect(w.findAll('[data-testid="iv-dialog-impact"]').map((li) => li.text())).toEqual([
+      "Ended schedules may run again. Turn off the ones you don't need first.",
+      'This version needs you to sign in again to Codex, Gemini and other non-Claude accounts.',
+      'Before switching, disconnect your group chats in Channels. This version cannot use those connections.',
+    ])
+  })
+
+  it('says what is lost going back to 0.2.59, and nothing of it for a version without those impacts', async () => {
+    const { bridge } = makeBridge()
+    const rows = (await bridge.list()).catalog!.releases
+    rows.splice(1, 0, release('0.2.59', 'yellow', ['minimax-chats-deleted', 'claude-panes-to-api-key'], mac('0.2.59')))
+    const w = await mountSection(bridge)
+    const lost = [
+      'For some MiniMax Code panes opened with an API key, the conversation is deleted and cannot be recovered, so save what you need first.',
+      'If a Claude API key is set to “Use for new panes”, Claude panes on your subscription account may switch to the key, billed by usage, and stay on it after you update again; to avoid this, choose “Stop using for new panes” before you go back.',
+    ]
+    await w.get('[data-testid="iv-install-0.2.59"]').trigger('click')
+    expect(w.findAll('[data-testid="iv-dialog-impact"]').map((li) => li.text())).toEqual(lost)
+    await w.get('[data-testid="iv-dialog-cancel"]').trigger('click')
+    await w.get('[data-testid="iv-install-0.2.50"]').trigger('click')
+    for (const line of lost) expect(w.get('[data-testid="iv-dialog"]').text()).not.toContain(line)
+  })
+
   it('holds a red version until "I understand" is ticked, then sends acknowledgedRisk', async () => {
     const { bridge } = makeBridge()
     const w = await mountSection(bridge)

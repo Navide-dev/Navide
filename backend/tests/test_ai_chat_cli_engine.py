@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 import pytest
@@ -93,11 +94,24 @@ async def test_run_cli_text_starts_a_windows_shim_through_cmd(
 
     monkeypatch.setattr(eng.osplat, "paths", _windows.paths)
     monkeypatch.setattr(eng, "resolve_cli_binary", lambda engine="claude": r"C:\npm\claude.cmd")
-    calls = _spawner(monkeypatch, [FakeTextProc(stdout=b"plain answer\n")])
+    said = [
+        {"type": "user", "isReplay": True, "message": {"role": "user", "content": "question"}},
+        {"type": "result", "is_error": False, "result": "plain answer"},
+    ]
+    proc = FakeTextProc(stdout="\n".join(json.dumps(one) for one in said).encode())
+    given: list[bytes] = []
+
+    async def communicate(text: bytes) -> tuple[bytes, bytes]:
+        given.append(text)
+        return proc._stdout, b""
+
+    proc.communicate = communicate  # type: ignore[method-assign]
+    calls = _spawner(monkeypatch, [proc])
 
     assert await eng.run_cli_text("question") == "plain answer"
     assert calls[0][:4] == ["cmd.exe", "/d", "/c", r"C:\npm\claude.cmd"]
-    assert calls[0][calls[0].index("-p") + 1] == "question"
+    # Not on the command line: cmd.exe would read it.
+    assert "question" not in calls[0] and json.loads(given[0])["message"]["content"] == "question"
 
 
 @pytest.mark.asyncio
@@ -106,6 +120,21 @@ async def test_run_cli_text_raises_on_nonzero_exit(monkeypatch: pytest.MonkeyPat
 
     with pytest.raises(RuntimeError, match="broken pipes"):
         await eng.run_cli_text("question")
+
+
+@pytest.mark.asyncio
+async def test_an_empty_answer_is_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On macOS and Linux too, where a review that said nothing looked like a clean one."""
+    from agent_team_backend.osplat import _darwin
+
+    monkeypatch.setattr(eng.osplat, "paths", _darwin.paths)
+    monkeypatch.setattr(eng.review_project, "_language", lambda: "zh-TW")
+    _spawner(monkeypatch, [FakeTextProc(stdout=b" \n"), FakeTextProc(stdout=b"")])
+
+    with pytest.raises(eng.review_project.NoAnswer, match="^AI 沒有回答，這次沒有改寫。請再試一次。$"):
+        await eng.run_cli_text("question")
+    with pytest.raises(eng.review_project.NoAnswer, match="^AI 沒有回答，這次沒有審查。請再試一次。$"):
+        await eng.run_cli_text("question", refused=[])
 
 
 @pytest.mark.asyncio

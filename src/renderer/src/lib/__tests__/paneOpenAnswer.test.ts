@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { WakeClaims, joinedRealizeOutcome, paneOpenAnswer, realizeSettled, sessionHeldElsewhere } from '../paneOpenAnswer'
+import { WakeClaims, joinedRealizeOutcome, openPaneSessionId, paneOpenAnswer, realizeSettled, sessionHeldElsewhere, sessionRunningElsewhere, type SessionHolder } from '../paneOpenAnswer'
 
 describe('joinedRealizeOutcome', () => {
   it('turns a restore that opened fresh into a refusal for a caller that requires the saved conversation', () => {
@@ -39,6 +39,28 @@ describe('paneOpenAnswer', () => {
   })
 })
 
+describe('openPaneSessionId (what an already open pane answers a wake)', () => {
+  // 12-25: a scheduled job's target was open on the very conversation asked for, but had not
+  // been opened from a placeholder, so nothing was recorded as launched and the run was skipped.
+  it('answers the conversation the pane is on when no launch was recorded', () => {
+    expect(openPaneSessionId({}, 'sess-1')).toBe('sess-1')
+  })
+
+  it('answers the conversation it moved on to, not the one it was launched on', () => {
+    expect(openPaneSessionId({ launchedSessionId: 'sess-1' }, 'sess-2')).toBe('sess-2')
+    expect(openPaneSessionId({ launchedSessionId: '' }, 'sess-2')).toBe('sess-2')
+  })
+
+  it('never answers the saved conversation for a pane started fresh that only shows its id', () => {
+    expect(openPaneSessionId({ launchedSessionId: '', pinnedFromRestore: true }, 'saved')).toBe('')
+    expect(openPaneSessionId({ pinnedFromRestore: true }, 'saved')).toBeUndefined()
+  })
+
+  it('falls back to the launched one while the pane has no session yet', () => {
+    expect(openPaneSessionId({ launchedSessionId: 'sess-1' }, '')).toBe('sess-1')
+  })
+})
+
 describe('sessionHeldElsewhere', () => {
   const placeholder = { id: 'bound', agentKey: 'claude', sessionId: 'sess-1', realized: false, restoring: false }
   const other = (over: Partial<typeof placeholder>) => ({ ...placeholder, id: 'other', ...over })
@@ -61,6 +83,25 @@ describe('sessionHeldElsewhere', () => {
     expect(sessionHeldElsewhere([placeholder, other({})], 'bound', 'claude', 'sess-1', new Set())).toBe(false)
     expect(sessionHeldElsewhere([placeholder, other({ realized: true, agentKey: 'codex' })], 'bound', 'claude', 'sess-1', new Set())).toBe(false)
     expect(sessionHeldElsewhere([placeholder, other({ realized: true, sessionId: '' })], 'bound', 'claude', '', new Set())).toBe(false)
+  })
+})
+
+describe('sessionRunningElsewhere', () => {
+  const twin: SessionHolder = { id: 'twin', agentKey: 'claude', sessionId: 'sess-1', realized: true, restoring: false }
+  const running = (holder: SessionHolder, ended: string[] = []) =>
+    sessionRunningElsewhere([{ ...twin, id: 'own' }, holder], 'own', 'claude', 'sess-1', (id) => ended.includes(id))
+
+  it('counts a pane whose CLI runs the conversation, or is being restored onto it', () => {
+    expect(running(twin)).toBe(true)
+    expect(running({ ...twin, realized: false, restoring: true })).toBe(true)
+  })
+
+  // A pane stays realized after its CLI ended: two ended panes must not hold each other back.
+  it('does not count one whose CLI ended, a placeholder, or the pane itself', () => {
+    expect(running(twin, ['twin'])).toBe(false)
+    expect(running({ ...twin, realized: false })).toBe(false)
+    expect(running({ ...twin, sessionId: 'sess-2' })).toBe(false)
+    expect(sessionRunningElsewhere([{ ...twin, id: 'own' }], 'own', 'claude', 'sess-1', () => false)).toBe(false)
   })
 })
 

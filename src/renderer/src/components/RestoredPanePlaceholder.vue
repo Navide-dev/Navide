@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import RoutingChip from './RoutingChip.vue'
+import NewerConversationCard from './NewerConversationCard.vue'
 import type { TaskRouting } from '../lib/taskRouting'
+import type { PaneConversation } from '../lib/newerConversations'
 
 const props = defineProps<{
   paneId: string
@@ -17,11 +19,14 @@ const props = defineProps<{
   /** The pane was working when the app was restarted, and the relaunch did not
    *  bring it back by itself (over the cap, or the resume failed). */
   interrupted?: boolean
+  /** Same as TerminalPane's: its other conversations, the badge and the card about them. */
+  conversation?: PaneConversation
 }>()
 
 const emit = defineEmits<{
   activate: []
   minimize: []
+  'session-drift': []
   'context-menu': [event: MouseEvent]
 }>()
 
@@ -30,7 +35,8 @@ const emit = defineEmits<{
 // body. Declaring the container role="button" instead would nest the minimize
 // button inside it, and a keydown on minimize would bubble up and resume too.
 function activate(): void {
-  if (!props.realizing) emit('activate')
+  // An answer on its way decides which conversation the pane opens on.
+  if (!props.realizing && !props.conversation?.card?.busy) emit('activate')
 }
 </script>
 
@@ -62,6 +68,14 @@ function activate(): void {
           class="interrupted-mark"
           :title="$t('pane.terminal.interrupted-at-launch-tooltip')"
         >{{ $t('pane.terminal.interrupted-at-launch') }}</span>
+        <span
+          v-if="conversation?.badge"
+          class="interrupted-mark"
+          role="button"
+          data-testid="conversation-badge"
+          :title="conversation.badge === 'newer' ? $t('pane.newer.badge-tooltip') : undefined"
+          @click.stop="emit('session-drift')"
+        >{{ $t(conversation.badge === 'chosen' ? 'pane.newer.chosen-badge' : 'pane.newer.title') }}</span>
       </div>
       <span v-if="subtitle" class="header-sub" v-truncate>{{ subtitle }}</span>
     </header>
@@ -74,6 +88,19 @@ function activate(): void {
       <span class="resume-icon">↩</span>
       <span>{{ $t(realizing ? 'pane.terminal.resuming' : 'pane.terminal.click-to-resume') }}</span>
     </button>
+    <!-- Under the prompt, which still opens the pane. Gone while it opens: the card asks again there. -->
+    <div v-if="conversation?.card && !realizing" class="card-area">
+      <NewerConversationCard
+        :key="conversation.card.entry.current.session_id"
+        :pane-id="paneId"
+        :card="conversation.card"
+        :running="conversation.running"
+        @choose="conversation.choose"
+        @keep="conversation.keep"
+        @more="conversation.more"
+        @close="conversation.close"
+      />
+    </div>
   </div>
 </template>
 
@@ -202,6 +229,19 @@ function activate(): void {
   cursor: pointer;
   font-family: inherit;
   font-size: var(--font-sm);
+}
+
+/* With the card below it the prompt is one line. In a pane too short for both
+   it gives way to the card, whose buttons have to fit; the rest of the pane
+   still opens it. */
+.resume-prompt:has(+ .card-area) { flex: 0 100000 auto; min-height: 0; overflow: hidden; }
+.resume-prompt:has(+ .card-area) > span { margin: 8px 0; }
+
+.card-area {
+  --newer-layer-top: 0px;
+  position: relative;
+  flex: 1 1 124px;
+  min-height: 0;
 }
 
 .resume-icon {

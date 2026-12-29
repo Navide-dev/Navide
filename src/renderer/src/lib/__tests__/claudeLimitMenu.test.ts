@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { leaveLimitMenuAndResume, LIMIT_MENU_DISMISS_KEY, paneParkedOnLimitMenu, quotaHoldsMessages, screenShowsLimitMenu } from '../claudeLimitMenu'
+import { leaveLimitMenuAndResume, LIMIT_MENU_DISMISS_KEY, paneParkedOnLimitMenu, quotaHoldsMessages, screenShowsLimitMenu, screenShowsUserDialog } from '../claudeLimitMenu'
 
 // The real screen, as backend/tests/channels/test_manager.py records it.
 const MENU = [
@@ -123,7 +123,35 @@ describe('quotaHoldsMessages', () => {
     expect(quotaHoldsMessages({ agentKey: 'claude', screen: `${MENU}\n${PROMPT}` })).toBe(false)
   })
 
-  it("reads the menu only on Claude's screen", () => {
-    expect(quotaHoldsMessages({ agentKey: 'codex', screen: MENU })).toBe(false)
+  // Any CLI's menu with a paid row holds too (lib/paidOption); one without does not.
+  it("holds on any CLI's menu with a paid row, and only on such a menu", () => {
+    expect(quotaHoldsMessages({ agentKey: 'codex', screen: MENU })).toBe(true)
+    expect(quotaHoldsMessages({ agentKey: 'codex', screen: MENU.replace('Switch to usage credits', 'Update now') })).toBe(false)
+    expect(quotaHoldsMessages({ agentKey: 'terminal', screen: MENU })).toBe(false)
+  })
+})
+
+describe('screenShowsUserDialog', () => {
+  const RULE = '─'.repeat(40)
+  const box = (text: string, above = '') => `${above}\n${RULE}\n❯ ${text}\n${RULE}\n  ? for shortcuts`
+
+  it.each([
+    ['a footer to confirm', ' Buy more for this month?\n ❯ 1. Go ahead\n   2. Not now\n Enter to confirm · Esc to cancel'],
+    ['a footer in lower case', ' Which account?\n enter to confirm · esc to exit'],
+    ['a marked row and no footer', ' How do you want to sign in?\n ❯ 1. With a plan\n   2. With a key'],
+    ['a sign-in code to paste', ' Open the page in your browser.\n Paste the code here >'],
+  ])('knows a dialog by %s', (_what, screen) => {
+    expect(screenShowsUserDialog(screen)).toBe(true)
+  })
+
+  it.each([
+    ['nothing', ''],
+    ['the limit menu', MENU],
+    ['an empty input box', box('')],
+    ['a numbered line typed in the box', box('1. fix the tests')],
+    ['the words of a dialog in the conversation', box('', ' Then paste the code there.\n ❯ 1. Go ahead\n Enter to confirm · Esc to cancel')],
+    ['a turn at work', '✻ Working… (12s · esc to interrupt)'],
+  ])('does not take %s for one', (_what, screen) => {
+    expect(screenShowsUserDialog(screen)).toBe(false)
   })
 })

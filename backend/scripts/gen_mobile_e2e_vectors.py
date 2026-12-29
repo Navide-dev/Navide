@@ -804,8 +804,8 @@ def build() -> dict[str, Any]:
                     "plaintext_downgrade | changed | gone | rejected_key | same (null: pending slot)",
         },
         "limits": {
-            "innerMax": e2e.INNER_MAX,
-            "ctCharsMax": {k: e2e.ct_chars_max(k) for k in e2e.INNER_MAX},
+            "innerMax": {k: e2e.INNER_MAX[k] for k in TYPE},
+            "ctCharsMax": {k: e2e.ct_chars_max(k) for k in TYPE},
         },
         "keys": keys_block(),
         "cases": cases,

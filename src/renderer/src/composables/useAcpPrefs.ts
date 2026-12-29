@@ -10,7 +10,7 @@
 
 import { ref } from 'vue'
 
-import { onSettingsChanged, settingsGet, settingsSet } from '@navide/plugin-ui/shared'
+import { onSettingsChanged, settingsGet, settingsSaved, settingsSet } from '@navide/plugin-ui/shared'
 
 /** The key both sides agree on — see acp_vendors.SETTING_KEY. */
 export const ACP_EXPERIMENTAL_KEY = 'acpExperimental'
@@ -39,6 +39,12 @@ export function setAcpEnabled(on: boolean): void {
   if (acpEnabled.value === on) return
   acpEnabled.value = on
   settingsSet(ACP_EXPERIMENTAL_KEY, on)
+}
+
+/** Resolves once the switch has reached the backend, which has no ACP launch
+ *  before that: an ACP pane opened right after it was turned on waits for it. */
+export function acpSwitchSaved(): Promise<boolean> {
+  return settingsSaved(ACP_EXPERIMENTAL_KEY)
 }
 
 export function useAcpPrefs() {

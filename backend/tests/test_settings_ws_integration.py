@@ -18,6 +18,8 @@ from agent_team_backend import app, skills_store as skills_store_module, ws_hand
 from agent_team_backend.mcp_settings import MCPSettingsStore, REDACTED_SECRET
 from agent_team_backend.skills_store import SkillsStore, SkillsStoreError
 
+from .settings_import_support import confirmed_import
+
 
 class FakeWebSocket:
     def __init__(self) -> None:
@@ -247,6 +249,7 @@ async def test_mcp_conflict_and_invalid_file_return_stable_errors_without_reload
 
 @pytest.mark.asyncio
 async def test_bundle_import_restores_local_mcp_secrets_and_ignores_skills(
+    monkeypatch: pytest.MonkeyPatch,
     settings_stores: tuple[MCPSettingsStore, SkillsStore, FakeMCPManager],
 ) -> None:
     store, skills_store, manager = settings_stores
@@ -272,26 +275,24 @@ async def test_bundle_import_restores_local_mcp_secrets_and_ignores_skills(
     response = await _request(
         session,
         "settings.bundle.import",
-        {
-            "bundle": {
-                "mcp_servers": [
-                    {
-                        "name": "local",
-                        "transport": "stdio",
-                        "command": "node",
-                        "env": {"API_TOKEN": REDACTED_SECRET},
-                    },
-                    {
-                        "name": "remote",
-                        "transport": "http",
-                        "url": "https://example.test/mcp",
-                        "headers": {"Authorization": REDACTED_SECRET},
-                    },
-                ],
-                "skills": [{"name": "must-be-ignored"}],
-                "skills_attachments": ["must-be-ignored.txt"],
-            }
-        },
+        confirmed_import(monkeypatch, {
+            "mcp_servers": [
+                {
+                    "name": "local",
+                    "transport": "stdio",
+                    "command": "node",
+                    "env": {"API_TOKEN": REDACTED_SECRET},
+                },
+                {
+                    "name": "remote",
+                    "transport": "http",
+                    "url": "https://example.test/mcp",
+                    "headers": {"Authorization": REDACTED_SECRET},
+                },
+            ],
+            "skills": [{"name": "must-be-ignored"}],
+            "skills_attachments": ["must-be-ignored.txt"],
+        }),
     )
 
     assert response["ok"] is True

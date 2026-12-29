@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent_team_backend import app as app_module
+from agent_team_backend import browser_return
 from agent_team_backend import user_commands
 
 
@@ -61,6 +62,24 @@ async def test_a_typed_line_becomes_local(session) -> None:
     await _input(session, data="\r", human=True)
     got = user_commands.verify("local", "p-1")
     assert isinstance(got, user_commands.Receipt) and got.text == "暫停排程"
+
+
+async def test_a_line_the_user_types_gives_the_panes_browser_page_back(session, monkeypatch) -> None:
+    told: list[str] = []
+
+    async def user_messaged(pane_id: str) -> None:
+        told.append(pane_id)
+
+    monkeypatch.setattr(browser_return, "user_messaged", user_messaged)
+    await _input(session, data="繼續", human=True)
+    await _input(session, data="[Navide MSG] from: other\r", inject_id=uuid.uuid4().hex, seq=0)
+    session.main = False
+    await _input(session, data="繼續\r", human=True)
+    session.main = True
+    assert told == []  # not sent yet, another agent's, and not the user's window
+    await _input(session, data="繼續", human=True)
+    await _input(session, data="\r", human=True)
+    assert told == ["p-1"]
 
 
 async def test_an_injection_after_it_voids_local(session) -> None:
@@ -129,11 +148,11 @@ async def test_a_non_main_window_cannot_keep_a_receipt_by_quoting_it(session) ->
     assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Refusal)
 
 
-async def test_a_receipt_whose_envelope_never_goes_in_is_dropped(session, monkeypatch) -> None:
+@pytest.mark.parametrize("ok", [False, True])  # True: a restored window typed it in without its receipt
+async def test_a_receipt_whose_envelope_never_goes_in_is_dropped(session, ok) -> None:
     rid = user_commands.issue("p-1", "telegram", "刪掉", {"chat_id": "7"})
-    user_commands.forget_local("p-1", keep=rid)
-    clock = user_commands._now() + user_commands.TRANSIT_TTL_S + 1
-    monkeypatch.setattr(user_commands, "_now", lambda: clock)
+    user_commands.forget_local("p-1", keep=rid, msg_key="k-1")
+    user_commands.settled("k-1", ok)
     await _input(session, data="[Navide MSG] from: peer", inject_id=uuid.uuid4().hex, seq=0)
     assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Refusal)
 

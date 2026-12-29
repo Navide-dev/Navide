@@ -4,6 +4,8 @@ bot's direct chats told how many."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from agent_team_backend import error_ledger
@@ -94,6 +96,19 @@ async def test_the_main_bots_own_lost_messages_go_to_the_error_ledger(env: Env, 
     await env.m.outbound.run_due()
     assert env.store.outbound_count() == 0 and len(env.tg.sent) == before
     assert recorded and recorded[0][2] == "channels.outbound_lost"
+
+
+async def test_the_main_bots_own_lost_messages_are_written_in_the_error_ledger(
+        env: Env, wall: Wall, monkeypatch, tmp_path: Path) -> None:
+    ledger = error_ledger.ErrorLedger(tmp_path / "errors.jsonl")
+    monkeypatch.setattr(error_ledger, "_ledger", ledger)
+    for text in ("never arrives", "nor does this"):
+        env.m.outbound.keep(GROUP, text)
+    wall.t += outbound.RETRY_FOR_S
+    await env.m.outbound.run_due()
+    [entry] = [e for e in ledger.read() if e["code"] == "channels.outbound_lost"]
+    ledger.close()
+    assert entry["message"] == "2 message(s) to the main bot's chats (telegram) could not be sent"
 
 
 def test_the_delay_grows_and_is_capped() -> None:

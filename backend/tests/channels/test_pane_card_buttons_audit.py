@@ -152,7 +152,8 @@ async def test_disconnected_card_reconnect_then_unsupported_offers_rebuild_which
     assert labels(dm, last(dm)) == [nt("rebuild_button")]
     window["answers"]["ui.pane.rebuild"] = {"ok": True, "result": {"results": [{"paneId": "pane-dm", "ok": True}]}}
     await press(dm, button(dm, last(dm), nt("rebuild_button")))
-    assert window["asked"][-1] == {"workspace_path": "/ws", "action": "ui.pane.rebuild", "args": {"paneId": "pane-dm"},
+    assert window["asked"][-1] == {"workspace_path": "/ws", "action": "ui.pane.rebuild",
+                                   "args": {"paneId": "pane-dm", "byUser": True},
                                    "route_pane_id": "pane-dm", "caller": "host"}
     assert last(dm) == nt("rebuild_ok", pane="api")
 

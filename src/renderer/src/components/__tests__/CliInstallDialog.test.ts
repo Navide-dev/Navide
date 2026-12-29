@@ -335,6 +335,48 @@ describe('CliInstallDialog', () => {
     expect(wrapper.find('.ci-install').text()).toBe(i18n.global.t('cli-install.retry'))
   })
 
+  it('shows no failure when the user cancels, only that it was cancelled', async () => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('onboarding.status', status())
+    mock.setResponse('onboarding.run', { ok: true, run_id: 'run-1', command: 'install qwen' })
+    wrapper = await open(mock)
+
+    await wrapper.find('.ci-install').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="install-terminal-cancel"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="install-terminal-status"]').text()).toBe(
+      i18n.global.t('install-terminal.cancelled'))
+    expect(wrapper.find('.ci-card.failed').exists()).toBe(false)
+    expect(wrapper.find('.ci-install').text()).toBe(i18n.global.t('cli-install.retry'))
+    expect(wrapper.find('.ci-install').attributes('disabled')).toBeUndefined()
+
+    // The title still says so once the terminal block is closed.
+    await wrapper.get('[data-testid="install-terminal-close"]').trigger('click')
+    expect(wrapper.find('[data-testid="install-terminal"]').exists()).toBe(false)
+    expect(wrapper.get('h2').text()).toBe(i18n.global.t('install-terminal.cancelled'))
+  })
+
+  it('still shows the failure when the cancel timed out and the install then failed', async () => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('onboarding.status', status())
+    mock.setResponse('onboarding.run', { ok: true, run_id: 'run-1', command: 'install qwen' })
+    mock.setRejection('terminal.kill', 'request terminal.kill timeout')
+    wrapper = await open(mock)
+
+    await wrapper.find('.ci-install').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="install-terminal-cancel"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="install-terminal-status"]').text()).toBe(
+      i18n.global.t('install-terminal.running'))
+    await exitRun(mock, { exit_code: 1 })
+
+    expect(wrapper.find('.ci-error').text()).toContain('Exited with code 1')
+    expect(wrapper.get('h2').text()).not.toBe(i18n.global.t('install-terminal.cancelled'))
+  })
+
   it('reports an install that exited 0 but stayed undetected', async () => {
     const mock = createMockBackend('connected')
     mock.setResponse('onboarding.status', status())

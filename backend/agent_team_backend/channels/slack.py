@@ -37,6 +37,7 @@ import random
 import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, BinaryIO, Callable
 from urllib.parse import urlsplit
@@ -45,7 +46,9 @@ import httpx
 from websockets.asyncio.client import connect as ws_connect
 
 from . import proxy
-from .adapter_runtime import ReceiveLoop, ReconnectNow, download_to, media_client, send_request, ws_keepalive
+from .adapter_runtime import (
+    ReceiveLoop, ReconnectNow, download_to, media_client, number_after, send_request, ws_keepalive,
+)
 from .base import (
     STALL_WATCHDOG_S,
     AdapterStatus,
@@ -58,6 +61,7 @@ from .base import (
     Location,
     backoff_delay,
 )
+from .redact import REDACTED
 from .report import Caption
 from .text import TEXT_LIMITS, chunk_text
 
@@ -87,6 +91,10 @@ UPLOAD_MAX_BYTES = 1024 * 1024 * 1024
 # so the token is only ever sent to Slack's own file host.
 FILE_HOST = "files.slack.com"
 UPLOAD_CHUNK = 1024 * 1024
+
+
+#: Slack answered, but the call may have been carried out in part (docs.slack.dev, chat.postMessage).
+UNSURE_ERRORS = frozenset({"internal_error", "fatal_error", "service_unavailable", "request_timeout"})
 
 
 class SlackApiError(Exception):
@@ -185,7 +193,9 @@ class SlackAdapter:
         try:
             return await self._call(method, token=self._bot_token, json_body=body)
         except (ChannelAuthError, SlackApiError) as exc:
-            raise ChannelSendError(str(exc)) from exc
+            # "HTTP ..." and its own failures leave open whether the message was posted.
+            unsure = isinstance(exc, SlackApiError) and (exc.error.startswith("HTTP ") or exc.error in UNSURE_ERRORS)
+            raise ChannelSendError(str(exc), refused=not unsure) from exc
 
     # --- Socket Mode ------------------------------------------------------------
 
@@ -348,6 +358,11 @@ class SlackAdapter:
                 ids.append(str((await self._write("chat.postMessage", extra)).get("ts") or ""))
         return ids
 
+    def written_after(self, message_id: str, msg: InboundMessage) -> bool | None:
+        """adapter_runtime.OrderedAdapter: a message's id is its ``ts``, Slack's own time for it
+        (https://docs.slack.dev/messaging/retrieving-messages)."""
+        return number_after(message_id, msg.message_id.rpartition(":")[2], Decimal)
+
     async def download(self, att: InboundAttachment, dest: Path, max_bytes: int) -> int:
         parts = urlsplit(att.ref)
         if parts.scheme != "https" or parts.hostname != FILE_HOST:
@@ -355,7 +370,8 @@ class SlackAdapter:
         async with media_client(self._media_transport) as client:
             try:
                 return await download_to(client, att.ref, dest, max_bytes,
-                                         headers={"Authorization": f"Bearer {self._bot_token}"})
+                                         headers={"Authorization": f"Bearer {self._bot_token}"},
+                                         bot=f"slack[{self.account}]")
             except ChannelSendError as exc:
                 if str(exc).startswith(("HTTP 302", "HTTP 401", "HTTP 403")):
                     raise ChannelSendError(f"{exc} (does the app have the files:read scope?)") from exc
@@ -406,9 +422,14 @@ class SlackAdapter:
                                           "text": _escape(text)[:EDIT_LIMIT], "blocks": []})
 
     @staticmethod
+    def _menu_text(text: str) -> str:
+        """What a section holds of ``text``, its masks escaped: Slack takes "<redacted>" for a link and shows nothing."""
+        return text[:SECTION_LIMIT].replace(REDACTED, _escape(REDACTED))
+
+    @staticmethod
     def _menu_blocks(text: str, rows: list[list[tuple[str, str]]]) -> list[dict[str, Any]]:
         # One actions block a row (25 elements each at most); action ids unique in the message.
-        return [{"type": "section", "text": {"type": "mrkdwn", "text": text[:SECTION_LIMIT]}}] + [
+        return [{"type": "section", "text": {"type": "mrkdwn", "text": text}}] + [
             {"type": "actions", "elements": [
                 {"type": "button", "action_id": f"nv_{r}_{n}", "value": data[:2000],
                  "text": {"type": "plain_text", "text": label[:75]}}
@@ -418,11 +439,13 @@ class SlackAdapter:
 
     async def send_menu(self, loc: Location, text: str, rows: list[list[tuple[str, str]]]) -> str:
         """One message carrying ``rows`` of buttons (the quick menu); its ts."""
-        body = {**self._base_body(loc), "text": text[:SECTION_LIMIT], "blocks": self._menu_blocks(text, rows)}
+        text = self._menu_text(text)
+        body = {**self._base_body(loc), "text": text, "blocks": self._menu_blocks(text, rows)}
         return str((await self._write("chat.postMessage", body)).get("ts") or "")
 
     async def edit_menu(self, loc: Location, message_id: str, text: str, rows: list[list[tuple[str, str]]]) -> None:
-        await self._write("chat.update", {"channel": loc.chat_id, "ts": message_id, "text": text[:SECTION_LIMIT],
+        text = self._menu_text(text)
+        await self._write("chat.update", {"channel": loc.chat_id, "ts": message_id, "text": text,
                                           "blocks": self._menu_blocks(text, rows)})
 
     async def send_typing(self, loc: Location) -> None:

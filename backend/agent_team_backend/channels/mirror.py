@@ -28,9 +28,10 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
+from .. import pane_cli_switch
 from ..db_executor import run_in_db_thread
-from . import redact
-from .base import Location
+from . import outgoing, redact
+from .base import ChannelSendError, Location
 from .registry import PLATFORMS, is_plugin_platform
 from .store import DEFAULT_VERBOSITY, VERBOSITIES, Binding
 from .text import chunk_for
@@ -550,6 +551,10 @@ class _Item:
     future: "asyncio.Future[list[str]] | None" = None
     # Sent as it is, no markup (where the adapter can).
     plain: bool = False
+    # Pane activity only: the verbosity it is shown from; "" when no level hides it.
+    level: str = ""
+    # The parts of one message share it: nothing goes between them.
+    group: object | None = None
 
 
 class Outbox:
@@ -558,7 +563,8 @@ class Outbox:
     A token bucket (``per_min`` refill, ``burst`` capacity) keeps a chat inside its
     platform's limit; when messages pile up behind it, consecutive ones of the same
     owner are merged into one message (up to ``limit`` characters) instead of being
-    dropped. A 429 is the adapter's own business (it honours ``retry_after``).
+    dropped. What answers the chat (``first``) goes before the pane's activity, each in
+    its own order. A 429 is the adapter's own business (it honours ``retry_after``).
     Every chat has its own outbox, so a slow one never blocks another.
     """
 
@@ -585,23 +591,61 @@ class Outbox:
         self._on_sent = on_sent
         self._tokens = float(self._burst)
         self._stamp = clock()
-        self._items: deque[_Item] = deque()
+        self._replies: deque[_Item] = deque()
+        self._activity: deque[_Item] = deque()
+        self._open: object | None = None  # the group whose parts are going out
         self._task: asyncio.Task[None] | None = None
         self.merged = 0
 
-    def post(self, text: str, owner: str = "", *, chunks: list[str] | None = None) -> None:
+    def post(self, text: str, owner: str = "", *, chunks: list[str] | None = None,
+             first: bool = False, level: str = "") -> None:
         for chunk in chunks if chunks is not None else [text]:
-            self._items.append(_Item(chunk, owner))
+            self._line(first).append(_Item(chunk, owner, level=level))
         self._kick()
 
     async def submit(self, text: str, owner: str = "", buttons: list[tuple[str, str]] | None = None,
-                     reply_to: str = "", plain: bool = False) -> list[str]:
-        """Queue behind everything already waiting for this chat and wait for the send:
-        the message ids on success, the adapter's exception on failure."""
+                     reply_to: str = "", plain: bool = False, *, first: bool = False, level: str = "") -> list[str]:
+        """Queue behind what already waits in the same line and wait for the send: the
+        message ids on success (none when ``drop_hidden`` took it out), the adapter's
+        exception on failure."""
         future: asyncio.Future[list[str]] = asyncio.get_running_loop().create_future()
-        self._items.append(_Item(text, owner, buttons, reply_to, future, plain))
+        self._line(first).append(_Item(text, owner, buttons, reply_to, future, plain, level))
         self._kick()
         return await future
+
+    async def submit_parts(self, parts: list[str], owner: str = "", *, first: bool = False,
+                           level: str = "") -> tuple[list[list[str]], Exception | None]:
+        """One message in several parts, with nothing between them: the ids of each part
+        sent, and the error that stopped it (the parts after that one are not sent)."""
+        loop, group = asyncio.get_running_loop(), object()
+        items = [_Item(part, owner, future=loop.create_future(), level=level, group=group) for part in parts]
+        self._line(first).extend(items)
+        self._kick()
+        sent: list[list[str]] = []
+        for item in items:
+            assert item.future is not None
+            try:
+                sent.append(await item.future)
+            except Exception as exc:  # noqa: BLE001 — the caller decides what a failed part means
+                return sent, exc
+        return sent, None
+
+    def drop_hidden(self, verbosity: str) -> None:
+        """Take out the waiting activity that ``verbosity`` no longer shows."""
+        waiting = list(self._activity)
+        self._activity.clear()
+        for item in waiting:
+            if not item.level or shows(verbosity, item.level):
+                self._activity.append(item)
+            elif item.future is not None and not item.future.done():
+                item.future.set_result([])
+
+    def _line(self, first: bool) -> deque[_Item]:
+        return self._replies if first else self._activity
+
+    def _next_line(self) -> deque[_Item]:
+        started = self._open is not None and self._activity and self._activity[0].group is self._open
+        return self._activity if started or not self._replies else self._replies
 
     def _kick(self) -> None:
         if self._task is None or self._task.done():
@@ -618,16 +662,18 @@ class Outbox:
             await self._sleep((1.0 - self._tokens) / self._rate)
 
     async def _drain(self) -> None:
-        while self._items:
+        while self._replies or self._activity:
             await self._acquire()
-            if not self._items:
+            line = self._next_line()  # after the wait: a reply that came meanwhile takes this turn
+            if not line:
                 return
-            first = self._items.popleft()
+            first = line.popleft()
+            self._open = first.group
             text = first.text
-            while first.future is None and self._items and self._items[0].future is None \
-                    and self._items[0].owner == first.owner \
-                    and len(text) + 2 + len(self._items[0].text) <= self._limit:
-                text += "\n\n" + self._items.popleft().text
+            while first.future is None and line and line[0].future is None \
+                    and line[0].owner == first.owner \
+                    and len(text) + 2 + len(line[0].text) <= self._limit:
+                text += "\n\n" + line.popleft().text
                 self.merged += 1
             try:
                 if first.plain:
@@ -641,6 +687,8 @@ class Outbox:
                     first.future.cancel()
                 raise
             except Exception as exc:  # noqa: BLE001 — one failed send must not wedge the chat
+                while first.group is not None and line and line[0].group is first.group:
+                    line.popleft()
                 if first.future is not None:
                     if not first.future.done():
                         first.future.set_exception(exc)
@@ -655,10 +703,11 @@ class Outbox:
                 self._on_sent(ids, first.owner)
 
     def cancel(self) -> None:
-        for item in self._items:
+        for item in (*self._replies, *self._activity):
             if item.future is not None and not item.future.done():
                 item.future.cancel()
-        self._items.clear()
+        self._replies.clear()
+        self._activity.clear()
         if self._task is not None:
             self._task.cancel()
 
@@ -753,7 +802,7 @@ class Mirror:
                            plain: bool = False) -> list[str]:
                 live = self.m._adapters.get((loc.platform, loc.account))
                 if live is None:
-                    raise RuntimeError(f"{loc.platform} is not connected")
+                    raise ChannelSendError(f"{loc.platform} is not connected", retryable=True)
                 if plain and "plain" in inspect.signature(live.send_text).parameters:
                     return await live.send_text(loc, text, buttons=buttons or None, plain=True)
                 if reply_to and getattr(live.capabilities, "reply_to", False):
@@ -770,23 +819,25 @@ class Mirror:
             self._outboxes[key] = box
         return box
 
-    def post(self, loc: Location, text: str, owner: str = "") -> None:
-        """Queue ``text`` for ``loc`` (redacted, chunked, paced, merged under backlog)."""
+    def post(self, loc: Location, text: str, owner: str = "", *, first: bool = False, level: str = "") -> None:
+        """Queue ``text`` for ``loc`` (redacted, chunked, paced, merged under backlog), behind
+        the replies unless it is one (``first``). ``level``: the verbosity it is shown from."""
         box = self._outbox(loc)
         if box is None or not text.strip():
             return
         text = self.m._for_chat(loc, text)
-        box.post("", owner, chunks=chunk_for(loc.platform, redact.redact_text(text)))
+        box.post("", owner, chunks=chunk_for(loc.platform, redact.redact_outgoing(text)), first=first, level=level)
 
     async def send(self, loc: Location, text: str, *, owner: str = "",
                    buttons: list[tuple[str, str]] | None = None, reply_to: str = "",
-                   plain: bool = False, keep: float = 0.0) -> list[str]:
+                   plain: bool = False, keep: float = 0.0, first: bool = True, level: str = "") -> list[str]:
         """Like ``post`` but awaited, for callers that need the message ids or the error.
-        Goes through the same per-location queue, so it stays in order with mirrored messages.
+        Goes through the same per-location queue, before the pane's activity unless it is
+        some itself (``first`` False; no ids when ``level`` was turned off before its turn).
         ``reply_to`` quotes that message where the platform can; elsewhere it is ignored.
         ``keep``: for a notice nobody retries itself, how many seconds it is worth sending
         again if it fails (channels.outbound; 0: not kept). The error still reaches the caller."""
-        out = redact.redact_text(self.m._for_chat(loc, text))
+        out = redact.redact_outgoing(self.m._for_chat(loc, text))
         box = self._outbox(loc)
         if keep > 0 and not buttons:
             # Piece by piece, so a failure part way keeps only what is not in the chat yet.
@@ -801,8 +852,29 @@ class Mirror:
             self.m.outbound.keep(loc, left, owner, keep_for=keep)
             raise exc
         if box is None:
-            raise RuntimeError(f"{loc.platform} is not connected")
-        return await box.submit(out, owner, buttons, reply_to, plain)
+            raise ChannelSendError(f"{loc.platform} is not connected", retryable=True)
+        return await box.submit(out, owner, buttons, reply_to, plain, first=first, level=level)
+
+    async def send_parts(self, loc: Location, parts: list[str], *, first: bool = True, level: str = ""
+                         ) -> tuple[list[list[str]], Exception | None]:
+        """``send`` for one message cut in parts, nothing between them: the ids of each part
+        sent, and the error that stopped it."""
+        if len(parts) == 1:
+            try:
+                return [await self.send(loc, parts[0], first=first, level=level)], None
+            except Exception as exc:  # noqa: BLE001 — returned, like a later part's
+                return [], exc
+        box = self._outbox(loc)
+        if box is None:
+            return [], ChannelSendError(f"{loc.platform} is not connected", retryable=True)
+        out = [redact.redact_outgoing(self.m._for_chat(loc, part)) for part in parts]
+        return await box.submit_parts(out, first=first, level=level)
+
+    def drop_hidden(self, loc: Location, verbosity: str) -> None:
+        """``loc`` shows less now: what waits for it that ``verbosity`` hides is not sent."""
+        box = self._outboxes.get(loc.key())
+        if box is not None:
+            box.drop_hidden(verbosity)
 
     def label(self, route: Route, text: str) -> str:
         return f"{child_tag(route.child)} {text}" if route.child else text
@@ -822,35 +894,40 @@ class Mirror:
         if shows(verbosity, "full"):
             loc = route.binding.location()
             if len(snippet) > LOCAL_PROMPT_MAX and self._takes_files(loc):
-                said = chat_text(lang, "you", text=_image_label(snippet[:PROMPT_HEAD_CHARS], lang)
+                said = chat_text(lang, "you", text=_image_label(outgoing.head(snippet, PROMPT_HEAD_CHARS), lang)
                                  + chat_text(lang, "prompt_cut"))
-                self.m._spawn(self._post_with_text_file(loc, self.label(route, said), snippet, pane_id, lang))
+                self.m._spawn(self._post_with_text_file(loc, self.label(route, said), snippet, pane_id, lang,
+                                                         level="full"))
                 return
             more = chat_text(lang, "prompt_truncated") if len(snippet) > LOCAL_PROMPT_MAX else ""
-            said = chat_text(lang, "you", text=_image_label(snippet[:LOCAL_PROMPT_MAX], lang) + more)
-            self.post(loc, self.label(route, said), pane_id)
+            said = chat_text(lang, "you", text=_image_label(outgoing.head(snippet, LOCAL_PROMPT_MAX), lang) + more)
+            self.post(loc, self.label(route, said), pane_id, level="full")
         elif shows(verbosity, "standard"):
-            self.post(route.binding.location(), self.label(route, chat_text(lang, "local_notice")), pane_id)
+            self.post(route.binding.location(), self.label(route, chat_text(lang, "local_notice")), pane_id,
+                      level="standard")
 
     def _takes_files(self, loc: Location) -> bool:
         adapter = self.m._adapters.get((loc.platform, loc.account))
         return callable(getattr(adapter, "send_file", None))
 
     async def _post_with_text_file(self, loc: Location, said: str, full: str, owner: str, lang: str,
-                                   filename: str = "prompt.txt") -> None:
+                                   filename: str = "prompt.txt", *, level: str = "") -> None:
         """``said`` (the text's head) in the chat, then the whole text as a .txt,
-        redacted like every message and cut at PROMPT_FILE_MAX_BYTES (saying so)."""
+        redacted like every message and cut at PROMPT_FILE_MAX_BYTES (saying so).
+        ``level``: it is pane activity, shown from that verbosity."""
         try:
-            await self.send(loc, said, owner=owner)
+            ids = await self.send(loc, said, owner=owner, first=not level, level=level)
         except Exception as exc:  # noqa: BLE001 — the chat path logs its own failures
             log.warning("channels: a long text's head was not sent: %s", exc)
             return
+        if level and not ids:
+            return  # turned off while it waited: the file neither
         adapter = self.m._adapters.get((loc.platform, loc.account))
         limit = min(PROMPT_FILE_MAX_BYTES, int(getattr(adapter, "upload_max_bytes", 0) or PROMPT_FILE_MAX_BYTES))
         # Only what can go out is redacted (twice the cap: a character is at least a byte, so a
         # secret cut at that edge lies past the cap), and off the event loop.
         cut = full[: 2 * limit]
-        data = (await asyncio.to_thread(lambda: redact.redact_text(self.m._for_chat(loc, cut)))).encode("utf-8")
+        data = (await asyncio.to_thread(lambda: redact.redact_outgoing(self.m._for_chat(loc, cut)))).encode("utf-8")
         if len(data) > limit or len(cut) < len(full):
             note = ("\n\n" + chat_text(lang, "prompt_truncated").lstrip("…\n")).encode("utf-8")
             data = data[:limit - len(note)].decode("utf-8", "ignore").encode("utf-8") + note
@@ -876,7 +953,7 @@ class Mirror:
             if directory is None:
                 directory = self._directory()
             src, dst = self._pane_by_name(sender, directory), self._pane_by_name(recipient, directory)
-            if dst is None:
+            if dst is None or pane_cli_switch.is_request(str(dst["pane_id"]), content):
                 continue
             digest = hashlib.sha1(f"{sender}\0{recipient}\0{content}".encode()).hexdigest()
             now = self.m._clock()
@@ -908,7 +985,7 @@ class Mirror:
             if pane == dst_id:
                 self.m._begin_run(dst_id, route)
             if shows(route.binding.verbosity, "full"):
-                self.post(loc, f"🤖 {sender} → {recipient}：{content}", pane)
+                self.post(loc, f"🤖 {sender} → {recipient}：{content}", pane, level="full")
 
     # --- awaiting -------------------------------------------------------------------
 
@@ -920,7 +997,7 @@ class Mirror:
             if pane_id in self.m._awaiting_posted:
                 if route is not None:  # relayed already: only a different prompt goes again
                     self.m._spawn(self.m._post_awaiting(pane_id, route.binding.location(), route.child,
-                                                        only_if_changed=True))
+                                                        only_if_changed=True, follows=True))
                 return
             # At "replies" only a turn the chat started relays its prompt (_check_awaiting).
             if route is not None and shows(route.binding.verbosity, "minimal"):
@@ -1105,9 +1182,9 @@ class Mirror:
 
     # --- inbound: commands and routing ----------------------------------------------
 
-    async def handle_inbound(self, msg: Any, binding: Binding, pane_id: str) -> bool:
+    async def handle_inbound(self, msg: Any, binding: Binding, pane_id: str, *, fresh: bool = True) -> bool:
         """/status, /stop <name>, ``@child text`` and replies to a child's message.
-        True when the message was consumed here."""
+        True when the message was consumed here. ``fresh``: see ``ChannelManager._deliver``."""
         cmd, arg = parse_command(msg.text)
         directory = self._directory()
         kids = [p for _, p in self.descendants(pane_id, directory)]
@@ -1133,22 +1210,22 @@ class Mirror:
         routed = parse_at_target(msg.text, kids)
         if routed is not None:
             child, text = routed
-            await self._forward(msg, binding, child, text)
+            await self._forward(msg, binding, child, text, fresh)
             return True
         owner = self.owners.owner(msg.location_key(), msg.reply_to_id) if msg.reply_to_id else ""
         child = next((p for p in kids if str(p["pane_id"]) == owner), None)
         if child is not None:
-            await self._forward(msg, binding, child, msg.text)
+            await self._forward(msg, binding, child, msg.text, fresh)
             return True
         return False
 
-    async def _forward(self, msg: Any, binding: Binding, child: dict[str, Any], text: str) -> None:
+    async def _forward(self, msg: Any, binding: Binding, child: dict[str, Any], text: str, fresh: bool) -> None:
         import dataclasses
 
         forwarded = dataclasses.replace(msg, text=text)
         if await self.m._held_by_prompt(forwarded, str(child["pane_id"]), binding):
             return  # not routed yet: kept until the child's prompt clears, and the chat told
-        await self.m._deliver(forwarded, binding, str(child["pane_id"]))
+        await self.m._deliver(forwarded, binding, str(child["pane_id"]), fresh=fresh)
         await self.m._reply(msg, chat_text(await self.m._lang(), "routed", child=child["name"]))
 
     def rename_pane(self, old: str, new: str) -> None:

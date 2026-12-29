@@ -1,6 +1,6 @@
 """The slow-send probe: does a stalled frame blame the lock or the transport?
 
-`pty reader suspended ... held=N` cannot tell the two apart, and they call for
+`pty reader suspended ... longest=N` cannot tell the two apart, and they call for
 opposite fixes (give heartbeats their own path vs. send less). These tests pin
 the attribution and the throttle that keeps the probe from making a stall worse.
 

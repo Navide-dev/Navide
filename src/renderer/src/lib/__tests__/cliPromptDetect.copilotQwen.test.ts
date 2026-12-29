@@ -119,6 +119,13 @@ describe('copilot', () => {
     }
   })
 
+  it('does not read the folder-trust menu as awaiting once its question is off the screen', () => {
+    const rows = fixture('copilot-folder-trust.txt').split('\n')
+    const menu = rows.slice(rows.findIndex((line) => line.includes('1. Yes'))).join('\n')
+    expect(menu).toContain('remember this folder')
+    expect(matchAwaitingInput('copilot', menu)).toBe(false)
+  })
+
   it('never presses a "don\'t ask again" or "remember this folder" option', () => {
     expect(resolve('copilot', { kind: 'question', option: 2 }, fixture('copilot-permission.txt')).ok).toBe(false)
     expect(resolve('copilot', { kind: 'question', option: 2 }, fixture('copilot-folder-trust.txt')).ok).toBe(false)

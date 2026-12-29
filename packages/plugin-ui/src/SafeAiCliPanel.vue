@@ -10,6 +10,7 @@ import type { AiCliProfile, AiCliSessionController, AiCliTerminalView, AiCliTerm
 import { terminalSnapshotCandidates, TERMINAL_MOUSE_MODE_RESET, TERMINAL_NEW_PROCESS_RESET, TERMINAL_RECONNECTED_DIVIDER } from './terminalSnapshots'
 import { terminalClipboardChunks, extractClipboardImage } from './terminalClipboard'
 import { createTerminalMentionMenu } from './terminalMentionMenu'
+import { boxHolds, boxMayHold, boxTakesEnter, enterCanSpend, pasteCanSpend, SHOWS_WHAT_IT_TOOK, speaksOfMoney } from './terminalPaidMenu'
 import { readXtermTheme } from './terminalTheme'
 import { createTerminalInputHandlers, encodeShiftEnter } from './terminalInput'
 import { createResizeController, type ResizeController } from './terminalResize'
@@ -198,6 +199,86 @@ function enqueueInput(data: string): Promise<void> {
   return next
 }
 
+/** The rows a menu needs: a panel lower than that shows only the end of one. */
+const MENU_ROWS = 25
+
+function screenNow(): string {
+  const buffer = terminal!.buffer.active
+  const top = Math.min(buffer.baseY, Math.max(0, buffer.baseY + terminal!.rows - MENU_ROWS))
+  return Array.from({ length: buffer.baseY + terminal!.rows - top }, (_, row) => buffer.getLine(top + row)?.translateToString(true) ?? '').join('\n')
+}
+
+/** What the terminal shows once all it was given is drawn. */
+async function drawnScreen(): Promise<string> {
+  if (!terminal || disposed) throw new Error(t('ai-cli.send-failed'))
+  await new Promise<void>((resolve) => terminal!.write('', resolve))
+  if (!terminal || disposed) throw new Error(t('ai-cli.send-failed'))
+  return screenNow()
+}
+
+/** Put in the input box for the user, its Enter not pressed since. */
+let unsent = ''
+/** The screen it was put in over: what that shows of it is not where it went. */
+let unsentOver = ''
+/** The screen it was given up on, and the one the user pressed Enter or Ctrl+C on since. */
+let unsentAt = ''
+let emptied = ''
+/** The next text waits for it to leave the box. */
+let blocksNext = false
+let sending: Promise<void> = Promise.resolve()
+/** What the panel says of a text not submitted: it can still be in the box. */
+const notSent = (): Error => new Error(t(unsent ? 'ai-cli.left-in-box' : 'ai-cli.send-failed'))
+
+/** Puts `text` in and presses Enter, one text after another. */
+function sendForUser(text: string): Promise<void> {
+  // A paste ends at its own end mark: past one in the text, the rest would be keys.
+  // No control character goes in, so what is left cannot make up a new one.
+  const plain = text.replace(/\r\n?/g, '\n').replace(/[\u001b\u009b](?:\[?20[01]~)?|[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
+  const turn = sending.then(() => sendOne(plain))
+  sending = turn.catch(() => undefined)
+  return turn
+}
+
+/** Neither the text nor its Enter goes into a menu that can charge, and to a
+ *  CLI known to show what it took Enter only follows text seen in the box. Sent again after that, it is not put in twice. */
+async function sendOne(text: string): Promise<void> {
+  const before = await drawnScreen()
+  const agentKey = props.controller.profileId ?? ''
+  const pastes = terminal!.modes.bracketedPasteMode
+  if (pasteCanSpend(before, unsent, pastes)) throw notSent()
+  const held = unsent.trim() === text.trim() && boxHolds(before, text)
+  // The box can still hold the text before this one: they would go in as one.
+  if (!held && unsent && blocksNext && boxMayHold(before, { text: unsent, before: unsentOver, after: unsentAt, emptied })) throw notSent()
+  if (!held) {
+    // To a CLI that takes no paste a line break is an Enter: none goes in with
+    // a word of paying on screen.
+    const lines = !pastes && speaksOfMoney(before.split('\n')) ? text.replace(/\s*[\n\t]\s*/g, ' ') : text
+    await enqueueInput(`\u001b[200~${lines}\u001b[201~`)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    unsent = text
+    unsentOver = before
+    emptied = ''
+  }
+  // A slow CLI has not drawn it yet: look again before leaving Enter to the
+  // user, for as long as the main window waits (echoTimeoutFor).
+  const looks = Math.min(8_000, Math.max(6_000, text.length / 6)) / 200
+  for (let tries = 0; ; tries++) {
+    unsentAt = await drawnScreen()
+    if (!enterCanSpend(unsentAt, text, unsentOver, agentKey)) break
+    if (tries >= looks) {
+      blocksNext = true
+      throw notSent()
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  await enqueueInput('\r').catch(() => {
+    blocksNext = SHOWS_WHAT_IT_TOOK.has(agentKey)
+    throw notSent()
+  })
+  unsent = ''
+  if (error.value === t('ai-cli.left-in-box')) error.value = null
+}
+
 async function fitAndResize(): Promise<void> {
   if (terminalResize) {
     if (!collapsed.value) terminalResize.applyFit()
@@ -209,6 +290,16 @@ async function fitAndResize(): Promise<void> {
 }
 
 async function start(): Promise<void> {
+  // Now, in the click itself: getting ready can take longer than a press counts.
+  const letGo = props.controller.holdPress?.()
+  try {
+    await startOnceReady()
+  } finally {
+    letGo?.()
+  }
+}
+
+async function startOnceReady(): Promise<void> {
   await initialization
   if (pending.value || running.value) return
   pending.value = true
@@ -227,6 +318,7 @@ async function start(): Promise<void> {
     )
     running.value = props.controller.sessionId !== null
     if (!running.value) return
+    unsent = ''
     void refreshMentionTargets()
     if (!props.waitForStartupOutput) lastOutputAt = Date.now()
     await nextTick()
@@ -234,9 +326,7 @@ async function start(): Promise<void> {
     const context = (await props.buildContext?.())?.trim()
     if (context) {
       await waitForQuiet()
-      await enqueueInput(`\u001b[200~${context}\u001b[201~`)
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      await enqueueInput('\r')
+      await sendForUser(context)
     }
     terminal?.focus()
   } catch (cause) {
@@ -359,9 +449,7 @@ async function submitPrompt(prompt: string): Promise<boolean> {
   await waitForQuiet()
   if (!running.value) return false
   try {
-    await enqueueInput(`\u001b[200~${prompt}\u001b[201~`)
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    await enqueueInput('\r')
+    await sendForUser(prompt)
     focus()
     return true
   } catch (cause) {
@@ -384,9 +472,12 @@ async function pasteText(text: string): Promise<boolean> {
 async function injectNow(): Promise<void> {
   if (!running.value || !props.buildContext) return
   const text = await props.buildContext()
-  if (!text || !await pasteText(`\u001b[200~${text}\u001b[201~`)) return
-  await new Promise(resolve => setTimeout(resolve, 300))
-  await pasteText('\r')
+  if (!text) return
+  try {
+    if (running.value && !pending.value) await sendForUser(text)
+  } catch (cause) {
+    reportError(cause, 'ai-cli.send-failed')
+  }
 }
 
 onMounted(() => {
@@ -504,6 +595,10 @@ onMounted(() => {
   }
   terminal.onData((data) => {
     if (!running.value) return
+    if (unsent && (data === '\r' || data === '\u0003')) {
+      const screen = screenNow()
+      if (boxTakesEnter(screen, unsent)) emptied = screen
+    }
     void enqueueInput(data).catch((cause) => reportError(cause, 'ai-cli.send-failed'))
     if (mentionMenu?.active) mentionMenu.onData(data)
     else if (mentionMenu && terminal && mentionTargets.length) {

@@ -103,6 +103,21 @@ describe('Grok panes accept the trust prompt at launch, fresh or resumed', () =>
     expect(send).toHaveBeenCalledWith('y')
   })
 
+  it('waits for the user where they have to be asked about the folder first', async () => {
+    const { deps, send } = harness([TRUST_SCREEN])
+    let asked = 3
+    const mayTrust = vi.fn(async () => asked === 0)
+    await expect(acceptStartupTrust('grok', { ...deps, mayTrust, trustAsked: () => --asked > 0 })).resolves.toBe(true)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(mayTrust).toHaveBeenCalledTimes(2)
+  })
+
+  it('types nothing where they refused', async () => {
+    const { deps, send } = harness([TRUST_SCREEN])
+    await expect(acceptStartupTrust('grok', { ...deps, mayTrust: async () => false, trustAsked: () => false })).resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('types nothing into a pane that never asks', async () => {
     const { deps, send } = harness(['banner', COMPOSER])
     await expect(acceptStartupTrust('grok', deps)).resolves.toBe(false)

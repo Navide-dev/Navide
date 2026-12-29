@@ -27,8 +27,8 @@ import type {
 const RPC_TIMEOUT_MS = 15_000
 /** commander.swap_cli opens a pane and waits for it to come up. */
 const SWAP_TIMEOUT_MS = 120_000
-/** An in-place switch asks the old CLI for notes (up to 90 s) before starting the new one. */
-const SWITCH_TIMEOUT_MS = 240_000
+/** An in-place switch asks the old CLI for notes (up to 180 s) before starting the new one. */
+const SWITCH_TIMEOUT_MS = 330_000
 /** Detected states change without an event (a pane goes quiet), so the trees
  *  are re-read on this interval while anything is listed. */
 const TREE_POLL_MS = 30_000
@@ -103,6 +103,8 @@ export function createCommanderStore() {
   const listError = ref('')
   const opError = ref('')
   const busy = ref(false)
+  /** The pane whose old CLI is writing its handoff for a switch, which can still be called off; '' for none. */
+  const writingPaneId = ref('')
   /** The commander whose detail modal is open; '' for none. */
   const detailId = ref('')
   /** The create dialog: open, and the pane it upgrades ('' = a new commander). */
@@ -195,6 +197,10 @@ export function createCommanderStore() {
       next.on('commander.stall', (p) => {
         const id = (p as CommanderEvents['commander.stall'] | null)?.commander_id
         if (id) void loadTree(id)
+      }),
+      next.on('pane.switch_cli_asking', (p) => {
+        const ev = p as { pane_id?: string; asking?: boolean } | null
+        writingPaneId.value = busy.value && ev?.asking ? ev.pane_id ?? '' : ''
       }),
     ]
     stopStatusWatch = watch(
@@ -315,18 +321,25 @@ export function createCommanderStore() {
 
   /** Switch the commander's own pane to another CLI in place (0.2.55): the
    *  pane stays, the work is handed over, the commander follows. False on a
-   *  refusal, with opError saying why. */
-  async function switchCliInPlace(paneId: string, agentKey: string, accountId: string, currentLabel = ''): Promise<boolean> {
+   *  refusal, with opError saying why; no opError when it was called off. */
+  async function switchCliInPlace(paneId: string, agentKey: string, accountId: string, currentLabel = '', toLabel = agentKey): Promise<boolean> {
     if (!backend) return false
     opError.value = ''
     busy.value = true
     try {
-      const resp = await backend.send<{ ok: boolean; error?: string; error_code?: string; restored?: boolean }>(
+      const resp = await backend.send<{ ok: boolean; error?: string; error_code?: string; restored?: boolean; still_writing?: boolean; not_back?: 'asked' | 'itself'; handoff_unsure?: boolean }>(
         'pane.switch_cli', { pane_id: paneId, agent_key: agentKey, account_id: accountId }, SWITCH_TIMEOUT_MS,
       )
+      if (resp.payload?.error_code === 'switch-cancelled') return false
+      if (resp.payload?.not_back) {
+        // The CLI it was moved to is still there; asked for, that is the one it was on.
+        const [old, agent] = resp.payload.not_back === 'asked' ? [toLabel, currentLabel] : [currentLabel, toLabel]
+        opError.value = i18n.global.t(resp.payload.handoff_unsure ? 'paneCliSwitch.not-back-unsure' : 'paneCliSwitch.not-back', { old, agent })
+        return false
+      }
       if (!resp.ok || !resp.payload?.ok) {
         // A short phrase for the error_code; the raw error is for MCP callers.
-        const reason = cliSwitchReason(resp.payload?.error_code)
+        const reason = cliSwitchReason(resp.payload?.still_writing ? 'still-writing' : resp.payload?.error_code, currentLabel)
         opError.value = resp.payload?.restored
           ? i18n.global.t('paneCliSwitch.restored', { agent: currentLabel, reason })
           : i18n.global.t('paneCliSwitch.refused', { reason })
@@ -339,12 +352,23 @@ export function createCommanderStore() {
       return false
     } finally {
       busy.value = false
+      writingPaneId.value = ''
+    }
+  }
+
+  /** Call that switch off while the old CLI is still writing its handoff.
+   *  False when it is too late for that. */
+  async function cancelSwitchInPlace(paneId: string): Promise<boolean> {
+    try {
+      return (await backend?.send<{ ok: boolean }>('pane.switch_cli_cancel', { pane_id: paneId }))?.payload?.ok === true
+    } catch {
+      return false
     }
   }
 
   /** Move the commander onto a new body on another CLI / account. Opening the
    *  new pane can take a while, so this waits longer than the other calls. */
-  async function swapCli(id: string, agentKey: string, accountId: string, retireOld: boolean): Promise<CommanderSwapResult | null> {
+  async function swapCli(id: string, agentKey: string, accountId: string, retireOld: boolean, label = agentKey): Promise<CommanderSwapResult | null> {
     if (!backend) return null
     opError.value = ''
     busy.value = true
@@ -353,7 +377,7 @@ export function createCommanderStore() {
         'commander.swap_cli', { id, agent_key: agentKey, account_id: accountId, retire_old: retireOld }, SWAP_TIMEOUT_MS,
       )
       if (!resp.ok || !resp.payload) {
-        opError.value = resp.error?.message || 'commander.swap_cli failed'
+        opError.value = resp.error?.code === 'AGENTS_NOT_ALLOWED' ? i18n.global.t('commander.swap.key-not-allowed', { agent: label }) : resp.error?.message || 'commander.swap_cli failed'
         return null
       }
       applySummary(resp.payload.commander)
@@ -410,9 +434,9 @@ export function createCommanderStore() {
   }
 
   return {
-    commanders, trees, loaded, listError, opError, busy, detailId, createOpen, createPaneId, drawerId, dispatchCard,
+    commanders, trees, loaded, listError, opError, busy, writingPaneId, detailId, createOpen, createPaneId, drawerId, dispatchCard,
     paneMarks, bodyPanes, byId,
-    swapPreview, swapCli, switchCliInPlace,
+    swapPreview, swapCli, switchCliInPlace, cancelSwitchInPlace,
     bind, unbind, refresh, loadTree,
     create, upgradePane, update, downgrade, archive, getDetail, openDetail, openCreate,
     openDrawer, openDispatchCard, closeDispatchCard, writeMemory,

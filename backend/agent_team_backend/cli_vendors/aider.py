@@ -56,9 +56,12 @@ from ..log_readers.base import (
     ActivityEvent,
     IncrementalParseResult,
     LogReader,
+    MIRROR_PROMPT_MAX_CHARS,
+    PromptText,
     TokenUsage,
     activity_high_water,
     image_entry,
+    resume_position,
     set_activity_high_water,
     tail_anchor,
     tool_call_entry,
@@ -233,21 +236,9 @@ def _read_text_tail(
     append can complete it; identity/shrink checks restart a replaced or
     truncated file from byte 0."""
     stat = path.stat()
-    identity = f"{stat.st_dev}:{stat.st_ino}"
-    prior_identity = str(checkpoint.get("identity") or "")
-    prior_anchor = str(checkpoint.get("anchor") or "")
-    offset = max(0, int(checkpoint.get("offset") or 0))
-    rotated = bool(offset and (prior_identity != identity or stat.st_size < offset))
-
     lines: list[tuple[int, str]] = []
     with path.open("rb") as fh:
-        # Same dev:ino and no shrink is not proof of the same file (see
-        # base.tail_anchor); a checkpoint from before the anchor existed
-        # carries none and is trusted as before.
-        if offset and not rotated and prior_anchor and tail_anchor(fh, offset) != prior_anchor:
-            rotated = True
-        if rotated:
-            offset = 0
+        identity, offset, rotated = resume_position(fh, stat, checkpoint)
         committed = offset
         fh.seek(offset)
         while True:
@@ -541,6 +532,7 @@ class AiderLogReader(LogReader):
         section = ""
         pending = _read_pending_text(seen_keys)
         prev_prompt = False
+        prompt_text: Any = ""
         output_event: ActivityEvent | None = None
         try:
             fh = path.open(encoding="utf-8", errors="ignore")
@@ -593,13 +585,13 @@ class AiderLogReader(LogReader):
                         if not prev_prompt:
                             # First line of the (possibly multi-line) prompt;
                             # the frontend names the pane from it.
-                            out.append(_event(
-                                "agent_active", key, "prompt",
-                                text=user_prompt_text(line[5:]),
-                            ))
+                            prompt_text = user_prompt_text(line[5:])
+                            out.append(_event("agent_active", key, "prompt", text=prompt_text))
+                        elif isinstance(prompt_text, PromptText):
+                            prompt_text.full = f"{prompt_text.full}\n{line[5:].rstrip()}"[:MIRROR_PROMPT_MAX_CHARS]
                     prev_prompt = True
                     continue
-                prev_prompt = False
+                prev_prompt, prompt_text = False, ""
                 if _TOKENS_RE.match(line):
                     if is_new:
                         out.append(_event(

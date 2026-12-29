@@ -116,6 +116,7 @@ let keepFromBottom: number | null = null
 function onScroll(): void {
   const el = scroller.value
   if (!el) return
+  if (el.scrollTop !== shownCardAt) shownCardAt = null
   pinnedToBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24
   if (el.scrollTop < 40 && hasOlder.value) void loadOlder()
 }
@@ -123,6 +124,14 @@ function onScroll(): void {
 watch(
   rendered,
   () => {
+    // Back at the bottom, read before the new reply lands (this runs ahead of the
+    // render): a panel card that scrolled to its top and then closed leaves the
+    // view there, and the page reporting it is not counted on. Only ever set
+    // here, never cleared: the layout moving the bottom away is not someone
+    // scrolling up, which onScroll sees.
+    const at = scroller.value
+    if (at && at.clientHeight > 0 && anchor === null && keepFromBottom === null
+      && at.scrollHeight - at.scrollTop - at.clientHeight < 24) pinnedToBottom = true
     void nextTick(() => {
       const el = scroller.value
       if (!el) return
@@ -139,6 +148,32 @@ watch(
   },
   { immediate: true }
 )
+
+/** The panel's card comes under the latest reply and takes the keyboard: it
+ *  is brought into view, from its top when it is taller than the view. Someone
+ *  who scrolled up to read is left there. */
+function showPanel(card: HTMLElement): void {
+  const el = scroller.value
+  if (!el || !pinnedToBottom) return
+  el.scrollTop = Math.min(card.offsetTop - 8, el.scrollHeight - el.clientHeight)
+  shownCardAt = el.scrollTop
+}
+
+// Where showPanel left the view, until the person scrolls themselves: the view
+// was following when the card took it there, so it follows again once the card
+// is gone, whatever came in under the card meanwhile.
+let shownCardAt: number | null = null
+
+function panelClosed(): void {
+  const el = scroller.value
+  if (!el || shownCardAt === null) return
+  // Moved since, its scroll event not in yet: the person did, so it stays.
+  const left = el.scrollTop === shownCardAt
+  shownCardAt = null
+  if (!left) return
+  pinnedToBottom = true
+  void nextTick(() => { if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight })
+}
 
 /** A cut reply's full text once read back, '' while it is not. */
 function fullText(turn: RichTurn): string {
@@ -571,12 +606,12 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       <p v-for="(label, j) in picked(NO_TURN)" :key="`picked-none-${j}`" class="rich-picked" data-testid="rich-picked" data-copy-skip>
         {{ $t('pane.rich.prompt.picked', { label }) }}
       </p>
-      <RichScreenStatus />
+      <RichScreenStatus @keyboard="showPanel" @closed="panelClosed" />
       <RichProgressCard v-if="progressShown" />
     </div>
     <!-- The pane's interactive part, under the transcript and never scrolled
          away with it. Top to bottom: the prompt the CLI is waiting on, the
-         input box; under it the model chip and STOP. What the screen holds that
+         input box; under it the account, the model, the CLI, STOP and Send. What the screen holds that
          the log does not (an exit message, a panel the CLI opened) is in the
          transcript, under the latest reply. Each reaches the CLI only
          through paneInputKey. -->
@@ -585,13 +620,15 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       <RichComposer ref="composer" />
     </div>
     <!-- Outside the dock's scroller: a tall prompt never pushes these out of view. -->
-    <ComposerMeta class="rich-meta">
+    <ComposerMeta class="rich-meta" :class="{ 'with-continue': input?.continueAvailable?.value }">
+      <slot name="meta-start" />
       <RichModelChip />
       <ComposerChip
         v-if="input?.canSwitchCli?.value"
         class="rich-switch-cli"
-        :label="$t('paneCliSwitch.button')"
+        :label="input.cliLabel?.value || input.agentKey.value"
         :title="$t('paneCliSwitch.button-tooltip')"
+        :aria-label="$t('paneCliSwitch.title', { name: input.cliLabel?.value || input.agentKey.value })"
         interactive
         data-testid="rich-switch-cli"
         @click.stop="input.switchCli?.()"
@@ -604,6 +641,16 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
         :title="$t('pane.rich.interrupt.stop-title')"
         @click="input.stop()"
       >{{ $t('pane.rich.interrupt.stop') }}</button>
+      <button
+        v-if="input"
+        type="button"
+        class="rich-send"
+        data-testid="rich-send"
+        :disabled="!composer?.canSend"
+        :title="$t('pane.rich.input.send-title')"
+        :aria-label="$t('pane.rich.input.send-title')"
+        @click="composer?.sendNow()"
+      ><span class="rich-send-text">{{ $t('pane.rich.input.send') }}</span><span class="rich-send-icon" aria-hidden="true">↑</span></button>
     </ComposerMeta>
   </div>
 </template>
@@ -668,12 +715,20 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-dock {
   flex: none;
+  display: flex;
+  flex-direction: column;
   max-height: 60%;
   overflow-y: auto;
   padding: 0 24px;
 }
+/* With a prompt up, a short pane gives it and the input box up to 360px, over
+   the transcript; the prompt scrolls and the input box stays whole. */
+.rich-dock:has(> .rich-prompt-card) { max-height: max(60%, min(100% - 16px, 360px)); }
+.rich-dock > .rich-composer { flex: none; }
 /* The model chip and STOP sit inside the input box, at its bottom left. */
 .rich-meta {
+  /* The title bar's container name: the account badge shortens here as it does there. */
+  container: cli-pane-header / inline-size;
   position: relative;
   z-index: 2;
   max-width: calc(880px + 48px);
@@ -681,6 +736,8 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   padding: 0 34px 20px;
   pointer-events: none;
 }
+/* TerminalPane's ↻ Continue sits at the right end of this row: leave it room. */
+.rich-meta.with-continue { padding-right: 134px; }
 .rich-meta > :deep(*) { pointer-events: auto; }
 .rich-meta :deep(.composer-chip) {
   height: 22px;
@@ -700,6 +757,41 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Crect x='9.5' y='9.5' width='5' height='5' rx='1'/%3E%3Cpath d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'/%3E%3C/svg%3E");
 }
 .rich-meta :deep(.composer-chip.rich-switch-cli)::before { --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h13l-3-3'/%3E%3Cpath d='M20 16H7l3 3'/%3E%3C/svg%3E"); }
+/* The prompt card's primary button, at STOP's size. */
+.rich-send {
+  flex: none;
+  height: 20px;
+  padding: 0 10px;
+  border: 1px solid var(--accent-emphasis);
+  border-radius: 999px;
+  background: var(--accent-emphasis);
+  color: var(--text-on-emphasis);
+  font-size: var(--font-2xs);
+  cursor: pointer;
+}
+.rich-send:hover:not(:disabled) { filter: brightness(0.97); }
+.rich-send:disabled { cursor: default; opacity: 0.55; }
+.rich-send-icon { display: none; }
+/* A narrow pane keeps STOP and Send whole and gives up the rest in steps:
+   first the model and CLI names (tooltips and menus still have them), then the
+   account, which the title bar shows too, then the word on Send. */
+@container cli-pane-header (max-width: 280px) {
+  .rich-meta :deep(.composer-chip) { flex: none; padding: 0 3px; }
+  .rich-meta :deep(.composer-chip-label),
+  .rich-meta :deep(.composer-chip-caret) { display: none; }
+  .rich-meta :deep(.usage-badge) { flex-shrink: 1; min-width: 0; overflow: hidden; }
+}
+@container cli-pane-header (max-width: 240px) {
+  .rich-meta :deep(.usage-badge-name:not(.on-key)) { display: none; }
+}
+@container cli-pane-header (max-width: 200px) {
+  .rich-meta :deep(.usage-badge) { display: none; }
+}
+@container cli-pane-header (max-width: 170px) {
+  .rich-send-text { display: none; }
+  .rich-send .rich-send-icon { display: inline; }
+  .rich-send { padding: 0 6px; }
+}
 .rich-dock:empty { display: none; }
 .rich-stop {
   flex: none;

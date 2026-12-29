@@ -32,6 +32,11 @@ export function hasComposerReader(agentKey: string): boolean {
   return (readers.get(agentKey)?.length ?? 0) > 0
 }
 
+/** Whether inputBoxEmpty can ever say yes for this CLI. */
+export function readsInputBox(agentKey: string): boolean {
+  return agentKey === 'antigravity' || hasComposerReader(agentKey)
+}
+
 /** The CLI's input line as its screen shows it, or null when no reader can tell. */
 export function readComposerLine(agentKey: string, screen: string): string | null {
   for (const reader of readers.get(agentKey) ?? []) {
@@ -43,6 +48,28 @@ export function readComposerLine(agentKey: string, screen: string): string | nul
     }
   }
   return null
+}
+
+/** A menu's row with the cursor on it, whichever CLI draws it. */
+const MENU_CURSOR = /^\s*(?:│\s*)?[❯›>▶]\s*\d+[.)]\s/m
+/** The same without numbers: a cursor with words behind it. */
+const MENU_WORDS = /^\s*(?:│\s*)?[❯›>▶]\s*[^\s│]/
+const BOX_RULE = /^\s*[╭╰]?─{8,}/
+const ANTIGRAVITY_READY_FOOTER = /^\s*\? for shortcuts/
+
+/** True only when the screen is seen to end in this CLI's ordinary input box
+ *  with nothing in it. False for a box with text, a menu, a screen in the middle
+ *  of a turn, and every CLI whose box is not known here. */
+export function inputBoxEmpty(agentKey: string, screen: string): boolean {
+  if (MENU_CURSOR.test(screen)) return false
+  // Under the box's closing rule. Codex and Aider draw none: theirs is the lowest cursor anyway.
+  const under = screen.split('\n')
+  if (under.slice(under.findLastIndex((row) => BOX_RULE.test(row)) + 1).some((row) => MENU_WORDS.test(row))
+    && !['codex', 'aider'].includes(agentKey)) return false
+  if (agentKey !== 'antigravity') return readComposerLine(agentKey, screen) === ''
+  // Not a registered reader: the Formatted input box and the draft checks would use it too.
+  const rows = screen.split('\n').filter((row) => row.trim())
+  return claudeComposerText(screen) === '' && ANTIGRAVITY_READY_FOOTER.test(rows[rows.length - 1] ?? '')
 }
 
 /** Widest row of a screen: the terminal's columns as far as a box is concerned. */

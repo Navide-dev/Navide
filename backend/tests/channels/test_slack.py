@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from agent_team_backend.channels.base import ChannelSendError, InboundMessage, Location
+from agent_team_backend.channels import outgoing
 from agent_team_backend.channels.slack import SlackAdapter
 
 from .fake_platform import FakeHttp, FakeWs
@@ -333,6 +334,30 @@ async def test_menu_sends_and_edits_one_actions_block_per_button_row(http: FakeH
     await adapter.edit_menu(loc, "9.5", "page 2", rows[1:])
     upd = http.calls_to("POST", "/chat.update")[0].body
     assert upd["ts"] == "9.5" and [b["type"] for b in upd["blocks"]] == ["section", "actions"]
+
+
+async def test_a_mask_reaches_slack_escaped_on_every_way_out(http: FakeHttp) -> None:
+    http.route("POST", "/chat.postMessage", lambda r: {"ok": True, "channel": r.body["channel"], "ts": "9.5"})
+    http.route("POST", "/chat.update", lambda r: {"ok": True})
+    adapter = outgoing.wrap(SlackAdapter(APP, BOT, base_url=http.base_url))
+    loc, rows = Location("slack", "default", "C1", "9.0"), [[("A", "nv2:p:aaaaaaaa")]]
+    said = "see https://me:hunter22@h.example/x; run-me *b*"
+    await adapter.send_text(loc, said)
+    await adapter.edit_text(loc, "9.5", said)
+    await adapter.send_menu(loc, said, rows)
+    await adapter.edit_menu(loc, "9.5", said, rows)
+    bodies = [c.body for path in ("/chat.postMessage", "/chat.update") for c in http.calls_to("POST", path)]
+    texts = [b["text"] for b in bodies] + [b["blocks"][0]["text"]["text"] for b in bodies if b.get("blocks")]
+    assert texts == ["see https://me:&lt;redacted&gt;@h.example/x; run-me *b*"] * 6
+    # At the limit: the end is there, and what it takes of the masks is cut short.
+    tail = "; run-me"
+    full = "https://me:a@h.example " * 100
+    full += "x" * (3000 - len(full) - len(tail)) + tail
+    for call in (adapter.send_menu(loc, full, rows), adapter.edit_menu(loc, "9.5", full, rows)):
+        await call
+    for body in (http.calls_to("POST", "/chat.postMessage")[-1].body, http.calls_to("POST", "/chat.update")[-1].body):
+        got = body["blocks"][0]["text"]["text"]
+        assert len(got) <= 3000 and got.endswith(tail) and got.count(":\u2026@") + got.count(":&lt;redacted&gt;@") == 100
 
 
 async def test_card_text_is_escaped_for_mrkdwn(http: FakeHttp) -> None:

@@ -15,7 +15,7 @@ describe('first-run surfaces', () => {
   it('opens an agent from the empty stage button, not only the sidebar tab', () => {
     const app = source('src/renderer/src/App.vue')
     const click = app.match(/class="empty-primary" @click="([^"]*)"/)?.[1]
-    expect(click).toContain('.spawn()')
+    expect(click).toContain('.spawn(undefined, undefined, true)')
     expect(source('src/renderer/src/components/ControlPane.vue')).toMatch(/defineExpose\(\{[^}]*\bspawn\b/)
   })
 

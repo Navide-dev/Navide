@@ -129,7 +129,7 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
 
   /** Why the last run failed, in the UI language when its code is known. */
   function failReason(job: SchedulerJob): string {
-    return schedulerFailReason(t, te, job.state?.last_error_code, job.state?.last_error ?? '')
+    return schedulerFailReason(t, te, job.state?.last_error_code, job.state?.last_error ?? '', job.state?.last_error_about)
   }
 
   function skipLabel(job: SchedulerJob): string {

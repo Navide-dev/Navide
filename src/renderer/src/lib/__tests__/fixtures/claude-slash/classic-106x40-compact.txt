@@ -1,0 +1,40 @@
+ ▐▛███▛█   Claude Code v2.1.329
+▝▜██████▀  Sonnet 5.5 · API Usage Billing
+ ▝▝   ▝▝   /private/tmp/demo
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ /compact 
+──────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ❯ /compact                    Free up context by summarizing the conversation so far
+    /autocompact                Set how full the context gets before auto-summarizing
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

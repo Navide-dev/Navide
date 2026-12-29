@@ -347,12 +347,11 @@ def test_the_button_reclaims_only_when_pressed_and_says_what_happened() -> None:
     rm.set_reclaim_idle(reclaim)
     text, done = asyncio.run(manager_mod.ChannelManager._resource_reclaim_press(fake, msg))
     assert pressed == ["chat:telegram"] and done
-    # Word for word the 0.2.58 reply: what was left stays in the log until
-    # its wording is settled.
+    # The 0.2.58 reply, and below it what was left and why (0.2.59 Q10).
     from agent_team_backend.channels import quick_menu
 
-    assert text == quick_menu.text("zh-TW", "resource_reclaimed", count=2, names="甲, 乙")
-    assert "略過" not in text
+    assert text == (quick_menu.text("zh-TW", "resource_reclaimed", count=2, names="甲, 乙")
+                    + "\n已略過 3 個：還有背景工作 2、排程會用到 1")
 
 
 def test_the_chat_button_says_nothing_was_reclaimed_as_in_0258() -> None:
@@ -370,7 +369,7 @@ def test_the_chat_button_says_nothing_was_reclaimed_as_in_0258() -> None:
     text, done = asyncio.run(manager_mod.ChannelManager._resource_reclaim_press(fake, SimpleNamespace(platform="telegram")))
     from agent_team_backend.channels import quick_menu
 
-    assert text == quick_menu.text("zh-TW", "resource_reclaim_none") and not done
+    assert text == quick_menu.text("zh-TW", "resource_reclaim_none") + "\n已略過 1 個：正在使用中 1" and not done
 
 
 class _MenuAdapter:
@@ -569,3 +568,80 @@ def test_the_reclaim_button_counts_from_any_allowed_senders_direct_message() -> 
 
 def test_without_r2_no_pane_is_offered_for_reclaim() -> None:
     assert rm.reclaimable_panes() == []
+
+
+# ── 0.2.59 Q10: the reclaim answer says what it kept, and why ─────────────────
+
+def _counting_with_skipped(count: int, skipped: list[dict[str, Any]]) -> list[str]:
+    pressed: list[str] = []
+
+    async def reclaim(source: str) -> dict[str, Any]:
+        pressed.append(source)
+        return {"ok": True, "reclaimed": count, "names": ["甲"] * count, "skipped": skipped}
+
+    async def count_now(source: str = "") -> dict[str, Any]:
+        return {"ok": True, "count": count, "skipped": skipped}
+
+    rm.set_reclaim_idle(reclaim)
+    rm.set_reclaim_now_count(count_now)
+    return pressed
+
+
+_KEPT = [
+    {"pane_id": "a", "name": "A", "reason": "focused"},
+    {"pane_id": "b", "name": "B", "reason": "not-idle"},
+    {"pane_id": "c", "name": "C", "reason": "too-recent"},
+    {"pane_id": "d", "name": "D", "reason": "live-children"},
+    {"pane_id": "e", "name": "E", "reason": "scheduled"},
+]
+
+
+def test_ok_adds_a_line_for_the_panes_it_kept_and_why() -> None:
+    from agent_team_backend.channels import manager as manager_mod
+
+    _counting_with_skipped(1, _KEPT)
+    adapter = _MenuAdapter()
+    fake, msg = _confirm_manager([], adapter)
+    asyncio.run(manager_mod.ChannelManager._resource_reclaim_answer(fake, msg, True))
+    (_message_id, text, _rows), = adapter.edits
+    assert text.endswith(
+        "✅ 已回收 1 個閒置分格：甲\n已略過 5 個：正在使用中 2、剛才還有輸出 1、還有背景工作 1、排程會用到 1"
+    )
+
+
+def test_none_to_reclaim_still_says_what_was_kept() -> None:
+    from agent_team_backend.channels import manager as manager_mod
+
+    _counting_with_skipped(0, _KEPT[:1])
+    replies: list = []
+    fake, msg = _confirm_manager(replies, _MenuAdapter())
+    asyncio.run(manager_mod.ChannelManager._resource_reclaim_ask(fake, msg))
+    assert replies[-1] == "目前沒有可以回收的閒置分格。\n已略過 1 個：正在使用中 1"
+
+
+def test_nothing_kept_adds_no_line() -> None:
+    from agent_team_backend.channels import manager as manager_mod
+
+    _counting(1)
+    adapter = _MenuAdapter()
+    fake, msg = _confirm_manager([], adapter)
+    asyncio.run(manager_mod.ChannelManager._resource_reclaim_answer(fake, msg, True))
+    (_message_id, text, _rows), = adapter.edits
+    assert "已略過" not in text
+
+
+def test_every_language_names_every_reason_and_unknown_guards_fall_back() -> None:
+    from agent_team_backend import prompt_skills as ps
+    from agent_team_backend.channels import quick_menu
+
+    cats = set(quick_menu.RECLAIM_SKIP_REASONS["zh-TW"])
+    assert set(quick_menu.RECLAIM_SKIP_CATEGORY.values()) <= cats
+    for lang in ps.LANGUAGES:
+        assert set(quick_menu.RECLAIM_SKIP_REASONS[lang]) == cats, lang
+        line = quick_menu.reclaim_skipped_text(lang, [{"reason": "awaiting-reply"}, {"reason": "brand-new-guard"}])
+        assert quick_menu.RECLAIM_SKIP_REASONS[lang]["awaiting"] in line, lang
+        assert quick_menu.RECLAIM_SKIP_REASONS[lang]["other"] in line, lang
+    assert quick_menu.reclaim_skipped_text("en-US", []) == ""
+    assert quick_menu.reclaim_skipped_text("en-US", _KEPT) == (
+        "Skipped 5: in use 2, had output just now 1, background work still running 1, a schedule uses it 1"
+    )

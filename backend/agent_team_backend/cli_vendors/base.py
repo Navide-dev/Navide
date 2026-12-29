@@ -690,6 +690,10 @@ class KeyHome:
     # (variable, path under ``real_dir``): folders the CLI must keep sharing
     # with the user's own, pointed at directly.
     shared_env: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # Folders right under ``real_dir`` the CLI keeps conversations in, with no
+    # variable to point them at the user's own. Shared only where the user has
+    # one already; a pane's own is never deleted.
+    conversations: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1057,6 +1061,9 @@ class VendorSpec:
     # Path parts of the secret inside an isolated login home; None for
     # vendors whose login home holds no file-readable secret (claude).
     login_home_secret_file: tuple[str, ...] | None = None
+    # Path parts of each folder inside an isolated login home the CLI keeps
+    # conversations in: a sign-in pane is an ordinary session of some CLIs.
+    login_home_conversations: tuple[tuple[str, ...], ...] = ()
     # Path parts of the secret inside a legacy profile home.
     profile_home_secret_file: tuple[str, ...] | None = None
 

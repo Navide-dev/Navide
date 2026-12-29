@@ -1,0 +1,24 @@
+
+ ▐▛███▛█   Claude Code v2.1.329
+▝▜██████▀  Sonnet 5.5 · API Usage Billing
+ ▝▝   ▝▝   /private/tmp/demo
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+  Select model
+  Your pick is the default for new sessions. For other models, use --model.
+    ↑ 1 more
+    2. Opus                   Opus 5.5 · Best for everyday, complex tasks · 
+                              $4/$20 per Mtok
+    3. Fable                  Fable 5.2 · Most capable for your hardest and 
+                              longest-running tasks · $8/$40 per Mtok
+  ❯ 4. Sonnet ✔               Sonnet 5.5 · Efficient for routine tasks · 
+                              $2/$10 per Mtok
+    ↓ 1 more
+
+  ◐ Medium effort (default) ←/→ to adjust
+
+  s to use this session only · Enter to save · Esc to cancel

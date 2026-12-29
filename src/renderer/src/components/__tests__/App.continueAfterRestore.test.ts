@@ -93,10 +93,12 @@ describe('the flag lifecycle', () => {
     expect(calls.length).toBeGreaterThan(2)
     // F: the background retry of an interrupted pane is a fourth such rebuild.
     // G4: reopening a CLI found dead after a switch or restart is a fifth.
-    expect(calls.filter((c) => c.includes('offerContinue'))).toHaveLength(5)
+    // Counted by the option itself: the scan above ends at the first brace inside a call.
+    expect(appSource.match(/^\s+offerContinue: /gm)).toHaveLength(5)
     expect(fn('retryInterruptedPane')).toContain('offerContinue: true')
     expect(fn('flushPtyLostResumes')).toContain('offerContinue: true')
-    expect(fn('quotaRestartPane')).toContain('offerContinue: true')
+    // Nothing was said yet in a fresh one: there is nothing to continue.
+    expect(fn('quotaRestartPane')).toContain('offerContinue: !pane.fresh')
     expect(fn('remedyPane')).toContain('offerContinue: true')
   })
 

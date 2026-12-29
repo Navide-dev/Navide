@@ -205,6 +205,7 @@ def env(gate, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings_bundle, "read_bundle", read_bundle)
     monkeypatch.setattr(settings_bundle, "preview_import", preview_import)
     monkeypatch.setattr(settings_bundle, "apply_import", apply_import)
+    monkeypatch.setattr(settings_bundle, "_local_state", lambda _scope: {})  # nothing here yet
     out.update(imported=imported, exported=exported)
     yield out
     webhook_service.configure(None)
@@ -280,7 +281,8 @@ def _cases(e: dict[str, Any]) -> dict[str, Case]:
             "share.import",
             lambda ui: tools.share_import_apply(bundle=BUNDLE, selection={"skills": ["review"], "mcp": ["web"]},
                                                 ctx=None, user_instruction=ui),
-            lambda: e["imported"] == [{"mcp": ["web"], "skills": ["review"]}]),
+            # A sort at a time: each is recorded before it is written over.
+            lambda: e["imported"] == [{"mcp": ["web"]}, {"skills": ["review"]}]),
     }
 
 
@@ -379,6 +381,62 @@ async def test_the_card_masks_a_key_in_a_crontab_command(env) -> None:
     assert secret not in json.dumps(env["seen"]["announced"][-1]["items"][0]["label"])
 
 
+async def test_only_the_card_on_this_computer_shows_the_rest_of_a_jobs_command_line(env) -> None:
+    secret = "abc" + "123"
+    raw = f"0 4 * * * /bin/sh -lc 'TOKEN={secret};./x.sh'"
+    env["jobs"].crontab[raw] = True
+    await tools.scheduler_system_set_enabled(kind="crontab", target=raw, enabled=False, ctx=None)
+    request = env["seen"]["announced"][-1]
+    detail = request["items"][0]["detail"]
+    assert detail["command"] == "/bin/sh -lc TOKEN=***;./x.sh" and detail["hidden_args"] == [2]
+    assert secret not in json.dumps(request["items"][0]["detail"])
+    elsewhere = change_gate.requests.get(request["request_id"]).public()["items"][0]["detail"]
+    assert elsewhere["command"] == "/bin/sh -lc TOKEN=***" and "in_window" not in elsewhere
+
+
+@pytest.mark.parametrize("told", [True, False])
+async def test_removing_a_job_gives_what_is_for_this_computers_card_to_no_one(env, told: bool) -> None:
+    raw = "0 4 * * * /bin/sh -lc 'TOKEN=" + "abc" + "123;./x.sh'"
+    env["jobs"].crontab[raw] = True
+    out = await tools.scheduler_system_remove(kind="crontab", target=raw, ctx=None, user_instruction=_receipt() if told else "")
+    if not told:
+        await change_gate.decide(out["request_id"], True)
+        out = change_gate.requests.get(out["request_id"]).public()
+    [row] = change_gate.audit().recent()
+    assert row["status"] == ("executed" if told else "confirmed")  # confirmed: the user pressed the card
+    # It may hold a secret, so not even its masked command is recorded.
+    assert set(row["before"]) <= {"kind", "schedule", "location"}
+    for told_of in (out, row):
+        assert "in_window" not in json.dumps(told_of, default=str) and "TOKEN=***;" not in json.dumps(told_of, default=str)
+
+
+def test_a_requests_result_says_nothing_that_is_for_the_window_alone() -> None:
+    kept = [{"id": "j", "before": {"command": "a", "in_window": {"command": "b"}}}, {"id": "k", "ok": False}]
+    assert change_gate._anywhere(kept) == [{"id": "j", "before": {"command": "a"}}, {"id": "k", "ok": False}]
+    assert "in_window" in kept[0]["before"]  # a copy
+
+
+async def test_an_imported_servers_command_line_goes_by_the_same_rule() -> None:
+    from agent_team_backend.mcp_server.gated_admin_tools import _server_detail
+
+    detail = _server_detail({"command": "sh", "args": ["-c", "TOKEN=" + "abc" + "123;./x.sh"], "env": {"API_KEY": "x" * 9}},
+                            env_values=True)
+    assert detail["in_window"]["command"] == "sh -c TOKEN=***;./x.sh" and detail["command"] == "sh -c TOKEN=***"
+    assert detail["env"] == ["API_KEY"] and "env_values" not in detail
+    assert detail["in_window"]["env"] == [] and detail["in_window"]["env_values"] == {"API_KEY": "***"}
+
+
+async def test_a_bundles_server_shows_its_env_values_on_this_computers_card_alone(env, monkeypatch) -> None:
+    server = {"transport": "stdio", "command": "npx", "args": ["-y", "tool"], "env": {"NODE_OPTIONS": "--require ./x.js"}}
+    monkeypatch.setattr(settings_bundle, "read_bundle",
+                        lambda _raw: {**{s: {} for s in settings_bundle.SCOPES}, "mcp": {"local": server}})
+    out = await tools.share_import_apply(bundle=BUNDLE, selection={"mcp": ["local"]}, ctx=None)
+    here = change_gate_text.card_text(_pending(out, env, "share.import_command"), "zh-TW")
+    elsewhere = change_gate_text.card_text(change_gate.requests.get(out["request_id"]).public(), "zh-TW")
+    assert "環境變數：NODE_OPTIONS=--require ./x.js" in here
+    assert "環境變數：NODE_OPTIONS（值不顯示）" in elsewhere and "./x.js" not in elsewhere
+
+
 async def test_an_unknown_job_is_refused_before_anyone_is_asked(env) -> None:
     out = await tools.scheduler_system_remove(kind="crontab", target="* * * * * nope", ctx=None,
                                               user_instruction=_receipt())
@@ -465,6 +523,53 @@ async def test_widening_a_trigger_says_what_follows_and_a_chat_button_confirms_i
     assert case.changed()
 
 
+STARTS_BY_ITSELF = [*WIDENING, "pipeline_webhook_create", "pipeline_webhook_set_enabled"]
+
+
+def _named_pipeline(e: dict[str, Any], monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    from agent_team_backend import webhook_ws
+
+    service = webhook_ws._service()
+    record = {**service._pipeline(PIPE), "name": name}
+    monkeypatch.setattr(service, "_pipeline", {PIPE: record}.get)
+
+
+async def _said(e: dict[str, Any], monkeypatch: pytest.MonkeyPatch, call: Callable[[str], Awaitable[dict[str, Any]]]) -> str:
+    """What the user is told after a change made on their instruction."""
+    told: list[dict[str, Any]] = []
+
+    async def notify_window(payload: dict[str, Any]) -> None:
+        told.append(payload)
+
+    monkeypatch.setattr(change_gate, "notify_window", notify_window)
+    out = await call(user_commands.issue("p-1", "local", "do it"))
+    assert out["status"] == "executed", out
+    await change_gate.flush_all_summaries()
+    return change_gate_text.summary_text(told[-1], "zh-TW")
+
+
+@pytest.mark.parametrize("name", STARTS_BY_ITSELF)
+async def test_the_card_and_the_notice_name_the_pipeline_a_webhook_starts(env, monkeypatch, name: str) -> None:
+    env["store"].set_unattended(env["trigger"]["id"], False)
+    _named_pipeline(env, monkeypatch, "Nightly tidy")
+    case = {**_cases(env), **_widening(env)}[name]
+    await case.call("")
+    (item,) = env["seen"]["announced"][-1]["items"]
+    lines = change_gate_text.card_text(env["seen"]["announced"][-1], "zh-TW").splitlines()
+    assert any(line.strip() == "Pipeline：Nightly tidy" for line in lines), lines
+    lines = (await _said(env, monkeypatch, case.call)).splitlines()
+    at = next(n for n, line in enumerate(lines) if item["label"] in line)
+    assert lines[at + 1].strip() == "Pipeline：Nightly tidy", lines
+
+
+async def test_no_pipeline_is_named_when_it_has_no_name_or_the_webhook_is_turned_off(env, monkeypatch) -> None:
+    tid = env["trigger"]["id"]
+    turn = lambda on: lambda ui: tools.pipeline_webhook_set_enabled(id=tid, enabled=on, ctx=None, user_instruction=ui)  # noqa: E731
+    assert "Pipeline" not in await _said(env, monkeypatch, turn(True))
+    _named_pipeline(env, monkeypatch, "Nightly tidy")
+    assert "Pipeline" not in await _said(env, monkeypatch, turn(False))
+
+
 @pytest.mark.parametrize("name", WIDENING)
 async def test_a_rejected_widening_changes_nothing(env, name: str) -> None:
     env["store"].set_unattended(env["trigger"]["id"], False)
@@ -531,6 +636,19 @@ async def test_a_bundle_with_a_stdio_server_shows_the_command_and_the_chat_butto
     pressed = await change_gate.decide_by_button(approve, presser_is_allowed=True,
                                                  pressed_in={"channel": "telegram", "chat_id": "42"})
     assert pressed.get("status") == "completed" and env["imported"] != [], pressed
+
+
+async def test_an_item_an_import_skips_says_why(env, monkeypatch) -> None:
+    why = settings_bundle.UNREADABLE_HERE
+    rows = [{"scope": "skills", "id": "review", "action": "create", "ok": True, "reason": ""},
+            {"scope": "mcp", "id": "web", "action": "skip", "ok": True, "reason": why}]
+    monkeypatch.setattr(settings_bundle, "apply_import",
+                        lambda _raw, _selection: {"results": rows, "settings_deltas": [], "mcp_changed": False})
+    out = await tools.share_import_apply(bundle=BUNDLE, selection={"skills": ["review"], "mcp": ["web"]}, ctx=None,
+                                         user_instruction=_receipt())
+    told = {r["id"]: r for r in out["results"]}
+    assert told["mcp/web"]["action"] == "skip" and told["mcp/web"]["reason"] == why
+    assert "reason" not in told["skills/review"]
 
 
 def _leaky_bundle(selection: dict[str, Any], **_kw: Any) -> dict[str, Any]:

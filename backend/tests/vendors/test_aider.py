@@ -321,6 +321,20 @@ def test_activity_prompt_carries_first_prompt_line_text(tmp_path: Path) -> None:
     assert all(e.text == "" for e in events if e.detail == "output")
 
 
+def test_activity_prompt_holds_every_line_in_full(tmp_path: Path) -> None:
+    """As aider writes a prompt of several lines: each its own `#### ` line that
+    ends in two spaces, an empty one too."""
+    p = _history(
+        tmp_path / "ws",
+        "# aider chat started at 2026-07-28 21:30:45\n\n"
+        "#### fix the login bug  \n####   \n#### - on the phone  \n#### - on the web  \n\nmore output\n\n"
+        "#### and this\n\n",
+    )
+    prompts = [e.text for e in AiderLogReader().parse_activity(p, set()) if e.detail == "prompt"]
+    assert prompts == ["fix the login bug", "and this"]  # the pane is still named from the first line
+    assert [t.full for t in prompts] == ["fix the login bug\n\n- on the phone\n- on the web", "and this"]
+
+
 def test_activity_turn_text_survives_split_poll_batches(tmp_path: Path) -> None:
     """Assistant text and its usage line landing in different poll batches
     still delivers the text on turn_complete (pending text is persisted in
@@ -627,3 +641,15 @@ def test_namespace_derivation_and_slug_assembly_are_literal(
     )
     # The two files sit in ONE directory: their namespaces must still differ.
     assert history_namespace(legacy) != history_namespace(per_pane)
+
+
+def test_parse_incremental_reads_on_when_the_disk_gets_another_device_number(tmp_path: Path) -> None:
+    reader = AiderLogReader()
+    p = _history(tmp_path / "ws", _SECTION_1)
+    checkpoint = reader.parse_incremental(p, {}).checkpoint
+    dev, ino = checkpoint["identity"].split(":")
+    moved = {**checkpoint, "identity": f"{int(dev) + 1}:{ino}"}
+    assert reader.parse_incremental(p, moved).events == []
+    with p.open("a", encoding="utf-8") as fh:
+        fh.write(_SECTION_2)
+    assert [e.input_tokens for e in reader.parse_incremental(p, moved).events] == [12000]

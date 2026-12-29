@@ -241,7 +241,8 @@ async def ship_log_detection(
     if detection["status"] != "pending":
         return _bad(f"detected command {detection_id} was already {detection['status']}; nothing was changed",
                     "already_handled")
-    detail = {"command": ship_report.chat_text(detection["excerpt"]),
+    # The card shows in the window too: masked whatever Guard's switch says.
+    detail = {"command": ship_report.chat_text(detection["excerpt"], always=True),
               "shipped_line": summary if action == "confirm" else "",
               "detected_at": ship_report._time(detection["at"])}
 

@@ -46,18 +46,20 @@ export function loopFailoverResumeStep(input: {
   return input.now - input.armedAt >= LOOP_FAILOVER_RESUME_TIMEOUT_MS ? 'give-up' : 'wait'
 }
 
+type Translate = (key: string, params?: Record<string, unknown>) => string
+
 /** What a pane the quota interrupted is told once a failover restart brought
  *  it back on the new account. Says where it comes from, and that finished
  *  steps are not to be run again. */
-export function failoverContinueText(from: string, to: string): string {
-  return `[Navide] 額度已從 ${from} 切換到 ${to}，請從中斷處繼續；已完成的步驟不要重做。`
+export function failoverContinueText(from: string, to: string, t: Translate): string {
+  return `[Navide] ${t('cli-account.continue-failover', { from, to })}`
 }
 
 /** The same message after a switch that did not come from the automatic
  *  failover (Settings, a chat button, cli_account_switch): only the account
  *  the pane is on now is known when it restarts. */
-export function switchContinueText(to: string): string {
-  return `[Navide] 帳號已切換到 ${to}，上一輪因額度用完而中斷，請從中斷處繼續；已完成的步驟不要重做。`
+export function switchContinueText(to: string, t: Translate): string {
+  return `[Navide] ${t('cli-account.continue-switched', { account: to })}`
 }
 
 /** Whether a restarted pane gets that message: only one the quota stopped

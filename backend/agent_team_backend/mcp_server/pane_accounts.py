@@ -29,13 +29,19 @@ def _account_dir_profile(pane_id: str) -> tuple[str, bool]:
     it as ``profile_id``), and whether the pane is fixed there (an account
     switch does not reach it). ``("", False)`` for a pane on a vendor's live
     credential, or with no terminal."""
-    from agent_team_backend import app
+    from agent_team_backend import agent_messaging, app
     from agent_team_backend.ws_handlers import ACCOUNT_DIR_METADATA_KEY
 
-    for tid, owner in list(app._PTY_OWNERS.items()):  # noqa: SLF001
-        lookup = getattr(getattr(owner, "terminals", None), "get", None)
-        term = lookup(tid) if callable(lookup) else None
-        if term is None or getattr(term, "closed", False) or getattr(term, "pane_id", None) != pane_id:
+    lookups = [(tid, getattr(getattr(owner, "terminals", None), "get", None))
+               for tid, owner in list(app._PTY_OWNERS.items())]  # noqa: SLF001
+    terms = [lookup(tid) if callable(lookup) else None for tid, lookup in lookups]
+    # The pane's own terminal first: one it just replaced may not be closed yet.
+    for term in sorted(terms, key=lambda t: getattr(t, "pane_id", None) != pane_id):
+        if term is None or getattr(term, "closed", False):
+            continue
+        # A window reload gives the pane a new id; its terminal keeps the old one.
+        term_pane = str(getattr(term, "pane_id", None) or "")
+        if pane_id not in (term_pane, agent_messaging.resolve_alias(term_pane)):
             continue
         metadata = getattr(term, "metadata", {}) or {}
         in_dir = str(metadata.get(ACCOUNT_DIR_METADATA_KEY) or "")
@@ -55,7 +61,7 @@ def _live_profile(doc: dict[str, Any], agent_key: str) -> str:
 
 
 def pane_account(pane_id: str, agent_key: str, doc: dict[str, Any]) -> dict[str, Any] | None:
-    """{profile_id, runs_on, live_profile_id, pin} for one pane, or None for a
+    """{profile_id, runs_on, live_profile_id, pin, switch_pending} for one pane, or None for a
     vendor Navide keeps no accounts for. ``doc`` is cli_profiles_store.list()."""
     from agent_team_backend import app
     from agent_team_backend.profiles_store import SUPPORTED_AGENT_KEYS
@@ -64,11 +70,15 @@ def pane_account(pane_id: str, agent_key: str, doc: dict[str, Any]) -> dict[str,
         return None
     live = _live_profile(doc, agent_key)
     account_dir, fixed = _account_dir_profile(pane_id)
+    profile = account_dir or live
     return {
-        "profile_id": account_dir or live,
+        "profile_id": profile,
         "runs_on": "account-dir" if fixed else "live",
         "live_profile_id": live,
         "pin": app.pane_account_history.current_profile(pane_id),
+        # A switch swaps no credential under a claude pane: until its restart
+        # lands, a following one still runs on the account it started on.
+        "switch_pending": agent_key == "claude" and not fixed and profile != live,
     }
 
 
@@ -85,7 +95,7 @@ def pane_status_account(pane_id: str, agent_key: str) -> dict[str, Any] | None:
 
 def pane_rows(doc: dict[str, Any], agent: str = "") -> list[dict[str, Any]]:
     """One row per local pane of a vendor with accounts, in cli_accounts_list's
-    camelCase: {paneId, name, address, agentKey, profileId, runsOn}. ``agent``
+    camelCase: {paneId, name, address, agentKey, profileId, runsOn, switchPending}. ``agent``
     narrows it to one vendor key."""
     from agent_team_backend import agent_messaging
 
@@ -96,6 +106,9 @@ def pane_rows(doc: dict[str, Any], agent: str = "") -> list[dict[str, Any]]:
         account = pane_account(entry.pane_id, entry.agent_key, doc)
         if account is None:
             continue
+        if not entry.realized:
+            # Runs on nothing until the user opens it; which account that will be is not known here.
+            account = {"profile_id": "", "runs_on": "not-open", "switch_pending": False}
         rows.append({
             "paneId": entry.pane_id,
             "name": entry.name,
@@ -103,5 +116,6 @@ def pane_rows(doc: dict[str, Any], agent: str = "") -> list[dict[str, Any]]:
             "agentKey": entry.agent_key,
             "profileId": account["profile_id"],
             "runsOn": account["runs_on"],
+            "switchPending": account["switch_pending"],
         })
     return rows

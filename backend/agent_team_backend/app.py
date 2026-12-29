@@ -21,7 +21,7 @@ import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -40,16 +40,19 @@ from . import guard_fail_closed, guard_hooks
 from .guard import runtime as guard_runtime
 from . import ws_auth
 from . import error_ledger
+from . import lag_stats
 from . import launch_id
 from . import startup_timing
 from . import loop_watchdog
 from . import mem_probe
+from . import newer_sessions
 from . import osplat
 from . import plugin_host_events
 from . import portable_credentials_cleanup
 from . import push_delivery
 from . import resource_limits
 from . import subagent_tracker
+from . import window_queue
 from .analyzer import DEFAULT_MODEL as ANALYZER_DEFAULT_MODEL
 from .analyzer import (
     classify as _llama_classify,
@@ -70,8 +73,9 @@ from .analyzer_ollama import (
 )
 from .analyzer_settings import AnalyzerSettingsStore
 from . import session_archive
+from . import session_marks
 from .ai_chat_settings import AIChatSettingsStore
-from .applog import app_data_dir, backend_log_path, backend_port_file, in_data_dir
+from .applog import app_data_dir, backend_log_path, backend_port_file, cli_query_dir, in_data_dir
 from .cli_vendors.registry import VENDORS as _CLI_VENDORS
 from .cli_vendors.registry import vendor as cli_vendor
 from .codex_home import CodexHomeManager
@@ -82,8 +86,8 @@ from .log_readers import (
     TokenSinkResult,
     TokenUsage,
 )
-from .log_readers.attribution import Attribution
-from .log_readers.base import FULL_OUTPUT
+from .log_readers.attribution import Attribution, SessionBinding
+from .log_readers.base import FULL_OUTPUT, PROCESS_START_S
 from .log_readers.claude import encode_claude_cwd
 from .credential_vault import CredentialVault
 from .db_executor import run_in_db_thread
@@ -107,6 +111,8 @@ from .skills_store import SkillsStore
 from .projects import ProjectStore
 from .spawn_history import SpawnHistoryStore
 from .recent_workspaces import RecentWorkspacesStore
+from .pane_commands import PaneCommands
+from .workspace_memory import WorkspaceMemory
 from .roles_store import RolesStore
 from .stages_store import StagesStore
 from .db import DB_FILENAME, Database, WorkspaceDatabases
@@ -115,7 +121,7 @@ from .store_migrations import run_startup_migrations, version_change
 from .send_priority import PriorityLock
 from .terminals import TerminalService, output_frame_session_id
 from .tokens_store import TokensStore
-from .cost_ledger import CostLedger
+from .cost_ledger import CostLedger, ledger_key
 
 
 # Electron gives the backend one bearer used only for the private Host WebSocket
@@ -133,7 +139,7 @@ from .sync_engine import SyncStore
 from .history_store import HistoryStore
 from .agent_message_log import AgentMessageLog
 from .rich_records import RichRecords
-from .agent_message_status import AgentMessageStatus
+from .agent_message_status import AgentMessageStatus, settle_stranded
 from .account_switch_log import AccountSwitchLog
 from . import failover_notice
 from .preview_log import MAX_ROWS as PREVIEW_MAX_ROWS, PreviewLog
@@ -244,6 +250,8 @@ workspace_databases = WorkspaceDatabases()
 project_store = ProjectStore(databases=workspace_databases)
 spawn_history_store = SpawnHistoryStore(databases=workspace_databases)
 recent_workspaces_store = RecentWorkspacesStore(db=database)
+workspace_memory = WorkspaceMemory(database, lambda: workspace_databases.any_opened)
+pane_commands = PaneCommands(database)
 roles_store = RolesStore(db=database)
 stages_store = StagesStore(db=database)
 tokens_store = TokensStore(db=database)
@@ -274,6 +282,7 @@ dev_time_store = DevTimeStore(
 agent_message_log = AgentMessageLog(db=database)
 # What became of each cli_send, past the MCP server's in-memory cache.
 agent_message_status = AgentMessageStatus(db=database)
+settle_stranded(database, int(time.time() * 1000))
 # The Formatted view's turns of panes whose CLI keeps no readable log.
 rich_records = RichRecords(db=database)
 # Switches an agent or a chat button made without the user's click (D7).
@@ -368,7 +377,7 @@ def _settings_bundle() -> dict[str, Any]:
         "analyzer": analyzer_settings_store.get(),
         "ai_chat": _redact_ai_chat_settings(ai_chat_settings_store.get()),
         "notes": {
-            "secrets": "API keys and tokens are redacted; local values are preserved on import.",
+            "secrets": "Common forms of API keys and tokens are redacted; not every kind is recognized. On import, a redacted MCP key is kept only if this computer already has an MCP server with the same name and settings.",
         },
     }
 
@@ -442,10 +451,8 @@ _credential_watcher: CredentialWatcher | None = None
 _SESSIONS: set["Session"] = set()
 
 
-#: Longest one window may take to accept one broadcast event. A window that is
-#: not reading (a hung renderer, a full socket) misses that event rather than
-#: holding up the other windows and the caller; its ws ping closes it if it is
-#: really gone.
+#: The bound a terminal drain waits for one frame (terminals._DRAIN_PIECE_TIMEOUT_S).
+#: A broadcast waits window_queue.WAIT_S for a window, then leaves it to its queue.
 BROADCAST_SEND_TIMEOUT_S = 10.0
 #: Longest one terminal-output frame may wait to go out on a window's socket,
 #: send lock and socket together, before that connection is given up on:
@@ -465,7 +472,7 @@ _STALL_CLOSES: set["asyncio.Task[None]"] = set()
 MAX_DETACHED_BROADCASTS = 512
 #: In-flight broadcasts, held so a task is not garbage-collected mid-send;
 #: each removes itself when done.
-_BROADCASTS: set["asyncio.Task[None]"] = set()
+_BROADCASTS: set["asyncio.Future[Any]"] = set()
 _broadcast_cap_logged = False
 
 
@@ -485,32 +492,14 @@ def _without_lone_surrogates(value: Any) -> Any:
     return value
 
 
-async def _send_within_timeout(session: "Session", event: dict[str, Any]) -> None:
-    try:
-        await asyncio.wait_for(session.send_json(event), BROADCAST_SEND_TIMEOUT_S)
-    except asyncio.TimeoutError:
-        log.warning(
-            "broadcast %s to session %#x timed out after %.0fs; that window misses it",
-            event.get("type", "?"), id(session), BROADCAST_SEND_TIMEOUT_S,
-        )
-    except Exception as err:  # noqa: BLE001
-        # send_json already marks dead + discards on a disconnect; anything
-        # else it re-raised is about this event, not the window. Dropping the
-        # live session here cut it off from every later broadcast while its
-        # socket stayed open (no reconnect), so messages to its panes sat
-        # "queued" until a reload (2026-12-21). Only this event is lost.
-        log.warning("broadcast %s to session %#x failed: %s; that window misses it",
-                    event.get("type", "?"), id(session), err)
-        if session.dead:
-            _SESSIONS.discard(session)
-
-
-async def _deliver(sends: list[tuple["Session", dict[str, Any]]]) -> None:
-    await asyncio.gather(*(_send_within_timeout(session, event) for session, event in sends))
+def drop_session(session: "Session") -> None:
+    """The connection is gone: no more broadcasts, and its queue is settled."""
+    _SESSIONS.discard(session)
+    window_queue.gone(session)
 
 
 async def _deliver_detached(sends: list[tuple["Session", dict[str, Any]]]) -> None:
-    """Send each (session, event), in a task of its own: a broadcast that has
+    """Queue each event for its window and wait, in a task of its own: a broadcast that has
     started is finished even if the task that asked for it is cancelled.
 
     ws_endpoint cancels a closed connection's handler tasks, and about fifty
@@ -518,19 +507,21 @@ async def _deliver_detached(sends: list[tuple["Session", dict[str, Any]]]) -> No
     (leftover-bugs-0243 report-c): a requester hanging up in between left the
     other windows without the update. The caller still waits for delivery, so
     two broadcasts in a row still arrive in order, and still sees its own
-    cancellation. Windows are sent to concurrently, each within
-    BROADCAST_SEND_TIMEOUT_S."""
+    cancellation. Windows are sent to concurrently (see window_queue)."""
     global _broadcast_cap_logged
     if not sends:
         return
+    items = {id(event): window_queue.Item(event) for _, event in sends}
+    waits = [window_queue.settle(session, items[id(event)], *window_queue.put(session, items[id(event)]))
+             for session, event in sends]
     if len(_BROADCASTS) >= MAX_DETACHED_BROADCASTS:
         if not _broadcast_cap_logged:
             _broadcast_cap_logged = True
             log.warning("%d broadcasts in flight; delivering the next ones in their callers' tasks", len(_BROADCASTS))
-        await _deliver(sends)
+        await asyncio.gather(*waits)
         return
     _broadcast_cap_logged = False
-    task = asyncio.create_task(_deliver(sends))
+    task = asyncio.ensure_future(asyncio.gather(*waits))
     _BROADCASTS.add(task)
     task.add_done_callback(_BROADCASTS.discard)
     await asyncio.shield(task)
@@ -539,7 +530,25 @@ async def _deliver_detached(sends: list[tuple["Session", dict[str, Any]]]) -> No
 async def broadcast(event: dict[str, Any], *, exclude: "Session | None" = None) -> None:
     """Send to every connected session (optionally minus one), to its end
     even if the caller is cancelled meanwhile (see _deliver_detached)."""
+    window_queue.keep(event)
     await _deliver_detached([(session, event) for session in list(_SESSIONS) if session is not exclude])
+
+
+async def withdraw_message(msg_key: str) -> None:
+    """Take back a pane message. One its window is still waiting for is settled
+    here as cancelled, one that window may have as unconfirmed; any other is up
+    to that window, which holds the queue."""
+    from .mcp_server import server as plan_mcp
+
+    if not (verdict := window_queue.withdraw(msg_key)):
+        await broadcast(make_event("agent_msg.cancel", {"msg_key": msg_key}))
+        return
+    reason = json.dumps({"key": verdict})
+    plan_mcp.record_delivery_result(msg_key, False, reason)
+    server_link.note_delivery_result(msg_key, False, reason)
+    await broadcast(make_event("agent_msg.delivery_result", {"msg_key": msg_key, "ok": False, "reason": reason}))
+    if verdict != "cancelled":  # last: what the window answers is the later word
+        await broadcast(make_event("agent_msg.cancel", {"msg_key": msg_key}))
 
 
 async def drain_broadcasts(timeout: float = 2.0) -> None:
@@ -553,7 +562,8 @@ async def drain_broadcasts(timeout: float = 2.0) -> None:
     from . import ws_handlers
 
     def running() -> list[asyncio.Future[Any]]:
-        detached = (*_BROADCASTS, *ws_handlers._OUTLIVING_REQUESTER, *ws_handlers._PROFILE_BROADCASTS)
+        detached = (*_BROADCASTS, *window_queue.TASKS,
+                    *ws_handlers._OUTLIVING_REQUESTER, *ws_handlers._PROFILE_BROADCASTS)
         return [task for task in detached if not task.done()]
 
     loop = asyncio.get_running_loop()
@@ -645,7 +655,7 @@ async def unicast_any(event: dict[str, Any]) -> bool:
         except Exception as err:  # noqa: BLE001
             # Same defensive net as broadcast(): try the next session rather
             # than failing the request outright.
-            # About this event, not the window (see _send_within_timeout):
+            # About this event, not the window (see window_queue._run):
             # a live session stays reachable.
             log.warning("unicast send failed: %s", err)
             if session.dead:
@@ -744,7 +754,7 @@ async def unicast_host(event: dict[str, Any]) -> bool:
         try:
             await session.send_json(event)
         except Exception as err:  # noqa: BLE001
-            # About this event, not the window (see _send_within_timeout):
+            # About this event, not the window (see window_queue._run):
             # a live session stays reachable.
             log.warning("host unicast send failed: %s", err)
             if session.dead:
@@ -1018,7 +1028,7 @@ class Session:
             # message has been sent'; ClientDisconnected: uvicorn transport
             # torn down mid-send.
             self.dead = True
-            _SESSIONS.discard(self)
+            drop_session(self)
             # DEBUG, not WARNING: a peer that went away is this method's
             # documented path (window closed, HMR reload, app quit), so it is
             # not actionable — yet at one line per disconnect it was the single
@@ -1049,7 +1059,7 @@ class Session:
             self._give_up_stalled(time.monotonic() - started)
         except (RuntimeError, WebSocketDisconnect, ClientDisconnected) as err:
             self.dead = True
-            _SESSIONS.discard(self)
+            drop_session(self)
             log.debug("ws peer gone (%s); marking session %#x dead", type(err).__name__, id(self))
 
     def _give_up_stalled(self, waited: float) -> None:
@@ -1060,7 +1070,7 @@ class Session:
         if self.dead:
             return
         self.dead = True
-        _SESSIONS.discard(self)
+        drop_session(self)
         log.warning(
             "ws send stalled %.0fs; closing session %#x so its window reconnects",
             waited, id(self),
@@ -1079,7 +1089,7 @@ class Session:
     def _note_send_timing(self, started: float, acquired: float, done: float) -> None:
         """Split a slow send into lock contention vs transport backpressure.
 
-        `pty reader suspended ... held=N` reports that an outbound flush was
+        `pty reader suspended ... longest=N` reports that an outbound flush was
         slow but not why, and the two causes want opposite fixes. Time spent
         waiting for _send_lock means another producer was mid-flush, so a
         heartbeat given its own path would skip the queue. Time spent inside
@@ -1472,6 +1482,7 @@ async def _active_emit(event: dict[str, Any] | bytes) -> None:
             # longer has a CLI behind it.
             subagent_tracker.reset(str(exit_pane_id))
         await ws_handlers.note_terminal_exit_async(payload)
+        quota_failover.settle_sign_ins()
     session_id = payload.get("terminal_session_id") if isinstance(payload, dict) else None
     if session_id and event.get("type") == "terminal.exit":
         sess = _PTY_OWNERS.pop(session_id, None)
@@ -1527,6 +1538,9 @@ _frozen_keepalive_task: "asyncio.Task[None] | None" = None
 _mcp_connect_watch_task: "asyncio.Task[None] | None" = None
 _parked_message_watch_task: "asyncio.Task[None] | None" = None
 _PARKED_MESSAGE_SWEEP_S = 60.0
+#: A minute after the sending window's own check (REMOTE_ACK_TIMEOUT_MS), so that one goes first.
+_UNDELIVERED_AFTER_MS = 11 * 60_000
+_UNDELIVERED_MAX_AGE_MS = 6 * 3_600_000
 _message_log_purge_task: "asyncio.Task[None] | None" = None
 _MESSAGE_LOG_PURGE_FIRST_S = 60.0
 _MESSAGE_LOG_PURGE_EVERY_S = 3600.0
@@ -1614,13 +1628,52 @@ async def _parked_message_watch() -> None:
     the user and offer to open the pane."""
     from .mcp_server import server as plan_mcp
 
+    missing: set[str] = set()
     while True:
         await asyncio.sleep(_PARKED_MESSAGE_SWEEP_S)
+        plan_mcp.windows_coming_back()  # notices a sleep
+        try:
+            missing = await fail_undelivered(missing)
+        except Exception as err:  # noqa: BLE001 — the loop must survive
+            log.warning("undelivered message check failed: %s", err)
         for item in plan_mcp.take_overdue_parked():
             try:
                 await broadcast(make_event("agent_msg.parked_overdue", item))
             except Exception as err:  # noqa: BLE001 — the loop must survive
                 log.warning("parked message notice failed: %s", err)
+
+
+async def fail_undelivered(missing: set[str]) -> set[str]:
+    """Fail the pane messages no window has and none will get, and tell each
+    sender, one message a minute. ``missing`` is what the previous pass
+    returned: a message fails on its second pass, a minute more for a window on
+    its way back (after a sleep or a restart settle_no_report gives them ten).
+    One whose sender is away waits."""
+    from . import user_commands
+    from .mcp_server import server as plan_mcp
+
+    now = int(time.time() * 1000)
+    rows = await run_in_db_thread(
+        agent_message_status.queued_between, now - _UNDELIVERED_MAX_AGE_MS, now - _UNDELIVERED_AFTER_MS)
+    seen: set[str] = set()
+    told: set[str] = set()
+    for row in rows:
+        key, origin = row["msg_key"], row["origin"]
+        sender = agent_messaging.get(origin)
+        # A pane on another device has its own report.
+        remote = agent_messaging.parse_target(row["target"]).device_id
+        if sender is None or sender.offline or remote or window_queue.holds(key):
+            continue
+        seen.add(key)
+        if key not in missing or origin in told or await plan_mcp.settle_no_report(key) != "failed":
+            continue
+        told.add(origin)
+        user_commands.settled(key, False)  # no window will report on it
+        await broadcast(make_event("agent_msg.delivery_result", {
+            "msg_key": key, "ok": False, "reason": '{"key":"no-report"}',
+            "from_pane_id": origin, "target": row["target"], "excerpt": row["excerpt"],
+        }))
+    return seen
 
 
 async def _notify_mcp_connected(pane_id: str) -> None:
@@ -1730,17 +1783,22 @@ from . import codex_session_hooks  # noqa: E402
 _codex_pending_starts = codex_session_hooks.PendingStarts()
 
 
-def _pane_for_guard_token(token: str) -> str:
-    """The pane whose spawn environment carries this guard token, or ""."""
+def _term_for_guard_token(token: str) -> Any:
+    """The live terminal whose spawn environment carries this guard token, or None."""
     if not token:
-        return ""
+        return None
     for terminal_id, owner in list(_PTY_OWNERS.items()):
         term = owner.terminals.get(terminal_id)
         if term and not term.closed and secrets.compare_digest(
             str(term.metadata.get("guard_pane_token") or ""), token
         ):
-            return str(getattr(term, "pane_id", "") or "")
-    return ""
+            return term
+    return None
+
+
+def _pane_for_guard_token(token: str) -> str:
+    """The pane whose spawn environment carries this guard token, or ""."""
+    return str(getattr(_term_for_guard_token(token), "pane_id", "") or "")
 
 
 def _live_codex_hook_terms() -> dict[str, Any]:
@@ -1802,20 +1860,230 @@ async def _maybe_announce_session(usage: TokenUsage) -> None:
     await _publish_bound_session(bound, usage.vendor, usage.session_id, usage.cwd)
 
 
-async def _publish_bound_session(bound: Any, vendor: str, session_id: str, cwd: str) -> None:
+#: pane id -> how often its automatic name was put back: a model's answer asked for
+#: before that was made of another pane's words.
+_auto_name_restores: dict[str, int] = {}
+#: Sessions a pane was guessed to be on whose pane's record was looked at.
+_guesses_noted: set[str] = set()
+_guess_notes = asyncio.Lock()
+
+
+async def _note_guessed_session(vendor: str, session_id: str, attributed: Any) -> Any:
+    """Before a window is told of a session its pane is only guessed to be on: keep
+    what the pane's record says, for its window may write that session there. Returns
+    whose the session is after that: another pane may have taken it meanwhile."""
+    if vendor != "claude" or not attributed.pane_id or session_id in _guesses_noted \
+            or not attribution.is_guessed(session_id):
+        return attributed
+    async with _guess_notes:
+        if session_id in _guesses_noted:
+            return attribution.attribute(attributed.usage)
+        try:
+            await asyncio.to_thread(project_store.note_session_before, attributed.workspace_path or "",
+                                    pane_id=_current_pane_id(attributed.pane_id), session_id=session_id,
+                                    heard=attribution.heard_from(attributed.pane_id))
+            holder = attribution.pane_for_session(session_id)[0] or ""
+            if not attribution.is_guessed(session_id) or _current_pane_id(holder) != _current_pane_id(attributed.pane_id):
+                # A hook named it while that was written, its own or the other pane's, and found nothing to drop.
+                await asyncio.to_thread(project_store.settle_session_before, attributed.workspace_path or "",
+                                        pane_ids=pane_ids_of(attributed.pane_id), session_id=session_id, released=False)
+        except Exception:  # noqa: BLE001 - the event must still go through
+            log.exception("could not keep what pane=%s was on", attributed.pane_id)
+        _guesses_noted.add(session_id)
+    return attribution.attribute(attributed.usage)
+
+
+def pane_ids_of(pane_id: str) -> set[str]:
+    """Every id the pane has gone by."""
+    current = _current_pane_id(pane_id)
+    return {pane_id, current, *agent_messaging.former_ids(current)}
+
+
+def released_session_payload(workspace_path: str, pane: Any) -> dict[str, Any]:
+    """What a window is told of a session taken back from its pane, and what the pane's
+    record says now."""
+    return {
+        "pane_id": _current_pane_id(pane.pane_id), "session_id": str(pane.session_before.get("taken") or ""),
+        "workspace_path": workspace_path,
+        "now": {"session_id": pane.session_id, "auto_name": pane.auto_name,
+                "auto_name_source": pane.auto_name_source, "own": bool(pane.session_before.get("own")),
+                "renamed": bool(pane.session_before.get("renamed"))},
+    }
+
+
+def _all_ids(pane_ids: Any) -> set[str]:
+    """Every id the panes named go by: rebuilt, reopened or restored, a pane gets a
+    new id, the old one resolving to it (agent_messaging.add_aliases)."""
+    return {i for pane_id in pane_ids if pane_id for i in pane_ids_of(pane_id)}
+
+
+def _same_pane(a: Any, b: Any) -> bool:
+    return bool(_all_ids(a) & _all_ids(b))
+
+
+async def _move_guessed_usage(session_id: str, owner_ids: set[str], buckets: tuple[str, str, str],
+                              workspace_path: str) -> None:
+    """The usage counted on the pane only guessed to be on ``session_id`` goes with
+    the session to the pane that has it for certain (``owner_ids``: every id it went
+    by), in both books. ``buckets``: that pane's (by_pane key, stage, group). Each
+    call goes to the account the pane ran on at its time, asked by all of its ids;
+    where none answers, the call keeps its account."""
+    try:
+        pane, stage, group = buckets
+        ids = _all_ids(owner_ids)
+        moved = tokens_store.move_guessed(
+            session_id, pane_id=pane, stage_id=stage, group_id=group,
+            profile_for=lambda ts: pane_account_history.profile_among(ids, parse_event_time(ts)))
+        calls = [e for e in moved if e["ledger_key"]]
+        if calls:
+            await run_in_db_thread(cost_ledger.move_calls, "claude", session_id,
+                                   {e["pane"] for e in calls if e["pane"]}, pane,
+                                   [(e["ledger_key"], e["to_profile"]) for e in calls])
+        for ws in {e["workspace"] for e in moved if e["workspace"]} | {workspace_path}:
+            _schedule_tokens_broadcast(ws)
+    except Exception:  # noqa: BLE001 - the session must still change hands
+        log.exception("could not move the usage counted for session=%s", session_id)
+
+
+async def _claim_guessed_usage(session_id: str, pane_id: str, workspace_path: str) -> None:
+    """``pane_id`` claimed ``session_id``: what was counted on another pane meanwhile
+    is its. Kept, not moved, while the pane is not known yet (a backend started
+    anew loads the workspace before the panes come); its first usage moves it.
+    The pane it was counted on, under any id, claiming it: the guess held."""
+    kept = tokens_store.kept_guessed(session_id)
+    if kept is None:
+        return
+    if _same_pane(kept[0], [pane_id]):
+        tokens_store.forget_guessed(session_id)
+        return
+    ids = _all_ids([pane_id])
+    tokens_store.claim_guessed(session_id, ids)
+    buckets = attribution.buckets_for(pane_id) or attribution.buckets_for(_current_pane_id(pane_id))
+    if buckets is not None:
+        await _move_guessed_usage(session_id, ids, buckets, workspace_path)
+
+
+async def _settle_kept_usage(session_id: str, attributed: Any, workspace_path: str) -> None:
+    """A usage of ``session_id`` counted on a pane for certain. What was kept while
+    another pane was guessed to be on it goes to the pane that claimed it once that
+    one is known, under whatever id it has now. Nothing moves without a claim: the
+    kept calls stay where they were counted."""
+    kept = tokens_store.kept_guessed(session_id)
+    if kept is None:
+        return
+    _on, to = kept
+    here = attributed.pane_id
+    if not to:
+        tokens_store.forget_guessed(session_id)
+    elif _same_pane(to, [here]):
+        await _move_guessed_usage(session_id, to | _all_ids([here]),
+                                  (attributed.slot_key or here, attributed.stage_id or "", attributed.group_id),
+                                  workspace_path)
+
+
+async def _release_guessed_session(bound: Any, session_id: str, workspace_path: str) -> None:
+    """Take back what a pane was given with a session it was only guessed to be on.
+    What it had done was that session's: its record and its window go back to what the
+    pane was before (``session.released``)."""
+    was = _current_pane_id(bound.released_pane) if bound.released_pane else ""
+
+    def put_back() -> list[Any]:
+        project, panes = project_store.release_guessed_session(
+            workspace_path, session_id=session_id, holder=_current_pane_id(bound.pane_id), pane_id=was)
+        for pane in panes:
+            spawn_history_store.patch_entry(
+                workspace_path, pane.pane_id,
+                {"sessionId": pane.session_id or None, "autoName": pane.auto_name or None},
+                seed=project.ui_spawn_history if project else None)
+        return panes
+
+    _guesses_noted.discard(session_id)
+    try:
+        released = [released_session_payload(workspace_path, pane) for pane in await asyncio.to_thread(put_back)]
+    except Exception:  # noqa: BLE001 - both windows must still be told
+        log.exception("could not put back what the panes guessed for a session were on")
+        released = []
+    if was and was not in [r["pane_id"] for r in released]:  # it has no record, or never recorded it
+        released.append({"pane_id": was, "session_id": session_id, "workspace_path": workspace_path})
+    for told in released:
+        current = told["pane_id"]
+        _auto_name_restores[current] = _auto_name_restores.get(current, 0) + 1
+        known = pane_ids_of(current)
+        for state in _live_scans.values():
+            if state["session_id"] == session_id:
+                state["panes"] -= known
+        for pane_id in known:
+            _pane_activity.pop(pane_id, None)
+            try:
+                pane_account_history.unbind_session(session_id, pane_id)
+            except Exception:  # noqa: BLE001 - the pane that is on it must still get it
+                log.exception("could not unbind the guessed session of pane=%s", pane_id)
+        await broadcast(make_event("session.released", told))
+
+
+async def release_unproven_guesses(workspace_path: str) -> None:
+    """As a workspace is loaded by a backend started anew: put back a pane that was only
+    guessed to be on a conversation when that one was branched from another open pane's.
+    That pane's CLI is gone and will not claim it; free again, it is that pane's to go
+    on in (_follow_only_newer). Both have to hold: the pane's own CLI never named the
+    conversation (session_before is still there) though its hooks do arrive (heard),
+    and the transcript says where it came from. One that ``/clear`` began says nothing of that, and stays."""
+    try:
+        for taken, holder in await asyncio.to_thread(_unproven_guesses, workspace_path):
+            await _release_guessed_session(
+                SessionBinding(pane_id=holder, resume_id=taken, workspace_path=workspace_path), taken, workspace_path)
+    except Exception:  # noqa: BLE001 - the workspace must still load
+        log.exception("could not look for guessed sessions of %s", workspace_path)
+
+
+def _unproven_guesses(ws: str) -> list[tuple[str, str]]:
+    project = project_store.peek(ws)
+    panes = [p for p in project.panes if p.agent == "claude" and p.spawn_status != "removed"] if project else []
+    guessed = [p for p in panes if p.session_before.get("heard") and not p.session_before.get("released")]
+    if not guessed:
+        return []  # nearly always: nothing is read
+    reader = next(r for r in _readers if r.vendor == "claude")
+    found = []
+    for pane in guessed:
+        taken, before = str(pane.session_before.get("taken") or ""), str(pane.session_before.get("session_id") or "")
+        if not taken or attribution.pane_for_session(taken)[0]:
+            continue  # this backend knows whose it is: the other pane's hook takes it
+        files = _claude_transcripts(reader, taken, ws)
+        if not files or (before and _came_from(reader, files[0], before, ws)):
+            continue
+        holder = next((p.pane_id for p in panes if p is not pane and p.session_id not in ("", taken)
+                       and _came_from(reader, files[0], p.session_id, ws)), "")
+        if holder:
+            found.append((taken, holder))
+    return found
+
+
+async def _publish_bound_session(
+    bound: Any, vendor: str, session_id: str, cwd: str, *, started_over: bool = False,
+) -> None:
     """Persist a pane's newly bound session for resume-on-restart, track it as
-    live and tell the windows (``session.detected``)."""
+    live and tell the windows (``session.detected``). ``started_over``: the user
+    began it with /clear, it goes on from nothing."""
+    if vendor == "claude":
+        await _release_guessed_session(bound, session_id, bound.workspace_path or cwd)
+        await _claim_guessed_usage(session_id, bound.pane_id, bound.workspace_path or cwd)
     pane_id = _current_pane_id(bound.pane_id)
     workspace_path = bound.workspace_path or cwd
+    began_empty = started_over and vendor == "claude"
+    if began_empty:
+        _began_empty[session_id] = workspace_path
 
     def persist() -> None:
         project = project_store.record_detected_session(
             workspace_path, pane_id=pane_id, session_id=bound.resume_id,
+            **({"started_over": True} if began_empty else {}),
         )
         spawn_history_store.patch_entry(
             workspace_path, pane_id, {"sessionId": bound.resume_id},
             seed=project.ui_spawn_history,
         )
+        if vendor == "claude":
+            session_marks.drop(pane_ids_of(pane_id))
 
     try:
         await asyncio.to_thread(persist)
@@ -1848,6 +2116,7 @@ async def _publish_bound_session(bound: Any, vendor: str, session_id: str, cwd: 
         "session_id": bound.resume_id,  # the id/path `<cli> resume` actually needs
         "workspace_path": bound.workspace_path or cwd,
         "session_file": bound.session_file,
+        **({"started_over": True} if started_over else {}),
     }))
 
 
@@ -1855,6 +2124,78 @@ async def _publish_bound_session(bound: Any, vendor: str, session_id: str, cwd: 
 #: new session id. Seen in the transcripts of both 2026-12-09 rotations
 #: (resume after /login, compact); clear is /clear.
 _ROTATED_SESSION_SOURCES = frozenset({"resume", "compact", "clear"})
+
+
+#: Claude sessions /clear began with nothing said in them yet -> their workspace.
+_began_empty: dict[str, str] = {}
+
+
+async def follow_clear_marks(pane_id: str) -> None:
+    """A window reload gave the pane a new id while its CLI runs on: that one goes on
+    noting /clear under the id it was started with."""
+    started_as = {t.pane_id for tid, owner in list(_PTY_OWNERS.items())
+                  if (t := owner.terminals.get(tid)) is not None and not t.closed}
+    await asyncio.to_thread(session_marks.follow, pane_id,
+                            started_as.intersection(agent_messaging.former_ids(pane_id)))
+
+
+def pane_session(workspace_path: str, pane_id: str) -> tuple[str, str]:
+    """The session the pane's record says it is on, and the same again when /clear began
+    it with nothing said in it since."""
+    project = project_store.peek(workspace_path)
+    pane = next((p for p in project.panes if p.pane_id == pane_id), None) if project else None
+    return (pane.session_id, pane.started_over if pane.started_over == pane.session_id else "") if pane else ("", "")
+
+
+async def take_up_clear_marks(workspace_path: str) -> None:
+    """As a workspace is loaded, or a pane put away is opened again: put a pane that is not running on the conversation /clear
+    had moved it to when nobody heard its hook (session_marks). A pane only guessed to be
+    on that one lets go of it; one that is on it for certain keeps it."""
+    try:
+        marks = await asyncio.to_thread(session_marks.pending)
+        project = await asyncio.to_thread(project_store.peek, workspace_path)
+        panes = [p for p in project.panes if p.agent == "claude" and p.spawn_status != "removed"] if project else []
+        reader = next(r for r in _readers if r.vendor == "claude")
+        for pane in panes:
+            if pane.started_over and pane.started_over == pane.session_id:
+                # Written before this backend started, perhaps: the pane reopens under the same id.
+                if await asyncio.to_thread(_claude_transcripts, reader, pane.session_id, workspace_path):
+                    _began_empty.pop(pane.session_id, None)
+                    await asyncio.to_thread(
+                        project_store.settle_started_over, workspace_path, session_id=pane.session_id)
+                else:
+                    _began_empty[pane.session_id] = workspace_path
+            left = marks.get(pane.pane_id)
+            if not left or _pane_running(pane.pane_id):
+                continue
+            session_id = left[0][1]
+            holder = next((p for p in panes if p is not pane and p.session_id == session_id), None)
+            guessed = holder is None or (holder.session_before.get("taken") == session_id
+                                         and not holder.session_before.get("released"))
+            if len(left) == 1 and session_id != pane.session_id and guessed:
+                said = await asyncio.to_thread(_claude_transcripts, reader, session_id, workspace_path)
+                await _publish_bound_session(
+                    SessionBinding(pane_id=pane.pane_id, resume_id=session_id, workspace_path=workspace_path,
+                                   released_pane=holder.pane_id if holder else ""),
+                    "claude", session_id, workspace_path, started_over=not said)
+            await asyncio.to_thread(session_marks.drop, [name for name, _ in left], ended=True)
+    except Exception:  # noqa: BLE001 - the workspace must still load
+        log.exception("could not take up the sessions /clear left for %s", workspace_path)
+
+
+def _note_moved_session(request: Request, session_id: str, payload: dict[str, Any]) -> None:
+    """Tell Settings > Storage which session the claude in a pane moved to, also when
+    another pane still holds it and nothing is claimed. Never fails the hook."""
+    try:
+        if payload.get("hook_event_name") != "SessionStart" or payload.get("source") not in _ROTATED_SESSION_SOURCES:
+            return
+        pane_id = _pane_for_guard_token(request.headers.get(guard_hooks.PANE_TOKEN_HEADER, ""))
+        if pane_id and session_id:
+            from . import pane_temp
+
+            pane_temp.note_session(pane_id, session_id)
+    except Exception:  # noqa: BLE001 - the claim and the chat replies do not depend on it
+        log.exception("could not note the session a pane moved to")
 
 
 async def _claim_session_by_token(
@@ -1884,8 +2225,531 @@ async def _claim_session_by_token(
     )
     if bound is None:
         return "", ""
-    await _publish_bound_session(bound, vendor, session_id, str(payload.get("cwd") or ""))
+    _copy_known_at[session_id] = time.time()
+    await _publish_bound_session(bound, vendor, session_id, str(payload.get("cwd") or ""),
+                                 started_over=payload.get("source") == "clear")
     return pane_id, bound.workspace_path
+
+
+def _claude_transcripts(reader: Any, sid: str, ws: str) -> list[Path]:
+    return [f for root in reader.project_dirs() if (f := root / encode_claude_cwd(ws) / f"{sid}.jsonl").exists()]
+
+
+def _came_from(reader: Any, path: Path, sid: str, ws: str) -> bool:
+    """Whether the conversation in ``path`` went on from ``sid``."""
+    origin = reader.forked_from(path)
+    came = bool(_copy_rank(reader, origin, sid, ws))
+    seen: set[str] = set()
+    while not came and origin and origin not in seen:  # copied again before it said anything
+        seen.add(origin)
+        origin = next((o for f in _claude_transcripts(reader, origin, ws) if (o := reader.forked_from(f))), "")
+        came = origin == sid
+    return came
+
+
+async def _claim_fork_by_token(request: Request, session_id: str, payload: dict[str, Any]) -> bool:
+    """Claim for a pane the conversation its own CLI went on in, copied or branched
+    without a mark: the hook carries the pane's spawn token and the transcript came
+    from the session the pane is on. Not while a turn of that session runs in the same
+    process: then it is a CLI the agent started, which inherits the token."""
+    term = _term_for_guard_token(request.headers.get(guard_hooks.PANE_TOKEN_HEADER, ""))
+    path = payload.get("transcript_path")
+    if term is None or not session_id or not isinstance(path, str) or not path:
+        return False
+    pane_id = _current_pane_id(term.pane_id)
+    ws = os.path.abspath(str(term.metadata.get("workspace_path") or payload.get("cwd") or ""))
+    reader = next(r for r in _readers if r.vendor == "claude")
+
+    def left_at() -> str | None:
+        """When the pane's session last said something; None when this did not come from it."""
+        project = project_store.peek(ws)
+        pane = next((p for p in project.panes if p.pane_id == pane_id), None) if project else None
+        if pane is None or not pane.session_id:
+            return None
+
+        if not _came_from(reader, Path(path), pane.session_id, ws):
+            return None
+        return max((newer_sessions.last_message_at(f) for f in _claude_transcripts(reader, pane.session_id, ws)), default="")
+
+    left = await asyncio.to_thread(left_at)
+    if left is None:
+        return False
+    last = _pane_activity.get(pane_id)
+    started = time.time() - (time.monotonic() - term.started_monotonic)
+    if last and last["event_type"] == "agent_active" and (last["event_wall"] or 0) >= started:
+        return False
+    bound = attribution.claim_session_for_pane(
+        vendor="claude", pane_id=term.pane_id, session_id=session_id, session_file=path)
+    if bound is None:
+        return False
+    _copy_known_at[session_id] = time.time()
+    if left:
+        _copy_made_at[session_id] = left
+    await _publish_bound_session(bound, "claude", session_id, ws)
+    if left:  # else what the copy starts with cannot be told from what is new
+        await _tell_unheld_turn_end("claude", pane_id, session_id, ws)
+    return True
+
+
+#: A copy may carry a birth time slightly before the moment the window noted it.
+_COPIED_CLOCK_SLACK_S = 10.0
+#: session left -> (when a record of its copy was last refused, why). Each look reads
+#: the workspace's transcripts, so records ask again only this much later.
+_copy_refusals: dict[str, tuple[float, str]] = {}
+_COPY_LOOK_AGAIN_S = 30.0
+#: session -> its last turn end, while no pane held it: told once one does.
+_unowned_turn_ends: dict[str, ActivityEvent] = {}
+_UNOWNED_TURN_ENDS_MAX = 200
+#: copy a pane went on in -> when it was made. It starts with the records of the
+#: session it was copied from, which were told as that session's.
+_copy_made_at: dict[str, str] = {}
+#: Whether what a copy said before its pane was known is still sent to whom it was
+#: written for. That tells old from new by each record's own time, so it holds only
+#: while a copy keeps the times of what it was copied from. False: of what was said up
+#: to the moment the pane was known, the turn its CLI's Stop hook tells of right then is
+#: sent, and nothing else. What is held back for other panes the window marks; a chat
+#: and a phone are told.
+_SEND_LATE_REPLIES = False
+#: conversation a pane went on in -> when the pane was known to be on it.
+_copy_known_at: dict[str, float] = {}
+#: session -> what its last Stop hook said the turn ended with, and when it said so.
+_live_words: dict[str, tuple[str, float]] = {}
+#: Claude session -> when the last prompt read of it was written, in its own time.
+_prompted_at: dict[str, float] = {}
+#: How far apart a Stop hook and what else tells of the same turn can be: a turn end the
+#: log brings first is not held back until its hook had this long to come.
+_HOOK_NEAR_S = 10.0
+#: session -> what waits for the Stop hook of a turn end, in order: that one and all after it.
+_hook_waits: dict[str, list[tuple[ActivityEvent, Callable[[ActivityEvent], Awaitable[None]]]]] = {}
+_hook_waiters: set[asyncio.Task[None]] = set()
+
+
+def _from_before_copy(session_id: str, at: str) -> bool:
+    made, said = parse_event_time(_copy_made_at.get(session_id)), parse_event_time(at)
+    return made is not None and said is not None and said <= made
+
+
+def _held_back(event: ActivityEvent) -> bool:
+    """Whether what ``event`` says may be old, of what a copy started with (_SEND_LATE_REPLIES)."""
+    known, said = _copy_known_at.get(event.session_id), parse_event_time(event.timestamp)
+    if _SEND_LATE_REPLIES or known is None or (said is not None and said > known):
+        return False
+    live, told = _live_words.get(event.session_id, ("", 0.0))
+    # Told of by a hook long before the pane was known: not of the turn just over any more.
+    return not live or known > told + _HOOK_NEAR_S or event.event_type != "turn_complete" \
+        or _cap_activity_text(event.text).strip() != live
+
+
+async def _hold_from_before_start(event: ActivityEvent) -> None:
+    """When a copy's pane was known is not kept over a restart, and where its log was read
+    to is saved only now and then: what it said before this start may be read once more."""
+    said = parse_event_time(event.timestamp)
+    if _SEND_LATE_REPLIES or event.vendor != "claude" or not event.file_path or event.session_id in _copy_known_at \
+            or (said is not None and said > PROCESS_START_S):
+        return
+    reader = next((r for r in _readers if r.vendor == "claude"), None)
+    if reader is not None and await asyncio.to_thread(reader.forked_from, Path(event.file_path)):
+        _copy_known_at.setdefault(event.session_id, PROCESS_START_S)
+
+
+def _read_again(session_id: str) -> bool:
+    """Whether what is held back of it is held back for _hold_from_before_start."""
+    return _copy_known_at.get(session_id) == PROCESS_START_S
+
+
+def _note_live_words(session_id: str, said: str) -> None:
+    _live_words.pop(session_id, None)
+    _live_words[session_id] = (_cap_activity_text(said).strip(), time.time())
+    if len(_live_words) > _UNOWNED_TURN_ENDS_MAX:
+        _live_words.pop(next(iter(_live_words)))
+
+
+def _first_half(ended: ActivityEvent) -> bool:
+    """Whether the words of this turn end may be in one more line of the log."""
+    return ended.event_type == "turn_complete" and not ended.text.strip() and ended.detail != "api_error"
+
+
+def _words_to_come(waits: list[tuple[ActivityEvent, Callable[[ActivityEvent], Awaitable[None]]]]) -> bool:
+    """Whether the words of the turn end first in ``waits`` may still be read. Claude can
+    write a turn end in two lines (thinking, then the words), and its Stop hook tells only
+    of the words. Once they are here they stand for both, with the messages of the first."""
+    ended = waits[0][0]
+    if not _first_half(ended):
+        return False
+    for at, (event, then) in enumerate(waits[1:], 1):
+        if event.event_type == "turn_complete":
+            waits[at] = (replace(event, turn_msgs=event.turn_msgs or ended.turn_msgs,
+                                 turn_msg_items=event.turn_msg_items or ended.turn_msg_items), then)
+            waits.pop(0)
+            return _words_to_come(waits)
+        if event.detail not in ("assistant", _BACKGROUND_END):
+            return False  # the next turn: this one ended without words
+    return True
+
+
+def _await_hook(event: ActivityEvent, then: Callable[[ActivityEvent], Awaitable[None]]) -> None:
+    """Do ``then`` for a turn end about to be held back once its Stop hook told of it, or
+    had the time to. What the log brings of the conversation meanwhile waits behind it."""
+    waits = _hook_waits.setdefault(event.session_id, [])
+    waits.append((event, then))
+    if len(waits) > 1:
+        return
+
+    def hook_to_come() -> bool:
+        ended = next(e for e, _ in waits if e.event_type == "turn_complete")
+        return bool(ended.text.strip()) and _held_back(ended)
+
+    async def wait() -> None:
+        until = time.monotonic() + _HOOK_NEAR_S
+        # A poll on purpose, here and below: what ends the wait is written by the log reader and
+        # by the Stop hook, and an event set from each of them would change when a turn end is told.
+        while (_words_to_come(waits) or hook_to_come()) and time.monotonic() < until:  # noqa: ASYNC110
+            await asyncio.sleep(0.1)
+        waited = waits[0][0]
+        try:
+            while waits:
+                until = time.monotonic() + _HOOK_NEAR_S
+                while waits[0][0] is not waited and _words_to_come(waits) and time.monotonic() < until:  # noqa: ASYNC110
+                    await asyncio.sleep(0.1)
+                ended, tell = waits.pop(0)
+                try:
+                    await tell(ended)
+                except Exception:  # noqa: BLE001 - the ones behind it must still go through
+                    log.exception("telling of a turn end after its hook failed")
+        finally:
+            _hook_waits.pop(event.session_id, None)
+
+    _hook_waiters.add(task := asyncio.create_task(wait()))
+    task.add_done_callback(_hook_waiters.discard)
+
+
+def _held_back_words(event: ActivityEvent) -> dict[str, Any]:
+    """What the window is told of the messages to other panes in words held back."""
+    from .cli_vendors.claude import MSG_START_MARK
+
+    # Of what is read again after a restart no chat or phone is told (_held_back_for): the
+    # window marks what was written to them too.
+    again = _read_again(event.session_id)
+    items = event.turn_msg_items
+    if MSG_START_MARK not in event.text and not items:
+        return {}
+    # When its turn began, unless that may be a time a copy stamped on it as it was made.
+    made, began = parse_event_time(_copy_made_at.get(event.session_id)), _prompted_at.get(event.session_id)
+    known = made is not None and began is not None and began > made + _COPIED_CLOCK_SLACK_S
+    return {"held_back_text": _cap_activity_text(event.text) if MSG_START_MARK in event.text else "",
+            **({"held_back_items": _capped_msg_items(items)} if items else {}),
+            **({"held_back_since": round(began * 1000)} if known else {}),
+            **({"held_back_untold": True} if again else {})}
+
+
+def _held_back_prompt(event: ActivityEvent) -> dict[str, str]:
+    """A prompt held back that Navide typed in: only the window can tell whether it is the
+    one it just sent the pane, which that shows to have been taken in."""
+    from .channels.mirror import ENVELOPE_PREFIX
+
+    text = getattr(event.text, "full", "") or event.text
+    return {"held_back_prompt": _cap_activity_text(text)} if text.startswith(ENVELOPE_PREFIX) else {}
+
+
+def _held_back_for(event: ActivityEvent) -> dict[str, Any]:
+    """Whom the words held back were for, for the chat and the phones to be told."""
+    from .channels.text import msg_blocks
+
+    if _read_again(event.session_id):
+        # Most likely sent before the restart, so nobody is told that it was not. The
+        # window marks it as not sure (_held_back_words).
+        return {"session": event.session_id, "to": []}
+    return {"session": event.session_id,
+            "to": [target.strip() for target, _ in msg_blocks(f"{event.turn_msgs}\n\n{event.text}")]}
+
+
+def _copy_rank(reader: Any, forked_from: str, left: str, ws: str) -> int:
+    """How a transcript naming ``forked_from`` can be the copy a pane left ``left``
+    for: 2 it names ``left``, 1 it names the session ``left`` was itself copied from
+    (which one a copy of a copy names is not known), 0 it cannot."""
+    if not forked_from or forked_from == left:
+        return 2 if forked_from else 0
+    own = (root / encode_claude_cwd(ws) / f"{left}.jsonl" for root in reader.project_dirs())
+    return int(any(reader.forked_from(f) == forked_from for f in own))
+
+
+def _lineage(ws: str) -> tuple[newer_sessions.Lineage, list[Any]]:
+    """The workspace's conversations and its Claude panes. Blocking (reads transcripts)."""
+    project = project_store.peek(ws)
+    panes = [p for p in project.panes if p.agent == "claude"] if project else []
+    return newer_sessions.Lineage(
+        next(r for r in _readers if r.vendor == "claude"), ws, panes,
+        lambda sid: _current_pane_id(attribution.pane_for_session(sid)[0] or ""),
+    ), panes
+
+
+def _all_readable(lineage: newer_sessions.Lineage) -> bool:
+    """Whether no transcript was passed over: one that cannot be read may be the newer one."""
+    return all(os.access(f, os.R_OK) for f in lineage.files.values())
+
+
+def _only_newer(lineage: newer_sessions.Lineage, panes: list[Any], pane_id: str, sid: str) -> str:
+    """The conversation that went on from the pane's own: only when it has all the pane's
+    own says, and all that any other newer one does; "" when it is not that certain."""
+    pane = next((p for p in panes if p.pane_id == pane_id), None)
+    # A marked pane was judged by its mark; of two on one conversation, whose is it?
+    if pane is None or pane.session_id != sid or pane.copied_from == sid or any(
+            p is not pane and p.session_id == sid and p.spawn_status != "removed" for p in panes):
+        return ""
+    newer = lineage.newer(pane_id, sid)
+    if not newer or not _all_readable(lineage):
+        return ""
+    # Copied at one switch after another: the last one has what those between say.
+    if any(lineage.report(s, newer[:1])[1][0]["current_went_on"] for s in newer[1:]):
+        return ""
+    # Another pane's, since closed, or what went on from one.
+    if any(p.session_id in newer for p in panes) or lineage.has_another_panes(pane_id, sid, newer[0]):
+        return ""
+    current, rows = lineage.report(sid, newer[:1])
+    return newer[0] if current["last_at"] and not rows[0]["current_went_on"] else ""
+
+
+def _newer_sessions(ws: str, found: tuple[newer_sessions.Lineage, list[Any]] | None = None) -> list[dict[str, Any]]:
+    """One entry per open pane of the workspace with a newer conversation. ``follows``:
+    the pane goes on in it by itself once its CLI is stopped (_follow_only_newer)."""
+    (lineage, panes), out = found or _lineage(ws), []
+    for p in panes:
+        newer = lineage.newer(p.pane_id, p.session_id) if p.session_id and p.spawn_status != "removed" else []
+        if newer:
+            current, rows = lineage.report(p.session_id, newer)
+            out.append({"pane_id": p.pane_id, "current": current, "newer": rows,
+                        "follows": bool(_only_newer(lineage, panes, p.pane_id, p.session_id))})
+    return out
+
+
+async def _newer_than(ws: str, pane_id: str, sid: str) -> tuple[bool | None, bool]:
+    """Whether reopening the pane on ``sid`` would drop what was said since (None when
+    that could not be found out), and whether it goes on there once its CLI is stopped."""
+    def look() -> tuple[bool | None, bool]:
+        lineage, panes = _lineage(ws)
+        if not lineage.newer(pane_id, sid):
+            return False if _all_readable(lineage) else None, False
+        return True, bool(_only_newer(lineage, panes, pane_id, sid))
+
+    try:
+        return await asyncio.to_thread(look)
+    except Exception:  # noqa: BLE001 - the pane must still open
+        log.exception("looking for a newer conversation failed")
+        return None, False
+
+
+_announcing: set[asyncio.Task[None]] = set()
+
+
+async def _announce_newer(ws: str, path: str) -> None:
+    """A conversation no pane holds finished a turn: tell the windows when it is newer
+    than the one a pane is on (``/branch``, ``/fork``, a copy). Nothing is moved."""
+    try:
+        reader = next(r for r in _readers if r.vendor == "claude")
+        if not await asyncio.to_thread(reader.forked_from, Path(path)):
+            return
+        for entry in await asyncio.to_thread(_newer_sessions, ws):
+            if any(n["session_id"] == Path(path).stem for n in entry["newer"]):
+                await broadcast(make_event("session.newer_found", {"workspace_path": ws, **entry}))
+    except Exception:  # noqa: BLE001 - runs on its own, nobody is told
+        log.exception("looking for the pane a conversation came from failed")
+
+
+#: Held while a pane is put on a conversation, not while one is looked for: what was found
+#: free may have gone to another pane since (_still_free).
+_moving = asyncio.Lock()
+
+
+def _still_free(ws: str, pane_id: str, sid: str) -> bool:
+    """Whether no other open pane is on the conversation, or about to be. Reads no transcript."""
+    project = project_store.peek(ws)
+    return _current_pane_id(attribution.pane_for_session(sid)[0] or "") in ("", pane_id) and not any(
+        sid in (p.session_id, p.next_session) and p.pane_id != pane_id and p.spawn_status != "removed"
+        for p in (project.panes if project else []))
+
+
+def _pane_running(pane_id: str) -> bool:
+    terms = [owner.terminals.get(tid) for tid, owner in list(_PTY_OWNERS.items())]
+    return any(t is not None and not t.closed and _current_pane_id(t.pane_id) == pane_id for t in terms)
+
+
+async def _move_to_chosen(ws: str, pane_id: str) -> str:
+    """Put a pane that is not running on the conversation the user chose for it while
+    it was. "" when there is none, or it is gone or another pane's by now."""
+    project = await asyncio.to_thread(project_store.peek, ws)
+    pane = next((p for p in project.panes if p.pane_id == pane_id), None) if project else None
+    chosen = pane.next_session if pane and not _pane_running(pane_id) else ""
+    if not chosen or not _session_exists("claude", ws, chosen) \
+            or not await asyncio.to_thread(lambda: _lineage(ws)[0].free(pane_id, chosen)):
+        return ""
+    _copy_known_at[chosen] = time.time()
+    await _publish_bound_session(SessionBinding(pane_id=pane_id, resume_id=chosen, workspace_path=ws), "claude", chosen, ws)
+    return chosen
+
+
+_following = asyncio.Lock()
+#: The window opens the pane as it is after waiting 2.5 s (askForCopy): later than this,
+#: moving it would only change the record of a pane that is running on the old one.
+_FOLLOW_WITHIN_S = 2.0
+
+
+async def _follow_only_newer(ws: str, pane_id: str, sid: str) -> str:
+    """Put a pane that is not running on the conversation that went on from its own,
+    copied or branched, when that is certain (_only_newer); "" when it is not, and the
+    user picks. The one left can be gone back to, as after a choice."""
+    asked_at = time.monotonic()
+    if _pane_running(pane_id):
+        return ""
+    try:
+        async with _following:  # two panes asking at once must not take the same one
+            found = await asyncio.to_thread(lambda: _only_newer(*_lineage(ws), pane_id, sid))
+            if not found or _pane_running(pane_id) or time.monotonic() - asked_at > _FOLLOW_WITHIN_S:
+                return ""
+            async with _moving:
+                if not await asyncio.to_thread(_still_free, ws, pane_id, found) or not await run_in_db_thread(
+                        project_store.choose_pane_session, ws, pane_id=pane_id, session_id=found, over=[], now=True):
+                    return ""
+                _copy_known_at[found] = time.time()
+                await _publish_bound_session(SessionBinding(pane_id=pane_id, resume_id=found, workspace_path=ws), "claude", found, ws)
+            return found
+    except Exception:  # noqa: BLE001 - the pane must still open
+        log.exception("following the only newer conversation failed")
+        return ""
+
+
+async def _claim_copied_session(
+    vendor: str, *, origin: str = "", workspace_path: str = "", asker: str = "", path: str = "", at: str = "",
+) -> tuple[str, bool]:
+    """Bind a pane whose conversation was copied away from ``origin`` to the copy,
+    when it is the only one and was written last. Returns the copy's session id, ""
+    when there is none to be sure of, and whether something newer was left behind.
+    Asked with the origin before the pane (``asker``) is reopened, and with ``path``
+    (``at``: its time) for every record a transcript gains."""
+    reader = next((r for r in _readers if r.vendor == vendor), None)
+    marks = project_store.copied_sessions
+    if vendor != "claude" or reader is None or not any(marks.values()):
+        return "", False
+    ws = os.path.abspath(workspace_path) if workspace_path else ""
+    if path:
+        def left_for() -> tuple[str, str]:
+            named = reader.forked_from(Path(path))
+            return next(((w, i) for w, ids in list(marks.items()) for i, marked_at in ids.items()
+                         if i != Path(path).stem and not (at and at <= marked_at)
+                         and _copy_rank(reader, named, i, w)), ("", ""))
+        ws, origin = await asyncio.to_thread(left_for)
+        if not origin or time.monotonic() - _copy_refusals.get(origin, (-_COPY_LOOK_AGAIN_S, ""))[0] < _COPY_LOOK_AGAIN_S:
+            return "", False
+    made_at = marks.get(ws, {}).get(origin, "")  # gone once the pane is on the copy
+
+    def look() -> tuple[str, Path | None, bool, str]:
+        """(pane id, its copy, something newer exists, why no copy)"""
+        project = project_store.peek(ws)
+        live = [p for p in project.panes if p.spawn_status != "removed"] if project else []
+        marked = [p for p in live if p.agent == vendor and p.copied_from and p.copied_from == p.session_id]
+        panes = [p for p in marked if p.copied_from == origin]
+        if len(panes) != 1 or asker not in ("", panes[0].pane_id):
+            # None: it moved on another way (its own /compact), nothing to report.
+            return "", None, False, f"{len(panes)} panes were copied from this session" if panes else ""
+        me = panes[0]
+        since = datetime.fromisoformat(me.copied_at).timestamp() - _COPIED_CLOCK_SLACK_S
+        ranked: list[tuple[int, Path]] = []
+        files = reader.session_files_for_workspace(ws)
+        for f in files:
+            try:
+                stat = f.stat()
+            except OSError:
+                continue
+            if stat.st_mtime < since or (osplat.folder_birth_time(f) or stat.st_mtime) < since or f.name.startswith("agent-"):
+                continue
+            rank = _copy_rank(reader, reader.forked_from(f), origin, ws) if f.stem != origin else 0
+            if rank and reader.session_in_workspace(str(f), ws):
+                ranked.append((rank, f))
+        said = max((newer_sessions.last_message_at(f) for f in files if f.stem == origin), default="")
+        copies = [f for rank, f in ranked if rank == max(ranked)[0] and newer_sessions.last_message_at(f) > said]
+        others = {s for p in live if p is not me for s in (p.session_id, p.next_session)}
+        free = [f for f in copies if f.stem not in others
+                and _current_pane_id(attribution.pane_for_session(f.stem)[0] or "") in ("", me.pane_id)]
+        why = ""
+        if not copies:
+            return me.pane_id, None, False, ""  # nothing said in one yet: no answer to keep
+        if len(copies) != 1:
+            why = f"{len(copies)} copies of its session went on"
+        elif not free:
+            why = "another pane holds the copy"
+        elif sum(_copy_rank(reader, reader.forked_from(copies[0]), p.copied_from, ws) > 0 for p in marked) > 1:
+            why = "another copied pane could own its copy"
+        elif said > me.copied_at:
+            why = "both the session and its copy went on"
+        return me.pane_id, None if why else copies[0], bool(free), why
+
+    try:
+        pane_id, copy, newer, why = await asyncio.to_thread(look)
+    except Exception:  # noqa: BLE001 - the event that asked must still go through
+        log.exception("looking for a copied session failed")
+        return "", False
+    if copy is None:
+        if why and _copy_refusals.get(origin, (0.0, ""))[1] != why:
+            log.info("copied session not claimed for pane=%s: %s", pane_id or "?", why)
+        if path and why:
+            _copy_refusals[origin] = (time.monotonic(), why)
+        return "", newer
+    _copy_refusals.pop(origin, None)
+    async with _moving:
+        if not await asyncio.to_thread(_still_free, ws, pane_id, copy.stem):
+            return "", False
+        # The attribution knows the pane by the id its terminal started under.
+        owner = attribution.pane_for_session(origin)[0] or ""
+        bound = attribution.claim_session_for_pane(
+            vendor=vendor, pane_id=owner if _current_pane_id(owner) == pane_id else pane_id,
+            session_id=copy.stem, session_file=str(copy))
+        if bound is None and copy.stem not in attribution.bound_session_ids():
+            # Not running (a placeholder): there is only its record to move.
+            bound = SessionBinding(pane_id=pane_id, resume_id=copy.stem, workspace_path=ws, session_file=str(copy))
+        if bound is None:  # taken meanwhile: by another event for this pane, or by another pane
+            return (copy.stem if _current_pane_id(attribution.pane_for_session(copy.stem)[0] or "") == pane_id else ""), False
+        _copy_known_at[copy.stem] = time.time()
+        if made_at:
+            _copy_made_at[copy.stem] = made_at
+        await _publish_bound_session(bound, vendor, copy.stem, ws)
+    # About to be reopened: that turn was over long ago, and the pane gets another id.
+    await _tell_unheld_turn_end(vendor, pane_id, copy.stem, ws, wait=not asker)
+    return copy.stem, False
+
+
+async def _tell_unheld_turn_end(vendor: str, pane_id: str, session_id: str, ws: str, *, wait: bool = True) -> None:
+    """The turn that was over before the pane was known: its words go to the chat and
+    the phone the pane answers, which nothing else would bring. The windows are told
+    only that it is over, and what it wrote to other panes."""
+    ended = _unowned_turn_ends.pop(session_id, None)
+    if ended is None or _from_before_copy(session_id, ended.timestamp):
+        return
+    # One without words may be the first half of two: the second tells which it is.
+    if _held_back(ended) and (wait or not ended.text.strip()):
+        _await_hook(ended, functools.partial(_tell_turn_end, vendor, pane_id, session_id, ws))
+    else:
+        await _tell_turn_end(vendor, pane_id, session_id, ws, ended)
+
+
+async def _tell_turn_end(vendor: str, pane_id: str, session_id: str, ws: str, ended: ActivityEvent) -> None:
+    from .cli_vendors.claude import MSG_START_MARK
+
+    # When it ended, not now: a question the chat asked since is not answered by it.
+    wall = parse_event_time(ended.timestamp)
+    held = _held_back(ended)
+    _record_pane_activity(pane_id, "turn_complete", "" if held else ended.text, detail=ended.detail, source="log",
+                          event_wall=wall, turn_msgs="" if held else ended.turn_msgs,
+                          ended_ago=max(0.0, time.time() - wall) if wall is not None else 0.0,
+                          held_back=_held_back_for(ended) if held else None)
+    await broadcast(make_event("agent.activity", {
+        "event_type": "turn_complete", "vendor": vendor, "workspace_path": ws, "pane_id": _current_pane_id(pane_id),
+        "stage_id": "", "session_id": session_id, "cwd": ws, "timestamp": ended.timestamp,
+        "detail": ended.detail, "text": "", "entries": [], **_turn_end_backlog("turn_complete", pane_id),
+        **(_held_back_words(ended) if held else {
+            **({"msg_text": _cap_activity_text(ended.text) if MSG_START_MARK in ended.text else ""}
+               if MSG_START_MARK in ended.text or ended.turn_msg_items else {}),
+            **({"msg_items": _capped_msg_items(ended.turn_msg_items)} if ended.turn_msg_items else {}),
+        }),
+    }))
 
 
 async def _on_session_file(vendor: str, path: Path) -> None:
@@ -1981,6 +2845,34 @@ _BACKGROUND_TASK_FUSE_S = 30 * 60.0
 _pane_background_ended: dict[str, set[str]] = {}
 
 
+def _turn_open(
+    prior: dict[str, Any] | None, event_type: str, detail: str, text: str, turn_mark: str | None,
+) -> bool | None:
+    """Whether the pane is in a turn once this event is in: False only where the
+    records prove it is not, True in any doubt, a pane's first record included.
+    ``turn_mark`` is what the reader says of the record
+    (``ActivityEvent.turn_mark``), None for a CLI whose records are not read for
+    this.
+
+    None: one user record without prompt text followed a finished turn. It is a
+    command the CLI answers itself, or a turn: a pasted picture, a skill, the
+    agent woken by a task. That command's output, coming next, tells."""
+    if event_type != "agent_active":
+        return False
+    if turn_mark is None:
+        return True
+    before = prior.get("turn_open", True) if prior else True
+    if turn_mark == "interrupt":
+        return False
+    if turn_mark == "command-output":
+        return before is True
+    if turn_mark or detail in (_BACKGROUND_START, _BACKGROUND_END, "user:interrupted"):
+        return before
+    if detail in _USER_PROMPT_DETAILS and not text and before is False:
+        return None
+    return True
+
+
 def _note_background_tasks(key: str, detail: str, text: str, turn_end: bool, now: float) -> None:
     if detail in (_BACKGROUND_START, _BACKGROUND_END):
         ended = _pane_background_ended.setdefault(key, set())
@@ -2054,12 +2946,13 @@ def _record_pane_activity(
     pane_id: str, event_type: str, text: str, *, detail: str = "",
     source: str = "", turn_start: bool = False, event_wall: float | None = None,
     hook_turn: dict[str, Any] | None = None, turn_msgs: str = "",
-    own_record_time: bool = False,
+    own_record_time: bool = False, ended_ago: float = 0.0, held_back: dict[str, Any] | None = None,
+    turn_mark: str | None = None, handoff: bool = False,
 ) -> None:
     if not pane_id:
         return
     key = _current_pane_id(pane_id)
-    now = time.monotonic()
+    now = time.monotonic() - ended_ago
     # When it happened, for matching a hook's turn end to the log's: a hook's
     # is its arrival; a log record's is the transcript's own stamp, and None
     # when it has none (it then never matches: arrival time is exactly what a
@@ -2078,11 +2971,16 @@ def _record_pane_activity(
     if (
         own_record_time and event_type == "agent_active" and wall is not None
         and prior is not None and prior["event_type"] == "turn_complete"
-        and wall < (prior.get("event_wall") or 0)
+        # The log's turn end replaces the hook's, with an earlier stamp than it.
+        and wall < max(prior.get("event_wall") or 0, _last_hook_turn_end.get(key, 0))
     ):
         return
     if event_type == "turn_complete" and source in ("hook", "log"):
         _note_turn_end_gap(key, source, now)
+        # On the record's own clock: a reader more than a turn behind pairs a
+        # log turn end with a later turn's hook. Before this start: a replay.
+        if source == "log" and event_wall is not None and event_wall >= _TRACKING_STARTED:
+            lag_stats.meter.note("turn ends", max(0.0, time.time() - event_wall))
         if source == "hook":
             _last_hook_turn_end[key] = time.time()
     if turn_start:
@@ -2112,6 +3010,7 @@ def _record_pane_activity(
         "turn_msgs": _cap_activity_text(turn_msgs) if event_type == "turn_complete" else "",
         "ts_monotonic": now,
         "turn_started_monotonic": turn_started,
+        "turn_open": _turn_open(prior, event_type, detail, text, turn_mark),
         # The reader's structured detail (a stop reason such as droid's
         # ``model_usage_exhausted``) — kept only for turn ends, bounded.
         "detail": (detail or "")[:200] if event_type == "turn_complete" else "",
@@ -2123,13 +3022,31 @@ def _record_pane_activity(
         # When it happened: the transcript's stamp for a log record, the
         # arrival time otherwise.
         "event_wall": wall,
+        # The API error the log last ended a turn with, kept until the log ends
+        # one another way: a hook's turn end has no text and comes right after.
+        "error_end": (
+            {"text": _cap_activity_text(text), "wall": wall} if detail == "api_error" else None
+        ) if event_type == "turn_complete" and source == "log" else (prior or {}).get("error_end"),
         # A hook turn end only: when the hook turn end before it arrived, and
         # whether the log had already ended this turn (then its text, if any,
         # is in "text" and none is still to come).
         **(hook_turn or {}),
+        # A turn end whose words were not sent (_SEND_LATE_REPLIES): whom they were for.
+        **({"held_back": held_back} if held_back else {}),
+        # A turn end only: what the CLI wrote for the one that takes its place
+        # (pane_cli_switch), which is a reply to nobody.
+        **({"handoff": True} if handoff else {}),
     }
+    _tell_activity_listeners(key, _pane_activity[key])
+
+
+def _tell_activity_listeners(pane_id: str, entry: dict[str, Any] | None) -> None:
+    """Tell each listener in turn; one that fails does not keep it from the ones after it."""
     for listener in pane_activity_listeners:
-        listener(key, _pane_activity[key])
+        try:
+            listener(pane_id, entry)
+        except Exception as err:  # noqa: BLE001
+            log.warning("pane activity listener failed: %s", err)
 
 
 def log_turn_end_after(pane_id: str, previous_hook_end: float | None) -> dict[str, Any] | None:
@@ -2166,16 +3083,41 @@ def log_turn_end_after(pane_id: str, previous_hook_end: float | None) -> dict[st
     return entry
 
 
-def _hook_turn_end(pane_id: str) -> tuple[str, dict[str, Any]]:
+def _hook_turn_end(pane_id: str, said: Any = None) -> tuple[str, dict[str, Any]]:
     """What a Stop hook's turn end records: the log's text for this same turn
     when the reader got there first ("" otherwise, and when the turn wrote
     none), and the facts a waiter needs to recognise this turn's log end later.
+    ``said``: the turn's last words when the hook carries them.
     """
     previous = _last_hook_turn_end.get(_current_pane_id(pane_id))
     match = log_turn_end_after(pane_id, previous)
+    first_said = _cap_activity_text(said).strip() if previous is None and isinstance(said, str) else ""
+    if match is None:
+        match = first_log_turn_end(pane_id, first_said)
+    if match is None and isinstance(said, str) and said.strip():
+        # Read while this Stop hook asked its window for a message: recorded as a turn that
+        # went on, its words kept aside. The same words say that it is this turn's end.
+        aside = (_pane_activity.get(_current_pane_id(pane_id)) or {}).get("blocked_end")
+        if aside and aside["text"].strip() == _cap_activity_text(said).strip():
+            match = aside
     return (match["text"] if match else ""), {
         "prev_hook_turn_end": previous, "log_ended": match is not None,
+        **({"first_said": first_said} if first_said else {}),
     }
+
+
+def first_log_turn_end(pane_id: str, said: str) -> dict[str, Any] | None:
+    """The pane's latest entry when it is the log's end of the first turn known of it, whose
+    Stop hook ``said`` how it ended. It can be written before the backend began tracking the
+    pane, which log_turn_end_after goes by: the same words say it is this turn, unless a
+    later prompt was read since."""
+    key = _current_pane_id(pane_id)
+    entry = _pane_activity.get(key) or {}
+    written = entry.get("event_wall")
+    if said and entry.get("event_type") == "turn_complete" and entry.get("source") == "log" and written is not None \
+            and (_last_log_turn_start.get(key) or 0) <= written and entry["text"].strip() == said:
+        return entry
+    return None
 
 
 #: pane_id -> the earlier MSG-holding messages of the turn its last Stop hook
@@ -2190,7 +3132,7 @@ def take_hook_turn_msgs(pane_id: str) -> str:
     return _hook_turn_msgs.pop(_current_pane_id(pane_id), "")
 
 
-async def _hook_earlier_turn_msgs(payload: dict[str, Any]) -> str:
+async def _hook_earlier_turn_msgs(payload: dict[str, Any]) -> list[dict[str, str]]:
     """For a Claude Stop hook: the turn's earlier messages holding MSG blocks,
     read back from its transcript (the hook carries only the final message)."""
     from .cli_vendors import claude as claude_vendor
@@ -2198,8 +3140,12 @@ async def _hook_earlier_turn_msgs(payload: dict[str, Any]) -> str:
     transcript = payload.get("transcript_path")
     text = payload.get("last_assistant_message")
     if not isinstance(transcript, str) or not transcript or not isinstance(text, str):
-        return ""
-    return await asyncio.to_thread(claude_vendor.earlier_turn_msgs, Path(transcript), text)
+        return []
+    return await asyncio.to_thread(claude_vendor.earlier_turn_msg_items, Path(transcript), text)
+
+
+def _capped_msg_items(items: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [{**m, "text": _cap_activity_text(m["text"])} for m in items]
 
 
 def _note_hook_reply(pane_id: str, payload: dict[str, Any], earlier_msgs: str = "") -> None:
@@ -2232,6 +3178,36 @@ def _note_hook_reply(pane_id: str, payload: dict[str, Any], earlier_msgs: str = 
             listener(_current_pane_id(pane_id), text, log_ended)
         except Exception as err:  # noqa: BLE001
             log.warning("hook reply listener failed: %s", err)
+
+
+def _unread_msg_text(
+    pane_id: str, payload: dict[str, Any], earlier: list[dict[str, str]],
+) -> dict[str, Any]:
+    """For a Claude Stop hook's turn end: the turn's final text when it holds MSG
+    blocks the log has yet to bring, as ``{"msg_text": text}``, so the window does
+    not lose them to a pane restarted first. ``earlier``, the turn's messages with
+    blocks before it, goes along as ``msg_items`` ("" as the text when only those
+    hold any). None when the hook does not say what
+    the text was (older builds); {} for every other turn. Read before the hook's own
+    turn end is recorded."""
+    from .cli_vendors.claude import MSG_START_MARK
+
+    key = _current_pane_id(pane_id)
+    text = payload.get("last_assistant_message")
+    if not isinstance(text, str):
+        read = log_turn_end_after(pane_id, _last_hook_turn_end.get(key)) is not None
+        return {} if read else {"msg_text": None}
+    items = {"msg_items": _capped_msg_items(earlier)} if earlier else {}
+    entry = _pane_activity.get(key)
+    same = entry is not None and entry.get("source") == "log" and entry["text"].strip() == text.strip()
+    addressed = MSG_START_MARK in text
+    read = same or not addressed
+    if earlier:
+        # The last words may be the previous turn's too: which turn the log ended says
+        # it, or what that turn wrote before them (one told as the pane was recognised).
+        read = (read and log_turn_end_after(pane_id, _last_hook_turn_end.get(key)) is not None) \
+            or (same and entry["turn_msgs"] == _cap_activity_text("\n\n".join(m["text"] for m in earlier)))
+    return {} if read else {"msg_text": _cap_activity_text(text) if addressed else "", **items}
 
 
 def _log_ended_with(pane_id: str, text: str) -> bool:
@@ -2301,8 +3277,7 @@ def forget_pane_activity(pane_id: str) -> None:
     _pane_tracked_since.pop(pane_id, None)
     _pane_background_tasks.pop(pane_id, None)
     _pane_background_ended.pop(pane_id, None)
-    for listener in pane_activity_listeners:
-        listener(pane_id, None)
+    _tell_activity_listeners(pane_id, None)
     hook_drain.forget_pane(pane_id)
     push_delivery.forget_pane(pane_id)
     forget_pane_live_sessions(pane_id)
@@ -2327,7 +3302,7 @@ def _turn_end_backlog(event_type: str, pane_id: str) -> dict[str, int]:
     return {"output_backlog_bytes": sum(_TERMINALS.output_backlog_bytes(pid) for pid in ids)}
 
 
-async def _on_log_activity(event: ActivityEvent) -> None:
+async def _on_log_activity(event: ActivityEvent, *, waited: bool = False) -> None:
     """Sink for agent-activity events (agent_active / turn_complete).
 
     Broadcasts to all sessions so the frontend watcher can use these signals
@@ -2343,12 +3318,56 @@ async def _on_log_activity(event: ActivityEvent) -> None:
             file_path=event.file_path, dedup_key=event.dedup_key,
             timestamp=event.timestamp,
         )
+        await _claim_copied_session(event.vendor, path=event.file_path, at=event.timestamp)
         attributed = attribution.attribute(fake_usage)
+        attributed = await _note_guessed_session(event.vendor, event.session_id, attributed)
+        if attributed.pane_id:
+            await _hold_from_before_start(event)
+            attributed = attribution.attribute(fake_usage)  # another pane may have taken it meanwhile
         if attributed.workspace_path is None:
             # External session — skip; no pane to deliver to.
             return
+        if _from_before_copy(event.session_id, event.timestamp):
+            return
+        if not waited and event.session_id in _hook_waits:
+            _hook_waits[event.session_id].append((event, functools.partial(_on_log_activity, waited=True)))
+            return
+        if event.vendor == "claude" and event.event_type == "agent_active" and event.text \
+                and event.detail in _USER_PROMPT_DETAILS and (asked := parse_event_time(event.timestamp)) is not None:
+            _prompted_at.pop(event.session_id, None)
+            _prompted_at[event.session_id] = asked
+            if len(_prompted_at) > _UNOWNED_TURN_ENDS_MAX:
+                _prompted_at.pop(next(iter(_prompted_at)))
         pane_id = attributed.pane_id or ""
+        if not pane_id and event.vendor == "claude":
+            ended = _unowned_turn_ends.pop(event.session_id, None)
+            # The first half of a turn end: the second takes its messages along.
+            rides = ended.turn_msgs if ended is not None and _first_half(ended) else ""
+            if event.event_type == "turn_complete":
+                # The windows note now whom they are for, so they are told of them again.
+                event = replace(event, turn_msg_items=event.turn_msg_items or (ended.turn_msg_items if rides else []))
+                _unowned_turn_ends[event.session_id] = replace(event, turn_msgs=event.turn_msgs or rides)
+            elif rides and event.detail in ("assistant", _BACKGROUND_END):
+                _unowned_turn_ends[event.session_id] = ended
+            if event.session_id in _unowned_turn_ends:
+                if len(_unowned_turn_ends) > _UNOWNED_TURN_ENDS_MAX:
+                    _unowned_turn_ends.pop(next(iter(_unowned_turn_ends)))
+        if not pane_id and event.vendor == "claude" and event.event_type == "turn_complete":
+            # Not waited for: every pane's events come through here one by one.
+            _announcing.add(task := asyncio.create_task(_announce_newer(attributed.workspace_path, event.file_path)))
+            task.add_done_callback(_announcing.discard)
         _note_webhook_session(pane_id, event.vendor, event.session_id)
+        held_back: dict[str, Any] = {}
+        held_for: dict[str, Any] | None = None
+        if pane_id and _held_back(event):
+            if event.event_type == "turn_complete" and not waited:
+                _await_hook(event, functools.partial(_on_log_activity, waited=True))
+                return
+            if event.event_type == "turn_complete":
+                held_back, held_for = _held_back_words(event), _held_back_for(event)
+            elif event.detail in _USER_PROMPT_DETAILS:
+                held_back = _held_back_prompt(event)
+            event = replace(event, text="", turn_msgs="", turn_msg_items=[], entries=[])
         if event.event_type == "subagent_turn_end":
             # A Codex sub-agent's turn end is not its parent pane's: the pane's
             # state, reply text and dev time ignore it. The per-account turn
@@ -2370,19 +3389,33 @@ async def _on_log_activity(event: ActivityEvent) -> None:
         # MSG blocks, sentinels and pane name derived from it) is real and still
         # wanted. Only "the pane is free now" is wrong, so only that is dropped.
         superseded = event.event_type == "turn_complete" and hook_drain.turn_end_is_superseded(
-            pane_id
+            pane_id, parse_event_time(event.timestamp), event.text
         )
         prompted = (
             event.event_type == "agent_active" and bool(event.text) and bool(pane_id)
             and event.detail in _USER_PROMPT_DETAILS
         )
+        from . import pane_cli_switch
+
+        handoff = False
+        if prompted:
+            pane_cli_switch.prompt_read(_current_pane_id(pane_id), event.session_id,
+                                        getattr(event.text, "full", "") or event.text, parse_event_time(event.timestamp))
+        elif event.event_type == "turn_complete" and pane_id:
+            handoff = pane_cli_switch.handoff_ended(_current_pane_id(pane_id), event.vendor, event.session_id,
+                                                    event.text, parse_event_time(event.timestamp))
         _record_pane_activity(
             pane_id, "agent_active" if superseded else event.event_type, event.text,
             detail=event.detail, source="log", turn_start=prompted,
             event_wall=parse_event_time(event.timestamp), turn_msgs=event.turn_msgs,
+            hook_turn={"blocked_end": {
+                "text": _cap_activity_text(event.text), "turn_msgs": _cap_activity_text(event.turn_msgs),
+            }} if superseded else None,
             # Cursor's store has no time per record: a pass is stamped with
             # meta.json's time (see the window's relaunchReplayCutoff).
-            own_record_time=event.vendor != "cursor",
+            own_record_time=event.vendor != "cursor", held_back=held_for,
+            ended_ago=max(0.0, time.time() - (parse_event_time(event.timestamp) or time.time())) if held_for else 0.0,
+            turn_mark=event.turn_mark if event.vendor == "claude" else None, handoff=handoff,
         )
         if prompted:
             for prompt_listener in pane_prompt_listeners:
@@ -2403,6 +3436,10 @@ async def _on_log_activity(event: ActivityEvent) -> None:
                     pane_id, parse_event_time(event.timestamp)
                 ),
                 event.timestamp,
+                # Kept to be moved with the session's calls (_claim_guessed_usage).
+                **({"guessed_session": event.session_id, "guessed_pane_ids": _all_ids([pane_id])}
+                   if event.vendor == "claude" and pane_id
+                   and attribution.is_guessed(event.session_id) else {}),
             )
         await broadcast(make_event("agent.activity", {
             "vendor": event.vendor,
@@ -2422,11 +3459,20 @@ async def _on_log_activity(event: ActivityEvent) -> None:
             # user-record agent_active events for pane naming. Bounded but
             # generous — see _ACTIVITY_TEXT_MAX_CHARS.
             "text": _cap_activity_text(event.text),
+            # A turn end only: the turn's earlier messages that hold MSG blocks.
+            **({"turn_msg_items": _capped_msg_items(event.turn_msg_items)}
+               if event.turn_msg_items else {}),
             # The record's steps for the Formatted view (tool calls and their
             # output, mid-turn words, the prompt in full); each already capped
             # by the reader (log_readers.base *_entry).
             "entries": event.entries,
+            # The CLI's own record that the user stopped the turn. The same
+            # detail without it is those words quoted while the turn goes on.
+            **({"ends_turn": True} if event.turn_mark == "interrupt" else {}),
+            # A turn end only: the handoff to another CLI, which the window announces to nobody.
+            **({"handoff": True} if handoff else {}),
             **_turn_end_backlog(event.event_type, pane_id),
+            **held_back,
         }))
         if await run_in_db_thread(dev_time_store.agent_event,
             attributed.workspace_path, pane_id,
@@ -2704,6 +3750,19 @@ def _holds_pane(state: dict[str, Any], pane_id: str) -> bool:
     )
 
 
+def pane_live_scan(pane_id: str) -> tuple[tuple[str, str], dict[str, Any]] | None:
+    """The tracked session ``pane_id`` is on now. A CLI that goes on under a new
+    session id (a copied or branched conversation, /clear) leaves the pane holding the
+    ones before too: the recorded one counts, else the one tracked last."""
+    held = [(key, state) for key, state in list(_live_scans.items()) if _holds_pane(state, pane_id)]
+    if len(held) < 2:
+        return held[0] if held else None
+    current = _current_pane_id(pane_id)
+    project = project_store.peek(held[0][0][0])
+    on = next((p.session_id for p in project.panes if p.pane_id == current), "") if project else ""
+    return next((entry for entry in held if on and entry[1]["session_id"] == on), held[-1])
+
+
 def forget_pane_live_sessions(pane_id: str) -> None:
     """Release a closed pane's claim on its sessions. The tally survives while
     another pane still holds the session — a restored pane resumes the same
@@ -2749,12 +3808,8 @@ async def scan_session_turns(
     workspace_path = ""
     session_file = ""
     vendor = agent_key
-    found = next(
-        (
-            (key, state) for key, state in _live_scans.items()
-            if _holds_pane(state, pane_id)
-            or (not pane_id and session_id and state["session_id"] == session_id)
-        ),
+    found = await asyncio.to_thread(pane_live_scan, pane_id) if pane_id else next(
+        ((key, state) for key, state in _live_scans.items() if session_id and state["session_id"] == session_id),
         None,
     )
     account_pane = pane_id
@@ -3092,10 +4147,7 @@ async def scan_session_history(
             return {"ok": True, "pane_id": pane_id, **_full_segment(hit, offset)}
         page = await run_in_db_thread(rich_records.page, key, before, limit, _HISTORY_REPLY_MAX_CHARS)
         return {"ok": True, "pane_id": pane_id, **page}
-    found = next(
-        ((key, state) for key, state in _live_scans.items() if _holds_pane(state, pane_id)),
-        None,
-    )
+    found = await asyncio.to_thread(pane_live_scan, pane_id)
     if found is None:
         return {"ok": False, "error": "no-session"}
     (workspace_path, _session_key), state = found
@@ -3486,6 +4538,7 @@ async def _on_log_token_usage(usage: TokenUsage) -> TokenSinkResult:
     """
     try:
         attributed = attribution.attribute(usage)
+        attributed = await _note_guessed_session(usage.vendor, usage.session_id, attributed)
         if usage.replay_workspace:
             if attributed.workspace_path != usage.replay_workspace:
                 # Shared sources (notably Grok's single SQLite DB) contain rows
@@ -3508,6 +4561,7 @@ async def _on_log_token_usage(usage: TokenUsage) -> TokenSinkResult:
         usage.profile_id = pane_account_history.profile_at(
             attributed.pane_id or "", parse_event_time(usage.timestamp)
         )
+        guessed = usage.vendor == "claude" and bool(attributed.pane_id) and attribution.is_guessed(usage.session_id)
         handled = tokens_store.record(
             workspace_path,
             source="cli",
@@ -3531,25 +4585,34 @@ async def _on_log_token_usage(usage: TokenUsage) -> TokenSinkResult:
             cache_read_tokens=usage.cache_read_tokens,
             cache_creation_tokens=usage.cache_creation_tokens,
             timestamp=usage.timestamp,
+            # Kept to be moved to the pane that claims the session (_move_guessed_usage).
+            guessed_session=usage.session_id if guessed else "",
+            guessed_pane_ids=_all_ids([attributed.pane_id]) if guessed else (),
+            ledger_key=ledger_key(usage),
         )
+        if usage.vendor == "claude" and attributed.pane_id and not guessed:
+            await _settle_kept_usage(usage.session_id, attributed, workspace_path or "")
+        # The watcher just told us this session's log grew — the cheapest and
+        # most timely rescan trigger there is, since it already carries the
+        # vendor, the session id and the attributed workspace/pane. Skipped for
+        # a replay pass, which walks historic files nobody has a pane on.
+        if not usage.replay_workspace and attributed.pane_id:
+            try:
+                track_live_session(
+                    workspace_path=workspace_path,
+                    pane_id=attributed.pane_id,
+                    vendor=usage.vendor,
+                    session_id=usage.session_id,
+                    session_file=usage.file_path,
+                )
+            except Exception:  # noqa: BLE001 - the cost must still be written: this usage is not read again
+                log.exception("could not track the live session of pane=%s", attributed.pane_id)
         # Never raises and does not feed `handled`: the ledger must not change
         # what tokens_store records or how its checkpoint advances.
         await run_in_db_thread(cost_ledger.record,
             usage, workspace_path, attributed.slot_key or attributed.pane_id or "",
             usage.profile_id,
         )
-        # The watcher just told us this session's log grew — the cheapest and
-        # most timely rescan trigger there is, since it already carries the
-        # vendor, the session id and the attributed workspace/pane. Skipped for
-        # a replay pass, which walks historic files nobody has a pane on.
-        if not usage.replay_workspace and attributed.pane_id:
-            track_live_session(
-                workspace_path=workspace_path,
-                pane_id=attributed.pane_id,
-                vendor=usage.vendor,
-                session_id=usage.session_id,
-                session_file=usage.file_path,
-            )
         _schedule_tokens_broadcast(workspace_path)
         return TokenSinkResult(handled, workspace_path or "")
     except Exception as err:  # noqa: BLE001
@@ -3766,6 +4829,22 @@ def _start_pty_preload() -> threading.Thread:
     return thread
 
 
+_pane_commands_task: asyncio.Task[None] | None = None
+
+
+def _seed_workspace_memory() -> None:
+    def in_use() -> list[str]:
+        paths = [entry["path"] for entry in recent_workspaces_store.list()]
+        try:
+            # What the user removed from the recent list, or an older version trimmed.
+            paths += cost_ledger.workspaces()
+        except Exception:  # noqa: BLE001
+            log.exception("the usage records could not be read for the folders already in use")
+        return paths
+
+    workspace_memory.seed(in_use)
+
+
 @app.on_event("startup")
 async def _start_log_watcher() -> None:
     startup_timing.mark("server start")
@@ -3773,6 +4852,24 @@ async def _start_log_watcher() -> None:
     # Before any client connects: every spawn record stamps this launch, and the
     # renderer's 'auto' resume scope compares against the one before it.
     launch_id.rotate(ui_settings_store)
+    # Also before any client connects: a folder opened from now on is not one
+    # that was already in use.
+    try:
+        await asyncio.to_thread(_seed_workspace_memory)
+    except Exception as err:  # noqa: BLE001
+        log.warning("recording the folders already in use failed: %s", err)
+    # The Guard switch as well: from here on both are answered from memory.
+    from . import folder_start
+
+    await asyncio.to_thread(folder_start.active)
+    await asyncio.to_thread(guard_runtime.read_switches)
+    # What their panes run is read behind the launch; a window that asks first waits.
+    global _pane_commands_task
+    try:
+        await run_in_db_thread(pane_commands.freeze, workspace_memory)
+        _pane_commands_task = asyncio.create_task(pane_commands.read_all())
+    except Exception as err:  # noqa: BLE001
+        log.warning("recording the commands of panes already there failed: %s", err)
     if tokens_store.has_quota_changes():
         _schedule_tokens_broadcast("")
 
@@ -3899,7 +4996,19 @@ async def _start_log_watcher() -> None:
     # some of them). No pane is live yet, for the same reason as above.
     from . import api_key_accounts
 
-    await asyncio.to_thread(api_key_accounts.sweep_key_homes)
+    try:
+        await asyncio.to_thread(api_key_accounts.sweep_key_homes)
+    except Exception as err:  # noqa: BLE001
+        log.warning("api key folder sweep failed: %s", err)
+
+    # Temporary files for a CLI that a previous run was cut off in. No window
+    # is connected yet, so no review is running.
+    from . import cli_stdin_prompt
+
+    try:
+        await asyncio.to_thread(cli_stdin_prompt.remove_left_over)
+    except Exception as err:  # noqa: BLE001
+        log.warning("CLI text file sweep failed: %s", type(err).__name__)
 
     # Kill PTYs whose owning WebSocket never came back (see janitor above).
     global _ownerless_sweeper_task
@@ -4342,6 +5451,8 @@ async def _stop_log_watcher() -> None:
     except Exception as err:  # noqa: BLE001
         log.warning("workspace database close failed: %s", err)
     log.info("shutdown: workspace databases closed")
+    workspace_memory.flush()  # now that no project's database is open any more
+    pane_commands.flush()
     try:
         database.close()
     except Exception as err:  # noqa: BLE001
@@ -4781,12 +5892,39 @@ async def cli_hook(vendor: str, request: Request) -> Any:
         payload = {}
     if not isinstance(payload, dict):
         payload = {}
+    if vendor == "claude":
+        said_by = _pane_for_guard_token(request.headers.get(guard_hooks.PANE_TOKEN_HEADER, ""))
+        own_sid = str(payload.get("session_id") or "")
+        if attribution.note_hook_session(said_by, own_sid):
+            try:
+                await asyncio.to_thread(
+                    project_store.settle_session_before, attribution.pane_for_session(own_sid)[1] or "",
+                    pane_ids=pane_ids_of(said_by), session_id=own_sid, released=False)
+            except Exception:  # noqa: BLE001 - never fails the hook
+                log.exception("could not drop what pane=%s was on before", said_by)
 
     if event_kind == "session_start":
         # Not a turn event: only a claude pane's changed session id is taken here.
         session_id = str(payload.get("session_id") or "")
-        if vendor == "claude" and session_id and attribution.pane_for_session(session_id)[0] is None:
+        if vendor == "claude":
+            _note_moved_session(request, session_id, payload)
+        if vendor == "claude" and session_id and attribution.open_to_claim(session_id):
             await _claim_session_by_token(vendor, request, session_id, payload)
+        if vendor == "claude" and said_by and payload.get("source") in _ROTATED_SESSION_SOURCES:
+            # Also when the background hook claimed it first, before this one's mark.
+            await asyncio.to_thread(session_marks.drop, pane_ids_of(said_by))
+        return {"ok": True}
+
+    if event_kind == "subagent_stop" and payload.get("agent_type") == "":
+        # Not a subagent the pane started: Claude Code writes its grey prompt
+        # suggestion with an agent of its own, whose stop lands around every
+        # Stop, usually just after it. Real ones name their type
+        # ("general-purpose", "fork", ...; checked on 2.1.339), and a version
+        # that sends no agent_type at all still counts below. Dropped whole:
+        # taken for a real one it reopened the finished turn (every reclaim
+        # refused as mid-turn for 30 minutes), re-armed the pane's done
+        # notification, and counted out a subagent still running.
+        log.debug("hook subagent_stop without an agent type ignored (session %s)", payload.get("session_id"))
         return {"ok": True}
 
     # Map the CLI's lifecycle to our two event_type buckets. subagent_stop
@@ -4810,6 +5948,12 @@ async def cli_hook(vendor: str, request: Request) -> Any:
 
     session_id = str(payload.get("session_id") or payload.get("sessionId") or "")
     cwd = str(payload.get("cwd") or "")
+    if session_id in _began_empty and event_kind != "notification":
+        try:
+            await asyncio.to_thread(
+                project_store.settle_started_over, _began_empty.pop(session_id), session_id=session_id)
+        except Exception:  # noqa: BLE001 - never fails the hook
+            log.exception("could not note that session %s was used", session_id)
     # Notification fires for eight different situations and only some mean "the
     # user has to act" — permission_prompt blocks the turn, idle_prompt fires
     # every time Claude finishes and waits for the next instruction. Forwarded
@@ -4822,7 +5966,17 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     # have no file_path so they can't pass attribute()'s workspace gate; this
     # lookup bypasses it. Race (stop before JSONL claimed the session) → empty
     # pane_id, and the JSONL path's matching event supplies it shortly.
+    said = payload.get("last_assistant_message")
+    if vendor == "claude" and event_kind == "stop" and session_id and isinstance(said, str):
+        _note_live_words(session_id, said)
     pane_id, ws_path, stage_id = attribution.pane_for_session(session_id)
+    if not pane_id and session_id and (
+        await _claim_copied_session(vendor, path=str(payload.get("transcript_path") or ""))
+    )[0]:
+        pane_id, ws_path, stage_id = attribution.pane_for_session(session_id)
+    if vendor == "claude" and (not pane_id or attribution.open_to_claim(session_id)) \
+            and await _claim_fork_by_token(request, session_id, payload):
+        pane_id, ws_path, stage_id = attribution.pane_for_session(session_id)
     if not pane_id and vendor in _HOOK_PANE_TOKEN_VENDORS:
         # No log reader attributes this vendor's sessions, so the session id
         # never names a pane: the pane's spawn token does (Kiro). Other
@@ -4839,10 +5993,12 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     # only upwards, and a count stuck above zero holds the loop back. Today
     # claude is the only vendor installing both (qwen registers Notification
     # alone), so this gate is also the reminder for whoever adds the next one.
+    stray_subagent = False
     if vendor in _SUBAGENT_COUNTING_VENDORS:
         if event_kind == "pre_tool_use":
             subagent_tracker.note_tool_use(pane_id, str(payload.get("tool_name") or ""))
         elif event_kind == "subagent_stop":
+            stray_subagent = subagent_tracker.pending(pane_id) == 0
             subagent_tracker.note_subagent_stop(pane_id)
     if event_kind == "pre_tool_use":
         # Beside the tracker rather than inside it: the preview record is not
@@ -4876,7 +6032,10 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     # Only claude, because only its Stop hook can block — and only its hook
     # command forwards this response body to the CLI's stdin-reading parser.
     blocked_envelope = ""
+    earlier_msgs: list[dict[str, str]] = []
+    handoff = False
     if vendor == "claude" and event_kind == "stop":
+        hook_drain.note_stop_text(pane_id or "", str(payload.get("last_assistant_message") or ""))
         blocked_envelope = await hook_drain.drain_for_stop_hook(
             pane_id or "", stop_hook_active=bool(payload.get("stop_hook_active"))
         )
@@ -4889,7 +6048,8 @@ async def cli_hook(vendor: str, request: Request) -> Any:
         if pane_id:
             # Before the turn end is recorded below: a chat run this answers is
             # closed by it, so the hook's own turn end does not wait on the log.
-            _note_hook_reply(pane_id, payload, await _hook_earlier_turn_msgs(payload))
+            earlier_msgs = await _hook_earlier_turn_msgs(payload)
+            _note_hook_reply(pane_id, payload, "\n\n".join(m["text"] for m in earlier_msgs))
     # The turn's reply text is only in the transcript. Read it next rather than
     # behind every other file the log watcher has queued.
     transcript = payload.get("transcript_path")
@@ -4906,9 +6066,13 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     # (12-17: a finished pane read as active for 30 minutes). Named in the log,
     # being the rarer kind, so the next such pane says which one it was.
     informational = event_kind == "notification" and notification_type not in _AWAITING_NOTIFICATIONS
+    # A subagent the pane was not waiting for, reported finished after the pane's turn
+    # ended, starts no work either: nothing would follow to end the turn again.
+    late_subagent = stray_subagent and (pane_activity(pane_id or "") or {}).get("event_type") == "turn_complete"
     if event_kind == "notification" and notification_type != "idle_prompt" and pane_id:
         log.info("hook notification %r for pane %s", notification_type, pane_id)
-    if pane_id and notification_type != "idle_prompt" and not informational \
+    unread: dict[str, Any] = {}
+    if pane_id and notification_type != "idle_prompt" and not informational and not late_subagent \
             and event_kind not in _TOOL_RESULT_EVENTS:
         # The log-reader sink is not the only writer of _pane_activity any
         # more: for the hook vendors the Stop hook is the earliest and most
@@ -4917,8 +6081,17 @@ async def cli_hook(vendor: str, request: Request) -> Any:
         # carry no assistant text, so keep the text the sink already recorded
         # for this same turn rather than blanking it.
         if event_type == "turn_complete":
-            prior_text, hook_turn = _hook_turn_end(pane_id)
-            _record_pane_activity(pane_id, event_type, prior_text, source="hook", hook_turn=hook_turn)
+            if vendor == "claude" and event_kind == "stop":
+                unread = _unread_msg_text(pane_id, payload, earlier_msgs)
+            prior_text, hook_turn = _hook_turn_end(pane_id, payload.get("last_assistant_message"))
+            from . import pane_cli_switch
+
+            # The log's end of this same turn may have come first and said so.
+            told = hook_turn["log_ended"] and (pane_activity(pane_id) or {}).get("handoff", False)
+            handoff = told or (
+                vendor == "claude" and pane_cli_switch.asked_for_handoff(_current_pane_id(pane_id)))
+            _record_pane_activity(
+                pane_id, event_type, prior_text, source="hook", hook_turn=hook_turn, handoff=handoff)
         else:
             _record_pane_activity(pane_id, event_type, "", source="hook")
     await broadcast(make_event("agent.activity", {
@@ -4941,7 +6114,11 @@ async def cli_hook(vendor: str, request: Request) -> Any:
         # reported"; vendors without these hooks never send the field at all
         # and their panes simply never gate on it.
         "pending_subagents": subagent_tracker.pending(pane_id),
+        # Only then: the window leaves its turn clocks alone for it, too.
+        **({"late": True} if late_subagent else {}),
+        **({"handoff": True} if handoff else {}),
         **_turn_end_backlog(event_type, pane_id or ""),
+        **unread,
     }))
     # Dev time: only real work signals. A notification (idle_prompt /
     # permission_prompt) or a permission_request is mapped to agent_active above
@@ -5053,7 +6230,7 @@ async def claude_rewake_hook(request: Request) -> Response:
         payload = {}
     session_id = str((payload or {}).get("session_id") or "") if isinstance(payload, dict) else ""
     pane_id = ""
-    if session_id and attribution.pane_for_session(session_id)[0] is None:
+    if session_id and attribution.open_to_claim(session_id):
         # SessionStart after /clear, /login or a compaction names a session no pane
         # has claimed: the spawn token claims it for the pane the hook fired in.
         pane_id, _ = await _claim_session_by_token("claude", request, session_id, payload)
@@ -5122,6 +6299,7 @@ async def ws(websocket: WebSocket) -> None:
     log.info("ws client connected")
     session = Session(websocket)
     _SESSIONS.add(session)
+    window_queue.opened(session)
     # First thing on every connection: the challenge a Navide main window
     # answers through main (window.prove) to be told apart from any other
     # client holding the token. Fresh per connection, so a reconnect proves
@@ -5172,7 +6350,7 @@ async def ws(websocket: WebSocket) -> None:
     finally:
         # Peer is gone: silence any in-flight sends before cancelling tasks.
         session.dead = True
-        _SESSIONS.discard(session)
+        drop_session(session)
         await nudge_plugin_request_recovery(session)
         from . import host_consent
 
@@ -5530,13 +6708,14 @@ def _agent_signed_out(agent_key: str) -> bool:
     a false "not signed in" notice on every CLI Navide cannot inspect.
 
     Display-only, like `identity` itself: never raises, and False means "no
-    evidence of a signed-out state", not "signed in".
+    evidence of a signed-out state", not "signed in". A login that cannot be
+    read right now (a refused Keychain prompt) is no such evidence either.
     """
     spec = cli_vendor(agent_key)
     if spec is None or spec.live_file is None:
         return False
     try:
-        return not bool(credential_vault.identity(agent_key).get("signedIn"))
+        return not bool(credential_vault.identity(agent_key, strict=True).get("signedIn"))
     except Exception:  # noqa: BLE001 — advisory only, never fails a spawn
         return False
 
@@ -5764,6 +6943,7 @@ def _run_spawn_probe(command: list[str]) -> subprocess.CompletedProcess[str]:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        cwd=cli_query_dir(),
         env=os.environ.copy(),
         # POSIX: own session/group, so kill_group targets the probe and never
         # the backend whose executor runs it. Ignored on Windows, where

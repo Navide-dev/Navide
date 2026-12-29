@@ -293,3 +293,13 @@ def test_restoring_the_opener_rekeys_opened_by(store_ws: tuple[ProjectStore, str
     store.record_manual_pane_spawn(ws, pane_id="child", agent="claude", spawned_by="p-old", opened_by="p-old")
     store.record_manual_pane_spawn(ws, pane_id="p-new", previous_pane_id="p-old", agent="claude")
     assert _panes(store, ws)["child"].opened_by == "p-new"
+
+
+def test_reopening_a_saved_pane_drops_the_other_record_of_its_conversation(store_ws: tuple[ProjectStore, str]) -> None:
+    """So that a pane saved twice is not found, and told about, at every launch."""
+    store, ws = store_ws
+    for pane_id in ("a", "b"):
+        store.record_manual_pane_spawn(ws, pane_id=pane_id, agent="claude", session_id="sid")
+    assert [p.spawn_status for p in _panes(store, ws).values()] == ["spawned", "spawned"]
+    store.record_manual_pane_spawn(ws, pane_id="a2", previous_pane_id="a", agent="claude", session_id="sid")
+    assert [p.pane_id for p in _panes(store, ws).values() if p.spawn_status == "spawned"] == ["a2"]

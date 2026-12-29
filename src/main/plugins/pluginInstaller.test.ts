@@ -373,6 +373,32 @@ describe('prepareInstall', () => {
     expect(prepared.trustTier).toBe('signed-verified')
   })
 
+  it("asks before a Registry v1 package that reads and writes the app's settings (ui)", async () => {
+    const { bytes, digest } = pkg([
+      { name: 'manifest.json', data: manifest({ requires: ['git', 'ui'] }) },
+      { name: 'dist/main.js', data: 'console.log("demo")' },
+    ])
+    const { deps } = fakeDeps(bytes, digest)
+    const prepared = await prepareInstall(signedV2Request(digest), deps, V2_TRUST_CONFIG)
+    expect(prepared.manifest).not.toHaveProperty('schemaVersion')
+    expect(prepared.sensitive).toEqual(['ui'])
+    expect(prepared.requiresConfirmation).toBe(true)
+  })
+
+  it.each([
+    ['ui alone', ['git', 'ui'], ['ui'], false],
+    ['one that was always asked about', ['fs', 'ui'], ['fs', 'ui'], true],
+  ])('with Guard off, lists the settings access of a v1 package but does not ask for it: %s', async (_what, requires, sensitive, asks) => {
+    const { bytes, digest } = pkg([
+      { name: 'manifest.json', data: manifest({ requires }) },
+      { name: 'dist/main.js', data: 'console.log("demo")' },
+    ])
+    const { deps } = fakeDeps(bytes, digest)
+    const prepared = await prepareInstall(signedV2Request(digest), deps, { ...V2_TRUST_CONFIG, guardOn: false })
+    expect(prepared.sensitive).toEqual(sensitive)
+    expect(prepared.requiresConfirmation).toBe(asks)
+  })
+
   it.each([
     ['matching host', 'darwin-arm64', true],
     ['wrong OS', 'linux-arm64', false],

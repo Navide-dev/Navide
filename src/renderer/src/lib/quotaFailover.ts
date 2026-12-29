@@ -775,6 +775,20 @@ export function stuckPromptPaneName(
   return stuckPaneName(blocked, panes)
 }
 
+/** The panes a run waited for in vain, for its reminder: the first three by
+ *  name, then how many more. '' when the run did not stop on that. */
+export function stuckBusyPaneNames(
+  ev: { final?: boolean; busyPanes?: StuckBlockedPane[] },
+  panes: ReadonlyArray<{ id: string; name: string }>,
+  lang: string,
+): string {
+  if (ev.final) return ''
+  const names = (ev.busyPanes ?? []).map((p) => stuckPaneName(p, panes)).filter(Boolean)
+  const cjk = /^(zh|ja)/.test(lang)
+  const listed = names.slice(0, 3).map((n) => (cjk ? `「${n}」` : `"${n}"`)).join(cjk ? '、' : ', ')
+  return names.length > 3 ? `${listed} +${names.length - 3}` : listed
+}
+
 /** A pane the switch left behind that did not follow, as the final
  *  `quota_failover.stuck` event names it. */
 export interface StuckHeldPane {
@@ -786,20 +800,43 @@ export interface StuckHeldPane {
 const HELD_NOTICE_KEYS = {
   unanswered: 'announce.quota.held-unanswered',
   'no-account': 'announce.quota.held-no-account',
+  background: 'announce.quota.held-failed',
+  busy: 'announce.quota.held-failed',
   failed: 'announce.quota.held-failed',
 } as const
 
+/** For a pane its window still follows: it moves by itself once it can. */
+const HELD_FOLLOWED_KEYS = {
+  unanswered: 'cli-account.pending-needs-user',
+  background: 'cli-account.pending-background',
+  busy: null,
+} as const
+
 /** The final notice for a held pane that did not follow: how it ended, in the
- *  user's words, and which pane. null for any other notice. */
+ *  user's words, and which pane. null when there is nothing to say of it. */
 export function stuckHeldNotice(
   ev: { final?: boolean; heldPane?: StuckHeldPane | null },
   panes: ReadonlyArray<{ id: string; name: string }>,
-): { key: (typeof HELD_NOTICE_KEYS)[keyof typeof HELD_NOTICE_KEYS]; pane: string } | null {
+  followed: (paneId: string) => boolean = () => false,
+): { key: string; pane: string } | null {
   const held = ev.heldPane
-  const key = held?.end ? HELD_NOTICE_KEYS[held.end as keyof typeof HELD_NOTICE_KEYS] : undefined
+  const end = held?.end ?? ''
+  const key = end in HELD_FOLLOWED_KEYS && followed(held?.paneId ?? '')
+    ? HELD_FOLLOWED_KEYS[end as keyof typeof HELD_FOLLOWED_KEYS]
+    : HELD_NOTICE_KEYS[end as keyof typeof HELD_NOTICE_KEYS]
   if (!ev.final || !held || !key) return null
   const pane = stuckPaneName(held, panes)
   return pane ? { key, pane } : null
+}
+
+/** When an account is back: the clock, with the date unless it is today. */
+export function quotaBackTime(iso: string | null | undefined, now: Date, locale: string): string {
+  const at = new Date(iso ?? NaN)
+  if (Number.isNaN(at.getTime())) return ''
+  const clock = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const
+  return at.toDateString() === now.toDateString()
+    ? at.toLocaleTimeString(locale, clock)
+    : at.toLocaleString(locale, { month: 'numeric', day: 'numeric', ...clock })
 }
 
 /** A pane's own name while this window holds it, else its folder. */

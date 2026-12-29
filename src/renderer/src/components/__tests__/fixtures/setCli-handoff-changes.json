@@ -1,0 +1,75 @@
+{
+ "source": "switchPaneCli as it is with the handoff changes (now), and as it was before them (then)",
+ "changes": [
+  {
+   "why": "going back: the CLI the pane came from, with its conversation",
+   "now": "    resume?: OpenCliSwitch\n  },\n): Promise<{ failure: CliSwitchFailure; restored?: boolean; handoffQueued?: boolean; handoffUnsure?: boolean } | undefined> {\n  const startedAt = Date.now()\n",
+   "then": "  },\n): Promise<{ failure: CliSwitchFailure; restored?: boolean } | undefined> {\n"
+  },
+  {
+   "why": "a minimized pane stays minimized",
+   "now": "    favorite: isPaneFavorite(paneId),\n    minimized: minimizedPanes.value.has(paneId),\n  }\n",
+   "then": "    favorite: isPaneFavorite(paneId),\n  }\n"
+  },
+  {
+   "why": "going back keeps the ids the pane had before",
+   "now": "    formerPaneIds: [paneId, ...(opts.resume ? pane.formerPaneIds ?? [] : [])],\n",
+   "then": "    formerPaneIds: [paneId],\n"
+  },
+  {
+   "why": "who types the handoff, and what going back needs",
+   "now": "  }\n  // Role injection types a role pane's or a pipeline slot's kickoff after its\n  // role prompt; a roleless manual pane's is typed here (sendSwitchHandoff), so\n  // it is not given to spawnPane: role injection would answer launch prompts too.\n  const typesHandoff = !!opts.kickoff && !snap.roleKey && snap.origin !== 'pipeline'\n  // Asked while the pane is still there: its CLI took something in since the handoff was typed.\n  const handoffMayStay = !!opts.resume?.handoff && handoffMayBeIn(pane)\n  const cameFrom: OpenCliSwitch = {\n    agentKey: snap.agentKey, sessionId, sessionHomeId: snap.sessionHomeId, profileId: snap.profileId,\n    model: snap.model, effort: snap.effort, sessionDriftNotice: pane.sessionDriftNotice,\n    handoff: opts.kickoff, withRole: !typesHandoff, at: startedAt,\n  }\n  const resumeCommand = (of: OpenCliSwitch): string => of.sessionId\n    ? buildResumeCommand(of.agentKey, of.sessionId, skipFlagFor(of.agentKey, agentSpecs.find((s) => s.agentKey === of.agentKey)), '',\n      { model: of.model ?? '', effort: of.effort ?? '' })\n    : ''\n  try {\n",
+   "then": "  }\n  try {\n"
+  },
+  {
+   "why": "an unfinished switch of this pane ends with its CLI",
+   "now": "    const queueHold = `cli-switch-hold:${paneId}`\n    openSwitches.delete(paneId)\n    paneOrderSwaps.begin(paneId, snap.workspacePath)\n",
+   "then": "    const queueHold = `cli-switch-hold:${paneId}`\n    paneOrderSwaps.begin(paneId, snap.workspacePath)\n"
+  },
+  {
+   "why": "going back resumes the conversation",
+   "now": "    let newId: string | null = null\n    const newCmd = opts.resume ? resumeCommand(opts.resume) : ''\n    try {\n",
+   "then": "    let newId: string | null = null\n    try {\n"
+  },
+  {
+   "why": "going back resumes the conversation; the window types a roleless pane its handoff itself",
+   "now": "        commandOverride: newCmd,\n        isResume: !!newCmd,\n        skipRoleInjection: !!newCmd,\n        restoreMode: newCmd ? 'fresh' : undefined,\n        resumeSessionId: newCmd ? opts.resume?.sessionId : undefined,\n        sessionHomeId: opts.resume?.sessionHomeId,\n        kickoffPrompt: typesHandoff ? undefined : opts.kickoff,\n        skipKickoffAutoName: true,\n        // The old model belongs to the old CLI: the new one runs on its default.\n        model: opts.resume?.model ?? '',\n        effort: opts.resume?.effort ?? '',\n        profileId: (opts.resume ? opts.resume.profileId : opts.profileId) || undefined,\n",
+   "then": "        commandOverride: '',\n        isResume: false,\n        kickoffPrompt: opts.kickoff,\n        skipKickoffAutoName: true,\n        // The old model belongs to the old CLI: the new one runs on its default.\n        model: '',\n        effort: '',\n        profileId: opts.profileId || undefined,\n"
+  },
+  {
+   "why": "the resume command, now written once for both ways",
+   "now": "      const resumeCmd = resumeCommand(cameFrom)\n",
+   "then": "      const spec = agentSpecs.find((s) => s.agentKey === snap.agentKey)\n      const resumeCmd = sessionId\n        ? buildResumeCommand(snap.agentKey, sessionId, skipFlagFor(snap.agentKey, spec), '', {\n            model: snap.model ?? '',\n            effort: snap.effort ?? '',\n          })\n        : ''\n"
+  },
+  {
+   "why": "the handoff goes in ahead of the queue; a role pane and a refused folder are followed; a pane put back on a conversation the handoff may be in says so, once",
+   "now": "    const switchedId = newId\n    const replacement = panes.value.find((p) => p.id === switchedId)\n    // Before the queue is handed over: the handoff goes in ahead of it.\n    const answered = !restored && typesHandoff && replacement ? followSwitchHandoff(switchedId, cameFrom, startedAt) : null\n    // The old CLI did not start and the new one is back: its handoff goes first,\n    // unless it may be in the conversation the pane is back on.\n    if (restored && replacement && handoffMayStay && resumeCommand(cameFrom)) {\n      replacement.kickoffStatus = 'unverified'\n      void tellHandoffUnverifiedOnce(replacement, startedAt)\n    }\n    else if (restored && opts.resume?.handoff && replacement) queueHandoffFirst(replacement, opts.resume.handoff + sessionMarkerLine(replacement.sessionMarker))\n    messaging.handOverQueue(queueHold, switchedId)\n    rekeyLineage(paneId, switchedId)\n    setPaneMuted(paneId, false)\n    if (snap.muted) setPaneMuted(switchedId, true)\n    setPaneFavorite(paneId, false)\n    if (snap.favorite) setPaneFavorite(switchedId, true)\n    if (snap.minimized) minimizedPanes.value = new Set([...minimizedPanes.value].map((id) => (id === paneId ? switchedId : id)))\n    if (!restored) opts.onReplaced?.(switchedId)\n    /** The conversation the pane is back on, if it is not a fresh one. */\n    const resumed = restored ? cameFrom : opts.resume\n    if (resumed && replacement) replacement.sessionDriftNotice = resumed.sessionDriftNotice\n    if (!answered && !restored && opts.kickoff && snap.origin !== 'pipeline') {\n      void followRoleHandoff(switchedId, cameFrom).catch((err) => console.error('[switchPaneCli] following a role pane:', err))\n    } else if (!answered && !restored && opts.kickoff && heldStarts.state(switchedId)) {\n      // A pipeline slot's is the run's to repeat. A refused folder still means\n      // that nothing was switched to.\n      openSwitches.set(switchedId, cameFrom)\n      void heldStarts.settled(switchedId).then(() => {\n        if (heldStarts.state(switchedId) === 'declined') return takeBackSwitch(switchedId, 'restored')\n        // Closed, or being rebuilt, it is not this one's to settle.\n        if (panes.value.some((p) => p.id === switchedId) && !switchedCliEnded(switchedId)) openSwitches.delete(switchedId)\n      }).catch((err) => console.error('[switchPaneCli] after the folder was refused:', err))\n    }\n",
+   "then": "    messaging.handOverQueue(queueHold, newId)\n    rekeyLineage(paneId, newId)\n    setPaneMuted(paneId, false)\n    if (snap.muted) setPaneMuted(newId, true)\n    setPaneFavorite(paneId, false)\n    if (snap.favorite) setPaneFavorite(newId, true)\n    if (!restored) opts.onReplaced?.(newId)\n    const replacement = panes.value.find((p) => p.id === newId)\n    if (restored && replacement) replacement.sessionDriftNotice = pane.sessionDriftNotice\n"
+  },
+  {
+   "why": "the same id under its new name",
+   "now": "        pane_id: switchedId,\n",
+   "then": "        pane_id: newId,\n"
+  },
+  {
+   "why": "the record of a pane going back has its conversation",
+   "now": "        session_id: resumed?.sessionId || (replacement?.pinnedSessionId ?? ''),\n        session_home_id: resumed?.sessionHomeId || '',\n",
+   "then": "        session_id: restored ? sessionId : (replacement?.pinnedSessionId ?? ''),\n        session_home_id: restored ? (snap.sessionHomeId || '') : '',\n"
+  },
+  {
+   "why": "the record of a pane going back has its model",
+   "now": "        profile_id: replacement?.profileId ?? '',\n        // The record dropped what belonged to the old CLI when it was replaced.\n        ...(resumed ? { model: resumed.model ?? '', effort: resumed.effort ?? '' } : {}),\n        ...(replacement?.reopenedUnpressed ? { reopened_unpressed: true } : {}),\n",
+   "then": "        profile_id: replacement?.profileId ?? '',\n        ...(replacement?.reopenedUnpressed ? { reopened_unpressed: true } : {}),\n"
+  },
+  {
+   "why": "minimized is saved too; the handoff is answered for, or the old CLI brought back",
+   "now": "    if (snap.muted) persistPaneMuted(switchedId, true)\n    if (snap.favorite) persistPaneFavorite(switchedId, true)\n    // Not when the user opened it up meanwhile.\n    if (minimizedPanes.value.has(switchedId)) persistPaneMinimized(switchedId, true)\n    const reorderedDuringSwap = paneOrderSwaps.end(paneId)\n    if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)\n    if (answered) {\n      const kickoff = await answered\n      if (kickoff === 'ended') {\n        // It started and was gone again before it took the handoff.\n        await sleep(1_000)\n        // The user closed the pane meanwhile.\n        if (!openSwitches.has(switchedId)) return { failure: 'missing-pane' }\n        if (!switchedCliEnded(switchedId)) {\n          // It is being brought back; the switch goes on with it (resumeOpenSwitch).\n          opts.onKickoff?.('waiting')\n          void takeBackSwitch(switchedId, 'restored')\n          return undefined\n        }\n        const back = await returnToOldCli(switchedId, cameFrom, true)\n        // Neither CLI started at first, and the new one is in the pane again with the handoff queued.\n        const handoffQueued = !back && panes.value.some((p) => p.formerPaneIds?.includes(switchedId))\n        return { failure: 'spawn-failed', restored: !!back && back !== 'locked', ...(handoffQueued ? { handoffQueued, ...(handoffLeftUnsure(switchedId) ? { handoffUnsure: true } : {}) } : {}) }\n      }\n      opts.onKickoff?.(kickoff)\n    } else if (!restored && opts.kickoff) {\n      opts.onKickoff?.('with-role')\n",
+   "then": "    if (snap.muted) persistPaneMuted(newId, true)\n    if (snap.favorite) persistPaneFavorite(newId, true)\n    const reorderedDuringSwap = paneOrderSwaps.end(paneId)\n    if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)\n    if (!restored && opts.kickoff) {\n      // Role injection types a role pane's or a pipeline slot's kickoff after\n      // its role prompt; a roleless manual pane's is its spawner's to send\n      // (rolelessPaneAwaitsKickoff), as dispatchPlanToPane does.\n      if (!snap.roleKey && snap.origin !== 'pipeline') {\n        await dismissStartupDialog(newId, DISMISS_TIMEOUT_MS)\n        await waitForStartupActivity(newId)\n        await waitForQuiet(newId, 1000, 8000)\n        const sent = paneAlive(newId) && await injectPane(newId, opts.kickoff, '[cli-switch kickoff]', true)\n        opts.onKickoff?.(sent ? 'sent' : 'failed')\n      } else {\n        opts.onKickoff?.('with-role')\n      }\n"
+  },
+    {
+      "why": "neither CLI started: the user hears of it",
+      "now": "      await switchedPaneGone(pane, opts.resume ?? cameFrom)\n",
+      "then": ""
+    }
+ ]
+}

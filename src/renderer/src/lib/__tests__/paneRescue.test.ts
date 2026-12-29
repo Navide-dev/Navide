@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  diagnosePane,
+  diagnosePane, namedProblems,
+  quotaStopOnScreen,
   missedMessageList,
   missedMessagesHandoff,
   screenShowsUserExit,
@@ -22,6 +23,7 @@ import {
   rescueFailureKey,
   type RescueInput,
 } from '../paneRescue'
+import type { UsageSnapshot, UsageWindow } from '../../composables/useUsage'
 
 const healthy: RescueInput = {
   status: 'idle',
@@ -57,11 +59,54 @@ describe('diagnosePane', () => {
     expect(diagnosePane({ ...healthy, realized: false, hasPty: false, status: 'exited' }).problems).toEqual([])
   })
 
+  // 12-25: three hours on 'starting', listed as coming up on its own.
+  it('tells the user about a CLI that started and never printed, and does not restart it', () => {
+    const starting = { ...healthy, status: 'starting', deliveryOpen: false, queued: 7 }
+    expect(diagnosePane(starting)).toMatchObject({ problems: ['still-starting'], waiting: ['still-starting'], needsUser: [] })
+    expect(diagnosePane({ ...starting, silentStart: true })).toEqual({
+      problems: ['hung-busy'], remedies: [], needsUser: ['hung-busy'], waiting: [], suggestClose: false, held: false, tellAlways: true,
+    })
+    // Its CLI is gone after all: that is the exited case, unchanged.
+    expect(diagnosePane({ ...starting, silentStart: true, hasPty: false }).remedies).toEqual(['reopen'])
+  })
+
+  it('asks for the conversation first when a silent pane also waits for the user to pick one', () => {
+    const silent = { ...healthy, status: 'starting', silentStart: true, sessionWait: 'session-choice' as const }
+    expect(diagnosePane({ ...silent, queued: 1, queuedWaitMs: 1 })).toMatchObject({ needsUser: ['session-choice'], remedies: [], tellAlways: true })
+    expect(diagnosePane(silent).needsUser).toEqual(['hung-busy'])
+  })
+
   it('reopens a CLI that exited', () => {
     const d = diagnosePane({ ...healthy, status: 'exited', hasPty: false })
     expect(d.problems).toEqual(['exited'])
     expect(d.remedies).toEqual(['reopen'])
     expect(d.suggestClose).toBe(false)
+  })
+
+  // Two panes on one conversation closed each other's CLI in turns.
+  it('leaves a stopped pane to the user while another pane runs its conversation', () => {
+    const ended = diagnosePane({ ...healthy, status: 'exited', hasPty: false, openElsewhere: true })
+    expect(ended.problems).toContain('exited')
+    expect(ended.remedies).toEqual([])
+    expect(ended.needsUser).toEqual(['open-elsewhere'])
+    const hung = diagnosePane({ ...healthy, status: 'running', hungSince: 1, ptyQuietMs: QUIET, openElsewhere: true })
+    expect(hung.remedies).toEqual([])
+    expect(hung.needsUser).toEqual(['open-elsewhere'])
+  })
+
+  // As in 0.2.59: the user may run one conversation in two panes.
+  it('still offers the user to bring it back', () => {
+    for (const stopped of [{ status: 'exited', hasPty: false }, { status: 'running', hungSince: 1, ptyQuietMs: QUIET }] as const) {
+      const d = diagnosePane({ ...healthy, ...stopped, openElsewhere: true, byUser: true })
+      expect(d.remedies).toEqual(['reopen'])
+      expect(d.needsUser).toEqual([])
+      expect(d.problems).toContain('open-elsewhere')
+      expect(namedProblems(d.problems)).toEqual([stopped.status === 'exited' ? 'exited' : 'hung-busy'])
+    }
+  })
+
+  it('changes nothing on a healthy pane whose conversation is also open elsewhere', () => {
+    expect(diagnosePane({ ...healthy, openElsewhere: true }).problems).toEqual([])
   })
 
   // 12-09: panes whose work was reported done were closed, not revived.
@@ -75,6 +120,17 @@ describe('diagnosePane', () => {
     const d = diagnosePane({ ...healthy, status: 'exited', hasPty: false, taskDone: true, queued: 2 })
     expect(d.suggestClose).toBe(false)
     expect(d.remedies).toEqual(['reopen'])
+  })
+
+  it('says a pane waits for the user to pick its conversation once a message waits too, and does nothing to it', () => {
+    const d = diagnosePane({ ...healthy, sessionWait: 'session-choice', queued: 1, queuedWaitMs: 1, deliveryOpen: false })
+    expect([d.problems, d.needsUser, d.remedies]).toEqual([['session-choice'], ['session-choice'], []])
+    expect(diagnosePane({ ...healthy, sessionWait: 'session-choice' }).problems).toEqual([])
+    expect(diagnosePane({ ...healthy, sessionWait: 'session-not-switched', queued: 1, queuedWaitMs: 1, deliveryOpen: false }).needsUser).toEqual(['session-not-switched'])
+    expect(diagnosePane({ ...healthy, sessionWait: 'session-not-switched' }).problems).toEqual([])
+    const busy = { ...healthy, status: 'running', queued: 1, queuedWaitMs: 1, deliveryOpen: false }
+    expect(diagnosePane({ ...busy, sessionWait: 'session-not-switched' }).problems).toEqual([])
+    expect(diagnosePane({ ...busy, sessionWait: 'session-choice' }).problems).toEqual(['session-choice'])
   })
 
   it('answers the account dialog through its own path', () => {
@@ -391,5 +447,46 @@ describe('rescueTellDue', () => {
     expect(rescueTellDue(told, ID, 'resume-menu', 0)).toBe(true)
     expect(rescueTellDue(told, ID, 'login-expired', 1_000)).toBe(true)
     expect(rescueTellDue(told, '/ws\u0000other', 'login-expired', 2_000)).toBe(true)
+  })
+})
+
+describe('quotaStopOnScreen', () => {
+  const NOW = Date.parse('2026-12-24T16:00:00Z')
+  const LATER = '2026-12-28T16:00:00Z'
+  // Made up; the box below it stands for the CLI's own input box.
+  const NOTICE = "work done so far\n\nYou've hit your sample limit\n\n────────\n❯\n────────\n"
+  const reading = (used: Record<string, number>, over: Partial<UsageSnapshot> = {}, resetsAt = LATER) => ({
+    provider: 'claude', status: 'ok', planType: null, ...over,
+    windows: Object.entries(used).map(([kind, usedPercent]): UsageWindow => ({ kind, label: kind, usedPercent, resetsAt })),
+  }) as UsageSnapshot
+
+  // 12-25: a pane out of one model's week, its account far from out, was not listed.
+  it('finds a pane whose model is spent while its account has quota left', () => {
+    expect(quotaStopOnScreen(NOTICE, reading({ session: 10, weekly: 40, 'weekly-model': 100 }), NOW)).toBe(true)
+  })
+
+  it('finds a pane whose whole account is spent', () => {
+    expect(quotaStopOnScreen(NOTICE, reading({ session: 100, weekly: 40 }), NOW)).toBe(true)
+  })
+
+  it('does not take the words for a stop while nothing is spent', () => {
+    expect(quotaStopOnScreen(NOTICE, reading({ session: 10, weekly: 40, 'weekly-model': 99 }), NOW)).toBe(false)
+  })
+
+  it('does not count a spare pool at zero', () => {
+    expect(quotaStopOnScreen(NOTICE, reading({ session: 10, weekly: 40, 'on-demand': 100, credits: 100 }), NOW)).toBe(false)
+  })
+
+  it('needs the words near the bottom of the screen', () => {
+    const spent = reading({ session: 10, weekly: 40, 'weekly-model': 100 })
+    expect(quotaStopOnScreen('ready\n❯\n', spent, NOW)).toBe(false)
+    expect(quotaStopOnScreen(NOTICE + 'more output\n'.repeat(20), spent, NOW)).toBe(false)
+  })
+
+  it('says nothing on a reading that is missing, old, or past its reset', () => {
+    const spent = { 'weekly-model': 100 }
+    expect(quotaStopOnScreen(NOTICE, undefined, NOW)).toBe(false)
+    expect(quotaStopOnScreen(NOTICE, reading(spent, { stale: true } as Partial<UsageSnapshot>), NOW)).toBe(false)
+    expect(quotaStopOnScreen(NOTICE, reading(spent, {}, '2026-12-24T15:00:00Z'), NOW)).toBe(false)
   })
 })
