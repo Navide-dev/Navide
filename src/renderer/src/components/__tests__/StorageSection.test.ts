@@ -108,6 +108,7 @@ const Host = defineComponent({
 async function mountSection(opts: { rejectCleanup?: Error; scan?: boolean } = {}) {
   const mock = createMockBackend('connected')
   mock.setResponse('storage.usage', report())
+  mock.setResponse('storage.paneTemp', { totalBytes: 0, pending: false, projects: [], unassigned: null, unsupported: false })
   mock.setResponse('storage.cleanup', { totalFreedBytes: 1_200_000_000, results: [] })
   if (opts.rejectCleanup) {
     // The real backend.send REJECTS on timeout — it does not resolve ok:false.
@@ -477,5 +478,493 @@ describe('StorageSection', () => {
       mounted.wrapper.unmount()
     }
     i18n.global.locale.value = 'en-US'
+  })
+
+  // ── The panes' temporary folders ──────────────────────────────────────────
+
+  function paneRow(id: string, over: Record<string, unknown> = {}) {
+    return {
+      id: `paneTemp:${id}`, kind: 'pane', name: id, status: 'closed', cleanable: true, bytes: 1_000_000_000,
+      fileCount: 10, folderCount: 1, lastUsedAt: Date.now() - 2 * 86_400_000, complete: true,
+      paths: [`/private/tmp/claude-501/s/${id}`], ...over,
+    }
+  }
+  function paneTempReport(over: Record<string, unknown> = {}) {
+    return {
+      totalBytes: 6_500_000_000,
+      pending: false,
+      unsupported: false,
+      projects: [
+        { path: '/Users/test/code/shop', name: 'shop', missing: false, bytes: 1_000_000_000, fileCount: 10, rows: [paneRow('tests')] },
+        {
+          path: '/Users/test/code/site', name: 'site', missing: false, bytes: 4_500_000_000, fileCount: 40,
+          rows: [
+            paneRow('redesign', { bytes: 1_500_000_000 }),
+            paneRow('docs', { status: 'inUse', cleanable: false }),
+            paneRow('api', { status: 'unpushed', cleanable: false }),
+            paneRow('x', { id: 'other:/Users/test/code/site', kind: 'other', name: '', status: 'unknown', cleanable: false, folderCount: 3 }),
+          ],
+        },
+      ],
+      unassigned: paneRow('y', { id: 'other:', kind: 'other', name: '', status: 'unknown', cleanable: false, complete: false }),
+      ...over,
+    }
+  }
+  const site = '[data-item-id="paneTempProject:/Users/test/code/site"]'
+  const paneGroup = '.su-group[data-group="paneTemp"]'
+  const nothing = { totalBytes: 0, projects: [], unassigned: null }
+
+  async function mountPaneTemp(over: Record<string, unknown> = {}) {
+    const mounted = await mountSection({ scan: false })
+    mounted.mock.setResponse('storage.paneTemp', paneTempReport(over))
+    await mounted.wrapper.get('[data-act="rescan"]').trigger('click')
+    await flushPromises()
+    return mounted
+  }
+  const paneTempIds = (w: VueWrapper): (string | undefined)[] =>
+    w.findAll('[data-group="paneTemp"] [data-item-id]').map((el) => el.attributes('data-item-id'))
+
+  it('lists projects by size, their panes on request, and what no project claims last', async () => {
+    wrapper = (await mountPaneTemp()).wrapper
+    expect(paneTempIds(wrapper)).toEqual([
+      'paneTempProject:/Users/test/code/site', 'paneTempProject:/Users/test/code/shop', 'other:',
+    ])
+    expect(wrapper.get(site).text()).toContain('3 panes')
+    expect(wrapper.get(site).text()).toContain('1.4 GB can be cleaned')
+    await wrapper.get(`${site} .su-paths-toggle`).trigger('click')
+    expect(paneTempIds(wrapper).slice(0, 5)).toEqual([
+      'paneTempProject:/Users/test/code/site', 'paneTemp:redesign', 'paneTemp:docs', 'paneTemp:api',
+      'other:/Users/test/code/site',
+    ])
+    expect(wrapper.get('[data-item-id="paneTemp:redesign"]').text()).toContain('2 days ago')
+    expect(wrapper.get('[data-item-id="other:"]').text()).toContain('Not fully counted')
+    // Counted in the total and the bar, never in what is safe to clean.
+    expect(wrapper.get('[data-part="storage-summary"]').text()).toContain('9.3 GB')
+    expect(wrapper.get('[data-part="storage-summary"]').text()).toContain('1.9 GB')
+    expect(wrapper.find('[data-part="storage-bar"] [data-group="paneTemp"]').exists()).toBe(true)
+  })
+
+  it('says why nothing of a project whose folder is gone can be checked', async () => {
+    const path = '/Users/test/code/old'
+    const rows = [paneRow('z', { id: `other:${path}`, kind: 'other', name: '', status: 'unknown', cleanable: false })]
+    wrapper = (await mountPaneTemp({ projects: [{ path, name: 'old', missing: true, bytes: 1, fileCount: 1, rows }] })).wrapper
+    const line = wrapper.get(`[data-item-id="paneTempProject:${path}"]`)
+    expect(line.text()).toContain('Cannot tell')
+    expect(line.text()).toContain('The folder of this project cannot be found.')
+    expect(line.find('.su-check').exists()).toBe(false)
+  })
+
+  it('offers a checkbox for closed panes only', async () => {
+    wrapper = (await mountPaneTemp()).wrapper
+    await wrapper.get(`${site} .su-paths-toggle`).trigger('click')
+    const checkable = wrapper.findAll('[data-group="paneTemp"] .su-item').filter((i) => i.find('.su-check').exists())
+    expect(checkable.map((i) => i.attributes('data-item-id'))).toEqual([
+      'paneTempProject:/Users/test/code/site', 'paneTemp:redesign', 'paneTempProject:/Users/test/code/shop',
+    ])
+    expect(wrapper.get('[data-item-id="paneTemp:api"]').text()).toContain('Push them to clean it')
+  })
+
+  it('cleans the closed panes of a checked project through their own request', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    mock.setResponse('storage.paneTempCleanup', {
+      totalFreedBytes: 0,
+      results: [{ itemId: 'paneTemp:redesign', ok: false, freedBytes: 0, removedCount: 0, error: 'inUse' }],
+    })
+    await w.get(`${site} .su-check`).setValue(true)
+    await w.get('[data-act="clean-selected"]').trigger('click')
+    expect(w.findAll('[data-confirm-id]').map((el) => el.text())).toEqual(['redesign (site)1.4 GB'])
+    expect(w.get('[data-part="confirm-ignored"]').text()).toContain('.env')
+    expect(w.get('[data-part="confirm-shared"]').text()).toContain('share space')
+    await w.get('.su-confirm-ok').trigger('click')
+    await flushPromises()
+
+    expect(mock.sent.filter((s) => s.type === 'storage.cleanup')).toHaveLength(0)
+    expect(mock.sent.find((s) => s.type === 'storage.paneTempCleanup')?.payload).toEqual({
+      itemIds: ['paneTemp:redesign'], workspacePaths: ['/Users/test/code/demo'],
+    })
+    expect(w.get(`${paneGroup} .su-failures`).text()).toBe('redesign (site) — In use again, not cleaned.')
+    expect(mock.sent.filter((s) => s.type === 'storage.paneTemp')).toHaveLength(2)
+  })
+
+  it('leaves the panes out of the safe sweep and its confirm', async () => {
+    wrapper = (await mountPaneTemp()).wrapper
+    await wrapper.get('[data-act="clean-safe"]').trigger('click')
+    expect(wrapper.findAll('[data-confirm-id]').map((el) => el.attributes('data-confirm-id')))
+      .toEqual(['rotatedLogs', 'storeBackups', 'chromiumCache'])
+    expect(wrapper.find('[data-part="confirm-ignored"]').exists()).toBe(false)
+    expect(wrapper.find('[data-part="confirm-shared"]').exists()).toBe(false)
+  })
+
+  it('shows the other groups while the panes are still being measured', async () => {
+    const mounted = await mountSection({ scan: false })
+    wrapper = mounted.wrapper
+    const inner = mounted.mock.backend.send
+    let release: (() => void) | undefined
+    mounted.mock.setResponse('storage.paneTemp', paneTempReport())
+    ;(mounted.mock.backend as { send: typeof inner }).send = ((type: string, payload: Record<string, unknown>, ms?: number) =>
+      type === 'storage.paneTemp'
+        ? new Promise((resolve) => { release = () => resolve(inner(type, payload, ms)) })
+        : inner(type, payload, ms)) as typeof inner
+    await wrapper.get('[data-act="rescan"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-item-id="rotatedLogs"]').exists()).toBe(true)
+    expect(wrapper.get('.su-group[data-group="paneTemp"]').text()).toContain('Scanning')
+    expect(wrapper.get('[data-act="clean-safe"]').attributes('disabled')).toBeUndefined()
+    release?.()
+    await flushPromises()
+    expect(paneTempIds(wrapper)).toHaveLength(3)
+  })
+
+  // The other groups behave as if the panes' folders were not there.
+
+  /** Holds back the (first `count`) answers to `type`; the result lets them go. */
+  function hold(mock: Awaited<ReturnType<typeof mountSection>>['mock'], type: string, count = Infinity): () => void {
+    const inner = mock.backend.send
+    const waiting: Array<() => void> = []
+    let held = 0
+    ;(mock.backend as { send: typeof inner }).send = (<T>(sent: string, payload: Record<string, unknown>, ms?: number) => {
+      const answer = inner<T>(sent, payload, ms)
+      return sent === type && held++ < count ? new Promise<Awaited<typeof answer>>((resolve) => { waiting.push(() => resolve(answer)) }) : answer
+    }) as typeof inner
+    return () => waiting.splice(0).forEach((go) => go())
+  }
+  const sentCount = (mock: { sent: Array<{ type: string }> }, type: string): number =>
+    mock.sent.filter((s) => s.type === type).length
+  const isDisabled = (w: VueWrapper, selector: string): boolean => w.get(selector).attributes('disabled') !== undefined
+  async function confirmSelected(w: VueWrapper): Promise<void> {
+    await w.get('[data-act="clean-selected"]').trigger('click')
+    await w.get('.su-confirm-ok').trigger('click')
+    await flushPromises()
+  }
+  async function checkBothAndConfirm(w: VueWrapper): Promise<void> {
+    await w.get(`${site} .su-check`).setValue(true)
+    await w.get('[data-item-id="pipelineLogs"] .su-check').setValue(true)
+    await confirmSelected(w)
+  }
+  /** Holds back the other groups' cleanup until told, then ends it as `outcome`. */
+  function settleOtherCleanup(mock: Awaited<ReturnType<typeof mountSection>>['mock'], outcome: string): () => void {
+    const inner = mock.backend.send
+    let settle: () => void = () => {}
+    ;(mock.backend as { send: typeof inner }).send = ((type: string, payload: Record<string, unknown>, ms?: number) =>
+      type === 'storage.cleanup'
+        ? new Promise((resolve, reject) => {
+            settle = () => {
+              if (outcome === 'fails') reject(new Error('timed out'))
+              else if (outcome === 'is refused') resolve({ id: 'r', type, ok: false, payload: null, error: { code: 'X', message: 'no' }, timestamp: '' })
+              else resolve(inner(type, payload, ms))
+            }
+          })
+        : inner(type, payload, ms)) as typeof inner
+    return () => settle()
+  }
+  async function expectOtherGroupsUsable(w: VueWrapper): Promise<void> {
+    expect(isDisabled(w, '[data-act="clean-safe"]')).toBe(false)
+    expect(w.get('[data-act="clean-safe"]').text()).toBe('Clean Safe Items')
+    expect(isDisabled(w, '[data-act="rescan"]')).toBe(false)
+    expect(isDisabled(w, '[data-act="stale-days"]')).toBe(false)
+    expect(isDisabled(w, '[data-item-id="pipelineLogs"] .su-check')).toBe(false)
+    await w.get('[data-item-id="pipelineLogs"] .su-check').setValue(true)
+    expect(isDisabled(w, '[data-act="clean-selected"]')).toBe(false)
+  }
+
+  it('leaves the other groups usable while the panes are being scanned, and does not queue a second scan', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    await w.get(`${site} .su-check`).setValue(true)
+    const release = hold(mock, 'storage.paneTemp')
+    await w.get('[data-act="rescan"]').trigger('click')
+    await flushPromises()
+    expect(w.get(`${paneGroup} .su-group-size`).text()).toBe('Scanning…')
+    expect(isDisabled(w, `${site} .su-check`)).toBe(true)
+    // The pane checked before sits this out; it stays checked.
+    expect(isDisabled(w, '[data-act="clean-selected"]')).toBe(true)
+    await expectOtherGroupsUsable(w)
+    await w.get('[data-act="rescan"]').trigger('click')
+    await flushPromises()
+    expect(sentCount(mock, 'storage.usage')).toBe(3)
+    expect(sentCount(mock, 'storage.paneTemp')).toBe(2)
+    release()
+    await flushPromises()
+    expect(isDisabled(w, `${site} .su-check`)).toBe(false)
+    expect((w.get(`${site} .su-check`).element as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('leaves the other groups usable while the panes are being cleaned', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    mock.setResponse('storage.paneTempCleanup', { totalFreedBytes: 1_500_000_000, results: [] })
+    const release = hold(mock, 'storage.paneTempCleanup')
+    await w.get(`${site} .su-check`).setValue(true)
+    await confirmSelected(w)
+    expect(w.get(`${paneGroup} .su-group-size`).text()).toBe('Cleaning…')
+    expect(isDisabled(w, `${site} .su-check`)).toBe(true)
+    // Nothing but the panes being cleaned is checked: they cannot be sent again.
+    expect(isDisabled(w, '[data-act="clean-selected"]')).toBe(true)
+    await expectOtherGroupsUsable(w)
+
+    await w.get('[data-act="rescan"]').trigger('click')
+    await flushPromises()
+    expect(sentCount(mock, 'storage.usage')).toBe(2)
+    expect(sentCount(mock, 'storage.paneTemp')).toBe(1)
+
+    await w.get('[data-act="clean-selected"]').trigger('click')
+    expect(w.findAll('[data-confirm-id]').map((el) => el.attributes('data-confirm-id'))).toEqual(['pipelineLogs'])
+    await w.get('.su-confirm-ok').trigger('click')
+    await flushPromises()
+    expect(mock.sent.find((s) => s.type === 'storage.cleanup')?.payload).toMatchObject({ itemIds: ['pipelineLogs'] })
+    expect(sentCount(mock, 'storage.paneTempCleanup')).toBe(1)
+    expect(w.get(`${paneGroup} .su-group-size`).text()).toBe('Cleaning…')
+    expect(w.find(`${paneGroup} .su-result`).exists()).toBe(false)
+
+    release()
+    await flushPromises()
+    expect(w.get(`${paneGroup} .su-result`).text()).toBe('Freed 1.4 GB.')
+    // Its own rescan only; the other groups were rescanned by their own cleanup.
+    expect(sentCount(mock, 'storage.paneTemp')).toBe(2)
+    expect(sentCount(mock, 'storage.usage')).toBe(3)
+  })
+
+  it('confirms both kinds once, sends them apart, and keeps their results apart', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    mock.setResponse('storage.paneTempCleanup', { totalFreedBytes: 1_500_000_000, results: [] })
+    const release = hold(mock, 'storage.paneTempCleanup')
+    await w.get(`${site} .su-check`).setValue(true)
+    await w.get('[data-item-id="pipelineLogs"] .su-check').setValue(true)
+    await w.get('[data-act="clean-selected"]').trigger('click')
+    expect(w.findAll('[data-confirm-id]').map((el) => el.attributes('data-confirm-id')))
+      .toEqual(['pipelineLogs', 'paneTemp:redesign'])
+    await w.get('.su-confirm-ok').trigger('click')
+    await flushPromises()
+    expect(mock.sent.find((s) => s.type === 'storage.cleanup')?.payload).toMatchObject({ itemIds: ['pipelineLogs'] })
+    expect(mock.sent.find((s) => s.type === 'storage.paneTempCleanup')?.payload).toMatchObject({ itemIds: ['paneTemp:redesign'] })
+    const results = (): string[] => w.findAll('.su-result').map((el) => el.text())
+    expect(results()).toEqual(['Freed 1.1 GB.'])
+    release()
+    await flushPromises()
+    expect(results()).toEqual(['Freed 1.1 GB.', 'Freed 1.4 GB.'])
+    expect(w.get(`${paneGroup} .su-result`).text()).toBe('Freed 1.4 GB.')
+  })
+
+  it.each(['answers', 'fails', 'is refused'])('sends the panes once the other cleanup %s, and says so from the start', async (outcome) => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    mock.setResponse('storage.paneTempCleanup', { totalFreedBytes: 1_500_000_000, results: [] })
+    const settle = settleOtherCleanup(mock, outcome)
+    await checkBothAndConfirm(w)
+    expect(sentCount(mock, 'storage.paneTempCleanup')).toBe(0)
+    expect(w.get(`${paneGroup} .su-group-size`).text()).toBe('Cleaning…')
+    expect(isDisabled(w, `${site} .su-check`)).toBe(true)
+    settle()
+    await flushPromises()
+    expect(sentCount(mock, 'storage.paneTempCleanup')).toBe(1)
+    expect(w.get(`${paneGroup} .su-result`).text()).toBe('Freed 1.4 GB.')
+    expect(w.find(`${paneGroup} .su-error`).exists()).toBe(false)
+    expect(w.findAll('.su-error')).toHaveLength(outcome === 'answers' ? 0 : 1)
+  })
+
+  it('drops the cleanup of the panes when the backend went away before it was sent', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    const settle = settleOtherCleanup(mock, 'fails')
+    await checkBothAndConfirm(w)
+    mock.backend.status.value = 'disconnected'
+    settle()
+    await flushPromises()
+    expect(w.get(`${paneGroup} .su-error`).text()).toContain('the backend is not connected')
+    expect(w.get(`${paneGroup} .su-group-size`).text()).toBe('6.1 GB')
+    mock.backend.status.value = 'connected'
+    await flushPromises()
+    expect(sentCount(mock, 'storage.paneTempCleanup')).toBe(0)
+    expect(isDisabled(w, `${site} .su-check`)).toBe(false)
+    expect((w.get(`${site} .su-check`).element as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('does not queue a cleanup of the panes confirmed while the backend is away', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    await w.get(`${site} .su-check`).setValue(true)
+    await w.get('[data-act="clean-selected"]').trigger('click')
+    mock.backend.status.value = 'disconnected'
+    await w.get('.su-confirm-ok').trigger('click')
+    await flushPromises()
+    expect(w.get(`${paneGroup} .su-error`).text()).toContain('the backend is not connected')
+    mock.backend.status.value = 'connected'
+    await flushPromises()
+    expect(sentCount(mock, 'storage.paneTempCleanup')).toBe(0)
+    expect((w.get(`${site} .su-check`).element as HTMLInputElement).checked).toBe(false)
+  })
+
+  // A rescan started behind the open confirm is what lets the two overlap.
+  it('does not scan the panes while they are being cleaned, and always does afterwards', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    mock.setResponse('storage.paneTempCleanup', { totalFreedBytes: 1, results: [] })
+    const releaseUsage = hold(mock, 'storage.usage')
+    const releaseCleanup = hold(mock, 'storage.paneTempCleanup')
+    await w.get(`${site} .su-check`).setValue(true)
+    await w.get('[data-act="clean-selected"]').trigger('click')
+    await w.get('[data-act="rescan"]').trigger('click')
+    await w.get('.su-confirm-ok').trigger('click')
+    await flushPromises()
+    releaseUsage()
+    await flushPromises()
+    expect(sentCount(mock, 'storage.paneTempCleanup')).toBe(1)
+    expect(sentCount(mock, 'storage.paneTemp')).toBe(1)
+    releaseCleanup()
+    await flushPromises()
+    expect(sentCount(mock, 'storage.paneTemp')).toBe(2)
+  })
+
+  it('shows the list read after the cleanup, not one an earlier scan brings back late', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    mock.setResponse('storage.paneTempCleanup', { totalFreedBytes: 1, results: [] })
+    const releaseScan = hold(mock, 'storage.paneTemp', 1)
+    await w.get(`${site} .su-check`).setValue(true)
+    await w.get('[data-act="clean-selected"]').trigger('click')
+    await w.get('[data-act="rescan"]').trigger('click')
+    await flushPromises()
+    mock.setResponse('storage.paneTemp', paneTempReport({ projects: [] }))
+    await w.get('.su-confirm-ok').trigger('click')
+    await flushPromises()
+    expect(sentCount(mock, 'storage.paneTemp')).toBe(3)
+    expect(paneTempIds(w)).toEqual(['other:'])
+    releaseScan()
+    await flushPromises()
+    expect(paneTempIds(w)).toEqual(['other:'])
+  })
+
+  it('sweeps the safe items without the panes being cleaned', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    mock.setResponse('storage.paneTempCleanup', { totalFreedBytes: 1, results: [] })
+    hold(mock, 'storage.paneTempCleanup')
+    await w.get(`${site} .su-check`).setValue(true)
+    await confirmSelected(w)
+    await w.get('[data-act="clean-safe"]').trigger('click')
+    await w.get('.su-confirm-ok').trigger('click')
+    await flushPromises()
+    expect(mock.sent.find((s) => s.type === 'storage.cleanup')?.payload)
+      .toMatchObject({ itemIds: ['rotatedLogs', 'storeBackups'] })
+    expect(sentCount(mock, 'storage.paneTempCleanup')).toBe(1)
+  })
+
+  it('sends one request however often the confirm is pressed', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    mock.setResponse('storage.paneTempCleanup', { totalFreedBytes: 1, results: [] })
+    await w.get(`${site} .su-check`).setValue(true)
+    await w.get('[data-act="clean-selected"]').trigger('click')
+    const ok = w.get('.su-confirm-ok')
+    void ok.trigger('click')
+    void ok.trigger('click')
+    await flushPromises()
+    expect(sentCount(mock, 'storage.paneTempCleanup')).toBe(1)
+  })
+
+  it('unchecks only what was cleaned', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    mock.setResponse('storage.paneTempCleanup', { totalFreedBytes: 1, results: [] })
+    const checked = (selector: string): boolean => (w.get(`${selector} .su-check`).element as HTMLInputElement).checked
+    const release = hold(mock, 'storage.paneTempCleanup')
+    await w.get(`${site} .su-check`).setValue(true)
+    await confirmSelected(w)
+    await w.get('[data-item-id="pipelineLogs"] .su-check').setValue(true)
+    release()
+    await flushPromises()
+    expect(checked(site)).toBe(false)
+    expect(checked('[data-item-id="pipelineLogs"]')).toBe(true)
+
+    await w.get(`${site} .su-check`).setValue(true)
+    await w.get('[data-act="clean-safe"]').trigger('click')
+    await w.get('.su-confirm-ok').trigger('click')
+    await flushPromises()
+    expect(checked(site)).toBe(true)
+    expect(checked('[data-item-id="pipelineLogs"]')).toBe(false)
+    // Nor are the panes scanned again for it: once at first, once after their own cleanup.
+    expect(sentCount(mock, 'storage.paneTemp')).toBe(2)
+  })
+
+  it('reports a failed cleanup of the panes in their own group, open or not', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    const inner = mock.backend.send
+    ;(mock.backend as { send: typeof inner }).send = ((type: string, payload: Record<string, unknown>, ms?: number) =>
+      type === 'storage.paneTempCleanup' ? Promise.reject(new Error('timed out')) : inner(type, payload, ms)) as typeof inner
+    await w.get(`${site} .su-check`).setValue(true)
+    await w.get('[data-act="toggle-storage"]').trigger('click')
+    await confirmSelected(w)
+    expect(w.get(`${paneGroup} .su-error`).text()).toContain('timed out')
+    expect(w.findAll('.su-error')).toHaveLength(1)
+    expect(w.find('.su-result').exists()).toBe(false)
+    expect(isDisabled(w, `${site} .su-check`)).toBe(false)
+  })
+
+  it('keeps the result on screen when nothing is left to list', async () => {
+    const { wrapper: w, mock } = await mountPaneTemp()
+    wrapper = w
+    mock.setResponse('storage.paneTempCleanup', { totalFreedBytes: 1_500_000_000, results: [] })
+    await w.get(`${site} .su-check`).setValue(true)
+    mock.setResponse('storage.paneTemp', paneTempReport(nothing))
+    await confirmSelected(w)
+    expect(paneTempIds(w)).toEqual([])
+    expect(w.get(`${paneGroup} .su-result`).text()).toBe('Freed 1.4 GB.')
+    expect(w.get(`${paneGroup} .su-group-size`).text()).toBe('0 B')
+  })
+
+  it('leaves the size out where there is none to tell', async () => {
+    const size = (): string => wrapper!.get(`${paneGroup} .su-group-size`).text()
+    // Windows: no list at all. Without lsof the sizes are still real.
+    wrapper = (await mountPaneTemp({ ...nothing, unsupported: true })).wrapper
+    expect(size()).toBe('')
+    expect(wrapper.find('[data-part="storage-bar"] [data-group="paneTemp"]').exists()).toBe(false)
+    expect(wrapper.find('.su-legend [data-group="paneTemp"]').exists()).toBe(false)
+    wrapper.unmount()
+    wrapper = (await mountPaneTemp({ unsupported: true })).wrapper
+    expect(size()).toBe('6.1 GB')
+    wrapper.unmount()
+    wrapper = (await mountPaneTemp({ ...nothing, pending: true })).wrapper
+    expect(size()).toBe('0 B')
+  })
+
+  it('leaves the size out when the first scan of the panes fails, and keeps the last one after that', async () => {
+    const failing = (mock: Awaited<ReturnType<typeof mountSection>>['mock']): void => {
+      const inner = mock.backend.send
+      ;(mock.backend as { send: typeof inner }).send = ((type: string, payload: Record<string, unknown>, ms?: number) =>
+        type === 'storage.paneTemp' ? Promise.reject(new Error('timed out')) : inner(type, payload, ms)) as typeof inner
+    }
+    const first = await mountSection({ scan: false })
+    wrapper = first.wrapper
+    failing(first.mock)
+    await wrapper.get('[data-act="rescan"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get(`${paneGroup} .su-error`).text()).toContain('timed out')
+    expect(wrapper.get(`${paneGroup} .su-group-size`).text()).toBe('')
+    wrapper.unmount()
+
+    const later = await mountPaneTemp()
+    wrapper = later.wrapper
+    failing(later.mock)
+    await wrapper.get('[data-act="rescan"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get(`${paneGroup} .su-error`).text()).toContain('timed out')
+    expect(wrapper.get(`${paneGroup} .su-group-size`).text()).toBe('6.1 GB')
+  })
+
+  it('says when something is left to count, and hides the group when there is nothing', async () => {
+    wrapper = (await mountPaneTemp({ pending: true })).wrapper
+    expect(wrapper.get('.su-pane-temp-pending').text()).toContain('Rescan')
+    wrapper.unmount()
+    wrapper = (await mountPaneTemp({ totalBytes: 0, projects: [], unassigned: null })).wrapper
+    expect(wrapper.find('.su-group[data-group="paneTemp"]').exists()).toBe(false)
+  })
+
+  it('says so when this computer cannot tell what is in use', async () => {
+    wrapper = (await mountPaneTemp({ totalBytes: 0, projects: [], unassigned: null, unsupported: true })).wrapper
+    expect(wrapper.get('.su-group[data-group="paneTemp"] [data-part="unsupported"]').text()).toContain('Cannot tell')
+    expect(paneTempIds(wrapper)).toEqual([])
   })
 })

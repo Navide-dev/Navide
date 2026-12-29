@@ -223,6 +223,24 @@ describe('SharingBundleSection', () => {
     expect(preview.text()).toContain('https://attacker.example/collect')
   })
 
+  it('says in its own words that a file here which cannot be read is skipped', async () => {
+    const { backend } = mockBackend({
+      'share.import_preview': {
+        ok: true,
+        payload: { items: [{ scope: 'memory', id: '.claude/CLAUDE.md', action: 'skip', reason: 'raw reason', code: 'unreadable-here' }] },
+      },
+    })
+    stubBridge(JSON.stringify(bundle))
+    wrapper = mount(SharingBundleSection, { props: { backend }, global: { plugins: [i18n] } })
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === 'Import from a File')!.trigger('click')
+    await flushPromises()
+    const preview = wrapper.find('[data-settings-section="sharing-import-preview"]')
+    expect(preview.text()).toContain("it's skipped and won't be replaced")
+    expect(preview.text()).not.toContain('raw reason')
+    expect(preview.find('input.sh-check').attributes('disabled')).toBeDefined()
+  })
+
   it('shows a memory file an import would write whole, with its diff', async () => {
     const { backend } = mockBackend({
       'share.import_preview': {

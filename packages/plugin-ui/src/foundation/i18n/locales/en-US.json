@@ -116,6 +116,7 @@
     "stop-failed": "Unable to stop the AI CLI session",
     "interrupt-failed": "Unable to interrupt the AI CLI session",
     "send-failed": "Unable to send input to the AI CLI session",
+    "left-in-box": "Nothing was sent. The text may still be in the input box. Please check.",
     "resize-failed": "Unable to resize the AI CLI session"
   },
   "confirm-close": {

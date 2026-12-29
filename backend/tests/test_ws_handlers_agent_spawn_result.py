@@ -171,10 +171,10 @@ async def test_kickoff_verdict_carries_the_launch_prompt_it_is_blocked_on(monkey
 
     await ws_handlers.agent_spawn_kickoff(_Session(), "m1", "agent_spawn.kickoff", {
         "request_id": "r1", "pane_id": "p1", "kickoff": "blocked-by-prompt", "reason": "why",
-        "prompt": "Adding a new directory: /x", "options": ["No, exit", "Yes, add it"],
+        "prompt": "Adding a new directory: /x", "options": ["No, exit", "Yes, add it"], "run": "cli-run-1",
     })
 
     assert seen == [{
         "pane_id": "p1", "kickoff": "blocked-by-prompt", "reason": "why",
-        "prompt": "Adding a new directory: /x", "options": ["No, exit", "Yes, add it"],
+        "prompt": "Adding a new directory: /x", "options": ["No, exit", "Yes, add it"], "run": "cli-run-1",
     }]

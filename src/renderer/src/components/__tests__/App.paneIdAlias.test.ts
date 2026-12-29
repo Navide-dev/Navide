@@ -89,4 +89,13 @@ describe('a rebuild and its former identity', () => {
     expect(body).toContain('replacePaneId: paneId')
     expect(body).not.toContain('formerPaneIds')
   })
+
+  // The kill in between drops the stored name, so it is taken before that.
+  it.each(['rebuildPaneViaResume', 'rebuildPaneClean'])('%s keeps the address the pane has', (name) => {
+    const body = block(`async function ${name}(`, '\n  } finally {')
+    const taken = body.indexOf('messagingName: pane.messagingName,')
+    expect(taken).toBeGreaterThan(-1)
+    expect(taken).toBeLessThan(body.indexOf('await onKill('))
+    expect(body.indexOf('preferredMessagingName: snap.messagingName,')).toBeGreaterThan(body.indexOf('spawnPane({'))
+  })
 })

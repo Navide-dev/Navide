@@ -61,7 +61,8 @@ async def _gated(caller: Any, kind: str, summary: str, target: dict[str, Any], w
     actor = _actor(caller)
     # An app-wide change (accounts, MCP servers, skills) reaches no other
     # workspace: it is checked as the caller's own. A caller with no
-    # workspace (external) still counts as outside and is always asked.
+    # workspace (external) still counts as outside and is always asked while
+    # Guard is on (guard_off says what is asked with it off).
     answer = await change_gate.run(actor, kind, summary, [target], workspace or actor.get("workspace", ""),
                                    user_instruction or "", apply, ask_why=ask_why)
     if answer.get("status") == "executed":
@@ -192,22 +193,25 @@ def _server_detail(row: dict[str, Any], *, env_values: bool = False) -> dict[str
     """A server row as a confirmation card shows it, masked as mcp_list
     masks it: what it runs (and which arguments are hidden) or where it
     connects, and the names of its env and headers. With env_values (a
-    command the user confirms) each env value is shown too, unless its name
-    or shape is secret-like."""
+    command the user confirms) the card on this computer shows each env value
+    too, unless its name or shape is secret-like; a chat and a phone have the
+    names alone."""
     from agent_team_backend import native_mcp
 
-    from .gated_system_tools import hidden_args
+    from .gated_system_tools import hidden_args, in_window
 
     shown = native_mcp.mask_server_row(row)
     detail: dict[str, Any] = {"url": shown.get("url") or ""}
     if shown.get("command"):
         args = [str(arg) for arg in shown.get("args") or []]
         detail["command"] = " ".join([str(shown["command"]), *args])
-        detail["hidden_args"] = hidden_args(args, [str(arg) for arg in row.get("args") or []])
-    if env_values and isinstance(shown.get("env"), dict):
-        detail["env_values"] = {key: shown["env"][key] for key in sorted(shown["env"])}
-    elif isinstance(shown.get("env"), dict):
+        original = [str(arg) for arg in row.get("args") or []]
+        detail["hidden_args"] = hidden_args(args, original)
+        detail.update(in_window([str(shown["command"])], args, original))
+    if isinstance(shown.get("env"), dict):
         detail["env"] = sorted(shown["env"])
+        if env_values and detail["env"]:
+            detail.setdefault("in_window", {}).update(env=[], env_values={key: shown["env"][key] for key in detail["env"]})
     if isinstance(shown.get("headers"), dict):
         detail["headers"] = sorted(shown["headers"])
     return detail
@@ -380,26 +384,43 @@ def _dropped_note(dropped: dict[str, Any]) -> dict[str, Any]:
     return {"keys_note": _DROPPED_NOTE[dropped["why"]].format(n=dropped["n"])} if dropped else {}
 
 
-async def _save_mcp(change: Any) -> dict[str, Any]:
+def _keeps_secrets(old: dict[str, Any] | None, new: dict[str, Any]) -> bool:
+    """Whether a changed server still has every key the old one had. The record
+    holds the old one masked, so a key dropped here is gone for good."""
+    if old is None:
+        return True
+    shown = _public_server(old)
+    for field_name, value in old.items():
+        if shown.get(field_name) == value:
+            continue
+        now = new.get(field_name)
+        if isinstance(value, dict):
+            if not isinstance(now, dict) or any(now.get(key) != held for key, held in value.items()):
+                return False
+        elif now != value:
+            return False
+    return True
+
+
+async def _save_mcp(name: str, change: Any) -> dict[str, Any]:
     """Read the servers, let ``change(rows)`` answer (rows, before, after), and
     write the whole list back as Settings does (mcp.save_servers): checked
     against the revision just read, then reload and tell every window."""
     from pydantic import ValidationError
 
-    from agent_team_backend import app, server_link
+    from agent_team_backend import app, change_gate, server_link
     from agent_team_backend.ipc import make_event
     from agent_team_backend.mcp_settings import MCPSettingsConflictError, MCPSettingsError
 
     store = app.mcp_settings_store
 
-    def write() -> tuple[Any, Any]:
-        revision = store.revision
-        rows, before, after = change(store.list_servers())
-        store.replace_servers(rows, expected_revision=revision)
-        return before, after
+    def changed() -> tuple[Any, ...]:
+        return store.revision, *change(store.list_servers())
 
     try:
-        before, after = await asyncio.to_thread(write)
+        revision, rows, before, after = await asyncio.to_thread(changed)
+        await change_gate.record_first({name: before})
+        await asyncio.to_thread(store.replace_servers, rows, expected_revision=revision)
     except MCPSettingsConflictError as err:
         return {"ok": False, "error": str(err), "error_code": "MCP_SETTINGS_CONFLICT"}
     except ValidationError as err:
@@ -474,7 +495,7 @@ async def mcp_servers_upsert(server: dict[str, Any], ctx: Context, user_instruct
         return [s.model_dump() for s in saved], _public_server(old) if old else None, _public_server(row)
 
     async def apply_one() -> dict[str, Any]:
-        out = await _save_mcp(change)
+        out = await _save_mcp(name, change)
         return {**out, **_dropped_note(left_out[0])} if out.get("ok") and left_out else out
 
     old_row = next((s.model_dump() for s in MCPServersDocument(servers=[existing]).servers), None) \
@@ -488,7 +509,8 @@ async def mcp_servers_upsert(server: dict[str, Any], ctx: Context, user_instruct
     return await _gated(caller, kind, f"{verb} MCP server {name}",
                         {"id": name, "label": name,
                          "detail": {**_server_detail(new_row, env_values=kind == "mcp_server.command"),
-                                    **({f"keys_dropped_{dropped['why']}": dropped["n"]} if dropped else {})}}, "",
+                                    **({f"keys_dropped_{dropped['why']}": dropped["n"]} if dropped else {})},
+                         "kept": _keeps_secrets(old_row, new_row)}, "",
                         user_instruction, apply_one)
 
 
@@ -529,7 +551,7 @@ async def mcp_servers_set_enabled(name: str, enabled: bool, ctx: Context, user_i
                 {"enabled": old.get("enabled", True)}, {"enabled": enabled})
 
     async def apply_one() -> dict[str, Any]:
-        out = await _save_mcp(change)
+        out = await _save_mcp(name, change)
         if out.get("ok"):
             out["server"] = {"name": name, "enabled": enabled}
         return out
@@ -554,6 +576,20 @@ async def _memory_target(path: str, workspace_path: str, actor: dict[str, Any]) 
     listing = await asyncio.to_thread(native_memory.scan, None, root)
     entry = next((row.as_dict() for row in listing if row.as_dict().get("path") == wanted), None)
     return root, chosen, entry
+
+
+def _instruction_text(path: str, root: Path | None, recorded: bool = True) -> str | None:
+    """What an instruction file holds, for the record to put it back from
+    (memory_restore only has the last version); None when it may not hold it,
+    or, not ``recorded``, when memory_restore could not bring it back as it is."""
+    from agent_team_backend import guard_off, native_memory
+
+    try:
+        # The bytes as they are: read() smooths over line ends and bad bytes.
+        text = Path(path).read_bytes().decode("utf-8") if native_memory.read(path, None, root)["exists"] else ""
+    except (OSError, ValueError):
+        return None
+    return text if not recorded or guard_off.may_keep(text) else None
 
 
 async def _memory_write(write: Any, *args: Any) -> dict[str, Any]:
@@ -589,7 +625,7 @@ async def memory_save(path: str, text: str, expected_modified: float, ctx: Conte
     asked to confirm in Navide and the answer is {ok: true, status:
     "pending_confirmation", request_id}: follow it with change_request_status.
     """
-    from agent_team_backend import native_memory
+    from agent_team_backend import change_gate, guard_off, native_memory
 
     caller, failure = _caller(ctx)
     if failure:
@@ -602,16 +638,24 @@ async def memory_save(path: str, text: str, expected_modified: float, ctx: Conte
         return _bad(f"not a known instruction file: {path!r}; pass a path memory_list returns",
                     "MEMORY_FILE_REJECTED")
 
+    old = await asyncio.to_thread(_instruction_text, entry["path"], root)
+
     async def apply_one() -> dict[str, Any]:
+        # A file changed since fails on expected_modified: this is what goes.
+        text_now = await asyncio.to_thread(_instruction_text, entry["path"], root)
+        await change_gate.record_first({entry["path"]: {
+            "modified": expected, **({"text": text_now, "workspace": workspace} if text_now is not None else {})}})
+        kept = {"text": text} if await asyncio.to_thread(guard_off.may_keep, text) else {}
         out = await _memory_write(native_memory.save, entry["path"], text, None, root, expected)
         if out.get("ok"):
-            out.update(before={"modified": expected}, after={"modified": out.get("modified"), "size": out.get("size")})
+            out.update(after={"modified": out.get("modified"), "size": out.get("size"), **kept})
         return out
 
     label = entry.get("relative") or entry["path"]
     return await _gated(caller, "memory.update", f"Edit instruction file {label}",
                         {"id": entry["path"], "label": label,
-                         "detail": {"location": entry["path"], "content": text}}, workspace,
+                         "detail": {"location": entry["path"], "content": text}, "kept": old is not None,
+                         "last_kept": await asyncio.to_thread(_instruction_text, entry["path"], root, False) is not None}, workspace,
                         user_instruction, apply_one)
 
 
@@ -715,6 +759,21 @@ async def skills_create(name: str, description: str, ctx: Context, user_instruct
                         user_instruction, apply_one)
 
 
+def _skill_text(name: str, revision: str) -> dict[str, Any] | None:
+    """A skill as it is at ``revision`` (the only one a save writes over), for
+    the record to put it back from; None when it may not hold it."""
+    from agent_team_backend import app, change_gate
+    from agent_team_backend.skills_store import SkillsStoreError
+
+    try:
+        skill = app.skills_store.get_skill(name)["skill"]
+        held = {"fields": skill["fields"], "body": skill["body"]}
+        kept = skill.get("revision") == revision and change_gate.recordable("skill.update", held) == held
+    except (SkillsStoreError, OSError, TypeError, ValueError, KeyError):
+        return None
+    return held if kept else None
+
+
 @core.server.tool()
 async def skills_save(name: str, fields: dict[str, Any], body: str, expected_revision: str, ctx: Context,
                       user_instruction: str = "") -> dict:
@@ -730,26 +789,29 @@ async def skills_save(name: str, fields: dict[str, Any], body: str, expected_rev
     asked to confirm in Navide and the answer is {ok: true, status:
     "pending_confirmation", request_id}: follow it with change_request_status.
     """
-    from agent_team_backend import app
+    from agent_team_backend import app, change_gate
 
     caller, failure = _caller(ctx)
     if failure:
         return failure
     if not isinstance(fields, dict) or not isinstance(body, str):
         return _bad("fields must be an object and body a string")
+    old = await asyncio.to_thread(_skill_text, name, expected_revision)
 
     async def apply_one() -> dict[str, Any]:
+        await change_gate.record_first({str(name): {"revision": expected_revision, **(old or {})}})
         out = await _skill_op(app.skills_store.save_skill, name, fields, body, expected_revision,
                               name=name, event="save")
         if out.get("ok"):
-            out.update(before={"revision": expected_revision},
-                       after={"revision": (out.get("skill") or {}).get("revision")})
+            revision = (out.get("skill") or {}).get("revision")
+            out.update(after={"revision": revision, **(await asyncio.to_thread(_skill_text, name, revision) or {})})
         return out
 
     return await _gated(caller, "skill.update", f"Edit skill {name}",
                         {"id": str(name), "label": str(name),
                          "detail": {"description": fields.get("description") or "", "content": body,
-                                    "location": str(app.skills_store.root / str(name))}}, "",
+                                    "location": str(app.skills_store.root / str(name))},
+                         "kept": old is not None}, "",
                         user_instruction, apply_one)
 
 

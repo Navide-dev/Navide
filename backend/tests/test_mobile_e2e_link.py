@@ -1,13 +1,15 @@
 """The phones' end-to-end encryption wired into the server link: the hello
 flag and key publication, a phone's key registration and pin, sealed prompts
-and replies, opened dispatches and answers, and the plaintext fallback for a
-phone that never registered (plan 0-2-59_56ea32).
+and replies, opened dispatches and answers, and nothing sent or taken unsealed:
+not for a phone that never registered, nor on a server that cannot carry it
+(plan 0-2-59_56ea32).
 
 Every key is generated per test; nothing here is a real credential.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from typing import Any
@@ -18,10 +20,13 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from agent_team_backend import (
     agent_messaging,
+    app,
     mobile_e2e,
     mobile_e2e_state,
+    mobile_mask,
     mobile_pairing,
     server_link,
+    share_links,
 )
 
 from .test_mobile_relay import (  # noqa: F401 - fixtures
@@ -31,12 +36,14 @@ from .test_mobile_relay import (  # noqa: F401 - fixtures
     _answer_results,
     _awaiting,
     _clean,
-    _published,
-    _replies,
+    _plain_answer,
+    _plain_answer_v2,
+    _plain_dispatch,
     _results,
     link,
-    phone_key,
 )
+from .test_mobile_relay import _published_frames as _published
+from .test_mobile_relay import _reply_frames as _replies
 
 
 @pytest.fixture(autouse=True)
@@ -44,6 +51,14 @@ def _answered():
     mobile_e2e_state._reset_for_test()
     yield
     mobile_e2e_state._reset_for_test()
+
+
+@pytest.fixture
+def phone_key() -> Ed25519PrivateKey:
+    """The signing key of a paired phone that has not registered an end-to-end key."""
+    key = Ed25519PrivateKey.generate()
+    mobile_pairing.add_trusted(PHONE, "Pixel", mobile_pairing.b64url(key.public_key().public_bytes_raw()))
+    return key
 
 
 class Phone:
@@ -177,9 +192,8 @@ async def _open_prompt(link) -> dict[str, Any]:
     return _published(link)[-1]
 
 
-async def test_without_a_registered_phone_the_prompt_keeps_the_plaintext_format(link, phone_key) -> None:
-    published = await _open_prompt(link)
-    assert "e2e" not in published and published["title"] == "Which test suite?"
+async def test_without_a_registered_phone_no_prompt_is_sent(link, phone_key) -> None:
+    await _sync_withheld(link)
 
 
 async def test_a_registered_phone_gets_its_own_sealed_copy(link, phone) -> None:
@@ -190,21 +204,93 @@ async def test_a_registered_phone_gets_its_own_sealed_copy(link, phone) -> None:
     assert opened.reason == "ok" and opened.inner["title"] == "Which test suite?"
 
 
-async def test_an_old_phone_beside_a_registered_one_gets_the_masked_plaintext(link, phone) -> None:
+async def test_an_old_phone_beside_a_registered_one_gets_nothing(link, phone) -> None:
     await _register(link, phone)
     old = Ed25519PrivateKey.generate().public_key().public_bytes_raw()
     mobile_pairing.add_trusted("ph-old", "Old", mobile_pairing.b64url(old))
     published = await _open_prompt(link)
-    assert published["plainFor"] == ["ph-old"] and PHONE in published["e2e"]
-    assert published["plain"]["title"] == "Which test suite?"
+    assert set(published) == {"promptId", "workspace", "paneName", "kind", "at", "e2e"}
+    assert set(published["e2e"]) == {PHONE}
 
 
-async def test_open_prompts_are_published_again_once_a_phone_registers(link, phone) -> None:
-    first = await _open_prompt(link)
-    assert "e2e" not in first
+async def test_a_prompt_that_never_went_out_does_once_the_phone_registers(link, phone) -> None:
+    await _sync_withheld(link)
+    link._roster_dirty.clear()
     await _register(link, phone)
+    assert link._roster_dirty.is_set()  # the next pass does not wait for the sweep
+    await link._sync_mobile_prompts()
+    await link._sync_mobile_prompts()
+    [published] = _published(link)
+    assert phone.open("prompt", published, published["e2e"][PHONE]).inner["title"] == "Which test suite?"
+
+
+async def test_a_prompt_already_sent_is_sealed_again_for_a_phone_that_registers_later(link, phone) -> None:
+    await _register(link, phone)
+    first = await _open_prompt(link)
+    other = Phone(Ed25519PrivateKey.generate(), "ph-2")
+    mobile_pairing.add_trusted("ph-2", "Tab", mobile_pairing.b64url(other.sign_key.public_key().public_bytes_raw()))
+    await link._on_mobile_phone_enc_key(other.registration())
     again = _published(link)[-1]
-    assert again["promptId"] == first["promptId"] and PHONE in again["e2e"]
+    assert again["promptId"] == first["promptId"] and set(again["e2e"]) == {PHONE, "ph-2"}
+
+
+async def test_a_key_that_came_before_the_phone_was_saved_is_read_again(link) -> None:
+    sign_key = Ed25519PrivateKey.generate()
+    paired = Phone(sign_key, "ph-9")
+    link._mobile_settings_running = True  # its loop has its own tests
+    offer = mobile_pairing.create_offer()
+    public = mobile_pairing.b64url(sign_key.public_key().public_bytes_raw())
+    await link._on_mobile_pair_request({
+        "requestId": "req-1", "codeHash": offer.code_hash, "phoneKey": public, "phoneNonce": "nonce",
+        "deviceName": "Pixel", "phoneId": "ph-9", "expiresAt": int(time.time() * 1000) + 60_000,
+        "proof": mobile_pairing.code_proof(offer.code, public, "nonce"),
+    })
+    await link._on_mobile_phone_enc_key(paired.registration())  # not a trusted phone yet: not taken
+    link.replies["mobile.pair.approve"] = {"ok": True, "payload": {"phoneId": "ph-9"}}
+    link.replies["mobile.devices.list"] = {"ok": True, "payload": {"devices": [paired.registration()]}}
+    assert (await link.approve_mobile_pair("req-1"))["ok"] is True
+    await _until(lambda: mobile_e2e_state.is_pinned(mobile_pairing.trusted_phone("ph-9")))
+    await link.stop()
+
+
+def _lists(link) -> int:
+    return len([1 for t, _ in link.sent if t == "mobile.devices.list"])
+
+
+async def _until(predicate) -> None:
+    async with asyncio.timeout(5):
+        while not predicate():
+            await asyncio.sleep(0.005)
+
+
+async def test_a_missing_key_is_asked_for_again_until_it_comes(link, phone, monkeypatch) -> None:
+    assert server_link.MOBILE_KEY_RETRY_S == (10.0, 30.0, 300.0)
+    monkeypatch.setattr(server_link, "MOBILE_KEY_RETRY_S", (0.01, 0.01, 0.01))
+    task = asyncio.create_task(link._fetch_missing_phone_keys())
+    await _until(lambda: _lists(link) >= 5)  # past the last wait, which repeats
+    link.replies["mobile.devices.list"] = {"ok": True, "payload": {"devices": [phone.registration()]}}
+    await asyncio.wait_for(task, 5)
+    assert mobile_e2e_state.is_pinned(mobile_pairing.trusted_phone(PHONE))
+    assert link._phone_keys_fetching is False
+
+
+async def test_a_new_connection_asks_for_a_missing_key_at_once(link, phone) -> None:
+    task = asyncio.create_task(link._fetch_missing_phone_keys())
+    await _until(lambda: _lists(link) == 1)  # now waiting 10 seconds
+    link.replies["mobile.devices.list"] = {"ok": True, "payload": {"devices": [phone.registration()]}}
+    await link._fetch_missing_phone_keys()
+    await _until(lambda: _lists(link) == 2)
+    await _until(lambda: mobile_e2e_state.is_pinned(mobile_pairing.trusted_phone(PHONE)))
+    task.cancel()
+
+
+async def test_no_key_is_asked_for_when_none_is_missing_or_the_server_has_none(link, phone) -> None:
+    link._server_mobile_e2e = False
+    await link._fetch_missing_phone_keys()
+    link._server_mobile_e2e = True
+    await _register(link, phone)
+    await link._fetch_missing_phone_keys()
+    assert _lists(link) == 0
 
 
 # ---- replies -----------------------------------------------------------------------
@@ -221,15 +307,116 @@ async def test_a_reply_to_a_registered_phone_is_sealed(link, phone) -> None:
     assert opened.reason == "ok" and opened.inner == {"text": "All tests pass."}
 
 
-async def test_a_reply_to_an_old_phone_is_masked_plaintext(link, phone_key) -> None:
-    from .test_mobile_relay import _dispatch
+SECRET = "Ab3x" + "Y7qLm2Zp9Wd4"  # made up here, not a credential
+SHARED = f"{share_links.SHARE_BASE}/s/{'L' * 22}#k={'q' * 43}"
+SAID = f"deploy --token {SECRET} then {SHARED}"
 
+
+@pytest.fixture(params=[True, False], ids=["guard on", "guard off"])
+def switch(request, monkeypatch) -> bool:
+    from agent_team_backend.channels import secret_values
+
+    monkeypatch.setattr(secret_values, "on", lambda: request.param)
+    return request.param
+
+
+def _hidden(text: str) -> bool:
+    return SECRET not in text and "q" * 8 not in text and "L" * 22 not in text
+
+
+async def test_a_reply_is_masked_by_guards_switch(link, phone, switch) -> None:
+    await _register(link, phone)
     agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
-    await link._on_mobile_dispatch(_dispatch(phone_key))
-    key = "sk-" + "a1B2" * 8  # made up here, not a credential
-    await link.publish_mobile_reply("p1", "mobile:Pixel", f"use {key}")
+    await link._on_mobile_dispatch(_sealed_dispatch(phone))
+    await link.publish_mobile_reply("p1", "mobile:Pixel", SAID)
     [reply] = _replies(link)
-    assert reply["text"] == f"use {server_link.MOBILE_MASK}" and "e2e" not in reply
+    text = phone.open("reply", reply, reply["e2e"]).inner["text"]
+    assert _hidden(text) if switch else text == SAID
+
+
+async def test_a_long_reply_is_cut_and_says_it_goes_on_while_guard_is_off(link, phone, monkeypatch) -> None:
+    from agent_team_backend.channels import secret_values
+
+    monkeypatch.setattr(secret_values, "on", lambda: False)
+    await _register(link, phone)
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    await link._on_mobile_dispatch(_sealed_dispatch(phone))
+    said = f"{SAID} " + "a" * server_link.MOBILE_REPLY_MAX
+    await link.publish_mobile_reply("p1", "mobile:Pixel", said)
+    [reply] = _replies(link)
+    assert phone.open("reply", reply, reply["e2e"]).inner["text"] == mobile_mask.cut_utf8(said, server_link.MOBILE_REPLY_MAX)
+
+
+async def test_a_prompt_and_its_card_are_masked_by_guards_switch(link, phone, switch) -> None:
+    from .test_mobile_prompt_card import _permission
+
+    await _register(link, phone)
+    _awaiting()
+    link._mobile_seams.info["p1"] = _permission(SAID)
+    await link._sync_mobile_prompts()
+    published = _published(link)[-1]
+    inner = phone.open("prompt", published, published["e2e"][PHONE]).inner
+    if switch:
+        assert "card" in inner and _hidden(repr(inner))
+    else:
+        assert SAID in inner["body"] and inner["card"]["subject"] == SAID
+
+
+async def test_a_reply_to_a_phone_without_a_key_is_not_sent(link, phone) -> None:
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    await link._on_mobile_dispatch(_sealed_dispatch(phone))  # sealed, from a phone that registered nothing
+    reply = await link.publish_mobile_reply("p1", "mobile:Pixel", "All tests pass.")
+    assert reply["error"]["code"] == "MOBILE_E2E_UNAVAILABLE" and _replies(link) == []
+
+
+# ---- a reply that cannot be sealed --------------------------------------------------
+
+
+async def _turn_ends(link, text: str, to: str = "mobile:Pixel") -> None:
+    link._on_turn_end("p1", f"---MSG-START--- to: {to}\n{text}\n---MSG-END---")
+    await asyncio.gather(*list(link._tasks))
+
+
+async def _wrote(link, phone, msg_key: str = "m-1") -> None:
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    await link._on_mobile_dispatch(_sealed_dispatch(phone, msg_key=msg_key))
+
+
+@pytest.mark.parametrize("why", ["server", "no-key", "seal"])
+async def test_a_reply_that_cannot_be_sealed_is_not_sent_and_nothing_is_written_into_the_pane(
+    link, phone, monkeypatch, why,
+) -> None:
+    """Text written into a pane costs its CLI a turn, which the user did not ask for."""
+    if why != "no-key":
+        await _register(link, phone)
+    for msg_key in ("m-1", "m-2"):  # each message of the phone's
+        await _wrote(link, phone, msg_key)
+    link._server_mobile_e2e = why != "server"
+    if why == "seal":
+        def broken(*_args: Any) -> None:
+            raise ValueError("no")
+
+        monkeypatch.setattr(mobile_e2e, "seal", broken)
+    events: list[dict[str, Any]] = []
+
+    async def broadcast(event, **_kwargs):
+        events.append(event)
+
+    monkeypatch.setattr(app, "broadcast", broadcast)
+    await _turn_ends(link, "All tests pass.")
+    await _turn_ends(link, "Still all of them.")
+
+    assert [e["type"] for e in events if e["type"].startswith("agent_msg.")] == []
+    assert _replies(link) == [] and "tests pass" not in json.dumps(link.sent)
+
+
+async def test_a_turns_reply_goes_out_sealed(link, phone) -> None:
+    await _register(link, phone)
+    await _wrote(link, phone)
+    await _turn_ends(link, "All tests pass.")
+    [reply] = _replies(link)
+    assert "text" not in reply and "tests pass" not in json.dumps(link.sent)
+    assert phone.open("reply", reply, reply["e2e"]).inner == {"text": "All tests pass."}
 
 
 # ---- dispatches ------------------------------------------------------------------
@@ -254,11 +441,9 @@ async def test_a_resend_with_the_same_msg_key_runs_once(link, phone) -> None:
 
 
 async def test_a_pinned_phones_plaintext_dispatch_is_a_downgrade(link, phone, phone_key) -> None:
-    from .test_mobile_relay import _dispatch
-
     await _register(link, phone)
     agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
-    await link._on_mobile_dispatch(_dispatch(phone_key))
+    await link._on_mobile_dispatch(_plain_dispatch(phone_key))
     assert link._mobile_seams.delivered == []
     assert _results(link) == [{"msgKey": "m-1", "state": "rejected", "reason": "plaintext_downgrade"}]
 
@@ -287,12 +472,23 @@ async def test_a_sealed_frame_failing_its_signature_is_dropped_silently(link, ph
     assert _answer_results(link) == [] and link._mobile_seams.answered == []
 
 
-async def test_an_unpinned_phones_plaintext_dispatch_still_works(link, phone_key) -> None:
-    from .test_mobile_relay import _dispatch
-
+async def test_a_plaintext_dispatch_is_refused_without_a_key_too(link, phone_key) -> None:
     agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
-    await link._on_mobile_dispatch(_dispatch(phone_key))
-    assert _results(link) == [{"msgKey": "m-1", "state": "delivered"}]
+    await link._on_mobile_dispatch(_plain_dispatch(phone_key))
+    assert _results(link) == [{"msgKey": "m-1", "state": "rejected", "reason": "e2e_required"}]
+    assert link._mobile_seams.delivered == []
+
+
+async def test_a_plaintext_answer_is_refused_in_both_formats(link, phone, phone_key) -> None:
+    await _sync_withheld(link)
+    prompt_id = next(iter(link._mobile_prompts.values())).prompt_id
+    for frame in (_plain_answer(phone_key, prompt_id, "1"), _plain_answer_v2(phone_key, link, prompt_id, "1")):
+        await link._on_mobile_prompt_answer(frame)
+    await _register(link, phone)
+    for frame in (_plain_answer(phone_key, prompt_id, "1"), _plain_answer_v2(phone_key, link, prompt_id, "1")):
+        await link._on_mobile_prompt_answer(frame)
+    assert [r["reason"] for r in _answer_results(link)] == ["e2e_required"] * 2 + ["plaintext_downgrade"] * 2
+    assert link._mobile_seams.answered == []
 
 
 # ---- answers ---------------------------------------------------------------------
@@ -402,12 +598,9 @@ async def test_the_flag_comes_from_the_hello_reply(link, monkeypatch) -> None:
         assert link._server_mobile_e2e is want, payload
 
 
-async def test_without_the_flag_prompts_stay_exactly_as_before(link, phone, phone_key) -> None:
+async def test_without_the_flag_no_prompt_is_sent(link, phone_key) -> None:
     link._server_mobile_e2e = False
-    await link._on_mobile_phone_enc_key(Phone(phone_key, "ph-2").registration())  # never pinned: not paired
-    published = await _open_prompt(link)
-    prompt = next(iter(link._mobile_prompts.values()))
-    assert published == prompt.payload and "e2e" not in published and "plainFor" not in published
+    await _sync_withheld(link)
     assert "mobile.desktop.encKey.publish" not in [v for v, _ in link.sent]
 
 
@@ -418,17 +611,14 @@ async def test_a_pinned_phone_gets_nothing_once_the_flag_is_gone(link, phone) ->
     link._mobile_seams.info["p1"] = QUESTION
     await link._sync_mobile_prompts()
     assert "mobile.prompt.publish" not in [v for v, _ in link.sent]
-    assert link._e2e_withheld(mobile_pairing.trusted_phone(PHONE)) is True
 
 
-async def test_with_a_phone_never_encrypted_the_prompt_still_goes_without_the_flag(link, phone) -> None:
+async def test_beside_a_phone_never_encrypted_no_prompt_is_sent_without_the_flag(link, phone) -> None:
     await _register(link, phone)
     other = Ed25519PrivateKey.generate()
     mobile_pairing.add_trusted("ph-2", "Tab", mobile_pairing.b64url(other.public_key().public_bytes_raw()))
     link._server_mobile_e2e = False
-    published = await _open_prompt(link)
-    prompt = next(iter(link._mobile_prompts.values()))
-    assert published == prompt.payload and "e2e" not in published
+    await _sync_withheld(link)
 
 
 async def test_a_reply_to_a_pinned_phone_is_refused_once_the_flag_is_gone(link, phone) -> None:
@@ -474,8 +664,6 @@ async def test_a_failed_seal_never_falls_back_to_plaintext(link, phone, monkeypa
 
 
 async def test_an_unreadable_trusted_list_sends_and_takes_nothing(link, phone, phone_key, monkeypatch) -> None:
-    from .test_mobile_relay import _dispatch
-
     await _register(link, phone)
     agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
     await link._on_mobile_dispatch(_sealed_dispatch(phone, msg_key="m-0"))
@@ -497,7 +685,7 @@ async def test_an_unreadable_trusted_list_sends_and_takes_nothing(link, phone, p
     reply = await link.publish_mobile_reply("p1", "mobile:Pixel", "All tests pass.")
     assert reply["ok"] is False and reply["error"]["code"] == "MOBILE_E2E_UNAVAILABLE"
     # Receives: a dispatch, plaintext or sealed, and an answer are dropped.
-    await link._on_mobile_dispatch(_dispatch(phone_key, msgKey="m-2"))
+    await link._on_mobile_dispatch(_plain_dispatch(phone_key, msgKey="m-2"))
     await link._on_mobile_dispatch(_sealed_dispatch(phone, msg_key="m-3"))
     await link._on_mobile_prompt_answer(
         _sealed_answer(phone, published, {"choice": "option", "optionIds": ["2"],
@@ -566,19 +754,15 @@ async def test_beside_an_old_phone_the_unusable_pinned_one_is_left_out(link, pho
     mobile_pairing.add_trusted("ph-old", "Old", mobile_pairing.b64url(old))
     _break_stored_key()
     published = await _open_prompt(link)
-    assert set(published["e2e"]) == {"ph-2"} and published["plainFor"] == ["ph-old"]
+    assert set(published["e2e"]) == {"ph-2"} and "plain" not in published and "plainFor" not in published
 
 
-async def test_with_no_copy_sealed_only_the_old_phone_gets_plaintext(link, phone) -> None:
+async def test_with_no_copy_sealed_no_prompt_is_sent(link, phone) -> None:
     await _register(link, phone)
     old = Ed25519PrivateKey.generate().public_key().public_bytes_raw()
     mobile_pairing.add_trusted("ph-old", "Old", mobile_pairing.b64url(old))
     _break_stored_key()
-    published = await _open_prompt(link)
-    # Not the plaintext format (it would reach every phone): e2e is empty and
-    # plainFor names the old phone only.
-    assert published["e2e"] == {} and published["plainFor"] == ["ph-old"]
-    assert published["plain"]["title"] == "Which test suite?" and "title" not in published
+    await _sync_withheld(link)
 
 
 async def test_a_connect_and_a_pass_publish_the_key_once(link) -> None:

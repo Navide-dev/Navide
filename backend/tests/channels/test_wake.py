@@ -5,18 +5,25 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
+import time
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 import agent_team_backend.channels as channels_pkg
+from agent_team_backend import change_gate
 from agent_team_backend import prompt_skills as ps
+from agent_team_backend.channels import account_menu
+from agent_team_backend.channels import held
+from agent_team_backend.channels import inbound
 from agent_team_backend.channels import manager as mgr_mod
+from agent_team_backend.channels import notices
 from agent_team_backend.channels import registry
 from agent_team_backend.channels import store as store_mod
 from agent_team_backend.channels import wake
-from agent_team_backend.channels.base import Capabilities, Location
+from agent_team_backend.channels.base import Capabilities, InboundMessage, Location
 from agent_team_backend.channels.manager import (
     FRESH_CALLBACK, UNLINK_CALLBACK, UNLINK_CONFIRM_CALLBACK, UNLINK_KEEP_CALLBACK, WAKE_BUTTONS, WAKE_CALLBACK,
     fresh_buttons, unlink_buttons, wake_buttons,
@@ -84,7 +91,9 @@ class FakeWake:
         self.calls: list[tuple[str, str, str]] = []
         self.gate: asyncio.Event | None = None
 
-    async def wake(self, pane_id: str, workspace_path: str, session_id: str) -> dict[str, Any]:
+    async def wake(self, pane_id: str, workspace_path: str, session_id: str, *,
+                   automatic: bool = False, **_confirmed: Any) -> dict[str, Any]:
+        self.automatic = automatic
         self.calls.append((pane_id, workspace_path, session_id))
         if self.gate is not None:
             await self.gate.wait()
@@ -363,7 +372,7 @@ async def test_a_typed_wake_for_an_online_pane_is_answered_not_sent_to_the_cli(e
 def _not_live(env: Env, fw: FakeWake) -> None:
     """pane-1 is still in the registry, but only as a restore placeholder or offline."""
     env.store.set_wake_target("pane-1", "/ws", "sess-1")
-    env.m._seams = dataclasses.replace(env.m._seams, pane_live=lambda _pane_id: False)
+    env.m._seams = dataclasses.replace(env.m._seams, pane_live=lambda pane_id: pane_id != "pane-1")
 
 
 async def test_a_wake_press_for_a_restored_placeholder_wakes_it(env: Env) -> None:
@@ -390,19 +399,39 @@ async def test_a_wake_for_a_live_pane_is_still_answered_online(env: Env) -> None
     assert env.tg.texts()[-1] == _zh("already_online") and fw.calls == []
 
 
-async def test_a_plain_message_to_a_placeholder_offers_a_wake_and_keeps_it(env: Env) -> None:
+async def test_a_plain_message_to_a_placeholder_opens_it_and_goes_in(env: Env) -> None:
     # A restore placeholder has no CLI behind it: delivering would leave the message queued
-    # for good, so the chat is offered the wake an offline pane gets (2026-12-12 TG report).
+    # for good (2026-12-12 TG report). It is opened for the message.
     fw = FakeWake(env).install()
     _not_live(env, fw)
-    env.m._seams = dataclasses.replace(env.m._seams, pane_placeholder=lambda _pane_id: True)
+    env.m._seams = dataclasses.replace(env.m._seams, pane_placeholder=lambda pane_id: pane_id == "pane-1")
     await env.inbound("hello")
-    notice = _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
-    assert env.tg.texts()[-1] == notice
-    assert env.tg.buttons[notice] == WAKE_BUTTONS
-    assert env.fake.delivered == [] and fw.calls == []
-    await _press_wake(env)
     assert fw.calls == [("pane-1", "/ws", "sess-1")]
+    assert env.fake.delivered[-1][:2] == ("pane-1b", "hello")
+    assert _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60)) not in env.tg.texts()
+
+
+async def test_a_placeholder_on_a_paid_key_still_asks_first(env: Env) -> None:
+    fw = FakeWake(env).install()
+    _not_live(env, fw)
+    env.m._seams = dataclasses.replace(env.m._seams, pane_placeholder=lambda _pane_id: True,
+                                       wake_paid=lambda _ws, _sid: True)
+    await env.inbound("hello")
+    assert env.tg.texts()[-1] == _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+    assert fw.calls == [] and env.fake.delivered == []
+
+
+async def test_a_placeholder_that_does_not_open_keeps_the_message_for_the_button(env: Env) -> None:
+    fw = FakeWake(env).install()
+    _not_live(env, fw)
+    env.m._seams = dataclasses.replace(env.m._seams, pane_placeholder=lambda pane_id: pane_id == "pane-1")
+    fw.result = {"ok": False, "code": "window-refused", "started": False}
+    await env.inbound("hello")
+    assert len(fw.calls) == 1 and env.fake.delivered == []
+    # Why it did not open, and that the message is kept.
+    assert env.tg.texts()[-1] == wake.outcome_text("zh-TW", fw.result) + _KEPT
+    fw.result = {"ok": True, "pane_id": "pane-1b"}
+    await _press_wake(env)
     assert env.fake.delivered[-1][:2] == ("pane-1b", "hello")
 
 
@@ -651,6 +680,17 @@ async def test_seam_wakes_a_key_pane_though_the_subscription_ran_out(seam) -> No
         "ok": True, "pane_id": "new-1", "paid": True}
 
 
+async def test_seam_never_spends_a_key_for_a_wake_nobody_asked_for(seam) -> None:
+    key = _key()
+    _pane_default(key)
+    _pane_on(seam, key)
+    assert await channels_pkg.wake_pane("old-1", "/ws", "sess-1", automatic=True) == {
+        "ok": False, "code": "paid-confirm", "started": False}
+    # Nor when the chat last learnt an older conversation (taken over: test_pane_succession_wake).
+    assert (await channels_pkg.wake_pane("old-1", "/ws", "sess-0", automatic=True))["code"] == "paid-confirm"
+    assert _nothing_opened(seam)
+
+
 async def test_seam_says_billed_when_a_key_pane_comes_back_without_a_placeholder(seam) -> None:
     key = _key()
     _pane_default(key)
@@ -877,6 +917,14 @@ async def test_seam_says_why_the_window_did_not_open_the_conversation(seam, answ
     assert await channels_pkg.wake_pane("old-1", "/ws", "sess-1") == {
         "ok": False, "code": code, "started": True}
     assert seam.retired == []
+
+
+async def test_seam_says_when_agents_may_not_use_the_key(seam) -> None:
+    seam.spawn_answer = {"ok": False, "error_code": "agents-not-allowed", "error": "not allowed"}
+    assert await channels_pkg.wake_pane("old-1", "/ws", "sess-1") == {
+        "ok": False, "code": "agents-not-allowed", "started": False}
+    assert await channels_pkg.wake_fresh_pane("old-1", "/ws", "claude", "api") == {
+        "ok": False, "code": "agents-not-allowed", "fresh": True, "started": False}
 
 
 def test_a_window_refusal_and_timeout_have_their_own_chat_reason() -> None:
@@ -1122,7 +1170,9 @@ async def test_unbinding_the_chat_forgets_its_previews(env: Env) -> None:
     env.store.set_lost_previews({"telegram:default:-100:50": ["from before"]})
     await env.m.unbind("pane-1")
     assert env.store.lost_previews() == {} and env.store.kept_previews() == {}
+    await env.m.wait_idle()
     assert env.store.inbound("telegram", "default") == []  # nor do its kept messages
+    assert held.text("zh-TW", "revoked", count=1, items="「kept」") in env.tg.texts()  # and the chat is told
 
 
 async def test_removing_the_bot_forgets_its_previews(env: Env) -> None:
@@ -1270,3 +1320,887 @@ async def test_the_bare_word_is_only_a_wake_on_mattermost(env: Env) -> None:
     fw.result = {"ok": True, "pane_id": "pane-1b"}
     await _press_wake(env)
     assert env.fake.delivered[-1][:2] == ("pane-1b", "wake")
+
+
+# --- kept messages when the pane is opened without the chat ------------------------
+
+
+def _rows(env: Env) -> int:
+    return len(env.store.inbound("telegram", "default"))
+
+
+async def test_a_pane_opened_at_the_computer_gets_what_was_kept_by_itself(env: Env) -> None:
+    _wakeable(env)
+    await env.inbound("old one")
+    await env.inbound("old two")
+    env.fake.gone.discard("pane-1")
+    await _until(lambda: len(env.fake.delivered) == 2)
+    await asyncio.sleep(0.1)  # several more looks: nothing goes in a second time
+    assert [d[:2] for d in env.fake.delivered] == [("pane-1", "old one"), ("pane-1", "old two")]
+
+
+async def test_a_placeholder_is_not_taken_for_an_open_pane(env: Env) -> None:
+    fw = FakeWake(env).install()
+    _not_live(env, fw)
+    env.m._seams = dataclasses.replace(env.m._seams, pane_placeholder=lambda _pane_id: True)
+    fw.result = {"ok": False, "code": "window-timeout", "started": True}
+    await env.inbound("hello")
+    await asyncio.sleep(0.1)
+    assert env.fake.delivered == [] and _rows(env) == 1
+
+
+async def test_a_message_sent_while_the_kept_ones_go_in_stays_behind_them(env: Env) -> None:
+    _wakeable(env)
+    await env.inbound("old one")
+    await env.inbound("old two")
+    gate = asyncio.Event()
+    entered: list[str] = []
+
+    async def slow(pane_id: str, text: str, from_display: str, **kw: Any) -> dict[str, Any]:
+        entered.append(text)
+        await gate.wait()
+        return await env.fake.deliver(pane_id, text, from_display, **kw)
+
+    env.m._seams = dataclasses.replace(env.m._seams, deliver=slow)
+    env.fake.gone.discard("pane-1")
+    await _until(lambda: entered == ["old one"])
+    await env.inbound("new", wait=False)
+    await asyncio.sleep(0.1)
+    gate.set()
+    await _until(lambda: len(env.fake.delivered) == 3)
+    await asyncio.sleep(0.1)
+    assert [d[1] for d in env.fake.delivered] == ["old one", "old two", "new"]
+
+
+async def test_a_kept_message_that_expires_is_said_at_once_and_only_once(tmp_path) -> None:
+    clock = FakeClock()
+    env = await _make_env(tmp_path, clock)
+    try:
+        _wakeable(env)
+        await env.inbound("too old")
+        clock.t += wake.STASH_TTL_S + 1
+        said = _zh("not_sent_expired", minutes=int(wake.STASH_TTL_S // 60), count=1, items="「too old」")
+        await _until(lambda: said in env.tg.texts())
+        await _until(lambda: _rows(env) == 0)
+        env.fake.gone.discard("pane-1")
+        await env.inbound("new")
+        assert [d[1] for d in env.fake.delivered] == ["new"]
+        assert env.tg.texts().count(said) == 1
+    finally:
+        await env.m.stop()
+        env.db.close()
+
+
+async def test_kept_messages_wait_out_a_prompt_only_for_as_long_as_was_said(tmp_path) -> None:
+    clock = FakeClock()
+    env = await _make_env(tmp_path, clock)
+    try:
+        _wakeable(env)
+        await env.inbound("old")
+        env.fake.kind = "question"  # how a resume menu reads: one a message would be typed into
+        env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "awaiting"}
+        env.fake.gone.discard("pane-1")
+        await asyncio.sleep(0.1)
+        clock.t += 60
+        await env.inbound("new")
+        assert env.fake.delivered == []
+        assert env.tg.texts()[-1] == held.text("zh-TW", "held", n=2, minutes=int(wake.STASH_TTL_S // 60))
+        clock.t += wake.STASH_TTL_S - 30  # past the first one's time, not the second's
+        said = _zh("not_sent_expired", minutes=int(wake.STASH_TTL_S // 60), count=1, items="「old」")
+        await _until(lambda: said in env.tg.texts())
+        env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+        await _until(lambda: len(env.fake.delivered) == 1)
+        await asyncio.sleep(0.1)
+        assert [d[1] for d in env.fake.delivered] == ["new"]
+    finally:
+        await env.m.stop()
+        env.db.close()
+
+
+async def test_a_kept_message_of_a_sender_no_longer_allowed_is_not_sent_in(env: Env) -> None:
+    _wakeable(env)
+    env.store.add_allow("telegram", "8", "bob", 1)
+    await env.inbound("from alice")
+    await env.inbound("from bob", sender="8")
+    env.store.remove_allow("telegram", "7")
+    env.fake.gone.discard("pane-1")
+    await _until(lambda: bool(env.fake.delivered))
+    assert [d[1] for d in env.fake.delivered] == ["from bob"]
+    assert held.text("zh-TW", "revoked", count=1, items="「from alice」") in env.tg.texts()
+
+
+async def test_what_was_kept_for_one_pane_never_goes_to_the_next_one_the_chat_drives(env: Env) -> None:
+    _wakeable(env)
+    await env.inbound("for pane-1")
+    assert (await env.m.bind("pane-2", "pane 2", "telegram", "existing", "-100", "50"))["ok"]
+    await env.inbound("for pane-2")
+    await asyncio.sleep(0.1)
+    assert [d[:2] for d in env.fake.delivered] == [("pane-2", "for pane-2")]
+    assert held.text("zh-TW", "revoked", count=1, items="「for pane-1」") in env.tg.texts()
+
+
+async def test_an_offline_notice_that_did_not_go_out_is_sent_again(env: Env) -> None:
+    _wakeable(env)
+    env.tg.fail_sends_after = len(env.tg.sent)
+    await env.inbound("hello")
+    notice = _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+    assert notice not in env.tg.texts()
+    await env.m.outbound.run_due(everything=True)
+    # No buttons on a late copy: the command is written out instead.
+    assert env.tg.texts()[-1].startswith(notice) and "/wake" in env.tg.texts()[-1]
+
+
+async def test_a_chat_moved_off_its_pane_does_not_hand_its_kept_messages_to_the_next(env: Env) -> None:
+    _wakeable(env)
+    await env.inbound("for pane-1")
+    env.fake.gone.discard("pane-1")
+    env.m._seams = dataclasses.replace(env.m._seams, pane_live=lambda pane_id: pane_id != "pane-1")
+    assert (await env.m.bind("pane-1", "pane 1", "telegram", "existing", "-200", "60"))["ok"]
+    assert (await env.m.bind("pane-2", "pane 2", "telegram", "existing", "-100", "50"))["ok"]
+    await asyncio.sleep(0.1)
+    assert env.fake.delivered == []
+    assert env.tg.texts().count(held.text("zh-TW", "revoked", count=1, items="「for pane-1」")) == 1
+
+
+async def test_nothing_kept_goes_in_while_channels_are_off(env: Env) -> None:
+    _wakeable(env)
+    await env.inbound("hello")
+    enabled = env.store.global_enabled
+    env.store.global_enabled = lambda: False  # type: ignore[method-assign]
+    env.fake.gone.discard("pane-1")
+    await asyncio.sleep(0.1)
+    assert env.fake.delivered == []
+    env.store.global_enabled = enabled  # type: ignore[method-assign]
+    await _until(lambda: bool(env.fake.delivered))
+    assert [d[1] for d in env.fake.delivered] == ["hello"]
+
+
+# --- a chat message opens the reclaimed pane it is for ------------------------------
+
+
+def _reclaimed(env: Env, agent: str = "") -> FakeWake:
+    """pane-1 is a placeholder until something opens it."""
+    fw = FakeWake(env).install()
+    fw.result = {"ok": True, "pane_id": "pane-1"}
+    fw.opened = False
+
+    async def opening(pane_id: str, workspace_path: str, session_id: str, **kw: Any) -> dict[str, Any]:
+        result = await fw.wake(pane_id, workspace_path, session_id, **kw)
+        fw.opened = fw.opened or bool(result.get("ok"))
+        return result
+
+    env.store.set_wake_target("pane-1", "/ws", "sess-1", agent)
+    env.m._seams = dataclasses.replace(env.m._seams, wake=opening, pane_live=lambda _pane_id: fw.opened,
+                                       pane_placeholder=lambda _pane_id: not fw.opened)
+    return fw
+
+
+async def test_three_messages_in_a_row_open_the_pane_once_and_go_in_in_order(env: Env) -> None:
+    fw = _reclaimed(env)
+    fw.gate = asyncio.Event()  # a busy machine: the pane takes a while to open
+    for text in ("one", "two", "three"):
+        await env.inbound(text, wait=False)
+    await _until(lambda: len(fw.calls) == 1)
+    await asyncio.sleep(0.1)
+    assert env.fake.delivered == []
+    fw.gate.set()
+    await _until(lambda: len(env.fake.delivered) == 3)
+    await asyncio.sleep(0.1)
+    assert [d[1] for d in env.fake.delivered] == ["one", "two", "three"]
+    assert len(fw.calls) == 1
+
+
+async def test_what_was_kept_before_goes_in_ahead_of_the_message_that_opens_the_pane(env: Env) -> None:
+    fw = _reclaimed(env)
+    env.m._wake_limits.waking = "another chat"  # one wake at a time: this one is only kept
+    await env.inbound("earlier")
+    assert fw.calls == []
+    assert env.tg.texts()[-1] == _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+    await env.inbound("now")
+    env.m._wake_limits.waking = ""
+    await _until(lambda: len(env.fake.delivered) == 2)
+    assert [d[1] for d in env.fake.delivered] == ["earlier", "now"] and len(fw.calls) == 1
+
+
+async def test_a_pane_that_opens_after_the_wake_gave_up_still_gets_the_message(env: Env) -> None:
+    fw = _reclaimed(env)
+    fw.result = {"ok": False, "code": "window-timeout", "started": True}
+    await env.inbound("hello")
+    assert env.fake.delivered == []
+    assert env.tg.texts()[-1] == _zh("failed", reason=_zh("reason_window")) + _KEPT
+    fw.opened = True  # the window was only slow
+    await _until(lambda: bool(env.fake.delivered))
+    await asyncio.sleep(0.1)
+    assert [d[1] for d in env.fake.delivered] == ["hello"] and len(fw.calls) == 1
+
+
+async def test_a_pane_that_opens_onto_a_menu_gets_the_message_once_it_is_left(env: Env) -> None:
+    fw = _reclaimed(env)
+    env.fake.kind = "question"
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await env.inbound("hello")
+    await asyncio.sleep(0.1)
+    assert fw.opened and env.fake.delivered == []
+    assert _zh("woke") in env.tg.texts()  # not "sent in": it was not yet
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await _until(lambda: bool(env.fake.delivered))
+    assert [d[1] for d in env.fake.delivered] == ["hello"]
+
+
+_KEPT = "\n" + _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+_FRESH = "\n" + _zh("kept_fresh", minutes=int(wake.STASH_TTL_S // 60))
+_ACCOUNTS = (account_menu.text("zh-TW", "open"), account_menu.OPEN_CALLBACK)
+
+
+@pytest.mark.parametrize("held_back", [False, True])
+@pytest.mark.parametrize(("code", "why", "buttons"), [
+    ("quota", _zh("quota_switch", agent="claude") + _KEPT, [_ACCOUNTS, *wake_buttons("zh-TW")]),
+    ("window-timeout", _zh("failed", reason=_zh("reason_window")) + _KEPT, wake_buttons("zh-TW")),
+    ("window-not-ready", _zh("failed", reason=_zh("reason_window")) + _KEPT, wake_buttons("zh-TW")),
+    ("session-open-elsewhere", _zh("open_elsewhere") + _KEPT, unlink_buttons("zh-TW")),
+    ("key-account-unclear", _zh("key_account") + _KEPT, unlink_buttons("zh-TW")),  # no card can be posted
+    # No wake brings these back: what is said is that a new conversation takes the message.
+    ("fresh-refused", _zh("unresumable", reason=_zh("reason_fresh")) + _FRESH, fresh_buttons("zh-TW")),
+    ("unknown-session-id", _zh("unresumable", reason=_zh("reason_unavailable")) + _FRESH, fresh_buttons("zh-TW")),
+    ("workspace-missing", _zh("workspace_missing"), unlink_buttons("zh-TW")),
+])
+async def test_a_pane_that_may_not_open_says_so_once_with_buttons_that_help(
+        env: Env, code: str, why: str, buttons: list, held_back: bool) -> None:
+    change_gate._reset_for_test()
+    fw = _reclaimed(env, agent="claude")
+    fw.result = {"ok": False, "code": code, "agent": "claude", "started": False}
+    before = await _held_back(env, fw) if held_back else 0
+    if not held_back:
+        await env.inbound("hello")
+    assert env.tg.texts()[before:] == [_zh("waking"), why]
+    assert env.tg.buttons[why] == buttons
+    assert env.fake.delivered == [] and _rows(env) == 1
+
+
+async def _held_back(env: Env, fw: FakeWake) -> int:
+    """"hello" waits for another pane's wake to end, then opens its own; how much was said before."""
+    env.m._wake_limits.waking = "another chat"
+    await env.inbound("hello")
+    before = len(env.tg.texts())
+    env.m._wake_limits.waking = ""
+    await _until(lambda: len(fw.calls) == 1)
+    await env.m.wait_idle()
+    return before
+
+
+def test_the_button_is_named_as_it_reads() -> None:
+    for lang, strings in wake.STRINGS.items():
+        assert strings["fresh_button"].removeprefix("🆕 ") in strings["kept_fresh"], lang
+
+
+@pytest.mark.parametrize("held_back", [False, True])
+@pytest.mark.parametrize(("result", "why"), [
+    ({"code": "key-account-unclear"}, "key_account_confirm"),
+    ({"code": "session-open-elsewhere", "open_pane_id": "live-2", "open_pane_name": "api-2"}, "elsewhere_confirm"),
+])
+async def test_a_pane_asked_about_on_a_card_says_how_long_the_message_is_kept(
+        env: Env, result: dict[str, Any], why: str, held_back: bool) -> None:
+    change_gate._reset_for_test()
+    change_gate.post_request_to_chat = env.m.post_change_request
+    env.store.bind("live-2", Location("telegram", "default", "-200", "", "other"))
+    fw = _reclaimed(env, agent="claude")
+    fw.result = {"ok": False, "started": False, **result}
+    try:
+        before = await _held_back(env, fw) if held_back else 0
+        if not held_back:
+            await env.inbound("hello")
+        await _until(lambda: any(loc.chat_id == "7" for loc, _ in env.tg.sent))
+        here = [t for loc, t in env.tg.sent if loc.chat_id == "-100"][before:]
+        assert here == [_zh("waking"), _zh(why) + _KEPT] and here[-1] not in env.tg.buttons
+        [card] = [t for loc, t in env.tg.sent if loc.chat_id == "7"]
+        fw.result = {"ok": True, "pane_id": "pane-1"}
+        await env.inbound("", callback=env.tg.buttons[card][0][1], direct=True, chat="7", thread="")
+        await _until(lambda: bool(env.fake.delivered))
+        assert [d[1] for d in env.fake.delivered] == ["hello"]
+    finally:
+        change_gate._reset_for_test()
+
+
+@pytest.mark.parametrize("held_back", [False, True])
+@pytest.mark.parametrize("direct", [False, True])
+async def test_a_pane_that_asks_which_conversations_to_restore_asks_once(env: Env, direct: bool, held_back: bool) -> None:
+    where = {"direct": True, "chat": "7", "thread": ""} if direct else {}
+    if direct:
+        env.store.unbind("pane-1")
+        env.store.bind("pane-1", Location("telegram", "default", "7", "", "api"))
+    fw = _reclaimed(env, agent="claude")
+    fw.result = {"ok": False, "code": "ask-refused", "started": False}
+    if held_back:
+        env.m._wake_limits.waking = "another chat"
+    await env.inbound("hello", **where)
+    before = len(env.tg.sent) if held_back else 0
+    env.m._wake_limits.waking = ""
+    await _until(lambda: len(fw.calls) == 1)
+    await env.m.wait_idle()
+    card = _zh("ask_scope") + _KEPT
+    said = [(loc.chat_id, t) for loc, t in env.tg.sent[before:]]
+    if direct:
+        assert said == [("7", _zh("waking")), ("7", card)]
+    else:  # the card is the user's own to answer: the group hears where it is, and that its message is kept
+        here = notices.text("zh-TW", "relay_sent_to_dm") + _KEPT
+        assert said == [("-100", _zh("waking")), ("7", card), ("-100", here)] and here not in env.tg.buttons
+    fw.result = {"ok": True, "pane_id": "pane-1"}
+    await env.inbound("", callback=env.tg.buttons[card][0][1], direct=True, chat="7", thread="")
+    await _until(lambda: bool(env.fake.delivered))
+    assert [d[1] for d in env.fake.delivered] == ["hello"]
+
+
+@pytest.mark.parametrize("agent", ["", "claude"])
+async def test_a_restore_question_that_cannot_be_shown_offers_no_wake(env: Env, monkeypatch, agent: str) -> None:
+    fw = _reclaimed(env, agent=agent)
+    fw.result = {"ok": False, "code": "ask-refused", "started": False}
+
+    async def no_card(*_args: Any, **_kw: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(env.m, "_ask_wake_scope", no_card)
+    await env.inbound("hello")
+    why = _zh("unresumable", reason=_zh("reason_ask")) + (_FRESH if agent else "")  # no button, no word of it
+    assert env.tg.texts() == [_zh("waking"), why]
+    assert env.tg.buttons[why] == (fresh_buttons("zh-TW") if agent else unlink_buttons("zh-TW"))
+
+
+async def test_why_a_pane_did_not_open_is_told_later_when_it_cannot_be_now(env: Env) -> None:
+    fw = _reclaimed(env)
+    fw.result = {"ok": False, "code": "window-timeout", "started": False}
+    env.tg.fail_sends_after = len(env.tg.sent)
+    await env.inbound("hello")
+    await env.m.outbound.run_due(everything=True)
+    assert [t for t in env.tg.texts() if t.startswith(_zh("failed", reason=_zh("reason_window")) + _KEPT)]
+
+
+@pytest.mark.parametrize("command", ["/status", "/model", "/diff", "/verbosity full", "/account"])
+async def test_a_command_for_navide_does_not_open_the_pane(env: Env, command: str) -> None:
+    fw = _reclaimed(env)
+    await env.inbound(command)
+    assert fw.calls == [] and env.fake.delivered == []
+    assert env.tg.texts()[-1] == _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+
+
+async def test_a_message_that_would_spend_a_key_asks_with_the_paid_button(env: Env) -> None:
+    # Not known until the wake looks at the pane itself: what the chat last learnt says unpaid.
+    fw = _reclaimed(env)
+    fw.result = {"ok": False, "code": "paid-confirm", "started": False}
+    await env.inbound("hello")
+    notice = _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+    assert fw.automatic and env.fake.delivered == [] and env.tg.texts()[-1] == notice
+    assert env.tg.buttons[notice][0] == (_zh("button_paid"), WAKE_CALLBACK)
+    fw.result = {"ok": True, "pane_id": "pane-1", "paid": True}
+    await _press_wake(env)
+    assert not fw.automatic and [d[1] for d in env.fake.delivered] == ["hello"]
+
+
+# --- what is said to last N minutes lasts no longer ---------------------------------
+
+
+def _sent_ago(env: Env, seconds: float) -> None:
+    """Every unsettled message was sent ``seconds`` ago."""
+    rows = env.store.inbound("telegram", "default")
+    sent = time.time() - seconds
+    with env.db.transaction() as cur:
+        for row_id, _created, payload in rows:
+            cur.execute("UPDATE channel_inbound SET created_at = ?, payload = ? WHERE id = ?",
+                        (sent, json.dumps({**payload, "ts": sent, "received_at": sent,
+                                           **({"kept_at": sent} if payload.get("kept_at") else {})}), row_id))
+
+
+async def _restart(env: Env, prepare: Any = None) -> Any:
+    factory = env.m._factory_for
+    await env.m.stop()
+    env.m = mgr_mod.ChannelManager(env.store, env.fake.seams(), factory_for=factory, clock=env.clock)
+    prepared = prepare(env) if prepare is not None else None
+    await env.m.start()
+    await env.m.wait_idle()
+    return prepared
+
+
+@pytest.mark.parametrize("minutes, opens", [(5, True), (31, False)])
+async def test_a_restart_opens_the_pane_only_for_a_message_still_in_its_time(
+        env: Env, minutes: int, opens: bool) -> None:
+    _reclaimed(env)
+    env.m._wake_limits.waking = "another chat"  # so it was only kept
+    await env.inbound("from last night")
+    _sent_ago(env, minutes * 60)
+    fw = await _restart(env, _reclaimed)
+    said = _zh("not_sent_expired", minutes=int(wake.STASH_TTL_S // 60), count=1, items="「from last night」")
+    if opens:
+        await _until(lambda: bool(env.fake.delivered))
+        assert [d[1] for d in env.fake.delivered] == ["from last night"] and len(fw.calls) == 1
+        assert said not in env.tg.texts()
+    else:
+        await _until(lambda: _rows(env) == 0)
+        assert env.fake.delivered == [] and fw.calls == [] and env.tg.texts().count(said) == 1
+
+
+def _stopped_with(env: Env, text: str, seconds: float) -> None:
+    """Navide took ``text`` off the platform and stopped before anything was done with it."""
+    env.store.add_inbound("telegram", "default", inbound.to_payload(InboundMessage(
+        platform="telegram", account="default", chat_id="-100", thread_id="50", sender_id="7", sender_name="alice",
+        text=text, message_id="before-the-stop", is_direct=False, ts=time.time())))
+    _sent_ago(env, seconds)
+
+
+@pytest.mark.parametrize("hours, reclaimed", [(2, False), (2, True), (25, False)])
+async def test_a_message_never_said_to_be_kept_goes_in_after_a_restart_for_a_day(
+        env: Env, hours: int, reclaimed: bool) -> None:
+    _stopped_with(env, "sent just before it stopped", hours * 3600)
+    fw = await _restart(env, _reclaimed if reclaimed else None)
+    if hours > 24:
+        await _until(lambda: _rows(env) == 0)
+        assert env.fake.delivered == [] and _zh("not_sent_restart", count=1, items="「sent just before it stopped」") in env.tg.texts()
+        return
+    await _until(lambda: bool(env.fake.delivered))
+    assert [d[1] for d in env.fake.delivered] == ["sent just before it stopped"]
+    assert not reclaimed or len(fw.calls) == 1
+
+
+@pytest.mark.parametrize("code", ["window-timeout", "fresh-refused", "workspace-missing"])
+async def test_the_half_hour_runs_once_the_chat_was_answered(env: Env, code: str) -> None:
+    def noted() -> bool:
+        [(_row, _created, payload)] = env.store.inbound("telegram", "default")
+        return bool(payload.get("kept_at"))
+
+    fw = _reclaimed(env, agent="claude")
+    fw.result = {"ok": False, "code": code, "started": False}
+    fw.gate = asyncio.Event()
+    await env.inbound("hello", wait=False)
+    await _until(lambda: len(fw.calls) == 1)
+    assert not noted()  # opening: a restart now would find nothing said of it
+    fw.gate.set()
+    await env.m.wait_idle()
+    assert noted()
+    _sent_ago(env, 31 * 60)
+    fw = await _restart(env, _reclaimed)
+    await _until(lambda: _rows(env) == 0)
+    assert env.fake.delivered == [] and fw.calls == []
+    assert env.tg.texts() == [_zh("not_sent_expired", minutes=int(wake.STASH_TTL_S // 60), count=1, items="「hello」")]
+
+
+@pytest.mark.parametrize("carded", [False, True])
+async def test_how_long_a_prompt_holds_a_message_is_told_later_when_it_cannot_be_now(env: Env, carded: bool) -> None:
+    env.fake.kind = "permission"
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    if carded:
+        await env.inbound("first")  # the prompt's card is posted here
+    env.tg.fail_sends_after, env.tg.fail_times = len(env.tg.sent), 9
+    await env.inbound("hello")
+    env.tg.fail_sends_after = None
+    await env.m.outbound.run_due(everything=True)
+    said = held.text("zh-TW", "held", n=2 if carded else 1, minutes=int(held.HELD_TTL_S // 60))
+    assert len([t for t in env.tg.texts() if t.startswith(said)]) == 1
+
+
+async def test_that_a_message_is_held_is_not_told_once_it_no_longer_is(env: Env) -> None:
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    env.tg.fail_sends_after, env.tg.fail_times = len(env.tg.sent), 9  # its card and the notice
+    await env.inbound("hello")
+    env.tg.fail_sends_after, env.tg.fail_times = None, 1
+    assert env.store.outbound_count() == 1
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await _until(lambda: bool(env.fake.delivered))
+    await env.m.wait_idle()
+    before = env.tg.texts()
+    await env.m.outbound.run_due(everything=True)
+    assert env.store.outbound_count() == 0 and env.tg.texts() == before
+
+
+async def test_what_a_restart_found_too_old_is_told_later_when_it_cannot_be_now(env: Env, monkeypatch) -> None:
+    _stopped_with(env, "hello", 25 * 3600)
+
+    async def fails(*_args: Any, **_kw: Any) -> list[str]:
+        raise RuntimeError("send failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(env.tg), "send_text", fails)
+        await _restart(env)
+        await _until(lambda: _rows(env) == 0)
+    said = _zh("not_sent_restart", count=1, items="「hello」")
+    assert said not in env.tg.texts()
+    await env.m.outbound.run_due(everything=True)
+    assert env.tg.texts().count(said) == 1
+
+
+async def test_a_message_from_before_a_restart_is_kept_for_as_long_as_it_is_then_told(env: Env) -> None:
+    _wakeable(env)
+    _stopped_with(env, "hello", 2 * 3600)
+    await _restart(env, _wakeable)
+    await _until(lambda: env.tg.texts()[-1:] == [_zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))])
+    assert _rows(env) == 1
+    _sent_ago(env, 31 * 60)  # told, and half an hour went by
+    await _restart(env, _wakeable)
+    await _until(lambda: _rows(env) == 0)
+    assert _zh("not_sent_expired", minutes=int(wake.STASH_TTL_S // 60), count=1, items="「hello」") in env.tg.texts()
+
+
+async def test_a_message_kept_for_a_prompt_does_not_last_longer_for_a_restart(env: Env) -> None:
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await env.inbound("while it asked")
+    assert _rows(env) == 1 and env.fake.delivered == []
+    _sent_ago(env, 31 * 60)
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await _restart(env)
+    await _until(lambda: _rows(env) == 0)
+    assert env.fake.delivered == []
+    assert _zh("not_sent_expired", minutes=int(wake.STASH_TTL_S // 60), count=1,
+               items="「while it asked」") in env.tg.texts()
+
+
+async def test_a_kept_message_ages_while_the_computer_sleeps(env: Env) -> None:
+    _wakeable(env)
+    await env.inbound("before the lid closed")
+    [(_, msg)] = next(iter(env.m._wake_kept.values()))
+    msg.ts = msg.received_at = msg.kept_at = time.time() - 31 * 60  # the manager's own clock stood still
+    env.fake.gone.discard("pane-1")
+    await _until(lambda: _rows(env) == 0)
+    assert env.fake.delivered == []
+
+
+async def test_a_message_told_how_long_it_lasts_is_told_what_is_left(env: Env) -> None:
+    _reclaimed(env)
+    env.m._wake_limits.waking = "another chat"
+    await env.inbound("hello")
+    _sent_ago(env, 20 * 60)
+
+    def busy(e: Env) -> FakeWake:
+        fw = _reclaimed(e)
+        e.m._wake_limits.waking = "another chat"
+        return fw
+
+    await _restart(env, busy)
+    await _until(lambda: env.tg.texts()[-1] == _zh("offline_wake", minutes=10))
+
+
+async def test_an_expiry_that_could_not_be_told_is_told_later(env: Env) -> None:
+    _wakeable(env)
+    await env.inbound("hello")
+    [(_, msg)] = next(iter(env.m._wake_kept.values()))
+    env.tg.fail_sends_after = len(env.tg.sent)
+    msg.ts = msg.received_at = msg.kept_at = time.time() - 31 * 60
+    await _until(lambda: _rows(env) == 0)
+    said = _zh("not_sent_expired", minutes=int(wake.STASH_TTL_S // 60), count=1, items="「hello」")
+    assert said not in env.tg.texts()
+    await env.m.outbound.run_due(everything=True)
+    assert env.tg.texts().count(said) == 1
+
+
+async def test_a_message_does_not_expire_unsaid_while_its_bot_is_off(env: Env) -> None:
+    _wakeable(env)
+    await env.inbound("hello")
+    [(_, msg)] = next(iter(env.m._wake_kept.values()))
+    bot = env.m._adapters.pop(("telegram", "default"))
+    msg.ts = msg.received_at = msg.kept_at = time.time() - 31 * 60
+    await asyncio.sleep(0.1)
+    assert _rows(env) == 1
+    env.m._adapters[("telegram", "default")] = bot
+    await _until(lambda: _rows(env) == 0)
+    assert _zh("not_sent_expired", minutes=int(wake.STASH_TTL_S // 60), count=1, items="「hello」") in env.tg.texts()
+
+
+async def test_a_message_kept_for_a_prompt_does_not_expire_unsaid_while_its_bot_is_off(env: Env) -> None:
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await env.inbound("hello")
+    [[(_, msg, _binding)]] = env.m._prompt_held.values()
+    bot = env.m._adapters.pop(("telegram", "default"))
+    msg.ts = msg.received_at = msg.kept_at = time.time() - 31 * 60
+    await asyncio.sleep(0.1)
+    assert _rows(env) == 1
+    env.m._adapters[("telegram", "default")] = bot
+    await _until(lambda: _rows(env) == 0)
+    said = held.text("zh-TW", "expired", minutes=int(held.HELD_TTL_S // 60), count=1, items="「hello」")
+    assert env.tg.texts().count(said) == 1 and env.fake.delivered == []
+
+
+async def test_what_a_prompt_held_back_when_its_bot_was_off_is_told_later(env: Env) -> None:
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await env.inbound("hello")
+    bot = env.m._adapters.pop(("telegram", "default"))
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await _until(lambda: _rows(env) == 0)
+    env.m._adapters[("telegram", "default")] = bot
+    await env.m.outbound.run_due(everything=True)
+    assert env.tg.texts().count(held.text("zh-TW", "revoked", count=1, items="「hello」")) == 1
+    assert env.fake.delivered == []
+
+
+async def test_that_a_pane_went_away_while_its_bot_was_off_is_told_later(env: Env) -> None:
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await env.inbound("hello")
+    bot = env.m._adapters.pop(("telegram", "default"))
+    env.fake.gone.add("pane-1")
+    await _until(lambda: _rows(env) == 0)
+    env.m._adapters[("telegram", "default")] = bot
+    await env.m.outbound.run_due(everything=True)
+    assert env.tg.texts().count(held.text("zh-TW", "gone", count=1, items="「hello」")) == 1
+
+
+# --- kept messages stay in order, whatever the pane does meanwhile ------------------
+
+
+@pytest.mark.parametrize("paid", [False, True])
+async def test_what_is_left_when_the_window_closes_stays_kept(env: Env, paid: bool) -> None:
+    fw = _wakeable(env)
+    env.m._seams = dataclasses.replace(env.m._seams, wake_paid=lambda _ws, _sid: paid)
+    await env.inbound("one")
+    await env.inbound("two")
+    live = [True]
+    deliver = env.m._seams.deliver
+
+    async def closing(*a: Any, **kw: Any) -> dict[str, Any]:
+        live[0] = False
+        return await deliver(*a, **kw)
+
+    env.m._seams = dataclasses.replace(env.m._seams, deliver=closing, pane_live=lambda _pane_id: live[0])
+    env.fake.gone.discard("pane-1")
+    await _until(lambda: len(env.fake.delivered) == 1)
+    await asyncio.sleep(0.1)
+    assert [d[1] for d in env.fake.delivered] == ["one"] and fw.calls == []
+    assert [m.text for _, m in next(iter(env.m._wake_kept.values()))] == ["two"]
+    await env.inbound("three")  # no prompt is on screen to wait for: its window is closed
+    said = _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+    assert env.tg.texts()[-1] == said and env.tg.buttons[said][0] == (
+        (_zh("button_paid"), WAKE_CALLBACK) if paid else wake_buttons("zh-TW")[0])
+    env.m._seams = dataclasses.replace(env.m._seams, deliver=deliver)
+    live[0] = True
+    await _until(lambda: len(env.fake.delivered) == 3)
+    assert [d[1] for d in env.fake.delivered] == ["one", "two", "three"]
+
+
+async def test_what_waits_for_a_prompt_goes_in_before_what_was_kept_after_it(env: Env) -> None:
+    _wakeable(env)
+    await env.inbound("one")
+    await env.inbound("two")
+    asking = {"exists": True, "busy": True, "display_status": "awaiting"}
+    held_by = env.m._held_by_prompt
+
+    async def comes_to_a_prompt(*a: Any, **kw: Any) -> bool:
+        env.fake.states["pane-1"] = asking  # just as the first one was about to go in
+        return await held_by(*a, **kw)
+
+    env.m._held_by_prompt = comes_to_a_prompt  # type: ignore[method-assign]
+    env.fake.gone.discard("pane-1")
+    await _until(lambda: bool(env.m._prompt_held.get("pane-1")))
+    env.m._held_by_prompt = held_by  # type: ignore[method-assign]
+    [[(_, _msg, binding)]] = env.m._prompt_held.values()
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await env.m._deliver_kept(_msg, binding, "pane-1", "zh-TW")  # the one that looks first
+    await _until(lambda: len(env.fake.delivered) == 2)
+    assert [d[1] for d in env.fake.delivered] == ["one", "two"]
+
+
+async def test_channels_turned_off_while_messages_go_in_hold_nothing_up_afterwards(env: Env) -> None:
+    """The first is stuck on its way in and the second queued behind it when channels go off:
+    neither still counts as ahead once they are on again."""
+    _wakeable(env)
+    env.fake.gone.discard("pane-1")
+    env.fake.kind = "permission"
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await env.inbound("one")
+    await env.inbound("two")
+    seams = env.m._seams
+
+    async def stuck(*_a: Any, **_kw: Any) -> dict[str, Any]:
+        await asyncio.Event().wait()
+        return {}
+
+    env.m._seams = dataclasses.replace(seams, deliver=stuck)
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await _until(lambda: len(env.m._going_in.get("pane-1", [])) == 2)
+    await env.m.set_global_enabled(False)
+    assert env.m._going_in == {}
+    env.m._seams = seams
+    await env.m.set_global_enabled(True)
+    await env.m.wait_idle()
+    env.fake.gone.add("pane-1")
+    await env.inbound("kept")  # the pane is offline: this one looks for what is ahead before it goes in
+    env.fake.gone.discard("pane-1")
+    await _until(lambda: "kept" in [d[1] for d in env.fake.delivered])
+    await env.inbound("new")
+    assert [d[1] for d in env.fake.delivered][-2:] == ["kept", "new"]
+
+
+@pytest.mark.parametrize("busy", [0.0, 0.05])
+@pytest.mark.parametrize("_again", range(20))
+async def test_what_leaves_a_prompt_is_not_overtaken_on_its_way_in(env: Env, busy: float, _again: int) -> None:
+    """Only the two watchers and the chat's own queue at work: a look at what was kept for the
+    wake, already running as the prompt clears, must not send it before what waited."""
+    _wakeable(env)
+    await env.inbound("one")
+    await env.inbound("two")
+    held_by, lang = env.m._held_by_prompt, env.m._lang
+
+    async def comes_to_a_prompt(*a: Any, **kw: Any) -> bool:
+        env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+        return await held_by(*a, **kw)
+
+    async def slow_settings() -> str:
+        await asyncio.sleep(busy)
+        return await lang()
+
+    env.m._held_by_prompt = comes_to_a_prompt  # type: ignore[method-assign]
+    env.fake.gone.discard("pane-1")
+    await _until(lambda: bool(env.m._prompt_held.get("pane-1")))
+    env.m._held_by_prompt = held_by  # type: ignore[method-assign]
+    await asyncio.sleep(0.03)  # both watchers are at work
+    env.m._lang = slow_settings  # type: ignore[method-assign]
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await _until(lambda: len(env.fake.delivered) == 2)
+    assert [d[1] for d in env.fake.delivered] == ["one", "two"]
+
+
+# --- a kept message is read as it would be with the pane open -----------------------
+
+
+def _children(env: Env) -> None:
+    rows = [{"pane_id": pid, "name": name, "qualified_name": f"proj/{name}", "spawned_by": parent,
+             "display_status": "idle"} for pid, name, parent in (("pane-1", "main", ""), ("pane-2", "tester", "pane-1"))]
+    env.m._seams = dataclasses.replace(env.m._seams, pane_directory=lambda: rows)
+
+
+async def _settles(env: Env, count: int) -> None:
+    """Only the ``count`` messages a pane was given are still on record, each under the key it
+    was handed over with, and they go once the window says that they were delivered."""
+    def handed() -> list[bool]:
+        return [bool(row.get("handed_key")) for _, _, row in env.store.inbound("telegram", "default")]
+
+    await _until(lambda: handed() == [True] * count)
+    env.fake.verdicts.update({f"k{n + 1}": {"status": "delivered"} for n in range(count)})
+    await _until(lambda: _rows(env) == 0)
+
+
+async def test_a_message_for_a_child_pane_opens_the_pane_and_goes_to_the_child(env: Env) -> None:
+    fw = _reclaimed(env)
+    _children(env)
+    await env.inbound("@tester run e2e again")
+    await env.inbound("and you wait")
+    await _until(lambda: len(env.fake.delivered) == 2)
+    assert [d[:2] for d in env.fake.delivered] == [("pane-2", "run e2e again"), ("pane-1", "and you wait")]
+    assert len(fw.calls) == 1
+    await _settles(env, 2)
+
+
+async def test_kept_messages_for_a_child_pane_are_not_rate_limited(env: Env) -> None:
+    _wakeable(env)
+    _children(env)
+    env.store.chat_rate_max = lambda: 2  # type: ignore[method-assign]
+    for n in range(4):
+        await env.inbound(f"@tester step {n}")
+    assert _rows(env) == 4 and env.fake.delivered == []
+    env.fake.gone.discard("pane-1")  # opened at the computer
+    await _until(lambda: len(env.fake.delivered) >= 4)
+    assert [d[:2] for d in env.fake.delivered] == [("pane-2", f"step {n}") for n in range(4)]
+
+
+async def test_a_burst_past_the_users_cap_while_the_pane_opens_is_told_message_by_message(env: Env) -> None:
+    fw = _reclaimed(env)
+    env.store.chat_rate_max = lambda: 2  # type: ignore[method-assign]
+    fw.gate = asyncio.Event()
+    for n in range(4):
+        await env.inbound(f"step {n}", wait=False)  # the first is kept, the others wait behind its wake
+    await _until(lambda: len(fw.calls) == 1)
+    fw.gate.set()
+    refusals = {notices.text("zh-TW", "chat_rate", max=2, wait=s) for s in range(int(mgr_mod.CHAT_RATE_WINDOW_S) + 1)}
+    await _until(lambda: len(env.fake.delivered) + sum(t in refusals for t in env.tg.texts()) >= 4)
+    assert [d[:2] for d in env.fake.delivered] == [("pane-1", "step 0"), ("pane-1", "step 1")]
+    assert sum(t in refusals for t in env.tg.texts()) == 2
+    await _settles(env, 2)
+
+
+@pytest.mark.parametrize("command", ["/status", "/model", "/diff", "/verbosity full"])
+async def test_a_kept_command_is_answered_by_navide_once_the_pane_is_open(env: Env, command: str) -> None:
+    _reclaimed(env)
+    await env.inbound(command)
+    told = len(env.tg.sent)
+    await env.inbound("hello")
+    await _until(lambda: bool(env.fake.delivered))
+    assert [d[1] for d in env.fake.delivered] == ["hello"]
+    # Its own answer came besides what the wake says.
+    said = [text for _, text in env.tg.sent[told:]]
+    assert [t for t in said if t not in (_zh("waking"), _zh("woke"), _zh("woke_sent", count=1), _zh("woke_sent", count=2))]
+    await _settles(env, 1)
+
+
+async def test_what_follows_a_kept_command_goes_to_the_pane_that_command_opened(env: Env, monkeypatch) -> None:
+    fw = _reclaimed(env)
+    fw.gate = asyncio.Event()  # both are kept before the pane is open
+
+    async def switch(*_args: Any) -> None:  # what /cli ends in: a new pane, the binding moved to it
+        env.fake.aliases["pane-1"] = "pane-9"
+        await env.m.rebind("pane-1", "pane-9")
+
+    monkeypatch.setattr(env.m, "_cli_command", switch)
+    await env.inbound("/cli codex", wait=False)
+    await env.inbound("do it", wait=False)  # a command alone opens nothing
+    await _until(lambda: len(fw.calls) == 1 and _rows(env) == 2)
+    fw.gate.set()
+    await _until(lambda: bool(env.fake.delivered))
+    assert [d[:2] for d in env.fake.delivered] == [("pane-9", "do it")]
+    assert held.text("zh-TW", "revoked", count=1, items="「do it」") not in env.tg.texts()
+    await _settles(env, 1)
+
+
+# --- a pane held back by another wake opens by itself -------------------------------
+
+
+async def test_the_second_of_two_reclaimed_panes_opens_once_the_first_has(env: Env) -> None:
+    fw = _reclaimed(env)
+    env.m._wake_limits.waking = "another chat"
+    await env.inbound("hello")
+    await asyncio.sleep(0.1)
+    assert fw.calls == [] and env.fake.delivered == []
+    env.m._wake_limits.waking = ""
+    await _until(lambda: bool(env.fake.delivered))
+    await asyncio.sleep(0.1)
+    assert [d[1] for d in env.fake.delivered] == ["hello"] and len(fw.calls) == 1 and fw.automatic
+
+
+async def test_a_pane_held_back_is_tried_once(env: Env) -> None:
+    fw = _reclaimed(env)
+    fw.result = {"ok": False, "code": "window-timeout", "started": False}  # no cooldown either
+    env.m._wake_limits.waking = "another chat"
+    await env.inbound("hello")
+    env.m._wake_limits.waking = ""
+    await _until(lambda: len(fw.calls) == 1)
+    await asyncio.sleep(0.1)
+    assert len(fw.calls) == 1 and env.fake.delivered == [] and _rows(env) == 1
+    assert env.tg.texts()[-1] == _zh("failed", reason=_zh("reason_window")) + _KEPT
+
+
+async def test_a_pane_held_back_does_not_open_for_a_message_past_its_time(env: Env) -> None:
+    fw = _reclaimed(env)
+    env.m._wake_limits.waking = "another chat"
+    await env.inbound("hello")
+    [(_, msg)] = next(iter(env.m._wake_kept.values()))
+    msg.ts = msg.received_at = msg.kept_at = time.time() - 31 * 60
+    env.m._wake_limits.waking = ""
+    await _until(lambda: _rows(env) == 0)
+    await asyncio.sleep(0.1)
+    assert fw.calls == [] and env.fake.delivered == []
+
+
+async def test_a_pane_held_back_does_not_open_for_a_sender_no_longer_allowed(env: Env) -> None:
+    fw = _reclaimed(env)
+    env.m._wake_limits.waking = "another chat"
+    await env.inbound("hello")
+    env.store.remove_allow("telegram", "7")
+    env.m._wake_limits.waking = ""
+    await asyncio.sleep(0.1)
+    assert fw.calls == [] and env.fake.delivered == []
+
+
+async def test_a_pane_held_back_still_asks_before_spending_a_key(env: Env) -> None:
+    fw = _reclaimed(env)
+    fw.result = {"ok": False, "code": "paid-confirm", "started": False}
+    env.m._wake_limits.waking = "another chat"
+    await env.inbound("hello")
+    env.m._wake_limits.waking = ""
+    await _until(lambda: len(fw.calls) == 1)
+    await env.m.wait_idle()
+    await asyncio.sleep(0.1)
+    notice = _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+    assert fw.automatic and len(fw.calls) == 1 and env.fake.delivered == []
+    assert env.tg.buttons[notice][0] == (_zh("button_paid"), WAKE_CALLBACK)

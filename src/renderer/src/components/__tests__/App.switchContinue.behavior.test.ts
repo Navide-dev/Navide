@@ -15,10 +15,14 @@ import {
 import { leaveLimitMenuAndResume, typeContinueWhenReady } from '../../lib/claudeLimitMenu'
 import { QUOTA_READING_VETO, detectUsageLimit } from '../../lib/cliUsageLimit'
 import { switchContinueText } from '../../lib/loopFailoverResume'
+import { createCarriedDrafts } from '../../lib/switchCarryOver'
+import { createSwitchConversations } from '../../lib/switchConversations'
+import { createUnreadReplies } from '../../lib/unreadReplies'
 import { rekeyChildren } from '../../lib/paneLineage'
 import { accountUsageFor } from '../../composables/useUsage'
 import { useAgentMessaging } from '../../composables/useAgentMessaging'
 import { createSwitchPendingHolds } from '../../lib/switchPendingHolds'
+import { createSwitchPendingPanes } from '../../lib/switchPendingPanes'
 
 // 12-12 (plan tg_6e9f17, n1): three account switches from a chat within 61 s
 // left the panes stopped at the limit sitting idle. These run the real App
@@ -61,18 +65,21 @@ describe('fix 1: the continue owed to a pane follows it through a rebuild', () =
     const status: Record<string, string> = { p1: 'running' }
     const panes = ref<Array<Record<string, any>>>([{ id: 'p1', usageLimitAt: null }])
     const inject = vi.fn(async () => true)
-    const fns = appFunctions(['armPaneContinue', 'rekeyLineage'], {
+    const fns = appFunctions(['armPaneContinue', 'injectUnlessDialog', 'paneContinueState', 'rekeyLineage'], {
       panes,
       paneRefs: new Proxy({}, { get: (_t, id: string) => ({ displayStatus: status[id] }) }),
-      paneContinues: createPaneContinueRegistry(),
-      paneContinueTimer: { id: null },
-      messagingHoldKey: () => null,
+      terminalTwins: () => [], joinedToTwin: () => false, leftByTwin: () => false, paneContinues: createPaneContinueRegistry(),
+      paneContinueTimer: { id: null }, paneContinueTold: new Map(),
+      carriedDrafts: createCarriedDrafts(), switchCutBackground: new Map(), switchConversations: createSwitchConversations(), unreadReplies: createUnreadReplies(), turnTextGate: { rekey: () => {} },
+      messagingHoldKey: () => null, userDialogShown: () => false, loopFailoverResumeArmed: new Map(),
       acquireInjectionSlot: async () => {},
       releaseInjectionSlot: () => {},
       injectPane: inject,
       LOOP_LIMIT_POLL_MS: 5000,
       runSlots: { rekey: () => {} },
+      resumeOpenSwitch: () => {},
       accountFollow: { rekey: () => {} },
+      panesFixedOffLogin: new Set(),
       rekeyChildren,
       spawnHistory: ref([]),
     })
@@ -86,9 +93,84 @@ describe('fix 1: the continue owed to a pane follows it through a rebuild', () =
     status.p2 = 'idle'
     await vi.advanceTimersByTimeAsync(10_000)
     expect(inject).toHaveBeenCalledTimes(1)
-    expect(inject).toHaveBeenCalledWith('p2', 'carry on', 'failover-continue', true)
+    expect(inject).toHaveBeenCalledWith('p2', 'carry on', 'failover-continue', true, expect.any(Function), {})
   })
 })
+
+describe('a continue that a menu of the user\'s kept out', () => {
+  async function armed(status: string) {
+    vi.useFakeTimers()
+    const pane: Record<string, any> = { id: 'p1', usageLimitAt: null, resumeContinueAvailable: false }
+    const message = { status }
+    const queueFirst = vi.fn(() => message)
+    const inject = vi.fn(async (_id: string, _text: string, _label: string, _lines: boolean, _abort: unknown, seen: Record<string, unknown>) => {
+      seen.limitMenu = true
+      return false
+    })
+    const fns = appFunctions(['armPaneContinue', 'injectUnlessDialog', 'paneContinueState'], {
+      panes: ref([pane]), paneRefs: { p1: { displayStatus: 'idle' } }, queueFirst, injectPane: inject,
+      terminalTwins: () => [], joinedToTwin: () => false, leftByTwin: () => false, paneContinues: createPaneContinueRegistry(), paneContinueTimer: { id: null }, paneContinueTold: new Map(),
+      messagingHoldKey: () => null, userDialogShown: () => false, loopFailoverResumeArmed: new Map(),
+      acquireInjectionSlot: async () => {}, releaseInjectionSlot: () => {}, LOOP_LIMIT_POLL_MS: 5000,
+    })
+    fns.armPaneContinue('p1', 'carry on')
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(queueFirst.mock.calls).toEqual([[expect.objectContaining({ id: 'p1' }), 'carry on']])
+    expect(inject).toHaveBeenCalledTimes(1)
+    return { pane, message, state: () => fns.paneContinueState('p1') }
+  }
+
+  it('waits in the queue, and is told as sent once it went in', async () => {
+    const h = await armed('queued')
+    expect([h.state(), h.pane.resumeContinueAvailable]).toEqual(['pending', false])
+    h.message.status = 'delivering'
+    expect(h.state()).toBe('pending')
+    h.message.status = 'delivered'
+    expect(h.state()).toBe('sent')
+    h.message.status = 'failed'
+    expect(h.state()).toBe('failed')
+  })
+
+  it.each([
+    ['says only to carry on: withdrawn', 'carry on', [[7]]],
+    ['also says what was cut off: kept', 'carry on\nbash-1 was stopped', []],
+  ])('is still known after the next restart; one that %s once the pane is told to carry on again', async (_what, content, withdrawn) => {
+    const told = new Map<string, unknown>([['p1', { id: 7, status: 'queued', content }]])
+    const cancelMessage = vi.fn()
+    const armPaneContinue = vi.fn()
+    const nothing = { rekey: () => {} }
+    const fns = appFunctions(['rekeyLineage', 'paneContinueState', 'dropWaitingContinue', 'armFailoverContinue'], {
+      panes: ref([{ id: 'p2' }]), paneContinueTold: told, messaging: { cancelMessage }, armPaneContinue,
+      terminalTwins: () => [], joinedToTwin: () => false, leftByTwin: () => false, paneContinues: createPaneContinueRegistry(), runSlots: nothing, accountFollow: nothing, carriedDrafts: nothing,
+      switchConversations: nothing, unreadReplies: nothing, turnTextGate: nothing, resumeOpenSwitch: () => {},
+      panesFixedOffLogin: new Set(), switchCutBackground: new Map(), rekeyChildren, spawnHistory: ref([]),
+      cliProfilesApi: {}, promptSafeAccountName: () => 'B', failoverContinueText: () => 'carry on, on B',
+      i18n: { global: { t: (key: string) => key } }, announceResumedFromLimit: () => {},
+    })
+    fns.rekeyLineage('p1', 'p2')
+    expect(fns.paneContinueState('p2')).toBe('pending')
+    fns.armFailoverContinue('p2', { agentKey: 'claude', fromSlotId: 'a', toSlotId: 'b' })
+    expect(cancelMessage.mock.calls).toEqual(withdrawn)
+    expect(armPaneContinue).toHaveBeenCalledWith('p2', 'carry on, on B')
+  })
+
+  it('leaves the Continue button when it cannot wait there', async () => {
+    const h = await armed('failed')
+    expect([h.state(), h.pane.resumeContinueAvailable]).toEqual(['failed', true])
+  })
+})
+
+// What a followed pane waits for is App.switchFollow.behavior's; nothing here has any.
+const nothingToKeep = {
+  newerLeftBehind: async () => false,
+  userDialogShown: () => false, paneHasBackgroundTasks: () => false, switchQuestionOpen: () => false, switchNeedsUser: () => false,
+  switchHoldsDraft: () => false, writingInBox: () => false, switchMayForce: () => false, paneIsDead: () => false, limitMenuShown: () => false,
+  paneTurnActiveAt: new Map(), switchQuietTurn: () => false, paneLastActiveAt: new Map(),
+  // Nor is anything taken along: an agent's switch waits as any other here.
+  switchStaysPut: () => false, switchMovesNow: () => false,
+}
+type Rebuild = (id: string, opts: any) => Promise<string | undefined>
+const plainRebuild = (scope: Record<string, unknown>): Rebuild => (id, opts) => (scope.rebuildPaneViaResume as Rebuild)(id, opts)
 
 /** restartAgentPanes as a switch's broadcast reaches it, with the real
  *  coalescer, round, restart tracking and ordering. */
@@ -129,7 +211,7 @@ function switchHarness(opts: {
     announceSwitchInterrupted: vi.fn(),
     carryLimitDismissal: vi.fn(),
     carriedLimitDismissals: new Map(),
-    armPaneContinue,
+    armPaneContinue, dropWaitingContinue: () => {},
     announceResumedFromLimit: vi.fn(),
     switchContinueText,
     promptSafeAccountName: () => 'Account 10',
@@ -138,7 +220,7 @@ function switchHarness(opts: {
     i18n: { global: { t: (k: string) => k } },
     switchRestartedAt: new Map(),
     switchRestartStartedAt: new Map(),
-    paneContinues: createPaneContinueRegistry(),
+    terminalTwins: () => [], joinedToTwin: () => false, leftByTwin: () => false, paneContinues: createPaneContinueRegistry(),
     paneVisibleScreen: (id: string) => opts.screens?.[id] ?? '',
     screenShowsLimit,
     detectUsageLimit,
@@ -149,7 +231,13 @@ function switchHarness(opts: {
     backend: {},
     messaging: useAgentMessaging(),
     switchPendingHolds: createSwitchPendingHolds(),
+    switchPending: createSwitchPendingPanes({ log: () => {}, attention: () => {} }),
+    logSwitchPane: () => {},
+    ...nothingToKeep,
+    FOLLOW_SWITCH_AGENT: 'claude',
+    switchPaneWaits: (id: string) => opts.busy?.(id) ?? false,
   }
+  scope.rebuildCarrying = plainRebuild(scope)
   let round!: (agentKey: string, req: unknown) => Promise<void>
   scope.switchRestartCoalescer = createSwitchRestartCoalescer((agentKey, req) => round(agentKey, req))
   const final = appFunctions(['restartAgentPanes', 'switchRestartRound', 'trackSwitchRestart', 'paneLimitOnScreen', 'paneOwnReading', 'paneQuotaReading'], scope)
@@ -177,6 +265,7 @@ describe('fix 2: switches in quick succession restart each pane once more at mos
     await new Promise((r) => setTimeout(r, 2))
     const second = h.switched()
     const third = h.switched()
+    await new Promise((r) => setTimeout(r, 2))
     release()
     await Promise.all([first, second, third])
     // `a` came back before the later switches arrived, so it goes once more;
@@ -185,6 +274,29 @@ describe('fix 2: switches in quick succession restart each pane once more at mos
     expect(h.rebuilt.filter((id) => id.startsWith('b'))).toEqual(['b'])
     expect(h.rebuilt.filter((id) => id.startsWith('a'))).toHaveLength(2)
     expect(h.rebuilt).toHaveLength(3)
+  })
+
+  it('a switch in the same millisecond as a restart takes that pane along once more', async () => {
+    // Before the harness: the coalescer keeps the clock it is made with.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    let release!: () => void
+    let gated = true
+    const h = switchHarness({
+      panes: [{ id: 'a', agentKey: 'claude', usageLimitAt: null }, { id: 'b', agentKey: 'claude', usageLimitAt: null }],
+      rebuildGate: () => (gated ? new Promise<void>((r) => { release = () => { gated = false; r() } }) : Promise.resolve()),
+    })
+    try {
+      const first = h.switched()
+      await new Promise((r) => setTimeout(r, 2))
+      const second = h.switched()
+      // `b` begins a millisecond later: it already lands on the new account.
+      now.mockReturnValue(1_001)
+      release()
+      await Promise.all([first, second])
+      expect(h.rebuilt).toEqual(['a', 'b', 'a~1'])
+    } finally {
+      now.mockRestore()
+    }
   })
 })
 
@@ -198,7 +310,7 @@ describe('fix 3: a pane on the limit screen whose flag an earlier switch cleared
     })
     await h.switched()
     expect(h.rebuilt).toEqual(['p'])
-    expect(h.armPaneContinue).toHaveBeenCalledWith('p~1', switchContinueText('Account 10'))
+    expect(h.armPaneContinue).toHaveBeenCalledWith('p~1', switchContinueText('Account 10', (key) => key))
   })
 })
 
@@ -222,7 +334,7 @@ describe('fix 4: the leave-menu continue is retried until the pane takes it, wit
     let screen = LIMIT_MENU
     const pane: Record<string, any> = { id: 'p', realized: true, agentKey: 'claude', isLogin: false, resumeContinueAvailable: false }
     const inject = vi.fn(async () => results.shift() ?? false)
-    const fns = appFunctions(['leaveLimitMenuAfterSwitch'], {
+    const fns = appFunctions(['leaveLimitMenuAfterSwitch', 'injectUnlessDialog'], {
       panes: ref([pane]),
       paneRefs: { p: { sessionId: 't1', readScreenTail: () => screen } },
       continueInFlight: new Set(),
@@ -230,7 +342,7 @@ describe('fix 4: the leave-menu continue is retried until the pane takes it, wit
       typeContinueWhenReady,
       AWAITING_SCREEN_LINES: 30,
       backend: { send: async () => { screen = '> ' } },
-      messagingHoldKey: () => null,
+      messagingHoldKey: () => null, userDialogShown: () => false,
       acquireInjectionSlot: async () => {},
       releaseInjectionSlot: () => {},
       injectPane: inject,

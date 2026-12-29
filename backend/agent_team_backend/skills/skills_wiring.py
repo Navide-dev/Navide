@@ -314,6 +314,15 @@ def prepare_root(
         return None
 
 
+def _linkable(sources: list[Path]) -> dict[str, Path]:
+    return {s.name: s for s in sources if _manifest_name(s.name) and s.name != MANIFEST_FILE}
+
+
+def project_links(agent_key: str) -> dict[str, Path]:
+    """The links ``sync_project_dir`` puts in a workspace: name to what it leads to."""
+    return _linkable(_managed_sources(agent_key, None, None))
+
+
 def sync_project_dir(
     agent_key: str,
     wiring: SkillsWiring,
@@ -361,10 +370,7 @@ def sync_project_dir(
         # Only a name the manifest carries back unchanged: any other link
         # would be an orphan that taking the links back never finds. A skill
         # named like the manifest would take the manifest's place.
-        wanted = {
-            source.name: source for source in sources
-            if _manifest_name(source.name) and source.name != MANIFEST_FILE
-        }
+        wanted = _linkable(sources)
         for source in sources:
             if source.name == MANIFEST_FILE:
                 log.warning("skill %s is named like Navide's manifest — not linked in %s", source, target)

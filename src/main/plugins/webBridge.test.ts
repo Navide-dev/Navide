@@ -19,6 +19,7 @@ function fakeGuest(sent: string[]): WebGuestView & { emit(event: string, ...args
     getURL: () => 'about:blank',
     getTitle: () => '',
     isLoading: () => false,
+    isLoadingMainFrame: () => false,
     stop: () => {},
     reload: () => {},
     close: () => { destroyed = true; for (const listener of listeners.get('destroyed') ?? []) listener() },

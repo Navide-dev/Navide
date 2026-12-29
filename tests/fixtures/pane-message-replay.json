@@ -1,0 +1,24 @@
+{
+  "message": {
+    "target_pane_id": "pb",
+    "target_name": "reviewer",
+    "target_agent_key": "claude",
+    "from_pane_id": "pa",
+    "from_display": "alpha/sender",
+    "cross_workspace": true,
+    "rate_limit": true
+  },
+  "cases": {
+    "stopped-reading-30s": { "away_s": 30, "sent": [["m0"]], "lost": [], "typed": ["m0"] },
+    "back-within-5min": { "away_s": 240, "sent": [[], ["m0"]], "lost": [], "typed": ["m0"] },
+    "back-after-5min": { "away_s": 301, "sent": [[], []], "lost": [], "typed": [] },
+    "back-after-5min-already-taken": { "away_s": 301, "busy": true, "sent": [["m0"], []], "lost": [], "typed": ["m0"] },
+    "sent-again": { "away_s": 2, "sent": [["m0", "m1"], ["m0", "m1"]], "lost": ["m1"], "typed": ["m0", "m1"] },
+    "several-in-order": {
+      "away_s": 5,
+      "sent": [[], ["m0", "m1", "m2", "m3", "m4"]],
+      "lost": [],
+      "typed": ["m0", "m1", "m2", "m3", "m4"]
+    }
+  }
+}

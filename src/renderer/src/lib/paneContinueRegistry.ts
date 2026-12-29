@@ -1,4 +1,5 @@
 import { LOOP_FAILOVER_RESUME_TIMEOUT_MS, loopFailoverResumeStep } from './loopFailoverResume'
+import type { SwitchCarry } from './switchCarryOver'
 
 /** A "carry on" owed to a pane the usage limit stopped: typed once the pane
  *  is back at its prompt on the new account. */
@@ -6,6 +7,11 @@ export interface PendingContinue {
   text: string
   /** When the current wait began: arming, or the last rebuild. */
   armedAt: number
+  /** It tells the pane to carry on after its usage limit, not only of what a
+   *  restart cut off. */
+  atLimit: boolean
+  /** What it tells was cut off, for the text of a restart before it is sent. */
+  carry?: SwitchCarry
   sending?: boolean
 }
 
@@ -30,15 +36,23 @@ export function createPaneContinueRegistry() {
 
   /** A pane re-armed (the next switch) is owed the newest text, once. */
   function arm(paneId: string, text: string, now: number): void {
-    pending.set(paneId, { text, armedAt: now })
+    pending.set(paneId, { text, armedAt: now, atLimit: true })
+  }
+
+  /** What the text just armed is about. */
+  function describe(paneId: string, atLimit: boolean, carry: SwitchCarry): void {
+    const entry = pending.get(paneId)
+    // Typed text goes back by itself (createCarriedDrafts).
+    if (entry) Object.assign(entry, { atLimit, carry: { ...carry, draft: null } })
   }
 
   function rekey(oldId: string, newId: string, now: number): void {
     const entry = pending.get(oldId)
     if (!entry || oldId === newId) return
     pending.delete(oldId)
-    // The new process gets the whole wait to come back to its prompt.
-    pending.set(newId, { ...entry, armedAt: now })
+    // The new process gets the whole wait to come back to its prompt, and the
+    // text itself: a send under way was to the old one.
+    pending.set(newId, { ...entry, armedAt: now, sending: false })
   }
 
   function currentId(entry: PendingContinue): string | undefined {
@@ -81,9 +95,28 @@ export function createPaneContinueRegistry() {
 
   return {
     arm,
+    describe,
     rekey,
     tick,
+    drop: (paneId: string): void => { pending.delete(paneId) },
+    /** What the pane is owed, for a message of its own to say; not one already
+     *  being typed. It stays owed, to a pane restarted meanwhile too, until
+     *  `settle` hears that the message went in. */
+    lend(paneId: string): PendingContinue | undefined {
+      const entry = pending.get(paneId)
+      if (!entry || entry.sending) return undefined
+      entry.sending = true
+      return entry
+    },
+    settle(paneId: string, entry: PendingContinue, sent: boolean, now: number): void {
+      if (pending.get(paneId) !== entry) return
+      if (sent) pending.delete(paneId)
+      else Object.assign(entry, { sending: false, armedAt: now })
+    },
     has: (paneId: string) => pending.has(paneId),
+    text: (paneId: string) => pending.get(paneId)?.text,
+    atLimit: (paneId: string) => pending.get(paneId)?.atLimit === true,
+    carry: (paneId: string) => pending.get(paneId)?.carry,
     ids: () => [...pending.keys()],
     size: () => pending.size,
   }

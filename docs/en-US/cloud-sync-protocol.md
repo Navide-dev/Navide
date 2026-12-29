@@ -27,7 +27,7 @@ One **item** is one logical row in one **scope**. Scopes are exactly:
 | `mcp` | Navide-owned MCP server records (never the native reflection) |
 | `skills` | skill enable/route state (content is Phase 4, not v1) |
 | `memory` | user-scope instruction-file records (never project scope) |
-| `credentials` | retired: credentials and keys never leave the user's machine (see below) |
+| `credentials` | retired: account credentials and keys are not synced (see below) |
 | `skill-files` | file manifests of skills too large for one `skills` record (see Blobs) |
 
 `skill-files` is not a switch of its own: it rides with `skills`. It is a
@@ -37,8 +37,8 @@ and pushes that shape back, so a manifest added as a field would be silently
 erased by the first old client that saw it. Old clients never pull
 `skill-files`, so they keep syncing settings only and cannot damage anything.
 
-**Account credentials and keys never leave the user's machine** (policy of
-2026-10-21). MCP records, when their sync is on, still travel as ciphertext
+**Account credentials and keys are not synced** (policy of 2026-10-21). MCP
+records, when their sync is on, still travel as ciphertext
 sealed on the device; the server has no key to open them. From 0.2.32 they are
 install-only: a client sends every env and header value as `""` (names kept)
 and, on receive, ignores the values a record carries and keeps its own.
@@ -50,7 +50,9 @@ parameter keeps its name with an empty value (`?api_key=`), a token-shaped
 argument (`ghp_…`, `sk-…`) becomes `""`, the argument after a secret-named
 flag (`--token X`) becomes `""`, and a secret-named pair keeps its name
 (`--api-key=`, `X-Api-Key:`). Each argument keeps its position. A url or
-argument with nothing detected travels exactly as written. On receive, an
+argument with nothing detected travels exactly as written, sealed like the
+rest of the record; not every kind of credential is detected, and nothing is
+emptied in the command, the working folder or the URL path. On receive, an
 emptied url or argument is filled from this machine's own server of the same
 name when the record's endpoint is this machine's (below); then the url
 strips to the same text, and each argument fills from the same position.
@@ -59,6 +61,20 @@ The stripped form is what a client compares (`McpScope.snapshot` and
 `inbound` both strip), so a record an earlier build sent with a credential
 in it reads as the same record and is neither pushed over nor in conflict;
 its credential is ignored and this machine keeps its own.
+
+What is left is read once more before a push (`sync_confirm`). A server whose
+name, command, args, url or env/header names hold a part that does not read as
+something known is not sent at all until the user confirms it in Settings on
+that computer (`sync.confirm`, main window only); the others sync as usual.
+Every other field of the record but the transport and the on/off switch is
+read too. A
+confirmation holds until what would be sent changes, and a record that arrived
+from the account counts as confirmed; one the cloud already holds unchanged is
+not asked about when it is sealed again under a new account key. The
+confirmation is not synced. This does not depend on the Guard switch. Prompts
+are asked about the same way (`McpScope.unconfirmed`,
+`PromptsScope.unconfirmed`). It is a check of how content reads, not proof that
+it holds no secret.
 
 This machine's values are bound to its endpoint. A receiver fills in its own
 env and header values and its url and argument credentials only when the

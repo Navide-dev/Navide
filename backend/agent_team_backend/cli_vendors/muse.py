@@ -155,6 +155,7 @@ from ..log_readers.base import (
     user_prompt_text,
 )
 from .. import rich_images
+from ..applog import cli_query_dir
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import (
@@ -869,7 +870,7 @@ def _run_list_models() -> str | None:
     try:
         done = subprocess.run(
             [binary, *_LIST_MODELS_ARGV], capture_output=True, text=True,
-            timeout=_LIST_MODELS_TIMEOUT_S, stdin=subprocess.DEVNULL,
+            timeout=_LIST_MODELS_TIMEOUT_S, stdin=subprocess.DEVNULL, cwd=cli_query_dir(),
         )
     except (OSError, subprocess.SubprocessError) as err:
         log.debug("muse --list-models failed: %s", err)
@@ -991,9 +992,11 @@ SPEC = VendorSpec(
     login_command_args="login",
     # Quota exhaustion text from the 1.3.0 binary's error/goal-status strings
     # ("usage limit reached" is a distinct class from "rate limited") and the
-    # quota_hit session failure entry. Source-read only.
+    # quota_hit session failure entry. Source-read only. Not "limited by
+    # budget" (a limit set for one goal) nor provider_tier_limit (what the
+    # plan covers): neither means the account ran out.
     quota_exhausted_patterns=(
-        r"(usage limit reached|limited by budget|provider_tier_limit|quota_hit)",
+        r"(usage limit reached|quota_hit)",
     ),
     # Multi-account: the ``providers.meta`` entry of the launcher-documented
     # auth.json is the account. ``MUSE_AUTH_PATH`` names a FILE, not a home,

@@ -17,6 +17,15 @@ import {
   secretNodeIds,
   type SendCommand,
 } from './webSecretGuard'
+import {
+  AutoReturnWatch,
+  fieldsToEmpty,
+  readPage,
+  TICK_MS,
+  type AutoReturnCause,
+  type AutoReturnCountdown,
+  type PageReading,
+} from './webAutoReturn'
 import { credentialOrigin } from '../webCredentials/webCredentialStore'
 import {
   isAllowedWebUrl,
@@ -53,6 +62,12 @@ export type WebViewErrorCode =
 
 /** Host key prefix of the main window's browser panel surface. */
 export const PANE_PANEL_HOST = 'pane-panel:'
+/** Electron's `input-event` types for scrolling and touching a page. */
+const SCROLL_OR_TOUCH = new Set(['mouseWheel', 'touchStart', 'touchMove', 'gestureScrollBegin', 'gestureScrollUpdate',
+  'gestureTapDown', 'gesturePinchBegin', 'gesturePinchUpdate'])
+
+/** Keys pressed to go to another program (or only held with another key). */
+const SWITCH_KEYS = new Set(['Meta', 'Super', 'Alt', 'AltGraph', 'Control', 'Shift', 'Tab'])
 
 export class WebViewError extends Error {
   readonly code: WebViewErrorCode
@@ -77,6 +92,10 @@ export const FILL_RELOAD_WAIT_MS = 15_000
 const FILL_READ_WAIT_MS = 5_000
 /** How long returning control waits to empty the page's password fields. */
 const CLEAR_WAIT_MS = 5_000
+/** How long an automatic return waits to read the page. */
+const RETURN_READ_WAIT_MS = 3_000
+/** How long after an automatic return the agent may show it noticed. */
+export const RETURN_NOTICE_WAIT_MS = 3_000
 
 async function snapshotFieldsOf(send: SendCommand): Promise<ReturnType<typeof snapshotFields>> {
   return snapshotFields(await send('DOMSnapshot.captureSnapshot', { ...GUARD_SNAPSHOT_PARAMS }))
@@ -89,6 +108,11 @@ export interface WebGuestContents {
   getURL(): string
   getTitle(): string
   isLoading(): boolean
+  /** The page itself, not a frame in it. */
+  isLoadingMainFrame(): boolean
+  /** The frame with the focus; null when nothing in the page has it. */
+  readonly focusedFrame?: { readonly processId: number } | null
+  readonly mainFrame?: { readonly processId: number }
   stop(): void
   reload(): void
   close(): void
@@ -142,6 +166,13 @@ export interface PluginWebViewDeps {
   log?(line: string): void
   /** The user's limits (default: the settings, see webViewLimits). */
   limits?(): WebViewLimits
+  /** Whether a page the user took over goes back by itself (default: no). */
+  autoReturn?(): boolean
+  /** Whether a window of the App has the focus, and where in `view` the mouse
+   *  is (null outside it). */
+  seat?(view: WebGuestView): { windowFocused: boolean; pointer: string | null }
+  /** A page went back by itself and its agent has not touched it since. */
+  onAutoReturned?(paneId: string): void
 }
 
 /** How many views a plugin may hold and show, and what an upload may carry,
@@ -323,6 +354,26 @@ export function isPluginWebGuest(contents: object): boolean {
   return guestContents.has(contents)
 }
 
+/** A page as "the same page again" means it: without its query or fragment. */
+function pageKey(url: string): string {
+  try {
+    const { origin, pathname } = new URL(url)
+    return `${origin}${pathname}`
+  } catch {
+    return url
+  }
+}
+
+/** What the browser panel shows of a pane's latest view. */
+export interface PaneBrowserView {
+  url: string
+  title: string
+  control: WebViewControl
+  state: WebViewState
+  /** The page goes back to the agent by itself in `seconds`. */
+  returning?: AutoReturnCountdown & { note?: string }
+}
+
 interface WebViewEntry {
   readonly viewId: string
   readonly pluginId: string
@@ -362,6 +413,23 @@ interface WebViewEntry {
   /** The agent ran script in the current document (Runtime.evaluate or
    *  callFunctionOn); it may outlive a detach until the next document. */
   agentScriptSinceLoad: boolean
+  /** Set while the user has an agent's view: when it goes back by itself. */
+  watch: AutoReturnWatch | null
+  /** In-flight Host reading of the page for `watch`. */
+  probing: Promise<unknown> | null
+  /** Password fields seen in the current document, whatever they are now. */
+  passwordNodes: Set<number>
+  /** Pages the agent handed over, or that asked for a permission, and that
+   *  went back by themselves: the second time the user gives them back. */
+  returnedPages: Set<string>
+  /** The page `watch` started on. */
+  takenPage: string
+  /** Last place the mouse was seen: an event that repeats it is no move. */
+  mouseAt: string
+  /** The mouse over the page, as `seat` last told. */
+  pointer: string | null
+  /** The agent's `cdp` calls so far. */
+  agentCalls: number
   /** The view whose window.open created this one. */
   readonly openerViewId: string | undefined
   /** A JS dialog open in the page, seen through the agent's debugger. */
@@ -384,6 +452,10 @@ export class PluginWebViewRegistry {
   private uses = 0
   private readonly guardedSessions = new Set<string>()
   private readonly pendingChanges = new Set<string>()
+  /** Panes about to be told that a page is back. */
+  private readonly noticing = new Set<string>()
+  /** Runs while the user has any agent's view. */
+  private returnTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(private readonly deps: PluginWebViewDeps) {}
 
@@ -478,6 +550,14 @@ export class PluginWebViewRegistry {
       documents: 0,
       filledNodes: new Set(),
       agentScriptSinceLoad: false,
+      watch: null,
+      probing: null,
+      passwordNodes: new Set(),
+      returnedPages: new Set(),
+      takenPage: '',
+      mouseAt: '',
+      pointer: null,
+      agentCalls: 0,
       openerViewId,
       dialog: null,
       dialogListener: false,
@@ -575,6 +655,7 @@ export class PluginWebViewRegistry {
    *  A Space the user drove goes to agents with its password fields empty. */
   setOwner(pluginId: string, viewId: string, owner: WebViewOwner): void {
     const entry = this.entry(pluginId, viewId)
+    this.stopWatch(entry)
     if (owner === 'agent' && entry.control !== 'agent') this.startClearing(entry)
     entry.owner = owner
     // The browser panel shows a pane's view; one with no pane leaves it.
@@ -600,13 +681,18 @@ export class PluginWebViewRegistry {
   returnControl(pluginId: string, viewId: string): void {
     const entry = this.entry(pluginId, viewId)
     if (entry.owner !== 'agent') throw new WebViewError('USER_IN_CONTROL', { reason: 'user-owned' })
-    if (entry.control !== 'agent') this.startClearing(entry)
+    this.giveBack(entry, false)
+  }
+
+  private giveBack(entry: WebViewEntry, automatic: boolean): void {
+    this.stopWatch(entry)
+    if (entry.control !== 'agent') this.startClearing(entry, automatic)
     // The browser panel shows the real page only while the person drives it.
     if (entry.host?.key.startsWith(PANE_PANEL_HOST)) this.detachEntry(entry)
     entry.control = 'agent'
     entry.reason = undefined
     if (entry.state === 'need-action') entry.state = 'running'
-    this.changed(pluginId)
+    this.changed(entry.pluginId)
   }
 
   /** Bridge `setState`: need-action hands control to the user. */
@@ -622,6 +708,9 @@ export class PluginWebViewRegistry {
       // page its script ran in is reloaded before the user types anything.
       const contents = entry.view.webContents
       if (entry.agentScriptSinceLoad && !contents.isDestroyed()) contents.reload()
+    } else if (state === 'running') {
+      // The agent asks for a page the user has (browser_take_over).
+      entry.watch?.asked()
     }
     this.changed(pluginId)
   }
@@ -654,6 +743,7 @@ export class PluginWebViewRegistry {
     if (entry.filling) throw new WebViewError('CDP_ERROR', { message: 'credential-fill-in-progress: try again once the sign-in is filled' })
     entry.usedAt = this.now()
     entry.usedOrder = ++this.uses
+    entry.agentCalls += 1
     if (!CDP_ALLOWED_METHODS.has(method)) throw new WebViewError('CAPABILITY_DENIED')
     if (method === 'Page.navigate' && !isAllowedWebUrl(params?.url)) throw new WebViewError('INVALID_ARGUMENT')
     let uploaded: WebViewUpload[] | null = null
@@ -764,6 +854,7 @@ export class PluginWebViewRegistry {
     caller: WebAgentCaller | undefined,
     origin: string,
     secret: { username: string; password: string },
+    onTyping?: () => void,
   ): Promise<WebFillOutcome> {
     const entry = this.entry(pluginId, viewId, caller)
     this.assertAgentInControl(entry)
@@ -809,6 +900,7 @@ export class PluginWebViewRegistry {
           if (here() !== null) throw new WebViewError('CDP_ERROR', { message: 'fill-aborted: the page left the site' })
         }
         unchanged()
+        onTyping?.()
         if (target.username !== null && secret.username !== '') {
           await typeIntoField(send, target.username, secret.username)
           unchanged()
@@ -881,29 +973,53 @@ export class PluginWebViewRegistry {
     await loaded
     if (entry.documents !== before) return
     this.deps.log?.(`[plugin-web] view ${entry.viewId} did not load again: it stays with the user`)
+    this.keepWithUser(entry)
+  }
+
+  private keepWithUser(entry: WebViewEntry): void {
     entry.control = 'user'
     entry.reason = 'manual_takeover'
     this.changed(entry.pluginId)
   }
 
-  private startClearing(entry: WebViewEntry): void {
-    const run: Promise<void> = (entry.clearing ?? Promise.resolve())
-      .then(() => this.clearSecretsForAgent(entry))
+  private startClearing(entry: WebViewEntry, automatic = false): void {
+    // A reading in flight holds the debugger: it must not let go of it halfway through.
+    const before: Promise<unknown> = entry.probing === null ? entry.clearing ?? Promise.resolve() : Promise.allSettled([entry.probing, entry.clearing])
+    const run: Promise<void> = before
+      .then(() => this.clearSecretsForAgent(entry, automatic))
       .finally(() => { if (entry.clearing === run) entry.clearing = null })
     entry.clearing = run
   }
 
-  private async clearSecretsForAgent(entry: WebViewEntry): Promise<void> {
+  /** `automatic`: the user did not press anything, so codes, card fields and
+   *  shown passwords are emptied as well, and a user who is back in the page
+   *  keeps it as it is. A page that cannot be emptied then is not reloaded:
+   *  it stays with the user until they press return. */
+  private async clearSecretsForAgent(entry: WebViewEntry, automatic: boolean): Promise<void> {
+    if (automatic && entry.control === 'user') return
     const contents = entry.view.webContents
     if (contents.isDestroyed()) return
     const attachedHere = !contents.debugger.isAttached()
     try {
       if (attachedHere) contents.debugger.attach(CDP_PROTOCOL_VERSION)
-      const send = this.hostSend(entry)
-      const cleared = await withTimeout((async () => clearSecretFields(send, await snapshotFieldsOf(send)))(), CLEAR_WAIT_MS)
+      const host = this.hostSend(entry)
+      const send: SendCommand = !automatic ? host : (method, params) => {
+        if (entry.control === 'user') throw new SecretScanError('user-is-back')
+        return host(method, params)
+      }
+      const cleared = await withTimeout((async () => {
+        const fields = await snapshotFieldsOf(send)
+        return clearSecretFields(send, automatic ? fieldsToEmpty(fields, entry.passwordNodes) : fields)
+      })(), CLEAR_WAIT_MS)
       if (cleared === TIMED_OUT) throw new SecretScanError('clear-timeout')
       if (cleared > 0) this.deps.log?.(`[plugin-web] emptied ${cleared} password field(s) in view ${entry.viewId} before returning it to the agent`)
     } catch (error) {
+      if (automatic) {
+        if (entry.control === 'user' || contents.isDestroyed()) return
+        this.deps.log?.(`[plugin-web] view ${entry.viewId} stays with the user: its fields could not be emptied (${cdpMessage(error)})`)
+        this.keepWithUser(entry)
+        return
+      }
       this.deps.log?.(`[plugin-web] reloading view ${entry.viewId}: its password fields could not be emptied (${cdpMessage(error)})`)
       if (!contents.isDestroyed()) await this.reloadOrKeepUser(entry)
     } finally {
@@ -989,11 +1105,31 @@ export class PluginWebViewRegistry {
 
   /** The rich view's browser panel: what the pane's latest view shows and
    *  who drives it. Null when the pane has no view. */
-  paneView(paneId: string): { url: string; title: string; control: WebViewInfo['control']; state: WebViewState } | null {
+  paneView(paneId: string): PaneBrowserView | null {
     const entry = this.paneEntry(paneId)
     if (!entry) return null
     const { url, title, control, state } = this.info(entry)
-    return { url, title, control, state }
+    const countdown = entry.watch?.countdown() ?? null
+    return {
+      url, title, control, state,
+      ...(countdown === null ? {} : {
+        returning: { ...countdown, ...(countdown.cause === 'request' && entry.note ? { note: entry.note } : {}) },
+      }),
+    }
+  }
+
+  /** The browser panel's "not yet": the countdown stops, and the page stays
+   *  with the user until they give it back or close the panel. */
+  paneHold(paneId: string): void {
+    for (const entry of this.views.values()) if (entry.agentPane?.paneId === paneId) entry.watch?.hold()
+  }
+
+  /** The user closed the browser panel or sent the pane's agent a message:
+   *  either way they left every view of the pane they have. */
+  paneLeft(paneId: string, how: 'panel' | 'message'): void {
+    for (const entry of [...this.views.values()]) {
+      if (entry.agentPane?.paneId === paneId) void entry.watch?.leave(how)
+    }
   }
 
   /** The browser panel shows the real page only while the person drives it:
@@ -1068,6 +1204,142 @@ export class PluginWebViewRegistry {
     entry.reason = reason
     if (reason === 'permission') entry.state = 'need-action'
     this.detachDebugger(entry)
+    this.startWatch(entry, reason)
+  }
+
+  private startWatch(entry: WebViewEntry, reason: WebControlReason): void {
+    this.stopWatch(entry)
+    const contents = entry.view.webContents
+    const url = (): string => (contents.isDestroyed() ? '' : contents.getURL())
+    entry.takenPage = pageKey(url())
+    const repeated = (reason === 'agent_handoff' || reason === 'permission') && entry.returnedPages.has(entry.takenPage)
+    const watch: AutoReturnWatch = new AutoReturnWatch({
+      now: () => this.now(),
+      enabled: () => this.deps.autoReturn?.() === true,
+      read: () => this.readForReturn(entry),
+      page: () => ({
+        documents: entry.documents,
+        url: url(),
+        busy: contents.isDestroyed() || contents.isLoadingMainFrame(),
+        windowFocused: this.deps.seat?.(entry.view).windowFocused ?? true,
+        // A page and the windows it opened go back together: the agent may
+        // not have one while the user is still in the other.
+        waits: [...this.views.values()].some(other => other.watch !== null && !other.watch.ready
+          && (other.openerViewId === entry.viewId || other.viewId === entry.openerViewId)),
+        foreignFocus: this.foreignFocus(entry) === true,
+      }),
+      giveBack: (cause) => this.returnAutomatically(entry, reason, cause),
+      changed: () => this.changed(entry.pluginId),
+    }, reason, repeated)
+    entry.watch = watch
+    entry.pointer = null
+    if (this.returnTimer !== null) return
+    this.returnTimer = setInterval(() => {
+      for (const held of [...this.views.values()]) {
+        if (held.watch === null) continue
+        // Over a frame of another site the page's own mouse events may not come.
+        const pointer = this.deps.seat?.(held.view).pointer ?? null
+        if (pointer !== null && held.pointer !== null && pointer !== held.pointer) this.noteMove(held)
+        held.pointer = pointer
+        void held.watch?.tick()
+      }
+    }, TICK_MS)
+    this.returnTimer.unref?.()
+  }
+
+  /** Whether the focus is in a frame of another site, whose content the
+   *  Host's snapshot leaves out. Null when that cannot be told. */
+  private foreignFocus(entry: WebViewEntry): boolean | null {
+    const contents = entry.view.webContents
+    try {
+      if (contents.isDestroyed() || !contents.focusedFrame || !contents.mainFrame) return null
+      return contents.focusedFrame.processId !== contents.mainFrame.processId
+    } catch {
+      return null
+    }
+  }
+
+  /** The user used `entry`, and with it the page that opened it. */
+  private noteInput(entry: WebViewEntry, key: boolean, foreign = false, press: boolean | 'away' = key): void {
+    entry.watch?.input(key, foreign, press)
+    this.noteOpeners(entry, watch => watch.input(false))
+  }
+
+  private noteMove(entry: WebViewEntry): void {
+    entry.watch?.moved()
+    this.noteOpeners(entry, watch => watch.moved())
+  }
+
+  private noteOpeners(entry: WebViewEntry, note: (watch: AutoReturnWatch) => void): void {
+    let opener = entry.openerViewId
+    for (let depth = 0; opener !== undefined && depth < 10; depth++) {
+      const above = this.views.get(opener)
+      if (above?.watch) note(above.watch)
+      opener = above?.openerViewId
+    }
+  }
+
+  private stopWatch(entry: WebViewEntry): void {
+    entry.watch?.stop()
+    entry.watch = null
+    if (this.returnTimer === null || [...this.views.values()].some(other => other.watch !== null)) return
+    clearInterval(this.returnTimer)
+    this.returnTimer = null
+  }
+
+  /** The page as a return needs it, over the Host's own debugger session,
+   *  attached for this only. What it finds stays in the main process. */
+  private readForReturn(entry: WebViewEntry): Promise<PageReading | null> {
+    const run = (async (): Promise<PageReading | null> => {
+      const contents = entry.view.webContents
+      if (contents.isDestroyed()) return null
+      let attachedHere = false
+      try {
+        if (!contents.debugger.isAttached()) {
+          contents.debugger.attach(CDP_PROTOCOL_VERSION)
+          attachedHere = true
+        }
+        const send = this.hostSend(entry)
+        const snapshot = await withTimeout(send('DOMSnapshot.captureSnapshot', { ...GUARD_SNAPSHOT_PARAMS }), RETURN_READ_WAIT_MS)
+        return snapshot === TIMED_OUT ? null : readPage(snapshot, contents.getURL(), entry.passwordNodes)
+      } catch {
+        return null
+      } finally {
+        try {
+          if (attachedHere && !contents.isDestroyed() && contents.debugger.isAttached()) contents.debugger.detach()
+        } catch {
+          /* The page already dropped it. */
+        }
+      }
+    })()
+    entry.probing = run
+    return run.finally(() => { if (entry.probing === run) entry.probing = null })
+  }
+
+  private returnAutomatically(entry: WebViewEntry, reason: WebControlReason, cause: AutoReturnCause): void {
+    if (this.views.get(entry.viewId) !== entry || entry.owner !== 'agent' || entry.control !== 'user') return
+    if (reason === 'agent_handoff' || reason === 'permission') entry.returnedPages.add(entry.takenPage)
+    this.giveBack(entry, true)
+    this.deps.log?.(`[plugin-web] view ${entry.viewId} went back to the agent by itself (${cause})`)
+    // A message the user sent is already on its way to the agent.
+    if (cause !== 'message') void this.noticeReturn(entry)
+  }
+
+  /** Tell the pane its page is back, unless its agent already went on, the
+   *  work on it is done, or the user still has the page that opened this one. */
+  private async noticeReturn(entry: WebViewEntry): Promise<void> {
+    const paneId = entry.agentPane?.paneId
+    // An agent outside Navide has no pane to tell.
+    if (paneId === undefined || paneId === null || this.noticing.has(paneId)) return
+    this.noticing.add(paneId)
+    const calls = entry.agentCalls
+    await entry.clearing?.catch(() => undefined)
+    await new Promise<void>(resolve => { setTimeout(resolve, RETURN_NOTICE_WAIT_MS).unref?.() })
+    this.noticing.delete(paneId)
+    if (this.views.get(entry.viewId) !== entry || entry.control !== 'agent' || entry.agentPane?.paneId !== paneId) return
+    if (entry.agentCalls !== calls || entry.state === 'done') return
+    if (entry.openerViewId !== undefined && this.views.get(entry.openerViewId)?.watch) return
+    this.deps.onAutoReturned?.(paneId)
   }
 
   /** The user now drives the page: drop the agent's debugger session so
@@ -1162,6 +1434,7 @@ export class PluginWebViewRegistry {
       if (opener.control === 'user' && popup.control !== 'user') {
         popup.control = 'user'
         popup.reason = opener.reason ?? 'manual_takeover'
+        this.startWatch(popup, 'manual_takeover')
       }
     } catch (error) {
       // Only the cap falls back; nothing else may turn a popup into a window.
@@ -1239,6 +1512,7 @@ export class PluginWebViewRegistry {
   private destroyEntry(entry: WebViewEntry): void {
     this.detachEntry(entry)
     this.views.delete(entry.viewId)
+    this.stopWatch(entry)
     this.removeUploads(entry)
     const contents = entry.view.webContents
     if (contents.isDestroyed()) return
@@ -1330,18 +1604,33 @@ export class PluginWebViewRegistry {
       event.preventDefault()
       callback()
     })
-    contents.on('before-input-event', (_event: unknown, input: { type: string }) => {
-      if (input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'char') this.userInput(entry)
+    contents.on('before-input-event', (_event: unknown, input: { type: string; key?: string }) => {
+      if (input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'char') {
+        this.userInput(entry, true, SWITCH_KEYS.has(input.key ?? '') ? 'away' : true)
+      }
     })
-    contents.on('before-mouse-event', (_event: unknown, mouse: { type: string }) => {
+    contents.on('before-mouse-event', (_event: unknown, mouse: { type: string; x?: number; y?: number }) => {
       // Hovering over a page the agent drives is watching, not taking over.
-      if (mouse.type === 'mouseDown' || mouse.type === 'mouseWheel') this.userInput(entry)
+      if (mouse.type === 'mouseDown' || mouse.type === 'mouseWheel') this.userInput(entry, false, mouse.type === 'mouseDown')
+      else if (mouse.type === 'mouseMove') {
+        // Chromium repeats the last position when the page moves under it.
+        const at = `${mouse.x},${mouse.y}`
+        const moved = at !== entry.mouseAt
+        entry.mouseAt = at
+        if (moved && entry.agentInput === 0) this.noteMove(entry)
+      }
+    })
+    // Scrolling and touch, which the event above may leave out. They only keep
+    // a page the user has; taking one over stays with the two events above.
+    contents.on('input-event', (_event: unknown, input: { type: string }) => {
+      if (entry.watch !== null && entry.agentInput === 0 && SCROLL_OR_TOUCH.has(input.type)) this.noteInput(entry, false)
     })
     // A main-frame navigation (a reload included) replaces the document and
     // with it any script the agent left there; in-page navigations do not.
     contents.on('did-navigate', () => {
       entry.documents += 1
       entry.filledNodes.clear()
+      entry.passwordNodes.clear()
       entry.agentScriptSinceLoad = false
       // Safe only because Electron keeps no back/forward cache (checked on
       // Electron 45): going back loads the page again, with no field values.
@@ -1356,16 +1645,20 @@ export class PluginWebViewRegistry {
       if (this.views.get(entry.viewId) !== entry) return
       this.detachEntry(entry)
       this.views.delete(entry.viewId)
+      this.stopWatch(entry)
       this.removeUploads(entry)
       this.changed(entry.pluginId)
     })
   }
 
-  private userInput(entry: WebViewEntry): void {
+  private userInput(entry: WebViewEntry, key: boolean, press: boolean | 'away'): void {
     entry.usedAt = this.now()
     entry.usedOrder = ++this.uses
+    const foreign = key && this.foreignFocus(entry) !== false
+    if (entry.agentInput === 0) this.noteInput(entry, key, foreign, press)
     if (entry.agentInput > 0 || entry.owner !== 'agent' || entry.control === 'user') return
     this.takeOver(entry, 'manual_takeover')
+    this.noteInput(entry, key, foreign, press)
     this.changed(entry.pluginId)
   }
 }

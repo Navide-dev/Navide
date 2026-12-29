@@ -3,7 +3,7 @@
 
 import { i18n } from '@navide/plugin-ui/foundation'
 import { builtinTextForUi } from '../lib/builtinPipelineText'
-import { MSG_START, MSG_END, MSG_ENVELOPE_PREFIX, MSG_NOTICE_PREFIX, MSG_FORMAT_PREFIX, MSG_FALLBACK_PREFIX, MSG_SPAWN_FAILED_PREFIX, MSG_SPAWN_PARTIAL_PREFIX, SPAWN_START, SPAWN_END } from '../lib/agentMessaging'
+import { MSG_START, MSG_END, MSG_INJECTED_PREFIX, MSG_ENVELOPE_PREFIX, MSG_NOTICE_PREFIX, MSG_FORMAT_PREFIX, MSG_FALLBACK_PREFIX, MSG_SPAWN_FAILED_PREFIX, MSG_SPAWN_PARTIAL_PREFIX, SPAWN_START, SPAWN_END } from '../lib/agentMessaging'
 
 export type StageId = string
 // Derived from the per-vendor specs (agents/index.ts) — no hand-written
@@ -108,6 +108,7 @@ ${MSG_START} to: Agent-Team/reviewer
 
 收到開頭為 ${MSG_ENVELOPE_PREFIX} <名稱> 的輸入時，那是其他 agent 傳來的訊息；需要回覆就用上述 MSG 區塊指名對方（跨工作區來的訊息，名稱本身就已經帶工作區前綴，照原樣回覆即可）。
 訊息送不到時，你會收到開頭為 ${MSG_NOTICE_PREFIX} 的通知，裡面有目標名稱與英文的失敗原因；那是 Navide 發出的，不要回覆它。
+無法確認訊息有沒有送達時，通知的開頭是 ${MSG_INJECTED_PREFIX}、後面接的不是 from:，文字跟著介面語言；同樣不要回覆它，先看對方的畫面再決定要不要重送。
 你的 turn 出現了 ${MSG_START} 卻沒有解析出任何訊息時，你會收到開頭為 ${MSG_FORMAT_PREFIX} 的通知；照上面的格式重寫即可，同樣不要回覆它。
 沒有溝通需求時不要輸出 MSG 區塊。
 
@@ -130,6 +131,7 @@ When folder names collide, write the full path instead (for example /Users/me/Ag
 
 Input that begins with ${MSG_ENVELOPE_PREFIX} <name> is a message from another agent; to reply, use the MSG block above and name the sender (a message from another workspace already carries the workspace prefix in its name, so reply to it as is).
 When a message cannot be delivered, you receive a notice that begins with ${MSG_NOTICE_PREFIX}, giving the target name and the failure reason in English; it comes from Navide, so do not reply to it.
+When Navide cannot confirm that a message arrived, the notice begins with ${MSG_INJECTED_PREFIX} followed by something other than from:, in the UI language; again do not reply to it, and check that pane before you decide to send the message again.
 When your turn contains ${MSG_START} but no message could be parsed from it, you receive a notice that begins with ${MSG_FORMAT_PREFIX}; rewrite the message in the format above, and again do not reply to the notice.
 Do not output an MSG block when you have nothing to communicate.
 

@@ -1,5 +1,7 @@
 # Security Policy
 
+Correction, [2026-12-30]: This page used to say “Exported settings redact API keys and tokens.” It redacts only some of them. If you have shared an exported file, please check it for keys or tokens.
+
 ## Supported versions
 
 Navide is currently pre-1.0. Security fixes target the latest code on `main` and the newest published release when releases are available.
@@ -41,7 +43,7 @@ Navide is local-first, not universally offline. External coding CLIs, cloud AI p
 
 - Coding-agent credentials remain in each external CLI's own configuration. The exception is an API key account (Claude Code, Codex) you add in Settings → Accounts: it is stored only on this computer, never synced, and described in [Privacy and Data Flows](docs/en-US/privacy.md#credentials).
 - Cloud AI keys entered in Navide are stored locally in the application data directory with restrictive file permissions (`0600` on supported systems).
-- Exported settings redact API keys and tokens.
+- Exported settings redact some API keys and tokens; check the file yourself before you share it.
 - Local file permissions are not protection against malware, a compromised account, unrestricted agents, backups, or another process running with equivalent authority.
 
 ### Agent authority

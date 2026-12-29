@@ -32,7 +32,7 @@ describe('getStatus reports the live limit menu only', () => {
 
   it('reads the visible screen with the parked check, keyed on the screen CLI', () => {
     expect(getStatus).toContain("(paneScreenAgentKey(pane) ?? pane.agentKey) === 'claude' ? paneVisibleScreen(paneId) : ''")
-    expect(getStatus).toMatch(/if \(visible && screenShowsLimitMenu\(visible\)\) \{\s*reply\.limitMenuOnScreen = true\s*reply\.limitScreen = visible\s*if \(paneParkedOnLimitMenu\(pane\.usageLimitAt, visible\)\) reply\.limitMenu = true\s*\}/)
+    expect(getStatus).toMatch(/if \(visible && screenShowsLimitMenu\(visible\)\) \{\s*reply\.limitMenuOnScreen = true\s*if \(!signIn\) reply\.limitScreen = visible\s*if \(paneParkedOnLimitMenu\(pane\.usageLimitAt, visible\)\) reply\.limitMenu = true\s*\}/)
     // A sign-in pane's screen is never handed over.
     expect(getStatus).toContain('!pane.isLogin &&')
   })

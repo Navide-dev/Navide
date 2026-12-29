@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { i18n } from '@navide/plugin-ui/foundation'
 import type { UsageSnapshot, UsageWindow } from '../../composables/useUsage'
-import { accountResetLine, windowResetLine, zoneCity } from '../usageResetText'
+import { accountResetLine, usedUpText, windowResetLine, zoneCity } from '../usageResetText'
 
 const t = (key: string, params?: Record<string, unknown>): string => i18n.global.t(key, params ?? {})
 const te = (key: string): boolean => i18n.global.te(key)
@@ -100,5 +100,37 @@ describe('accountResetLine', () => {
   it('counts minutes in the last hour', () => {
     const line = accountResetLine(snap([win({ usedPercent: 100, resetsAt: '2026-12-16T12:20:00Z' })]), false, t, te, 'en-US', NOW)
     expect(line?.text).toBe('Used up · back in 20 min')
+  })
+})
+
+describe('usedUpText', () => {
+  const spentUntil = (resetsAt: string | null): string | null =>
+    usedUpText(snap([win({ usedPercent: 100, resetsAt })]), t, NOW)
+
+  it('says roughly how long until a used-up account is back', () => {
+    expect(spentUntil('2026-12-16T12:20:00Z')).toBe('Used up, back in about 20 min')
+    expect(spentUntil('2026-12-16T14:00:00Z')).toBe('Used up, back in about 2h')
+    expect(spentUntil('2026-12-18T11:00:00Z')).toBe('Used up, back in about 47h')
+    expect(spentUntil('2026-12-19T13:00:00Z')).toBe('Used up, back in about 3 days')
+  })
+
+  it('waits for the last of several spent limits', () => {
+    const both = snap([
+      win({ kind: 'session', usedPercent: 100, resetsAt: '2026-12-16T14:00:00Z' }),
+      win({ usedPercent: 100, resetsAt: '2026-12-19T13:00:00Z' })
+    ])
+    expect(usedUpText(both, t, NOW)).toBe('Used up, back in about 3 days')
+  })
+
+  it('names no time when the reset is unknown or already behind', () => {
+    expect(spentUntil(null)).toBe('Used up')
+    expect(spentUntil('2026-12-16T11:00:00Z')).toBe('Used up')
+  })
+
+  it('is null for an account that can still run', () => {
+    expect(usedUpText(undefined, t, NOW)).toBeNull()
+    expect(usedUpText(snap([win({ usedPercent: 99.6 })]), t, NOW)).toBeNull()
+    expect(usedUpText(snap([win({ usedPercent: 30 }), win({ kind: 'weekly-model', usedPercent: 100 })]), t, NOW)).toBeNull()
+    expect(usedUpText(snap([win({ usedPercent: 100, expired: true })], { stale: true }), t, NOW)).toBeNull()
   })
 })

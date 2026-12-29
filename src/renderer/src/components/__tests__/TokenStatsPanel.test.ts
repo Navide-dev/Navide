@@ -9,6 +9,8 @@
 //  · the By Stage / By Pane rows, which render an empty state (not an error)
 //    the moment their prop chain is cut
 //  · the persisted tab key, including its fallback for legacy values
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { shallowMount, type VueWrapper } from '@vue/test-utils'
 import { ref } from 'vue'
@@ -495,5 +497,76 @@ describe('TokenStatsPanel BY ACCOUNT', () => {
     expect(block.find('[data-row="account"] th').text()).toBe(`slot-a · ${i18n.global.t('account-dim.removed')}`)
     expect(block.find('[data-row="account"] [data-part="quota"]').text()).toBe('—')
     w.unmount()
+  })
+})
+
+// The test DOM has no layout, so the measured half of this (the cell's
+// scrollWidth against its clientWidth in the 180px panel) is done in a browser.
+describe('table figures in a narrow panel', () => {
+  const css = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/TokenStatsPanel.vue'), 'utf8').split('<style scoped>')[1]!
+  let resized: (width: number) => void = () => {}
+
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class {
+      watched: Element | null = null
+      constructor(callback: (entries: unknown[]) => void) {
+        // A scrollbar takes 15 px of the content box, never of the border box.
+        resized = (width) => {
+          if (this.watched?.matches('.body')) callback([{ borderBoxSize: [{ inlineSize: width }], contentRect: { width: width - 15 } }])
+        }
+      }
+      observe(el: Element, options?: { box?: string }) { if (options?.box === 'border-box') this.watched = el }
+      disconnect() { this.watched = null }
+    })
+    settingsSet('agentTeam.rightPanel.tab', 'tokens')
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** The in and out cells of each table's first row; "|" is where a figure may wrap. */
+  async function figuresAt(width: number) {
+    const { w, emit } = mountPanel({ runGroups: [{ id: 'g1', name: 'G' }] })
+    const big = bucket(12_300_000, 123_000, 1)
+    const snap = snapshot()
+    snap.workspace.current_run!.by_pane = { 's1:A': big }
+    Object.assign(snap.workspace.cumulative, {
+      by_vendor: { claude: big }, by_stage: { s1: big }, by_group: { g1: big }, by_account: { __default__: big },
+    })
+    emit('tokens.changed', snap)
+    await w.vm.$nextTick()
+    resized(width)
+    await w.vm.$nextTick()
+    return {
+      classes: w.find('.body').classes(),
+      cells: w.findAll('.grid').map((table) => table.findAll('tr:first-child td').slice(0, 2).map((c) => {
+        expect([...c.element.childNodes].filter((n) => n.nodeType === 3 && n.textContent).length).toBe(width < 285 ? 2 : 1)
+        return c.element.innerHTML.replace(/<wbr[^>]*>/, '|').replace(/<!--.*?-->/g, '')
+      })),
+    }
+  }
+
+  it('may wrap only between the number and its unit, in every table', async () => {
+    expect(css).not.toMatch(/overflow-wrap|word-break|line-break/)
+    const { classes, cells } = await figuresAt(179)
+    expect(cells).toEqual(Array(5).fill(['12.3|M', '123|k']))
+    expect(classes).toEqual(['body', 'narrow', 'tight'])
+  })
+
+  it('leaves the figures alone at the usual width', async () => {
+    const { classes, cells } = await figuresAt(299)
+    expect(cells).toEqual(Array(5).fill(['12.3M', '123k']))
+    expect(classes).toEqual(['body'])
+  })
+
+  it('goes by the outer width, which a scrollbar coming and going does not change', async () => {
+    expect((await figuresAt(285)).classes).toEqual(['body'])
+    expect((await figuresAt(284)).classes).toEqual(['body', 'narrow'])
+    expect((await figuresAt(225)).classes).toEqual(['body', 'narrow'])
+    expect((await figuresAt(224)).classes).toEqual(['body', 'narrow', 'tight'])
+  })
+
+  it('restyles only the figures, never a heading, a name or the quota, and only when narrow', () => {
+    const rules = [...css.matchAll(/^(\.(?:narrow|tight)[^{]*) \{/gm)].map((m) => m[1])
+    expect(rules).toEqual(['.narrow .grid tr:not(.head) td:not(.quota)', '.tight .grid-accounts tr:not(.head) td:not(.quota)'])
+    expect(css.match(/white-space:\s*normal/g)).toHaveLength(1)
   })
 })

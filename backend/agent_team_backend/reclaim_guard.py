@@ -558,7 +558,7 @@ def probe_pane(
     pane_id: str, terminals: Any, *, former_pane_ids: Iterable[str] = (),
     process_tree: Any = None, snap: dict[int, Any] | None = None,
     cpu_of: CpuOf = read_cpu, history: ShellCpuHistory | None = None,
-    work_history: WorkHistory | None = None, io_of: IoOf = read_io,
+    work_history: WorkHistory | None = None, io_of: IoOf = read_io, terminal_session_id: str = "",
 ) -> dict[str, Any]:
     """``probe`` for every live CLI session of one pane (blocking: run it in a
     thread), remembering its work across rounds in ``work_history`` (default:
@@ -569,7 +569,7 @@ def probe_pane(
     the alias table (complete across repeated reloads, as in
     ws_handlers._sweep_pane_ptys) and from ``former_pane_ids``, the ones the
     window itself knows — the alias table only has them for a pane that
-    registered for messaging."""
+    registered for messaging. ``terminal_session_id``: the one shown in it, under any id."""
     from . import agent_messaging
 
     known_ids = list(dict.fromkeys(
@@ -579,6 +579,9 @@ def probe_pane(
         sid for known_id in known_ids if known_id
         for sid in terminals.live_session_ids_for_pane(known_id)
     ))
+    shown = terminals.get(terminal_session_id) if terminal_session_id else None
+    if shown is not None and not shown.closed and terminal_session_id not in session_ids:
+        session_ids.append(terminal_session_id)
     roots = [s.proc.pid for sid in session_ids if (s := terminals.get(sid)) is not None]
     (work_history or WORK).adopt(pane_id, known_ids[1:])
     if not roots:

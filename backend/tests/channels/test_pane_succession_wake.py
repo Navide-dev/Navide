@@ -13,9 +13,12 @@ from __future__ import annotations
 import dataclasses
 
 import agent_team_backend.channels as channels_pkg
+from agent_team_backend.channels import held
 
 from .test_manager import Env, _make_env, env, fast_timers  # noqa: F401 — pytest fixtures
-from .test_wake import _Entry, _Record, _press_wake, _wakeable, seam  # noqa: F401 — fixtures
+from .test_wake import (  # noqa: F401 — fixtures
+    _Entry, _key, _nothing_opened, _pane_default, _pane_on, _press_wake, _Record, _wakeable, seam,
+)
 
 
 def _taken_over(seam, *, successor_live: bool = True) -> None:
@@ -32,6 +35,16 @@ async def test_a_taken_over_pane_is_not_reopened_by_a_wake(seam) -> None:
     result = await channels_pkg.wake_pane("old-1", "/ws", "sess-1")
     assert result == {"ok": True, "pane_id": "succ-1", "succeeded": True, "pane_name": "api-續"}
     assert seam.spawns == [] and seam.placeholder_calls == [] and seam.opened_ws == []
+
+
+async def test_a_message_never_wakes_a_successor_onto_a_paid_key(seam) -> None:
+    key = _key()
+    _pane_default(key)
+    _pane_on(seam, key)
+    _taken_over(seam, successor_live=False)
+    seam.records[1].profile_id = key
+    assert (await channels_pkg.wake_pane("old-1", "/ws", "sess-1", automatic=True))["code"] == "paid-confirm"
+    assert _nothing_opened(seam)
 
 
 async def test_a_successor_not_online_is_woken_on_its_own_conversation(seam) -> None:
@@ -85,6 +98,10 @@ async def test_a_successor_bound_to_another_chat_leaves_this_chat_able_to_unlink
     assert sorted(b.pane_id for b in env.store.bindings()) == ["pane-1", "succ-1"]
     notice = next(t for t in env.tg.texts() if t.startswith("⚠️") and "「api-續」" in t)
     assert env.tg.buttons[notice] == unlink_buttons("zh-TW")
+    # What was kept for the pane is settled now, not when its half an hour is up.
+    not_sent = held.text("zh-TW", "revoked", count=1, items="「please run the tests」")
+    assert env.tg.texts().count(not_sent) == 1 and env.tg.texts().index(not_sent) > env.tg.texts().index(notice)
+    assert env.m._wake_kept == {} and env.store.inbound("telegram", "default") == [] and env.fake.delivered == []
     # The window's wake says the same instead of failing on the table's key.
     answer = await env.m.wake_from_app("pane-1")
     assert answer["ok"] is False and answer["reason"] == "successor-bound"

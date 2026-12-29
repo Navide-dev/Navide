@@ -28,6 +28,7 @@ vi.mock('node:fs', async (importOriginal) => ({
 
 vi.mock('./pluginWebViewHost', () => ({
   setPluginWebViewChangedHook: () => {},
+  setPluginWebViewReturnedHook: () => {},
   pluginWebViewRegistry: () => ({ list: () => [], destroyPlugin: () => {}, clearData: async () => {} }),
 }))
 

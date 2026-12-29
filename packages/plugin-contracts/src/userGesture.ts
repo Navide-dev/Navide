@@ -9,3 +9,7 @@ export const USER_GESTURE_CAPABILITY_ADDRESSES: readonly string[] = [
   'web.returnControl',
   'web.clearData',
 ]
+
+/** Addresses that work without a gesture, where the Host only needs to know
+ * whether there was one. */
+export const USER_GESTURE_REPORTED_ADDRESSES: readonly string[] = ['aiCli.startSession']

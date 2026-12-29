@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import shlex
+import subprocess
 import tempfile
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -255,6 +256,75 @@ MAX_DECLARED_EXECUTABLES = 32
 _CMD_SHIM_UNSAFE = re.compile(r'[%^"!]')
 
 
+def started_by_batch(executable: str) -> bool:
+    """Whether cmd.exe starts *executable*, a batch file: it drops what follows
+    a line break and reads some characters of an argument again."""
+    return paths.launch_kind(paths.resolve_program(executable) or "") == "cmd"
+
+
+#: A batch file that does nothing but start one program with the arguments it
+#: got: npm's for a package that holds an .exe, or one written by hand. The
+#: whole file has to match; one that sets a variable, adds an argument or does
+#: anything after it is left to cmd.exe.
+_ONE_PROGRAM = re.compile(
+    r"(?:@?ECHO off[ \t]*\n\s*|@?REM\b[^\n]*\n\s*|::[^\n]*\n\s*)*"
+    r"(?:GOTO start\s+:find_dp0\s+SET dp0=%~dp0\s+EXIT /b\s+:start\s+SETLOCAL\s+CALL :find_dp0\s+)?"
+    r'@?"(?:(?P<here>%~dp0\\?|%dp0%\\)|(?=[A-Z]:\\))(?P<target>[^"%\r\n]+\.exe)"[ \t]+%\*\s*'
+    r"(?:@?EXIT /b(?: %ERRORLEVEL%)?\s*)?",
+    re.IGNORECASE,
+)
+
+
+def _program_behind(batch: str) -> str | None:
+    """The .exe that the file *batch* does nothing but start."""
+    try:
+        found = _ONE_PROGRAM.fullmatch(Path(batch).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return None
+    if found is None:
+        return None
+    target = found["target"]
+    if found["here"]:
+        target = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(batch)), *target.split("\\")))
+    return target if os.path.isfile(target) else None
+
+
+#: What cmd.exe does not read as text in an argument without quotes.
+_CMD_ENDS = re.compile(r"[&|<>^()]")
+#: Names cmd.exe fills in without them being in the environment.
+CMD_OWN_NAMES = frozenset(("CD", "DATE", "TIME", "RANDOM", "ERRORLEVEL", "CMDEXTVERSION", "CMDCMDLINE", "HIGHESTNUMANODENUMBER"))
+
+
+class _Quoted(str):
+    """An argument that subprocess puts in quotes though it has no space."""
+
+    def __contains__(self, part: object) -> bool:
+        return part == " " or super().__contains__(part)  # type: ignore[operator]
+
+
+def quoted_for_batch(args: Sequence[str]) -> list[str]:
+    return [_Quoted(arg) if _CMD_ENDS.search(arg) else arg for arg in args]
+
+
+def _batch_misreads(argv: Sequence[str], launch: Sequence[str], env: Mapping[str, str] | None) -> bool:
+    """Whether a batch file surely gets something else than *argv*, quoted or
+    not. Together: cmd.exe reads the line as one."""
+    if launch[0] != "cmd.exe":
+        return False
+    line = subprocess.list2cmdline(launch[len(launch) - len(argv) + 1:])
+    outside = "".join(line.split('"')[::2])  # every quote turns quoting on or off
+    names = {name.upper() for name in re.findall(r"%(?=([^%:]+)(?::[^%]*)?%)", subprocess.list2cmdline(launch[3:]))}
+    if launch[3] == "call" and any("^" in arg and " " not in arg for arg in argv[1:]):
+        return True  # it doubles a quoted one: HEAD^^{commit} is the commit before
+    return (re.search(r"[\r\n]", line) is not None or re.search(r"[&|<>^]", outside) is not None
+            or not names.isdisjoint(CMD_OWN_NAMES | {name.upper() for name in (os.environ if env is None else env)}))
+
+
+def _not_past_batch(executable: str) -> bytes:
+    return (f"{executable} was not started: on Windows it runs through a .cmd shim, "
+            "which would read a part of the text as commands").encode()
+
+
 def declared_executables(value: object) -> frozenset[str]:
     """The declared executable names a Host call may add to the allowlist.
 
@@ -309,7 +379,11 @@ def _launch_argv(argv: Sequence[str], env: Mapping[str, str] | None) -> list[str
     program = paths.resolve_program(argv[0], path=(env or {}).get("PATH"))
     if not program:
         return None
-    return paths.launch_argv(program, argv[1:])
+    if paths.launch_kind(program) != "cmd":
+        return paths.launch_argv(program, argv[1:])
+    if direct := _program_behind(program):
+        return [direct, *argv[1:]]
+    return paths.launch_argv(program, quoted_for_batch(argv[1:]))
 
 
 def parse_allowlisted_command(command: str) -> list[str]:
@@ -927,14 +1001,15 @@ async def run_allowlisted(
     if argv[0] not in HOST_SHELL_EXECUTABLE_ALLOWLIST and launch[0] != argv[0] and launch[0].lower().endswith("cmd.exe"):
         # A declared executable resolved to a batch shim: cmd.exe re-reads
         # the arguments, so the ones it would read as more than text are
-        # refused (TA-2). The Host's three never reach this branch with such
-        # arguments; their argv is validated word by word above.
+        # refused (TA-2). For the Host's three, see _batch_misreads.
         offending = next((arg for arg in argv[1:] if _CMD_SHIM_UNSAFE.search(arg)), None)
         if offending is not None:
             return 126, b"", (
                 f"argument {offending!r} is not allowed for {argv[0]} on Windows: "
                 "it runs through a .cmd shim, which would read %, ^, \" or ! as commands"
             ).encode("utf-8")
+    if _batch_misreads(argv, launch, env):
+        return 126, b"", _not_past_batch(argv[0])
     process: asyncio.subprocess.Process | None = None
     job: int | None = None
     try:
@@ -1044,6 +1119,8 @@ async def run_allowlisted_capped(
     launch = await asyncio.to_thread(_launch_argv, argv, env)
     if launch is None:
         return 127, b"", f"{argv[0]} not found".encode(), False
+    if _batch_misreads(argv, launch, env):
+        return 126, b"", _not_past_batch(argv[0]), False
     process: asyncio.subprocess.Process | None = None
     job: int | None = None
     try:
@@ -1176,6 +1253,7 @@ async def run_public_allowlisted_text(
                 "VISUAL": "true",
             }
             command = list(argv)
+            run_cwd = cwd
             secrets: set[str] = set()
             if command[0] in {"gh", "glab"}:
                 target = public_remote_target(cwd, workspace_root or cwd)
@@ -1185,6 +1263,9 @@ async def run_public_allowlisted_text(
                 _prepare_public_provider_git_context(
                     isolated_path, target, workspace_root or cwd, env
                 )
+                # glab looks for `.git` in its working directory whenever git
+                # does not resolve GIT_DIR, so neither provider starts there.
+                run_cwd = str(isolated_path)
             if command[0] == "git":
                 hooks_path = isolated_path / "hooks"
                 secret_files.make_private_dir(hooks_path)
@@ -1208,7 +1289,7 @@ async def run_public_allowlisted_text(
                 ]
             rc, stdout, stderr = await run_allowlisted_text(
                 command,
-                cwd,
+                run_cwd,
                 timeout=timeout,
                 input_text=input_text,
                 env=env,

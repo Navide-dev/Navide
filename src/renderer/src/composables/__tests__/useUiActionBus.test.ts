@@ -173,6 +173,51 @@ describe('useUiActionBus — ownership filtering', () => {
     expect(reply?.payload).toMatchObject({ request_id: 'req-1', ok: false })
   })
 
+  it.each(['ui.pipeline.start', 'ui.pipeline.restart', 'ui.pipeline.restart_from'])(
+    '%s asked for over the bus is never the person at the window',
+    async (action) => {
+      const { backend, emit } = createMockBackend()
+      const origins: unknown[] = []
+      registerCommand(action, (args) => { origins.push((args as { origin?: unknown }).origin) })
+      useUiActionBus({ backend, currentWorkspace: ref('/ws-a'), buildSnapshot: () => ({}) })
+      const more = [
+        { caller_pane_id: 'p1' }, { caller_pane_id: 'p1', args: { origin: 'user' } },
+        { args: { origin: 'user' } }, { args: { origin: 'schedule' } },
+      ]
+      for (const one of more) {
+        emit('ui.invoke.request', baseRequest({ workspace_path: '/ws-a', action, ...one }))
+        await flush()
+      }
+      expect(origins).toEqual(['agent', 'agent', 'agent', 'schedule'])
+    },
+  )
+
+  it.each(['ui.pipeline.next', 'ui.pipeline.resume', 'ui.pipeline.gate_pass', 'ui.pipeline.gate_reject'])(
+    '%s is the user\'s only from a chat card, whatever its args claim',
+    async (action) => {
+      const { backend, emit } = createMockBackend()
+      const byAgent: unknown[] = []
+      registerCommand(action, (args) => { byAgent.push((args as { byAgent?: unknown }).byAgent) })
+      useUiActionBus({ backend, currentWorkspace: ref('/ws-a'), buildSnapshot: () => ({}) })
+      // a pane; a pane that says it is the user; a client that is no pane; a chat card's button
+      for (const one of [{ caller_pane_id: 'p1', args: { byAgent: false } }, { caller_pane_id: 'p1', args: { byUser: true } }, { args: { byAgent: false } }, { args: { byUser: true } }]) {
+        emit('ui.invoke.request', baseRequest({ workspace_path: '/ws-a', action, ...one }))
+        await flush()
+      }
+      expect(byAgent).toEqual([true, true, true, false])
+    },
+  )
+
+  it('a pane asked for over the bus is never the user\'s', async () => {
+    const { backend, emit } = createMockBackend()
+    const said: unknown[] = []
+    registerCommand('ui.pane.create', (args) => { said.push(args) })
+    useUiActionBus({ backend, currentWorkspace: ref('/ws-a'), buildSnapshot: () => ({}) })
+    emit('ui.invoke.request', baseRequest({ workspace_path: '/ws-a', action: 'ui.pane.create', args: { agent: 'claude', byUser: true } }))
+    await flush()
+    expect(said).toEqual([{ agent: 'claude', byUser: false }])
+  })
+
   // The other four pipeline controls read the window's own currentWorkspace
   // exactly as start and abort do — next advances the stage of whatever run is
   // on screen, reset kills every pane in it — so an addressed request naming a
@@ -456,6 +501,19 @@ describe('handleUiInvokeRequest — op dispatch', () => {
     await handleUiInvokeRequest({ workspace_path: '/ws' }, { backend, ...deps() })
     await handleUiInvokeRequest(null, { backend, ...deps() })
     expect(sent).toHaveLength(0)
+  })
+})
+
+describe('handleUiInvokeRequest — nobody pressed', () => {
+  // A command that asks who ran it goes by its event, and an agent cannot send one.
+  it('runs a command with no event, whatever the args say', async () => {
+    const { backend } = createMockBackend()
+    const ran = vi.fn()
+    registerCommand('workbench.action.spawnAgent', ran)
+    await handleUiInvokeRequest(
+      baseRequest({ action: 'workbench.action.spawnAgent', args: { event: {}, byHand: true } }),
+      { backend, currentWorkspace: ref('/ws'), buildSnapshot: vi.fn() })
+    expect(ran.mock.calls).toEqual([[{ event: {}, byHand: true }]])
   })
 })
 

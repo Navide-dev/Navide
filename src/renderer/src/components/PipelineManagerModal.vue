@@ -16,6 +16,7 @@ import { stageToBackend } from '../data/stages'
 import { buildPmAiContext } from '../lib/pmAiContext'
 import { aiTerminalPaneId } from '@navide/plugin-shell'
 import { backendErrorText } from '../lib/pipelineErrors'
+import { leftInBox, paidMenuHoldsKeys } from '../lib/paidMenuGuard'
 import { usePipelineRunState, type HostRun } from '../composables/usePipelineRunState'
 import PipelineEditor from './pipeline/PipelineEditor.vue'
 import N8nImportDialog from './pipeline/N8nImportDialog.vue'
@@ -882,6 +883,8 @@ function buildAiContext(): string {
       origin="pipeline-manager"
       :workspace-path="aiWorkspace"
       :terminal-port="terminalPort"
+      :paid-menu-on-screen="paidMenuHoldsKeys"
+      :left-in-box="leftInBox"
       :build-context="buildAiContext"
     />
     </div><!-- end main-row -->

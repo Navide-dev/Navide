@@ -23,10 +23,12 @@ const props = defineProps<{ status: CloudAccountLink | null }>()
 const emit = defineEmits<{ (e: 'open-account'): void }>()
 const { t } = useI18n()
 
-type AccountState = 'signed-in' | 'offline' | 'reauth' | 'signed-out'
+type AccountState = 'loading' | 'signed-in' | 'offline' | 'reauth' | 'signed-out'
 const accountState = computed<AccountState>(() => {
   const status = props.status
-  if (!status || status.state === 'unconfigured' || !status.hasToken) return 'signed-out'
+  // Not read yet is not signed out.
+  if (!status) return 'loading'
+  if (status.state === 'unconfigured' || !status.hasToken) return 'signed-out'
   if (status.state === 'unauthorized') return 'reauth'
   return status.state === 'connected' ? 'signed-in' : 'offline'
 })
@@ -55,17 +57,24 @@ const developerLabel = computed(() => {
   if (dev?.signedIn.publisher) return t('settings.cloud.account.dev-publisher', { namespace: dev.namespace ?? '—' })
   if (dev?.signedIn.account) return t('settings.cloud.account.dev-account')
   if (dev?.reauthRequired) return t('identity.status.needs-login')
+  if (accountState.value === 'loading') return t('settings.p2p.loading')
   return accountState.value === 'signed-out' ? t('settings.cloud.account.needs-sign-in') : t('settings.cloud.account.dev-pending')
 })
-const linkedLabel = computed(() =>
-  accountState.value === 'signed-out' ? t('settings.cloud.account.needs-sign-in') : t('settings.cloud.account.included'))
+const linkedLabel = computed(() => {
+  if (accountState.value === 'loading') return t('settings.p2p.loading')
+  return accountState.value === 'signed-out' ? t('settings.cloud.account.needs-sign-in') : t('settings.cloud.account.included')
+})
+const stateLabel = computed(() => {
+  if (accountState.value === 'loading') return t('settings.p2p.loading')
+  return accountState.value === 'reauth' ? t('identity.status.needs-login') : t(`settings.cloud.account.state-${accountState.value}`)
+})
 const services = computed(() => [
   { key: 'sync', label: t('settings.cloud.account.service-sync'), value: linkedLabel.value },
   { key: 'developer', label: t('settings.cloud.account.service-developer'), value: developerLabel.value },
   { key: 'registry', label: t('settings.cloud.account.service-registry'), value: linkedLabel.value },
   { key: 'share', label: t('settings.cloud.account.service-share'), value: linkedLabel.value },
 ])
-const dotClass = computed(() => ({ 'signed-in': 'ok', offline: 'warn', reauth: 'err', 'signed-out': 'idle' })[accountState.value])
+const dotClass = computed(() => ({ loading: 'idle', 'signed-in': 'ok', offline: 'warn', reauth: 'err', 'signed-out': 'idle' })[accountState.value])
 </script>
 
 <template>
@@ -76,7 +85,7 @@ const dotClass = computed(() => ({ 'signed-in': 'ok', offline: 'warn', reauth: '
           <h3 class="cac-title">{{ t('settings.cloud.account.title') }}</h3>
           <p class="cac-status">
             <span class="cac-dot" :class="dotClass"></span>
-            <span data-testid="cloud-account-state">{{ accountState === 'reauth' ? t('identity.status.needs-login') : t(`settings.cloud.account.state-${accountState}`) }}</span>
+            <span data-testid="cloud-account-state">{{ stateLabel }}</span>
             <span v-if="who && accountState !== 'signed-out'" class="cac-who">{{ who }}</span>
           </p>
         </div>

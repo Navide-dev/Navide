@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .cli_vendors.base import ExtensionsSource, ExtensionsSpec
+from .applog import cli_query_dir
 from .native_mcp import REDACTED_SECRET, _home, _mask_args, _strip_jsonc
 from .osplat import paths as platform_paths
 
@@ -794,6 +795,7 @@ def _run_readonly(argv: list[str], timeout: float) -> str | None:
     try:
         proc = subprocess.run(  # noqa: S603 - argv from a vendor spec, never user input
             argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, env=env,
+            cwd=cli_query_dir(),
         )
     except (OSError, subprocess.SubprocessError):
         return None

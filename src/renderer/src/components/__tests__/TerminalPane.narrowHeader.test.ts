@@ -44,6 +44,7 @@ vi.mock('@navide/terminal', async (importOriginal) => {
 
 const pane = readFileSync(join(__dirname, '../TerminalPane.vue'), 'utf8')
 const badge = readFileSync(join(__dirname, '../UsageBadge.vue'), 'utf8')
+const rich = readFileSync(join(__dirname, '../RichOutputView.vue'), 'utf8')
 const styleOf = (src: string): string => src.slice(src.indexOf('<style'))
 
 // The header's container is the pane minus its 1px borders and the CLI
@@ -143,6 +144,14 @@ describe.each([218, 428, 860, 1280])('TerminalPane – CLI header in a %ipx pane
     expect(decl(badgeRules, '.usage-badge-name-text', 'display')).toBe(width <= 360 ? 'none' : undefined)
     expect(decl(badgeRules, '.usage-badge small', 'display')).toBe(width <= 300 ? 'none' : undefined)
     expect(decl(badgeRules, '.usage-badge-name', 'display') === 'none').toBe(width <= 200)
+  })
+
+  // On an API key there is no figure: the initial is all that is left.
+  it('never leaves the badge of a pane on an API key empty', () => {
+    if (width <= 200) expect(decl(badgeRules, '.usage-badge-name.on-key', 'display')).toBe('inline-flex')
+    const row = rulesAt(styleOf(rich), 230)
+    expect(decl(row, '.rich-meta :deep(.usage-badge-name)', 'display')).toBeUndefined()
+    expect(decl(row, '.rich-meta :deep(.usage-badge-name:not(.on-key))', 'display')).toBe('none')
   })
 })
 

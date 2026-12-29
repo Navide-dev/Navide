@@ -1,6 +1,6 @@
 """Terminal command protection at every backend path that can type into a
 plain terminal pane — refused before any window sees the text, audited, shown
-as a guard.decision, and independent of the Guard switch."""
+as a guard.decision, while Guard is on."""
 
 from __future__ import annotations
 
@@ -73,11 +73,36 @@ async def test_cli_send_refuses_a_destructive_command_before_any_window_sees_it(
 
 
 @pytest.mark.asyncio
-async def test_refusal_holds_with_guard_switched_off(captured, decisions, guard_store):
+async def test_nothing_is_refused_with_guard_switched_off(captured, decisions, guard_store):
+    """And again from the next line on once it is on; the command check's own
+    switch is not the master's."""
     _seed()
+    guard_store.set_commands_enabled(False)
+    for enabled in (True, False, True):
+        guard_store.set_enabled(enabled)
+        captured.clear()
+        res = await mcp.cli_send("shell", "rm -rf ~", _pane_ctx("pa"))
+        assert (res["ok"], bool(captured)) == (not enabled, not enabled)
+    assert [row["action"] for row in guard_store.audit_list()] == ["deny", "deny"]
+
+
+@pytest.mark.asyncio
+async def test_a_guarded_write_is_typed_with_guard_switched_off(decisions, guard_store):
     guard_store.set_enabled(False)
-    res = await mcp.cli_send("shell", "rm -rf ~", _pane_ctx("pa"))
-    assert res["ok"] is False and res["refused"]["rule"] == "rm-system"
+    terms = FakeTerminals()
+    assert (await ws("terminal.input", _guarded("rm -rf ~"), terms))["ok"] is True
+    assert terms.written == ["rm -rf ~"] and decisions == []
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_guard_switch_still_refuses(captured, decisions, guard_store, monkeypatch):
+    _seed()
+
+    def broken() -> bool:
+        raise OSError("no")
+
+    monkeypatch.setattr(guard_store, "master_enabled", broken)
+    assert (await mcp.cli_send("shell", "rm -rf ~", _pane_ctx("pa")))["ok"] is False
     assert captured == []
 
 

@@ -45,7 +45,7 @@ from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
 
 from . import media, proxy
-from .adapter_runtime import ReceiveLoop, ReconnectNow, error_text, send_request, ws_keepalive
+from .adapter_runtime import ReceiveLoop, ReconnectNow, error_text, refused, send_request, ws_keepalive
 from .base import (
     STALL_WATCHDOG_S,
     AdapterStatus,
@@ -58,6 +58,7 @@ from .base import (
     Location,
     backoff_delay,
 )
+from .redact import REDACTED
 from .text import TEXT_LIMITS, chunk_text
 
 if TYPE_CHECKING:
@@ -260,7 +261,7 @@ class DingTalkAdapter:
                 "appKey": self._client_id, "appSecret": self._client_secret,
             }, auth_statuses=AUTH_STATUSES)
         except ChannelAuthError as exc:
-            raise ChannelSendError(f"credential rejected: {exc}") from exc
+            raise ChannelSendError(f"credential rejected: {exc}", refused=True) from exc
         if resp.status_code != 200:
             raise ChannelSendError(error_text(resp), retryable=True)
         data = resp.json()
@@ -278,14 +279,16 @@ class DingTalkAdapter:
             if resp.status_code == 401 and not refreshed:
                 continue
             if resp.status_code >= 400:
-                raise ChannelSendError(error_text(resp))
+                raise ChannelSendError(error_text(resp), refused=refused(resp.status_code))
             return resp.json()
-        raise ChannelSendError("access token rejected")
+        raise ChannelSendError("access token rejected", refused=True)
 
     async def send_text(
         self, loc: Location, text: str, *, buttons: list[tuple[str, str]] | None = None
     ) -> list[str]:
         ids: list[str] = []
+        # In Markdown "<redacted>" may read as a tag and show nothing.
+        text = text.replace(REDACTED, f"\u2039{REDACTED[1:-1]}\u203a")
         for chunk in chunk_text(text, self.capabilities.text_limit) or [text or "…"]:
             title = chunk.strip().split("\n", 1)[0][:40] or "Navide"
             msg = {"msgKey": "sampleMarkdown", "msgParam": json.dumps({"title": title, "text": chunk},

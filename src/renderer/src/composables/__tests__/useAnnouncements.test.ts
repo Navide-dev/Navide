@@ -2,6 +2,7 @@
 // Announcements centre feed: how the two sources (curated release notes and the
 // live updater state) merge, how read state is persisted and bounded, and how a
 // fresh install is baselined so it isn't greeted by every historical entry.
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { UpdateState } from '../../../../shared/updater'
@@ -473,13 +474,195 @@ describe('useAnnouncements', () => {
       expect(a.items.value[0].actions).toBeUndefined()
     })
 
-    it('prints an unknown backend reason verbatim rather than hiding it', async () => {
+    it('says a switch was refused for a reason it has no sentence for, never the code', async () => {
       store.set(READ_IDS_KEY, [])
       const { useAnnouncements } = await load()
       const a = useAnnouncements()
 
       a.noteQuotaIncident(notice({ status: 'notify-stopped', reason: 'some-new-reason', candidates: [] }))
-      expect(a.items.value[0].note).toContain('some-new-reason')
+      expect(a.items.value[0].note).toContain('no account was switched. Switch accounts manually.')
+      expect(a.items.value[0].note).not.toContain('some-new-reason')
+    })
+
+    it.each(['superseded', 'stuck-expired'])('adds no sentence to a run that ended on %s: an account may have been switched since, or the quota be back', async (reason) => {
+      store.set(READ_IDS_KEY, [])
+      const { useAnnouncements } = await load()
+      const a = useAnnouncements()
+
+      a.noteQuotaIncident(notice({ status: 'notify-stopped', reason, candidates: [] }))
+      expect(a.items.value[0].note ?? '').not.toContain('no account was switched')
+      expect(a.items.value[0].note ?? '').not.toContain(reason)
+    })
+
+    it('says no account was switched when the run stopped because a switch could not be recorded', async () => {
+      store.set(READ_IDS_KEY, [])
+      const { useAnnouncements } = await load()
+      const a = useAnnouncements()
+
+      a.noteQuotaIncident(notice({ status: 'notify-stopped', reason: 'auto_budget_unverifiable', candidates: [] }))
+      expect(a.items.value[0].note).toContain('no account was switched. Switch accounts manually.')
+    })
+
+    it('does not say the account ran out for a reason it has no sentence for unless the run stopped', async () => {
+      store.set(READ_IDS_KEY, [])
+      const { useAnnouncements } = await load()
+      const a = useAnnouncements()
+
+      // A switch the user asked for: its account may have quota left.
+      a.noteQuotaIncident(notice({ status: 'detected', reason: 'some_new_reason', candidates: [] }))
+      expect(a.items.value[0].note ?? '').not.toContain('ran out of quota')
+      expect(a.items.value[0].note ?? '').not.toContain('some_new_reason')
+
+      a.noteQuotaIncident(notice({ status: 'partial', blockedReason: 'some_new_reason', updatedAt: T0 + 2 }))
+      expect(a.items.value[0].note).not.toContain('ran out of quota')
+      expect(a.items.value[0].note).not.toContain('some_new_reason')
+      expect(a.items.value[0].note).toContain('paused until the earlier switch is reconciled')
+
+      // A reason that has a sentence is said in any status.
+      a.noteQuotaIncident(notice({ status: 'detected', reason: 'stale_incident', updatedAt: T0 + 3 }))
+      expect(a.items.value[0].note).toContain('The incident was closed before the switch completed.')
+    })
+
+    it('reads a refused switch\'s code as the sentence of the reason it names', async () => {
+      store.set(READ_IDS_KEY, [])
+      const { useAnnouncements } = await load()
+      const a = useAnnouncements()
+
+      a.noteQuotaIncident(notice({ status: 'notify-stopped', reason: 'stale_incident', candidates: [] }))
+      expect(a.items.value[0].note).toContain('The incident was closed before the switch completed.')
+      expect(a.items.value[0].note).not.toContain('stale_incident')
+
+      a.noteQuotaIncident(notice({ status: 'notify-stopped', reason: 'credential_override', candidates: [], updatedAt: T0 + 1000 }))
+      expect(a.items.value[0].note).toContain('The panes take their credential from the environment')
+
+      a.noteQuotaIncident(notice({ status: 'notify-stopped', reason: 'auto_budget_exhausted', candidates: [], updatedAt: T0 + 2000 }))
+      expect(a.items.value[0].note).toContain('It is tried again automatically within 10 minutes.')
+
+      a.noteQuotaIncident(notice({ status: 'notify-stopped', reason: 'transaction_active', candidates: [], updatedAt: T0 + 3000 }))
+      expect(a.items.value[0].note).toContain('no account was switched. Switch accounts manually.')
+      expect(a.items.value[0].note).not.toContain('transaction')
+    })
+
+    it('titles an account that came back by itself without a switch target', async () => {
+      store.set(READ_IDS_KEY, [])
+      const { useAnnouncements } = await load()
+      const a = useAnnouncements()
+
+      a.noteQuotaIncident(notice({ status: 'ready', reason: 'outgoing-recovered', candidates: [] }))
+      expect(a.items.value[0].title).toBe('Claude Code: dev@example.com has quota again')
+      expect(a.items.value[0].note).toContain('dev@example.com recovered on its own; no switch was needed.')
+
+      a.noteQuotaIncident(notice({ status: 'ready', reason: 'quota-confirmed', targetLabel: 'work@example.com', candidates: [], updatedAt: T0 + 1000 }))
+      expect(a.items.value[0].title).toBe('Claude Code: switched to work@example.com')
+    })
+
+    it('asks for a switch by hand when a pane stays on its spent account while another has quota', async () => {
+      store.set(READ_IDS_KEY, [])
+      const { useAnnouncements } = await load()
+      const a = useAnnouncements()
+
+      a.noteQuotaIncident(notice({ status: 'notify-stopped', reason: 'left-on-spent', candidates: [] }))
+      expect(a.items.value[0].note).toContain('Switch accounts manually.')
+      expect(a.items.value[0].note).not.toContain('left-on-spent')
+    })
+
+    it('lists an API key account left out because automatic switching is off for it', async () => {
+      store.set(READ_IDS_KEY, [])
+      const { useAnnouncements } = await load()
+      const a = useAnnouncements()
+
+      a.noteQuotaIncident(notice({
+        status: 'notify-stopped',
+        reason: 'no-candidate',
+        candidates: [],
+        excluded: [{ label: 'Key account', reason: 'api-key-auto-off' }],
+      }))
+      expect(a.items.value[0].highlights).toContain('Key account — automatic switching is off')
+    })
+
+    it('prints a status, cause, tier or left-out reason it has no words for as it came', async () => {
+      store.set(READ_IDS_KEY, [])
+      const { useAnnouncements } = await load()
+      const a = useAnnouncements()
+
+      a.noteQuotaIncident(notice({
+        status: 'new-status',
+        cause: 'new-cause',
+        candidates: [{ slotId: 'slot-b', label: 'work@example.com', tier: 'new-tier' }],
+        excluded: [{ label: 'spare@example.com', reason: 'new-left-out' }],
+      } as unknown as Partial<QuotaIncidentNotice>))
+      const row = a.items.value[0]
+      expect(row.title).toBe('new-status')
+      expect(row.highlights).toEqual(expect.arrayContaining([
+        'new-cause', 'work@example.com — new-tier', 'spare@example.com — new-left-out',
+      ]))
+    })
+
+    it('has words, in the fallback and in the locales, for every login state the backend leaves an account out for', async () => {
+      // quota_failover sends a candidate's login state as the reason it was left out.
+      const states = /^LOGIN_STATES = \(([^)]*)\)/m.exec(readFileSync('backend/agent_team_backend/api_key_accounts.py', 'utf8'))
+      const sent = [...(states?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]).filter((state) => state !== 'ok')
+      expect(sent).toContain('api-key-auto-off')
+      const { QUOTA_I18N_KEYS } = await load()
+      for (const locale of ['en-US', 'zh-TW', 'ja-JP']) {
+        const words = JSON.parse(readFileSync(`src/renderer/src/i18n/locales/${locale}.json`, 'utf8')).announce.quota.excluded
+        for (const state of sent) {
+          expect(QUOTA_I18N_KEYS[`announce.quota.excluded.${state}`], state).toBeTruthy()
+          expect(words[state], `${locale} ${state}`).toBeTruthy()
+        }
+      }
+    })
+
+    it('keeps the rest of the feed, and says so, when one incident cannot be listed', async () => {
+      store.set(READ_IDS_KEY, [])
+      const { useAnnouncements } = await load()
+      const a = useAnnouncements()
+      a.setUpdateSource(updateState({ status: 'available', availableVersion: '0.1.78' }))
+      a.noteQuotaIncident(notice({ incidentId: 'inc-good' }))
+
+      a.noteQuotaIncident(notice({ incidentId: 'inc-bad', affected: undefined } as unknown as Partial<QuotaIncidentNotice>))
+      const ids = a.items.value.map((item) => item.id)
+      // The incident that can be listed keeps its row, and its buttons.
+      expect(ids.filter((id) => id.startsWith('quota:'))).toEqual(['quota:inc-good'])
+      expect(a.items.value[0].actions?.length).toBeGreaterThan(0)
+      const said = a.items.value.find((item) => item.id === 'unshown:quota')
+      expect(said?.title).toBe('Some notices could not be shown.')
+      expect(ids).toContain('update:0.1.78')
+      expect(a.items.value.some((item) => item.kind === 'release')).toBe(true)
+    })
+
+    it('counts the line as unread again when something else cannot be listed', async () => {
+      store.set(READ_IDS_KEY, [])
+      const { useAnnouncements } = await load()
+      const a = useAnnouncements()
+      a.noteQuotaIncident(notice({ affected: undefined } as unknown as Partial<QuotaIncidentNotice>))
+      a.markAllRead()
+      expect(a.unreadCount.value).toBe(0)
+
+      a.setUpdateSource({ value: { currentVersion: '0.1.77', get status(): never { throw new Error('no status') } } } as unknown as Parameters<typeof a.setUpdateSource>[0])
+      const said = a.items.value.find((item) => item.id.startsWith('unshown:'))
+      expect(said?.id).toBe('unshown:quota+update')
+      expect(said?.read).toBe(false)
+      expect(a.unreadCount.value).toBe(1)
+    })
+
+    it('counts the line as unread again when the same failure comes back', async () => {
+      store.set(READ_IDS_KEY, [])
+      const { useAnnouncements } = await load()
+      const a = useAnnouncements()
+      const bad = notice({ affected: undefined } as unknown as Partial<QuotaIncidentNotice>)
+      a.noteQuotaIncident(bad)
+      a.markAllRead()
+      expect(a.unreadCount.value).toBe(0)
+      expect(store.get(READ_IDS_KEY)).toContain('unshown:quota')
+
+      a.dismissQuotaIncident(bad.incidentId)
+      expect(a.items.value.some((item) => item.id.startsWith('unshown:'))).toBe(false)
+      expect(store.get(READ_IDS_KEY)).not.toContain('unshown:quota')
+
+      a.noteQuotaIncident(bad)
+      expect(a.items.value.find((item) => item.id === 'unshown:quota')?.read).toBe(false)
+      expect(a.unreadCount.value).toBe(1)
     })
 
     it('exposes the locale keys the rows read, each with its English fallback', async () => {

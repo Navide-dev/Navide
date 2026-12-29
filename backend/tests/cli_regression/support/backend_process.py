@@ -47,6 +47,9 @@ _STACK_DUMP_WAIT_S = 1.5
 class BackendProcess:
     def __init__(self, root: Path):
         self.root = root
+        # Empty, so a CLI starts in it without asking the user first.
+        self.project = root / "project"
+        self.project.mkdir(parents=True, exist_ok=True)
         self.env = isolated_environment(root)
         self.env["NAVIDE_REGRESSION_ROOT"] = str(root)
         self.env["NAVIDE_SHUTDOWN_DIAG"] = "1"
@@ -332,7 +335,7 @@ class BackendProcess:
         return self.output[terminal_id]
 
     async def create(self, ws, pane_id="regression-pane", **overrides) -> dict:
-        payload = {"pane_id": pane_id, "agent_key": "terminal", "cwd": str(self.root),
+        payload = {"pane_id": pane_id, "agent_key": "terminal", "cwd": str(self.project),
                    "command": self.fake_command(), "cols": 100, "rows": 30,
                    "create_generation": str(uuid.uuid4()), **overrides}
         return (await self.request(ws, "terminal.create", payload))["payload"]

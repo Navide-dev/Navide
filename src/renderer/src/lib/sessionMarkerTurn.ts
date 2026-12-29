@@ -55,6 +55,23 @@ export function markerTurnActionFor(ev: {
   return 'disarm'
 }
 
+/** Whether this event ends the marker's own turn. `replied`: a turn_complete of
+ *  it was seen. The gate above closes there, but aider, antigravity, copilot and
+ *  cursor may report another for the same turn, one per message, so the turn
+ *  itself lasts until the next prompt: any user record after the reply, or one
+ *  with the person's own text before it. */
+export function markerTurnEnds(ev: { event_type?: string; detail?: string; text?: string }, replied: boolean): boolean {
+  if (replied) return ev.event_type === 'agent_active' && USER_RECORD_DETAILS.has(ev.detail ?? '')
+  return markerTurnActionFor(ev) === 'disarm'
+}
+
+/** Whether this turn end is no longer the marker's: Navide sent the pane something
+ *  else at `sentAt`, and the turn did not end before that. Not left to the reader
+ *  alone, as a CLI may say nothing to the marker, or its log leave out a prompt. */
+export function markerTurnOver(ev: { event_type?: string; timestamp?: string }, sentAt: number | undefined): boolean {
+  return sentAt !== undefined && ev.event_type === 'turn_complete' && !(Date.parse(ev.timestamp ?? '') < sentAt)
+}
+
 /** Startup screens that swallow keystrokes until the user answers them.
  *
  *  Codex 0.154 stops at "Hooks need review" (enter/esc only) whenever a pane

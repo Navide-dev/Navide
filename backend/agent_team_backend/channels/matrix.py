@@ -35,7 +35,7 @@ from urllib.parse import quote
 import httpx
 
 from . import media, proxy
-from .adapter_runtime import ReceiveLoop, error_text, send_request
+from .adapter_runtime import ReceiveLoop, error_text, may_have_gone, refused, send_request
 from .base import (
     STALL_WATCHDOG_S,
     AdapterStatus,
@@ -147,7 +147,11 @@ class MatrixAdapter:
     # --- sync loop --------------------------------------------------------------
 
     async def _get(self, path: str, **params: Any) -> dict[str, Any]:
-        resp = await send_request(self._http(), "GET", path, params=params, idempotent=True)
+        async def reconnecting(delay: float) -> None:
+            await asyncio.sleep(delay)
+            self.status.last_connected_at = time.time()  # what waited meanwhile comes in with this try
+
+        resp = await send_request(self._http(), "GET", path, params=params, idempotent=True, sleep=reconnecting)
         body = resp.json() if resp.content else {}
         if resp.status_code != 200:
             if body.get("errcode") == "M_UNKNOWN_TOKEN":
@@ -247,9 +251,9 @@ class MatrixAdapter:
             # transport failures are safe to retry here.
             resp = await send_request(self._http(), "PUT", path, json=content, idempotent=True)
         except ChannelAuthError as exc:
-            raise ChannelSendError(str(exc)) from exc
+            raise ChannelSendError(str(exc), refused=not exc.unsure) from exc
         if resp.status_code != 200:
-            raise ChannelSendError(error_text(resp))
+            raise ChannelSendError(error_text(resp), refused=refused(resp.status_code) and not may_have_gone(resp))
         return str(resp.json().get("event_id") or "")
 
     async def send_text(

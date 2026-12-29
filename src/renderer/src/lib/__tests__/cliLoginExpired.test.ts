@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { matchLoginExpired, loginCommandFor, turnClearsLoginExpired } from '../cliLoginExpired'
+import { screenShowsLoginStep } from '../claudeLoginStep'
+import { screenShowsUserDialog } from '../claudeLimitMenu'
 
 // matchLoginExpired detects a CLI's expired-login error in a pane's buffer
 // tail so App.vue can light the re-login badge. Only `claude` has a spec for
@@ -104,5 +108,29 @@ describe('lib/cliLoginExpired turnClearsLoginExpired', () => {
 
   it('never clears without a recorded lit time', () => {
     expect(turnClearsLoginExpired('claude', 'reply', lit + 1, null)).toBe(false)
+  })
+})
+
+describe('lib/cliLoginExpired screenShowsLoginStep', () => {
+  const RULE = '─'.repeat(40)
+  const COMPOSER = `${RULE}\n❯ \n${RULE}\n  ? for shortcuts`
+  const STEPS: Array<[string, string]> = [
+    ['the method menu (2.1.327)', readFileSync(join(__dirname, 'fixtures', 'claude-2.1.327-first-run-login-method.txt'), 'utf8')],
+    // Rebuilt around what the official docs quote, not captures.
+    ['the code prompt', ' Use the url below to sign in\n\n Paste code here if prompted >'],
+    ['the last page', ' Login successful. Press Enter to continue'],
+  ]
+
+  it.each(STEPS)('knows %s, which holds what is typed as well', (_name, screen) => {
+    expect(screenShowsLoginStep(screen)).toBe(true)
+    expect(screenShowsUserDialog(screen)).toBe(true)
+  })
+
+  it.each(STEPS)('does not take the words of %s above an input box for it', (_name, screen) => {
+    expect(screenShowsLoginStep(`${screen}\n${COMPOSER}`)).toBe(false)
+  })
+
+  it('is not another dialog', () => {
+    expect(screenShowsLoginStep(' Buy more for this month?\n ❯ 1. Go ahead\n   2. Not now\n Enter to confirm · Esc to cancel')).toBe(false)
   })
 })

@@ -7,6 +7,9 @@ import json
 import re
 import string
 import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable
 
@@ -93,6 +96,11 @@ IRREVERSIBLE_DELETES = frozenset({
     "channel_bot.remove", "pairing.remove", "developer_member.remove", "plugin.remove", "plugin.purge",
     "share.purge", "plan_note.delete", "plan_todo.delete",
 })
+#: What the notice of a change made with Guard off says cannot be undone.
+CANNOT_UNDO = IRREVERSIBLE_DELETES | {
+    "account.delete", "device.rebuild_trust", "device.unpair", "group_chat.delete", "plugin_version.yank",
+    "share.revoke", "share.rekey", "webhook.rotate", "testplace.code_revoke",
+}
 _NOTES = {
     "developer.sign_in": {
         "zh-TW": "會用這台電腦上的 Navide Cloud 帳號完成登入。",
@@ -309,6 +317,12 @@ _FAILURE_REASONS = {
     },
 }
 
+#: What the agent is asked to pass on while a request waits for the user: the
+#: main bot is named, so /pending is not sent to a bot others write to.
+ON_THE_COMPUTER = "Tell the user to answer it on the computer."
+IN_THE_MAIN_BOT = ("Tell the user they can answer it on the computer, or by sending /pending in their direct chat "
+                   "with {bot}, until it expires.")
+
 _VERBS = {
     "zh-TW": {
         "scheduler.remove": "已刪除排程", "scheduler.update": "已修改排程",
@@ -479,10 +493,12 @@ _STRINGS = {
         "restore": "刪除的排程 24 小時內可以在排程面板的「已刪除」分頁復原。",
         "unasked": "這不是你下的指令，是 {pane} 自己提出的。",
         "unasked_outside": "這不是你下的指令，是外部工具自己提出的。",
+        "instructed_before": "你先前交代過這個分格，但它後來又收到別的內容，無法確認這項是不是你要的。",
         "button_only": "這項只能由你親手確認。",
         "irreversible": "刪了就不能復原。",
         "card_title": "{pane} 想做一項修改，要執行嗎？", "approve": "執行", "reject": "不要",
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
+        "expired": "這張確認卡太久沒有回答，已經失效。還需要的話，請再說一次。",
         "press_in_dm": "這張卡片要在和機器人的私訊裡按。",
         "press_not_listed": "只有允許名單上的人可以按這張卡片。",
         "wrong_chat": "這張卡片不在這個聊天。",
@@ -494,6 +510,11 @@ _STRINGS = {
         "elsewhere_rejected": "這項變更已經在電腦上拒絕。",
         "still_working": "電腦還在處理，有結果會再通知你。",
         "no_record": "已套用，但沒有留下變更紀錄。",
+        "read_outside": "這個分格剛讀過外部內容。",
+        "plugin_high_risk": "外掛標為高風險。",
+        "cannot_undo": "不能復原",
+        "not_all_kept": "原來的內容沒有完整留下，不能復原。",
+        "last_kept": "修改前的內容可以在「設定 → 記憶」還原，但只保留最近一版。",
         "resend_word": "重送",
         "security_warning": "🔴 安全警告：{text}", "warn_line": "⚠️ {text}",
         "window_notice_title": "請到電腦上確認", "window_notice_body": "這類請求只能在電腦上確認。",
@@ -505,11 +526,14 @@ _STRINGS = {
         "restore": "Deleted schedules can be restored from the Deleted tab of the Schedule panel for 24 hours.",
         "unasked": "You didn't ask for this \u2014 {pane} did.",
         "unasked_outside": "You didn't ask for this \u2014 an outside tool did.",
+        "instructed_before": "You gave this pane an instruction earlier, but it has received something else since, "
+                             "so it isn't clear whether you asked for this.",
         "button_only": "Only you can confirm this, by tapping.",
         "irreversible": "Once deleted, this can't be undone.",
         "card_title": "{pane} wants to make this change. Go ahead?", "approve": "Go ahead",
         "reject": "Don't", "decided_ok": "Done.", "decided_no": "Cancelled.",
         "spent": "This button was already used or has expired.",
+        "expired": "This confirmation card went unanswered for too long and no longer works. If you still want it, ask again.",
         "press_in_dm": "Press this card in your direct messages with the bot.",
         "press_not_listed": "Only people on the allowed list can press this card.",
         "wrong_chat": "This card isn't in this chat.",
@@ -521,6 +545,11 @@ _STRINGS = {
         "elsewhere_rejected": "This change was turned down on the computer.",
         "still_working": "The computer is still working on this; you'll get the result when it's done.",
         "no_record": "Applied, but no change record was kept.",
+        "read_outside": "This pane had read content from outside.",
+        "plugin_high_risk": "The plugin marked this as high risk.",
+        "cannot_undo": "Can't be undone",
+        "not_all_kept": "The previous content wasn't fully kept, so this can't be undone.",
+        "last_kept": "The previous content can be restored in Settings → Memory, but only the most recent previous version is kept.",
         "resend_word": "resend",
         "security_warning": "🔴 Security warning: {text}", "warn_line": "⚠️ {text}",
         "window_notice_title": "Confirm on your computer",
@@ -613,6 +642,33 @@ _SETTING_DONE: dict[tuple[str, Any], dict[str, str]] = {
     ("guard.commands_enabled", False): {"zh-TW": "已關閉危險指令檢查，之後 agent 執行的指令不會再經過 Guard 檢查。",
                                         "en": "The dangerous-command check is off; commands agents run are no "
                                               "longer checked by Guard."},
+    # The switches under Guard say what the row on its page says.
+    ("guard.recheck_enabled", False): {
+        "zh-TW": "已關閉：動手前又收到別的訊息時，不會再問你。",
+        "en": "Off: you are not asked again when another message arrives before the change."},
+    ("guard.recheck_enabled", True): {
+        "zh-TW": "你交代的修改，動手前又收到別的訊息時。",
+        "en": "When another message arrives before a change you asked for is made."},
+    ("guard.mask_enabled", False): {
+        "zh-TW": "已關閉：傳到聊天軟體的文字，以及手機上的提問、回覆和確認卡，不會遮住金鑰和密碼。",
+        "en": "Off: keys and passwords are not masked in text sent to chat apps, or in questions, "
+              "replies and confirmation cards on your phone."},
+    ("guard.mask_enabled", True): {
+        "zh-TW": "傳到聊天軟體的文字，以及手機上的提問、回覆和確認卡，遮住認得出來的；聊天傳送失敗的紀錄也是。",
+        "en": "Masks the ones it recognizes in text sent to chat apps, and in questions, replies "
+              "and confirmation cards on your phone; also in the record of failed chat sends."},
+    ("guard.review_enabled", False): {
+        "zh-TW": "已關閉：AI 審查會套用專案帶來的設定。",
+        "en": "Off: AI reviews use the settings the project brings."},
+    ("guard.review_enabled", True): {
+        "zh-TW": "不套用專案帶來的設定，禁止規則除外。",
+        "en": "The settings a project brings are not used, except its deny rules."},
+    ("guard.git_enabled", False): {
+        "zh-TW": "已關閉：查看 Git 時，可能會執行專案指定的程式。",
+        "en": "Off: viewing Git may run programs the project specifies."},
+    ("guard.git_enabled", True): {
+        "zh-TW": "有些檔案會改成顯示原始內容。",
+        "en": "Some files are shown with their raw contents instead."},
     ("agentTeam.yolo", True): {"zh-TW": "已開啟 YOLO，所有 CLI 之後都不會再詢問權限。",
                                "en": "YOLO is on; no CLI will ask for permission from now on."},
 }
@@ -656,10 +712,14 @@ def _setting_done_lines(items: list[Any], code: str) -> list[str]:
 
 
 def summary_text(payload: dict[str, Any], lang: str = "") -> str:
+    from . import guard_off
+
     code = _lang(lang)
     kind = str(payload.get("kind") or "")
     items = _labelled(payload.get("items") or [], kind, code)
     pane = clean(payload.get("pane_name") or "")
+    if payload.get("outside") is True:
+        pane = _outsider(payload.get("client_name"), code)
     lines: list[str] = []
     groups = _groups(items[:LIST_MAX], lambda item: _verb(kind, item, code))
     for n, (head, group) in enumerate(groups):
@@ -671,6 +731,7 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
             lines.append(f"\u2022 {_name(item, code)}")
             lines.extend(_gave_lines(item, code))
             lines.extend(_masked_lines(item, code))
+            lines.extend(_starts_lines(item, code))
             if isinstance(item.get("granted"), dict):
                 # Approved in the user's own words, never on a card: what it was given.
                 lines.extend(CONTINUED_INDENT + line for line in capability_lines(item["granted"], code))
@@ -681,6 +742,11 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
                      + (s("by", code, pane=pane) if pane else ""))
     if len(items) > LIST_MAX:
         lines.append("\u2022 " + s("more", code, n=len(items) - LIST_MAX))
+    if payload.get("cannot_undo") is True:
+        lost = kind not in ("memory.update", *guard_off.KEPT_OR_ASKED) and any(guard_off.gone(kind, i) for i in items)
+        lines.append(s("not_all_kept" if lost else "cannot_undo", code))
+    if payload.get("last_kept") is True:
+        lines.append(s("last_kept", code))
     if kind == "scheduler.remove":
         lines.append(s("restore", code))
     if kind in _NOTES and kind not in _CARD_ONLY_NOTES:
@@ -689,7 +755,43 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
         lines.extend(_setting_done_lines(items, code))
     if any(item.get("no_record") is True for item in items):
         lines.append(s("no_record", code))  # nothing in the record to undo it from
+    if any(item.get("high_risk") is True for item in items):
+        lines.append(s("plugin_high_risk", code))
+    if payload.get("read_outside") is True:
+        lines.append(s("read_outside", code))
     return "\n".join(lines)
+
+
+def _outsider(name: Any, code: str) -> str:
+    """A program outside Navide, marked as one: the name is its own word."""
+    name = clean(name or "")
+    return _NAMES[code]["outside"] + (f": {name}" if name else "")
+
+
+def who(actor: dict[str, Any], lang: str = "") -> str:
+    """Who made a recorded change ("" when it does not say)."""
+    if actor.get("kind") == "external":
+        return _outsider(actor.get("client_name"), _lang(lang))
+    return clean(actor.get("pane_name") or actor.get("address") or "")
+
+
+def change_words(row: dict[str, Any], lang: str = "") -> dict[str, str]:
+    """A recorded change in words: ``what`` was done, to what (``name``), and
+    what it was and is now ("" when there is no short way to say it)."""
+    code, kind = _lang(lang), str(row.get("kind") or "")
+    item = {"id": row.get("target_id"), "label": row.get("label"), "detail": {}}
+    before = row["before"] if isinstance(row.get("before"), dict) else {}
+    after = row["after"] if isinstance(row.get("after"), dict) else {}
+    was = now = ""
+    if kind in ("scheduler.update", "scheduler.remove") and isinstance(before.get("schedule"), dict):
+        same = before["schedule"].get("kind") and _when(before["schedule"], code)
+        then = _when(after["schedule"], code) if isinstance(after.get("schedule"), dict) else ""
+        if kind == "scheduler.remove" or then != same:
+            was, now = same or "", then
+    if not was and not now and isinstance(before.get("name"), str) and isinstance(after.get("name"), str):
+        was, now = (clean(before["name"]), clean(after["name"])) if before["name"] != after["name"] else ("", "")
+    return {"what": _verb(kind, item, code), "name": "" if kind in _NO_ITEM_NAME else _name(item, code),
+            "was": was, "now": now}
 
 
 def _gave_lines(item: dict[str, Any], code: str) -> list[str]:
@@ -697,7 +799,7 @@ def _gave_lines(item: dict[str, Any], code: str) -> list[str]:
     folder, under its name in the summary: told to the user, not only to the agent."""
     detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
     if not detail.get("new_permissions"):
-        return []
+        return [CONTINUED_INDENT + _UNTRUSTED_FOLDER[code]] if detail.get("untrusted") else []
     shown = capability_lines({"capabilities": detail.get("capabilities") or []}, code)
     lines = [_GAVE_PERMISSIONS[code], *shown] + ([_UNTRUSTED_FOLDER[code]] if detail.get("untrusted") else [])
     return [CONTINUED_INDENT + line for line in lines]
@@ -709,6 +811,14 @@ def _masked_lines(item: dict[str, Any], code: str) -> list[str]:
     detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
     n = detail.get("masked_keys")
     return [CONTINUED_INDENT + _FIELDS[code]["masked_keys"].format(v=n)] if isinstance(n, int) and n > 0 else []
+
+
+def _starts_lines(item: dict[str, Any], code: str) -> list[str]:
+    """The pipeline a webhook starts, under the webhook's name in the summary
+    as on its card."""
+    detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
+    name = clean(detail.get("pipeline") or "")
+    return [CONTINUED_INDENT + _FIELDS[code]["pipeline"].format(v=name)] if name else []
 
 
 def failure_reason(error: str) -> str:
@@ -750,7 +860,7 @@ def correction_text(kind: str, item: dict[str, Any], status: str, error: str = "
     """What the chat is told when a change it heard the outcome of turned out
     otherwise (``status``: completed or failed)."""
     code = _lang(lang)
-    body = (summary_text({"kind": kind, "items": [item]}, code) if status == "completed"
+    body = (summary_text({"kind": kind, "items": [item], "cannot_undo": item.get("cannot_undo")}, code) if status == "completed"
             else change_failure_text(kind, item, error, code))
     return _CORRECTION[code] + body
 
@@ -862,6 +972,59 @@ _LEADS = {
         "en": "The package changed after you were asked; this is the new content.",
     },
 }
+
+
+#: The card before a CLI is first started in a folder (folder_start): its
+#: question, what it means, its two buttons, and what a chat hears after Start.
+_FOLDER_START = {"folder.start": {
+    "zh-TW": ("要在這個資料夾啟動嗎？",
+              "Navide 還沒有在這台電腦的這個資料夾啟動過 AI。啟動後，AI 可以讀寫這裡的檔案，也可能執行裡面的程式。",
+              "只有信得過來源時才按「啟動」。", "啟動", "取消", "已同意，正在啟動。"),
+    "en": ("Start in this folder?",
+           "Navide has not started an AI in this folder on this computer before. Once started, it can read and "
+           "change the files here, and may run programs in it.",
+           "Press Start only if you trust where it came from.", "Start", "Cancel",
+           "Allowed. Starting now."),
+}}
+#: What a setting the folder brings would do (folder_settings.kinds), and the
+#: line for a folder with none that is known.
+_FOLDER_KINDS = {
+    "runs": {"zh-TW": "會執行指令", "en": "runs commands"},
+    "address": {"zh-TW": "會改連線位址", "en": "changes where it connects"},
+    "tools": {"zh-TW": "會接工具", "en": "connects tools"},
+    "unsure": {"zh-TW": "無法確認裡面的設定會做什麼", "en": "what its settings do cannot be confirmed"},
+    "none": {"zh-TW": "沒有找到認得的設定，不代表沒有。",
+             "en": "No settings Navide knows were found, which does not mean there are none."},
+}
+
+
+#: 待確認: this wording is a draft, so the other languages say "unsure" until it
+#: is settled and goes into the table above.
+_FOLDER_MANY_ZH_TW = "檔案太多，沒有全部檢查"
+
+
+def _folder_kind(kind: str, code: str) -> str:
+    if kind == "many":
+        return _FOLDER_MANY_ZH_TW if code == "zh-TW" else _FOLDER_KINDS["unsure"][code]
+    return _FOLDER_KINDS[kind][code]
+
+
+def _whole_path(path: Any) -> str:
+    """A path as it is, however long: what would not show, or would move what
+    does, is written out."""
+    return "".join(
+        f"‹U+{ord(ch):04X}›" if unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp", "Zs") and ch != " "
+        or ch in _FILLERS else ch
+        for ch in str(path or "")).replace("](", "] (")
+
+
+def _folder_lines(item: dict[str, Any], code: str) -> list[str]:
+    settings = (item.get("detail") or {}).get("settings") or []
+    return [_whole_path(item.get("label")), *(
+        f"{_whole_path(one.get('name'))}{_GRAMMAR[code]['colon']}"
+        + _GRAMMAR[code]["list_sep"].join(dict.fromkeys(
+            _folder_kind(kind, code) for kind in one.get("kinds") or ["unsure"]))
+        for one in settings)] + ([] if settings else [_FOLDER_KINDS["none"][code]])
 
 
 def _card_lead(kind: str, request: dict[str, Any], code: str) -> list[str]:
@@ -1017,6 +1180,8 @@ def _card_head(request: dict[str, Any], code: str) -> tuple[str, list[str], list
     kind = str(request.get("kind") or "")
     if kind == SYNC_KIND:
         return kind, _sync_head(request, code), [("", request.get("items") or [])]
+    if kind == "folder.start":
+        return kind, list(_FOLDER_START[kind][code][:3]), [("", request.get("items") or [])]
     pane = clean((request.get("requester") or {}).get("pane_name") or "")
     items = _labelled(request.get("items") or [], kind, code)
     groups = _groups(items, lambda item: _way_kind(kind, item))
@@ -1031,10 +1196,18 @@ def _card_head(request: dict[str, Any], code: str) -> tuple[str, list[str], list
 
 
 def _unasked(head: list[str], request: dict[str, Any], pane: str, code: str) -> list[str]:
-    """Under the question: no instruction of the user's is behind it."""
-    if request.get("unasked"):
+    """Under the question: no instruction of the user's is behind it, or
+    nothing tells whether the one given before other words came is."""
+    if request.get("unasked") and request.get("instructed_before"):
+        head.insert(1, s("instructed_before", code))
+    elif request.get("unasked"):
         head.insert(1, clean(s("unasked", code, pane=pane), None) if pane else s("unasked_outside", code))
     return head
+
+
+def item_lines(request: dict[str, Any], item: dict[str, Any], lang: str = "") -> list[str]:
+    """One item's lines on the request's card."""
+    return _item_lines(str(request.get("kind") or ""), item, _lang(lang))
 
 
 def _item_lines(kind: str, item: dict[str, Any], code: str) -> list[str]:
@@ -1042,6 +1215,8 @@ def _item_lines(kind: str, item: dict[str, Any], code: str) -> list[str]:
     (only the new value for a kind whose first line names the item)."""
     if kind == SYNC_KIND:
         return [_sync_label(item, code)[0], *_sync_item_lines(item, code)]
+    if kind == "folder.start":
+        return _folder_lines(item, code)
     details = _item_detail_lines(item.get("detail"), code, kind)
     return details if kind in _NO_ITEM_NAME else [_name(item, code), *details]
 
@@ -1596,6 +1771,37 @@ _BIDI = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
 _FILLERS = frozenset("\u115f\u1160\u2800\u3164\uffa0")
 
 
+_FOR_A_CHAT: ContextVar[bool] = ContextVar("words_for_a_chat", default=False)
+
+
+@contextmanager
+def for_a_chat() -> Iterator[None]:
+    """While words are put together for a chat: one too long is masked before
+    it is cut, by the rules a chat's text goes by and its switches. What they
+    mask nothing in is cut as anywhere else."""
+    token = _FOR_A_CHAT.set(True)
+    try:
+        yield
+    finally:
+        _FOR_A_CHAT.reset(token)
+
+
+def _masked_and_cut(text: str, limit: int) -> str | None:
+    """``text`` within ``limit`` where it has something to mask first, never cut
+    inside a mask; None: it is cut as it is."""
+    from . import mobile_words
+    from .channels import redact
+
+    if not _FOR_A_CHAT.get():
+        return mobile_words.cut(text, limit)
+    masked = redact.redact_outgoing(text)
+    if masked == text or len(masked) <= limit:
+        return None if masked == text else masked
+    end = limit - 1
+    at = masked.rfind(redact.REDACTED, 0, end + len(redact.REDACTED) - 1)
+    return masked[: at if at >= 0 and at + len(redact.REDACTED) > end else end] + "\u2026"
+
+
 def clean(text: Any, limit: int | None = NAME_MAX) -> str:
     """A name or value from an agent, a plugin or the user, safe on one card
     line: control and format characters (zero-width ones and bidi overrides
@@ -1610,7 +1816,10 @@ def clean(text: Any, limit: int | None = NAME_MAX) -> str:
             out.append(ch)
     # A visible space, not an invisible one: "](" never reaches the chat.
     flat = " ".join("".join(out).split()).replace("](", "] (")
-    return flat if limit is None or len(flat) <= limit else flat[: limit - 1] + "\u2026"
+    if limit is None or len(flat) <= limit:
+        return flat
+    masked = _masked_and_cut(flat, limit)
+    return flat[: limit - 1] + "\u2026" if masked is None else masked
 
 
 #: Detail keys item_text words itself: a setting change, a chat, what tells
@@ -1634,8 +1843,8 @@ def item_text(item: dict[str, Any], lang: str = "") -> str:
 
         key = str(detail["setting"])
         colon = _GRAMMAR[code]["colon"]
-        return (f"{display_name(key, code)}{colon}{clean(display_value(key, detail.get('from'), code))}"
-                f" → {clean(display_value(key, detail.get('to'), code))}")
+        return (f"{display_name(key, code)}{colon}{clean(display_value(key, _setting_said(detail.get('from')), code))}"
+                f" → {clean(display_value(key, _setting_said(detail.get('to')), code))}")
     words = _TELL_APART[code]
 
     def told(name: str, parts: list[str]) -> str:
@@ -1680,18 +1889,31 @@ _SETTING_NOTES: dict[tuple[str, Any], dict[str, str]] = {
 }
 #: A permission setting is fixed into a pane's command when it starts.
 _RESTART_NOTE = {"zh-TW": "已開著的分格要重開才會生效。", "en": "Panes already open take it when they restart."}
+#: Statistics or crash reports turned on before anything is sent (the window's settings.privacy.not-sent-yet).
+_NOT_SENT_YET = {"zh-TW": "Navide 還沒開始接收這些資料，目前不會送出。",
+                 "en": "Navide isn't receiving this data yet, so nothing is sent for now."}
 _SETTING_ADDED = {"zh-TW": "新增：", "en": "Added: "}
+
+
+def _setting_said(value: Any) -> Any:
+    from . import mobile_words
+    from .change_gate import setting_shown
+    return setting_shown(value) if _FOR_A_CHAT.get() or mobile_words.as_written() else value
 
 
 def _setting_note_lines(key: str, old: Any, new: Any, code: str) -> list[str]:
     """What a setting's new value means, under its line."""
     if isinstance(new, list):
-        added = [clean(v) for v in new if not isinstance(old, list) or v not in old]
+        added = [clean(_setting_said(v)) for v in new if not isinstance(old, list) or v not in old]
         return [_SETTING_ADDED[code] + _GRAMMAR[code]["list_sep"].join(added)] if added else []
     base = "agentTeam.cliPermission" if key.startswith("agentTeam.cliPermission.") else key
     lines = [note[code]] if isinstance(new, (bool, str)) and (note := _SETTING_NOTES.get((base, new))) else []
     if base in ("agentTeam.yolo", "agentTeam.cliPermission"):
         lines.append(_RESTART_NOTE[code])
+    from .telemetry import turned_on_unsent
+
+    if turned_on_unsent(key, new):
+        lines.append(_NOT_SENT_YET[code])
     return lines
 
 
@@ -2414,6 +2636,8 @@ def card_labels(request: dict[str, Any], lang: str = "") -> tuple[str, str, str 
     """The card's approve and reject labels for all its items, and the approve
     label with a literal ``{n}`` for a ticked subset (None: it has no count)."""
     code = _lang(lang)
+    if request.get("kind") == "folder.start":
+        return (*_FOLDER_START["folder.start"][code][3:5], None)
     key = _CARD_KINDS.get(str(request.get("kind") or ""), "")
     if key not in _CARD_BUTTONS:
         return s("approve", code), s("reject", code), None
@@ -2599,10 +2823,12 @@ def scrub(text: str) -> tuple[str, int]:
     a long base64 run) and the guard's patterns (``sk-…``, ``--api-key …``,
     ``token=…``, a bearer token, a URL's password). Each spot becomes
     ``MASK``, never nothing. Run on the whole text, after ``clean`` and
-    before any cut."""
-    from .channels import redact
+    before any cut. Nothing is masked while Guard is off."""
+    from .channels import redact, secret_values
     from .guard.engine import redact as mask_patterns
 
+    if not secret_values.on():
+        return text.replace(MASK, "").replace(_KEPT, ""), 0
     # A "<redacted>" the text already had is set aside, so only new ones count.
     held = text.replace(MASK, "").replace(_KEPT, "").replace(redact.REDACTED, _KEPT)
     out = mask_patterns(redact.redact_secret_strict(held))
@@ -2726,6 +2952,11 @@ def decided_elsewhere_text(status: str, lang: str = "", no_record: bool = False)
     return text + "\n" + s("no_record", lang) if no_record and status == "completed" else text
 
 
+def expired_text(request: dict[str, Any], lang: str = "") -> str:
+    """What the chat a card went to is told when nobody answered it in time."""
+    return card_text(request, lang).split("\n", 1)[0] + "\n" + s("expired", lang)
+
+
 #: Error codes an approved change can fail with that the person can do
 #: something about, and what they are told. The desktop card says the same
 #: (change-card.reason-* in the renderer's locales).
@@ -2771,6 +3002,8 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
     failed = [r for r in results if not r.get("ok")]
     if failed:
         return failure_text(failed[0].get("error"), code, failed[0].get("error_code"))
+    if out.get("kind") == "folder.start":
+        return _FOLDER_START["folder.start"][code][5]
     return s("decided_ok", code)
 
 
@@ -2798,11 +3031,12 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
 
 _LOCALE_DIR = Path(__file__).with_name("change_gate_locales")
 _KIND_FIRST = ("_AREA_VERBS", "_NOTES", "_AREA_FAILED", "_SETTING_DONE", "_LEADS", "_BUILTIN_PLUGIN_NOTES",
-               "_SETTING_NOTES", "_WARNINGS", "_CARD_WARNING", "_CARD_BUTTONS")
+               "_SETTING_NOTES", "_WARNINGS", "_CARD_WARNING", "_CARD_BUTTONS", "_FOLDER_START",
+               "_FOLDER_KINDS")
 _LANGUAGE_FIRST = (
     "_FAILURE_REASONS", "_VERBS", "_STRINGS", "_GRAMMAR", "_ASK_WRAP", "_SPEAKER_REFUSAL", "_CLI_FORCE_ON",
     "_CORRECTION", "_MOVES", "_GROUP_CHAT_BIND_NOTE", "_VERBS_WAY", "_NAMES", "_DETAIL", "_TELL_APART",
-    "_NAMESPACE_LINE", "_BUILTIN_KEEPS_SECRETS", "_BIND_ON_APPROVE", "_RESTART_NOTE", "_SETTING_ADDED",
+    "_NAMESPACE_LINE", "_BUILTIN_KEEPS_SECRETS", "_BIND_ON_APPROVE", "_RESTART_NOTE", "_NOT_SENT_YET", "_SETTING_ADDED",
     "_APPLICATION_FIELDS", "_APPLICATION_VALUES", "_APPLICATION_LINE", "_BY_AGENT", "_FIELDS", "_VALUES", "_CAPS",
     "_RISK", "_LOCAL_PATH", "_OTHER_CAPS", "_NEW_PERMISSIONS", "_GAVE_PERMISSIONS", "_UNTRUSTED_FOLDER", "_FOLDER",
     "_UNSIGNED", "_UNLISTED", "_REPLACES", "_REPLACED_SOURCE", "_REPLACES_STAGED", "_ADDED", "_ROLLBACK",

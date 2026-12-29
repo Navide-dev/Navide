@@ -116,6 +116,7 @@
     "stop-failed": "AI CLI session을 중지할 수 없어요",
     "interrupt-failed": "AI CLI session을 중단할 수 없어요",
     "send-failed": "AI CLI session에 입력을 보낼 수 없어요",
+    "left-in-box": "텍스트를 보내지 않았어요. 아직 입력란에 남아 있을 수 있으니 확인해 주세요.",
     "resize-failed": "AI CLI session 크기를 조정할 수 없어요"
   },
   "confirm-close": {

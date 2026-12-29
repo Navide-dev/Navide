@@ -14,11 +14,12 @@ from __future__ import annotations
 import json
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, app, login_panes
+from agent_team_backend import agent_messaging, app, cli_handoff, login_panes
 from agent_team_backend.cli_vendors.claude import ClaudeLogReader
 from agent_team_backend.cli_vendors.codex import CodexLogReader
 from agent_team_backend.log_readers.base import ActivityEvent, LogReader
@@ -398,3 +399,22 @@ async def test_a_sign_in_pane_rebuilt_under_a_new_id_is_still_refused(
     finally:
         agent_messaging._reset_for_test()
     assert reader.threads == []
+
+
+@pytest.mark.parametrize("recorded, shown", [("sess-1", "sess-1"), ("sess-2", "sess-2"), ("", "sess-2"), ("gone", "sess-2")])
+async def test_a_pane_that_went_on_in_a_copy_shows_the_conversation_it_is_on(
+    reader: _Reader, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: str, shown: str,
+) -> None:
+    logs = {sid: _bind(tmp_path, "pane-a", sid) for sid in ("sess-1", "sess-2")}
+    _bind(tmp_path, "pane-b", "sess-3")
+    monkeypatch.setattr(app, "project_store", SimpleNamespace(peek=lambda _ws: SimpleNamespace(
+        panes=[SimpleNamespace(pane_id="pane-b", session_id="sess-3"),
+               SimpleNamespace(pane_id="pane-a", session_id=recorded)])))
+    read: list[Path] = []
+    real = reader.parse_activity
+    monkeypatch.setattr(reader, "parse_activity", lambda path, seen: read.append(Path(path)) or real(path, seen))
+    reader.events = [_ev("turn_complete", "a reply")]
+    assert (await _call(pane_id="pane-a"))["payload"]["ok"] is True
+    assert read == [logs[shown]]
+    # What another CLI is handed when the pane changes to it.
+    assert cli_handoff._session_path("pane-a") == str(logs[shown])

@@ -106,7 +106,7 @@ function mountIn(mode: Mode, paneProfileId = 'aaaa', paneDefault?: string) {
   const fol = { followingCount: () => 0, plan: vi.fn(async () => []), move: vi.fn(async () => {}) } as AccountFollowActions & {
     move: ReturnType<typeof vi.fn>
   }
-  const pin = { fixedCount: () => 0, unpinAll: vi.fn(async () => {}), movePane: vi.fn(async () => {}) } as AccountPinActions & {
+  const pin = { fixedCount: () => 0, onKeyCount: () => 0, unpinAll: vi.fn(async () => {}), movePane: vi.fn(async () => {}) } as AccountPinActions & {
     movePane: ReturnType<typeof vi.fn>
   }
   const provide: Record<symbol, unknown> = {
@@ -149,6 +149,22 @@ beforeEach(() => {
   shared.executeCommand.mockReset()
 })
 
+// A codex pane has no follow flag: the account it runs on comes as paneProfileId alone.
+describe('UsageBadge – a codex pane', () => {
+  it.each([
+    ['names the key it runs on', 'codex', 'kkkk', 'Test key'],
+    ['keeps its quota on a login', 'codex', 'aaaa', '50%'],
+    ['leaves a claude pane to its follow flag', 'claude', 'kkkk', '50%'],
+  ])('%s', async (_what, agentKey, paneProfileId, shown) => {
+    const { w, fake } = mountIn('plain', paneProfileId)
+    // Only claude accounts have a folder in this list.
+    const cliProfiles = { ...fake, accountDirFor: () => null } as unknown as ReturnType<typeof useCliProfiles>
+    await w.setProps({ agentKey, cliProfiles })
+    expect(w.text()).toContain(shown)
+    expect(w.find('.on-key').exists()).toBe(shown === 'Test key')
+  })
+})
+
 describe('UsageBadge – a Claude API key row', () => {
   it.each<Mode>(['live', 'follow', 'pane-only', 'plain'])('chooses the key for new panes in %s mode, never switching', async (mode) => {
     const { w, switchHandler, setDefault, setPaneDefault, fol, pin, act } = mountIn(mode)
@@ -177,12 +193,14 @@ describe('UsageBadge – a Claude API key row', () => {
     expect(keyRow(w).find('[data-testid="pop-key-reopen"]').exists()).toBe(false)
   })
 
-  it('ticks the key while new panes use it, and leaves it alone on a second click', async () => {
+  it('ticks the key while new panes use it, and still says so when it is pressed: it may not be the user who chose it', async () => {
     const { w, setPaneDefault } = mountIn('live', 'aaaa', 'kkkk')
     await open(w)
     expect(keyRow(w).find('.usage-acct-tick').exists()).toBe(true)
     await keyRow(w).find('.usage-acct').trigger('click')
     await vi.runAllTimersAsync()
-    expect(setPaneDefault).not.toHaveBeenCalled()
+    expect(setPaneDefault).toHaveBeenCalledTimes(1)
+    expect(setPaneDefault).toHaveBeenCalledWith('claude', 'kkkk')
+    expect(keyRow(w).find('.usage-acct-tick').exists()).toBe(true)
   })
 })

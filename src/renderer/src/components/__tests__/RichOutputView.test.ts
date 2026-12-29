@@ -246,6 +246,179 @@ describe('RichOutputView', () => {
     }
   })
 
+  describe('a panel the CLI opened under a long conversation', () => {
+    const PANEL = ['Settings', '', '❯ Theme            Light', '  Output style     default', '', '↑/↓ to select · Esc to close'].join('\n')
+    const REST = ['⏺ Done.', '─'.repeat(30), '> ', '─'.repeat(30)].join('\n')
+    const turns = ref([{ id: 1, prompt: 'q', reply: 'r' }])
+
+    /** The view, 200px tall and at its bottom; `grown` is the height with the card in it. */
+    async function open(options: { scrolledTo?: number; written?: string; grown: number; cardTop: number }) {
+      const state = { screen: REST, listeners: [] as Array<() => void> }
+      const bridge = {
+        paneId: 'p1', agentKey: ref('claude'), displayStatus: ref('idle'), readVisibleScreen: () => state.screen, readScreenTail: () => state.screen,
+        draftText: () => '', readStyledScreen: () => state.screen.split('\n').map((t) => ({ sig: t, runs: t ? [{ text: t, style: '' }] : [] })),
+        onScreenChange: (l: () => void) => { state.listeners.push(l); return () => {} }, cursorKeysApplication: () => false,
+      }
+      const hasCard = () => !!document.querySelector('[data-testid="rich-screen-card"]')
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200)
+      vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => (hasCard() ? options.grown : 1000))
+      vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(options.cardTop)
+      turns.value = [{ id: 1, prompt: 'q', reply: 'r' }]
+      wrapper = mount({ components: { RichOutputView }, setup: () => ({ turns }), template: '<div><RichOutputView :turns="turns" /></div>' },
+        { global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge } }, attachTo: document.body })
+      await flushPromises()
+      const el = wrapper.find('[data-testid="rich-output"]').element as HTMLElement
+      el.scrollTop = options.scrolledTo ?? 800
+      el.dispatchEvent(new Event('scroll'))
+      if (options.written) await wrapper.find('[data-testid="rich-composer-input"]').setValue(options.written)
+      ;(wrapper.find('[data-testid="rich-composer-input"]').element as HTMLElement).focus()
+      const paint = async (screen: string) => {
+        state.screen = screen
+        state.listeners.forEach((l) => l())
+        await new Promise((r) => setTimeout(r, 60))
+        await flushPromises()
+      }
+      await paint(PANEL)
+      return { el, paint, card: document.querySelector('[data-testid="rich-screen-card"]') as HTMLElement }
+    }
+    afterEach(() => vi.restoreAllMocks())
+
+    it('is scrolled to when its card takes the keyboard', async () => {
+      const { el, card } = await open({ grown: 1150, cardTop: 1000 })
+      expect(document.activeElement).toBe(card)
+      expect(el.scrollTop).toBe(950)
+    })
+
+    it('shows from its top when it is taller than the view', async () => {
+      const { el } = await open({ grown: 1500, cardTop: 1000 })
+      expect(el.scrollTop).toBe(992)
+    })
+
+    it('leaves someone reading further up where they are', async () => {
+      const { el, card } = await open({ scrolledTo: 300, grown: 1150, cardTop: 1000 })
+      expect(document.activeElement).toBe(card)
+      expect(el.scrollTop).toBe(300)
+    })
+
+    it('scrolls once: a repaint of the panel does not', async () => {
+      const { el, paint } = await open({ grown: 1150, cardTop: 1000 })
+      el.scrollTop = 700
+      await paint(PANEL.replace('Light', 'Dark'))
+      expect(el.scrollTop).toBe(700)
+    })
+
+    // A card taller than the view is shown from its top, which is away from the
+    // bottom: the next reply must still be followed once the card is gone.
+    async function tallCardThenGone(options: { clampFiresScroll: boolean }) {
+      const { el, paint } = await open({ grown: 1500, cardTop: 1000 })
+      el.dispatchEvent(new Event('scroll')) // a browser reports the scroll to the card
+      await paint(REST) // the panel closes: the view is 1000 tall again
+      el.scrollTop = Math.min(el.scrollTop, el.scrollHeight - el.clientHeight)
+      if (options.clampFiresScroll) el.dispatchEvent(new Event('scroll'))
+      turns.value = [...turns.value, { id: 2, prompt: 'q2', reply: 'a new reply' }]
+      await flushPromises()
+      return el
+    }
+
+    it('follows the next reply after a tall card is gone (the view reports the shorter page)', async () => {
+      const el = await tallCardThenGone({ clampFiresScroll: true })
+      expect(el.scrollTop).toBe(1000)
+    })
+
+    it('follows the next reply after a tall card is gone, even with no scroll event when it went', async () => {
+      const el = await tallCardThenGone({ clampFiresScroll: false })
+      expect(el.scrollTop).toBe(1000)
+    })
+
+    it('leaves someone who read further up where they are when the next reply comes', async () => {
+      const { el, paint } = await open({ scrolledTo: 300, grown: 1500, cardTop: 1000 })
+      await paint(REST)
+      turns.value = [...turns.value, { id: 2, prompt: 'q2', reply: 'a new reply' }]
+      await flushPromises()
+      expect(el.scrollTop).toBe(300)
+    })
+
+    // The panel closes and the next reply lands together: the card is still
+    // there when the reply is first seen.
+    it('follows a reply that lands as the tall card goes', async () => {
+      const { el, paint } = await open({ grown: 1500, cardTop: 1000 })
+      el.dispatchEvent(new Event('scroll'))
+      turns.value = [...turns.value, { id: 2, prompt: 'q2', reply: 'a new reply' }]
+      await paint(REST)
+      el.scrollTop = Math.min(el.scrollTop, el.scrollHeight - el.clientHeight)
+      await flushPromises()
+      expect(el.scrollTop).toBe(800)
+      turns.value = [...turns.value, { id: 3, prompt: 'q3', reply: 'and the next' }]
+      await flushPromises()
+      expect(el.scrollTop).toBe(1000)
+    })
+
+    it('follows a long reply that lands as the tall card goes', async () => {
+      const { el, paint } = await open({ grown: 1500, cardTop: 1000 })
+      el.dispatchEvent(new Event('scroll'))
+      // The reply is 500 tall: with the card gone the page is 1500, not short
+      // enough to bring the view back to its bottom by itself.
+      const hasCard = () => !!document.querySelector('[data-testid="rich-screen-card"]')
+      vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() =>
+        1000 + (turns.value.length > 1 ? 500 : 0) + (hasCard() ? 500 : 0))
+      turns.value = [...turns.value, { id: 2, prompt: 'q2', reply: 'a long new reply' }]
+      await paint(REST)
+      el.scrollTop = Math.min(el.scrollTop, el.scrollHeight - el.clientHeight)
+      await flushPromises()
+      expect(el.scrollHeight - el.scrollTop - el.clientHeight).toBeLessThan(24)
+    })
+
+    it('leaves someone who scrolled up while the card was open where they are once it goes', async () => {
+      const { el, paint } = await open({ grown: 1500, cardTop: 1000 })
+      el.scrollTop = 300
+      el.dispatchEvent(new Event('scroll'))
+      await paint(REST)
+      turns.value = [...turns.value, { id: 2, prompt: 'q2', reply: 'a new reply' }]
+      await flushPromises()
+      expect(el.scrollTop).toBe(300)
+    })
+
+    it('leaves someone who just scrolled up where they are when the card goes before the scroll is reported', async () => {
+      const { el, paint } = await open({ grown: 1500, cardTop: 1000 })
+      el.scrollTop = 300 // the scroll event has not come yet
+      await paint(REST)
+      await flushPromises()
+      expect(el.scrollTop).toBe(300)
+    })
+
+    // The layout moves the bottom away with no scroll event (a taller input box,
+    // a prompt card, a reply read in full): the view still follows.
+    it('follows the next reply after the view got shorter at the bottom', async () => {
+      const { el } = await open({ grown: 1150, cardTop: 1000 })
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(120)
+      turns.value = [...turns.value, { id: 2, prompt: 'q2', reply: 'a new reply' }]
+      await flushPromises()
+      expect(el.scrollTop).toBe(1150)
+    })
+
+    it('follows the next reply after what is shown grew at the bottom', async () => {
+      const { el } = await open({ grown: 1150, cardTop: 1000 })
+      vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1400)
+      turns.value = [...turns.value, { id: 2, prompt: 'q2', reply: 'a new reply' }]
+      await flushPromises()
+      expect(el.scrollTop).toBe(1400)
+    })
+
+    it('stays put when the card does not take the keyboard from a draft', async () => {
+      const { el, card } = await open({ written: 'a draft', grown: 1150, cardTop: 1000 })
+      expect(document.activeElement).not.toBe(card)
+      expect(el.scrollTop).toBe(800)
+    })
+  })
+
+  // happy-dom lays nothing out: the rules are read, the heights are checked in the real window.
+  it('gives a prompt and the whole input box room in a short pane', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/RichOutputView.vue'), 'utf8')
+    expect(src).toMatch(/\.rich-dock \{[^}]*display: flex;\s*flex-direction: column;\s*max-height: 60%;/)
+    expect(src).toContain('.rich-dock:has(> .rich-prompt-card) { max-height: max(60%, min(100% - 16px, 360px)); }')
+    expect(src).toContain('.rich-dock > .rich-composer { flex: none; }')
+  })
+
   it('keeps a code block\'s Copy label out of a selection', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/RichOutputView.vue'), 'utf8')
     expect(src).toMatch(/\.rich-code-bar\) \{[^}]*user-select: none/)

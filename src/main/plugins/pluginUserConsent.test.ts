@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { CONSENT_INLINE_TEXT_MAX, GIT_ACCOUNT_USE_CONSENT_FILE, GitAccountUseConsentStore, pluginUserConsentCard, pluginUserConsentText } from './pluginUserConsent'
+import { SUPPORTED_LOCALES } from '../hostLocale'
 
 const roots: string[] = []
 afterEach(() => {
@@ -35,7 +36,7 @@ describe('pluginUserConsentText', () => {
   const account = { pluginId: 'acme.git', pluginName: 'Acme Git', label: 'Work', host: 'github.com', username: 'alice' }
 
   it('names the plugin and the account, offers deny first, in each Host language', () => {
-    for (const locale of ['en-US', 'zh-TW', 'ja-JP']) {
+    for (const locale of SUPPORTED_LOCALES) {
       const text = pluginUserConsentText({ kind: 'gitAccountUse', ...account, workspacePath: '/repo' }, locale)
       expect(text.message).toContain('Acme Git (acme.git)')
       expect(text.message).toContain('Work (alice@github.com)')

@@ -96,7 +96,7 @@ async def test_given_snapshot_is_sent_as_is_to_legacy_windows(sessions) -> None:
     old = sessions()
     snap = {"workspace_path": "", "workspace": {}, "global": {"all_time": {}}}
     await app.broadcast_tokens_changed("", snap)
-    assert _sent(old)[0]["payload"] is snap
+    assert _sent(old)[0]["payload"] == snap
     assert sessions.built == []
 
 

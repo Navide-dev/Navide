@@ -749,6 +749,14 @@
  "_SETTING_DONE": {
   "guard.enabled=false": "Guard đã tắt; lệnh agent chạy không còn được kiểm tra, giới hạn mạng của plugin không còn áp dụng, và các lượt chạy webhook không người giám sát cũng không còn được kiểm tra.",
   "guard.commands_enabled=false": "Kiểm tra lệnh nguy hiểm đã tắt; lệnh agent chạy sẽ không còn được Guard kiểm tra.",
+  "guard.recheck_enabled=false": "Đã tắt: nếu có tin nhắn khác đến trước khi thay đổi, bạn sẽ không được hỏi lại.",
+  "guard.recheck_enabled=true": "Khi có tin nhắn khác đến trước khi thực hiện thay đổi bạn yêu cầu.",
+  "guard.mask_enabled=false": "Đã tắt: khóa và mật khẩu sẽ không được ẩn trong văn bản gửi tới ứng dụng trò chuyện, cũng như trong câu hỏi, câu trả lời và thẻ xác nhận trên điện thoại của bạn.",
+  "guard.mask_enabled=true": "Ẩn những gì nhận ra được trong văn bản gửi tới ứng dụng trò chuyện, cũng như trong câu hỏi, câu trả lời và thẻ xác nhận trên điện thoại của bạn, kể cả trong bản ghi các lần gửi thất bại tới ứng dụng trò chuyện.",
+  "guard.review_enabled=false": "Đã tắt: duyệt bằng AI sẽ dùng cài đặt đi kèm dự án.",
+  "guard.review_enabled=true": "Không dùng cài đặt đi kèm dự án, trừ các quy tắc cấm.",
+  "guard.git_enabled=false": "Đã tắt: khi xem Git, chương trình do dự án chỉ định có thể chạy.",
+  "guard.git_enabled=true": "Một số tệp sẽ hiển thị nội dung thô.",
   "agentTeam.yolo=true": "YOLO đã bật; từ giờ không CLI nào hỏi quyền nữa."
  },
  "_LEADS": {
@@ -878,6 +886,7 @@
   "restore": "Lịch chạy đã xóa có thể khôi phục trong tab Đã xóa của bảng Lịch chạy trong 24 giờ.",
   "unasked": "Bạn không yêu cầu việc này — {pane} đã yêu cầu.",
   "unasked_outside": "Bạn không yêu cầu việc này — một công cụ bên ngoài đã yêu cầu.",
+  "instructed_before": "Trước đó bạn đã giao việc cho pane này, nhưng sau đó pane lại nhận nội dung khác, nên không thể xác nhận đây có phải là việc bạn yêu cầu hay không.",
   "button_only": "Chỉ bạn mới xác nhận được việc này, bằng cách bấm nút.",
   "irreversible": "Đã xóa thì không thể hoàn tác.",
   "card_title": "{pane} muốn thực hiện thay đổi này. Thực hiện?",
@@ -886,6 +895,7 @@
   "decided_ok": "Đã thực hiện.",
   "decided_no": "Đã hủy.",
   "spent": "Nút này đã được dùng hoặc đã hết hạn.",
+  "expired": "Thẻ xác nhận này quá lâu không có phản hồi nên không còn hiệu lực. Nếu vẫn cần, hãy yêu cầu lại.",
   "press_in_dm": "Hãy bấm thẻ này trong tin nhắn riêng với bot.",
   "press_not_listed": "Chỉ người trong danh sách cho phép mới bấm được thẻ này.",
   "wrong_chat": "Thẻ này không thuộc cuộc trò chuyện này.",
@@ -899,6 +909,11 @@
   "elsewhere_rejected": "Thay đổi này đã bị từ chối trên máy tính.",
   "still_working": "Máy tính vẫn đang xử lý; bạn sẽ nhận kết quả khi xong.",
   "no_record": "Đã áp dụng nhưng không lưu bản ghi thay đổi.",
+  "read_outside": "Pane này trước đó đã đọc nội dung bên ngoài.",
+  "plugin_high_risk": "Plugin đã đánh dấu thao tác này là rủi ro cao.",
+  "cannot_undo": "Không thể hoàn tác",
+  "not_all_kept": "Nội dung cũ không được giữ lại đầy đủ nên không thể khôi phục.",
+  "last_kept": "Nội dung cũ có thể khôi phục trong Cài đặt → Bộ nhớ, nhưng chỉ giữ lại phiên bản trước gần nhất.",
   "resend_word": "gửi lại",
   "security_warning": "🔴 Cảnh báo bảo mật: {text}",
   "warn_line": "⚠️ {text}",
@@ -1028,6 +1043,7 @@
  "_BUILTIN_KEEPS_SECRETS": "Plugin có sẵn trong Navide giữ lại khóa bí mật của nó",
  "_BIND_ON_APPROVE": "Sau khi cho phép, cuộc trò chuyện của họ cũng được liên kết với pane “{pane}” ({asker} yêu cầu)",
  "_RESTART_NOTE": "Các pane đang mở sẽ áp dụng khi khởi động lại.",
+ "_NOT_SENT_YET": "Navide chưa tiếp nhận dữ liệu này nên hiện chưa gửi gì.",
  "_SETTING_ADDED": "Đã thêm: ",
  "_APPLICATION_FIELDS": {
   "applicant_type": "Đăng ký với tư cách",
@@ -1316,6 +1332,10 @@
    "guard.commands_enabled": "Kiểm tra lệnh nguy hiểm",
    "agentTeam.yolo": "Mặc định bỏ qua lời hỏi quyền",
    "agentTeam.cliPermission": "Bỏ qua quyền",
+   "guard.recheck_enabled": "Hỏi lại khi có tin nhắn khác",
+   "guard.mask_enabled": "Ẩn khóa và mật khẩu",
+   "guard.review_enabled": "Duyệt bằng AI dùng cài đặt của bạn",
+   "guard.git_enabled": "Không chạy chương trình của dự án khi xem Git",
    "guard.allow_prefixes": "Ngoại lệ cho phép của Guard",
    "agentTeam.limits.arenaMaxCandidates": "Số mô hình tối đa mỗi lần so sánh",
    "agentTeam.resources.autoReclaim": "Thu hồi pane rảnh khi thiếu bộ nhớ",
@@ -1356,6 +1376,7 @@
    "agentTeam.resumeConcurrency": "Giới hạn tiếp tục cùng lúc",
    "agentTeam.quotaResetResume": "Tiếp tục khi hạn mức được khôi phục",
    "agentTeam.paneRescue.auto": "Tự động đưa pane bị dừng trở lại",
+   "agentTeam.browser.autoReturn": "Tự động trả trang trình duyệt cho agent",
    "channels.share_open_notify": "Thông báo khi liên kết chia sẻ được mở",
    "quota_failover.policy": "Chuyển tài khoản khi hết hạn mức",
    "agentTeam.loopFailoverResume": "Tiếp tục loop ngay sau khi chuyển do hết hạn mức",
@@ -1482,5 +1503,22 @@
    "Không cho phép",
    ""
   ]
+ },
+ "_FOLDER_START": {
+  "folder.start": [
+   "Khởi động trong thư mục này?",
+   "Navide chưa từng khởi động AI trong thư mục này trên máy tính này. Sau khi khởi động, AI có thể đọc và sửa tệp ở đây, và có thể chạy chương trình trong đó.",
+   "Chỉ nhấn Khởi động khi bạn tin tưởng nguồn gốc của nó.",
+   "Khởi động",
+   "Hủy",
+   "Đã đồng ý. Đang khởi động."
+  ]
+ },
+ "_FOLDER_KINDS": {
+  "runs": "chạy lệnh",
+  "address": "thay đổi địa chỉ kết nối",
+  "tools": "kết nối công cụ",
+  "unsure": "không thể xác nhận các cài đặt bên trong làm gì",
+  "none": "Không tìm thấy cài đặt nào Navide biết, nhưng không có nghĩa là không có."
  }
 }

@@ -4,10 +4,12 @@ import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
-import { computed, ref } from 'vue'
+import { computed, effectScope, ref } from 'vue'
 import AddAccountPanel from '../accounts/AddAccountPanel.vue'
 import ApiKeyDetail from '../accounts/ApiKeyDetail.vue'
 import CliAccountsPane from '../CliAccountsPane.vue'
+import { useCliProfiles } from '../../composables/useCliProfiles'
+import { createMockBackend } from '../../composables/__tests__/mockBackend'
 import { apiKeyAccountCalls, isApiKeyProfile, type ApiKeyProfile } from '../accounts/apiKeyAccount'
 
 const platform = vi.hoisted(() => ({ windows: false }))
@@ -311,7 +313,7 @@ describe('AddAccountPanel', () => {
     expect(w.get('.ak-secret button').text()).toBe(i18n.global.t('settings.accounts.api-keys.form.test'))
   })
 
-  it.each(['subscription-token', 'unsupported-platform', 'login-policy', 'account-active'])('shows the %s error the backend sent', async (code) => {
+  it.each(['subscription-token', 'unsupported-platform', 'login-policy', 'account-active', 'main-window-only'])('shows the %s error the backend sent', async (code) => {
     const calls = fakeCalls({ create: vi.fn(async () => ({ ok: false, error_code: code })) })
     const w = mountAdd(calls)
     await openForm(w)
@@ -322,6 +324,15 @@ describe('AddAccountPanel', () => {
     expect(w.get('.ak-error').text()).toBe(i18n.global.t(`settings.accounts.api-keys.error.${code}`))
     expect(w.text()).not.toContain(FAKE_KEY)
   })
+})
+
+// Settings is where it is read: a refusal there says to try again, not to go to Settings.
+const LOCALES = import.meta.glob<{ settings: Record<string, unknown> }>('../../i18n/locales/*.json', { eager: true, import: 'default' })
+it.each(Object.entries(LOCALES))('says a refused window can be tried again: %s', (_file, messages) => {
+  const accounts = messages.settings.accounts as { 'api-keys': { error: Record<string, string> } }
+  const text = accounts['api-keys'].error['main-window-only']!
+  expect(text).toMatch(/try again|erneut|inténtalo|réessayez|もう一度|다시|tente novamente|повторите|thử lại|再试|再試/i)
+  expect(text).not.toMatch(/settings|einstellung|ajustes|paramètres|設定|설정|configura|настройк|cài đặt|设置/i)
 })
 
 describe('ApiKeyDetail', () => {
@@ -622,6 +633,35 @@ describe('CliAccountsPane with an API key account', () => {
     await w.get('[data-testid="api-key-stop-using"]').trigger('click')
     await flushPromises()
     expect(api.setPaneDefault).toHaveBeenCalledWith('claude', null)
+  })
+})
+
+describe('the key a takeover chose for new panes, once the quota is back', () => {
+  it('is no longer said to be used by new panes after the accounts are sent again', async () => {
+    const mock = createMockBackend('connected')
+    const login = { id: 'a1', agentKey: 'claude', name: 'Work', createdAt: '2026-11-01' }
+    const accounts = { profiles: [login, ROW], defaults: { claude: 'a1' } }
+    mock.setResponse('cli_profiles.list', { ...accounts, paneDefaults: { claude: ROW.id }, supported_agents: ['claude'] })
+    const scope = effectScope()
+    const api = scope.run(() => useCliProfiles(mock.backend))!
+    await flushPromises()
+    const w = mount(CliAccountsPane, {
+      props: { api: api as never, backend: mock.backend as never, workspaceOpen: true },
+      global: { plugins: [i18n] },
+    })
+    await w.get(`[data-account="claude/${ROW.id}"]`).trigger('click')
+    const inUse = i18n.global.t('settings.accounts.api-keys.detail.in-use')
+    expect(w.text()).toContain(inUse)
+    expect(w.find('[data-testid="api-key-stop-using"]').exists()).toBe(true)
+
+    mock.emit('cli_profiles.changed', { ...accounts, paneDefaults: {}, reason: 'quota-back' })
+    await flushPromises()
+
+    expect(w.text()).not.toContain(inUse)
+    expect(w.find('[data-testid="api-key-stop-using"]').exists()).toBe(false)
+    expect(w.find('[data-testid="api-key-switch"]').exists()).toBe(true)
+    w.unmount()
+    scope.stop()
   })
 })
 

@@ -54,7 +54,7 @@ def parse_attach(raw: str) -> AttachSpec:
 def clean(value: str, limit: int) -> str:
     """``value`` on one line, without control characters, redacted, cut to ``limit``."""
     text = "".join(" " if unicodedata.category(ch) == "Cc" else ch for ch in value or "")
-    text = redact.redact_text(" ".join(text.split()))
+    text = redact.redact_outgoing(" ".join(text.split()))
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 

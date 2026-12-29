@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, useId, watch } from 'vue'
 import type { PaneArgContext } from '@navide/plugin-shell'
 import { extractDropPaths, stabilizeDroppedPaths } from '../lib/drop'
+import { currentDiagnosticSeq, takeDiagnosticsSince } from '../lib/uiDiagnostics'
 import { PANE_BATCH_MIME } from '@navide/terminal'
 import { resolveDragBatch } from '../lib/paneBatchDrag'
 import { resolveLineageDrop, resolveRootDrop } from '../lib/lineageDrop'
@@ -280,6 +281,8 @@ export interface SpawnPayload {
    *  which knows which group the user is pointing at; every other entry point
    *  leaves it unset and the pane lands in the group the active tab names. */
   runGroupId?: string
+  /** Navide brings the pane back itself (acpHost restore); no person opened it. */
+  restored?: boolean
   /** CLI account profile id for an isolated LOGIN pane (Settings → CLI
    *  accounts). Only set by that flow — never by the control pane itself. */
   loginProfileId?: string
@@ -1164,9 +1167,10 @@ watch(
 const emit = defineEmits<{
   /** Focus an agent identity's pane, or open one that resumes it. */
   (e: 'agent-open', identityId: string): void
-  (e: 'spawn', payload: SpawnPayload): void
+  /** `byHand`: from a press of the user's own; false: an agent ran the command. */
+  (e: 'spawn', payload: SpawnPayload, byHand?: boolean): void
   /** Settings → CLI Agents → ACP (experimental) only: open an ACP pane. */
-  (e: 'spawn-acp', payload: SpawnPayload): void
+  (e: 'spawn-acp', payload: SpawnPayload, byHand?: boolean): void
   /** Settings → General → Remote container panes only: open the setup dialog. */
   (e: 'spawn-remote', payload: { workspacePath: string; runGroupId?: string }): void
   (e: 'spawn-ssh-remote'): void
@@ -1867,7 +1871,19 @@ registerCommand('workbench.action.focusSourceControl', () => {
 })
 // Cmd+Shift+U → spawn an agent with the currently picked CLI/role (the green
 // "Open Agent" button); spawn() itself no-ops when canSpawn is false.
-registerCommand('workbench.action.spawnAgent', () => spawn())
+// A press (the shortcut, a button of the user's) brings its event. An agent can
+// run it too, with none: that pane is the agent's, and one refused for the key
+// it would run on is answered with the reason.
+registerCommand('workbench.action.spawnAgent', async (_args, event) => {
+  const from = currentDiagnosticSeq()
+  await spawn(undefined, undefined, !!event)
+  const refused = event ? undefined : takeDiagnosticsSince(from).find((d) => d.code === 'spawn.key-closed')
+  if (refused) {
+    throw Object.assign(new Error(`${refused.message}. No pane was opened, and no other account was used in its place. `
+      + 'The user can turn on "Let agents open panes with this key" for it in Settings → Accounts; or name a signed-in account with cli_open_agent.'),
+    { code: 'agents-not-allowed' })
+  }
+})
 // Ctrl+<n> → pick the Nth manual CLI type for the next spawn. Only sets
 // pickedAgent (does not touch existing panes); switches to the Agents tab and
 // expands the Manual Spawn card so the changed dropdown is visible. Slots past
@@ -2296,7 +2312,7 @@ const spawnGroupOverride = ref<string>('')
 
 /** `roleKey` is '' for a ＋ menu pick: the menu has no role picker, so its
  *  panes open with no role and get one from their own header after. */
-function emitSpawn(agentKey: string, customName?: string, roleKey: RoleKey = pickedRole.value): void {
+function emitSpawn(agentKey: string, customName?: string, roleKey: RoleKey = pickedRole.value, byHand = false): void {
   // The dialog's fields are the pick only while the dialog is open and is
   // showing THIS agent. Every other entry point (the ＋ menu, the heading
   // button) spawns without the dialog ever rendering, so it takes the vendor's
@@ -2323,7 +2339,7 @@ function emitSpawn(agentKey: string, customName?: string, roleKey: RoleKey = pic
     effort: pick.effort || undefined,
     ...(customName ? { customName } : {}),
     ...(profileId ? { profileId } : {})
-  })
+  }, byHand)
   spawnWorkspaceOverride.value = ''
   spawnGroupOverride.value = ''
 }
@@ -2996,7 +3012,7 @@ function spawnAs(agentKey: string): void {
   spawnWorkspaceOverride.value = addMenuWorkspace.value
   spawnGroupOverride.value = addMenuGroup.value
   addMenuOpen.value = false
-  spawn(agentKey, '')
+  spawn(agentKey, '', true)
 }
 
 // ── ＋ menu, Agents block (plan agent-0-2-40_78e071, figure 3) ───────────────
@@ -3045,7 +3061,7 @@ async function spawnAcpFromMenu(row: { agentKey: string; adapterDep: string; lab
     stageId: '',
     workspacePath: workspace,
     runGroupId: group || undefined,
-  })
+  }, true)
 }
 
 // ── ＋ menu, remote container entry (Settings → General → Experimental) ─────
@@ -3087,7 +3103,7 @@ function spawnNewAgent(agentKey: string): void {
   spawnWorkspaceOverride.value = addMenuWorkspace.value
   spawnGroupOverride.value = addMenuGroup.value
   addMenuOpen.value = false
-  emitSpawn(agentKey, name, '')
+  emitSpawn(agentKey, name, '', true)
 }
 
 /** The plain-shell spec, kept out of manualAgentSpecs because the agent
@@ -3248,26 +3264,25 @@ onUnmounted(() => {
   document.removeEventListener('scroll', onAddMenuScroll, true)
 })
 
-function spawn(agentKey: string = activeSpawnAgent.value, roleKey: RoleKey = pickedRole.value): void {
+function spawn(agentKey: string = activeSpawnAgent.value, roleKey: RoleKey = pickedRole.value, byHand = false): Promise<void> | void {
   if (!canSpawn.value) return
   // Spawning a CLI we know is missing only produces a pane that dies with 127.
   // Offer the guided install instead of that dead end — but re-detect first,
   // since the cached status may predate an install the user just finished.
   if (missingClis.value.has(agentKey)) {
-    void spawnOrOfferInstall(agentKey, roleKey)
-    return
+    return spawnOrOfferInstall(agentKey, roleKey, byHand)
   }
-  emitSpawn(agentKey, undefined, roleKey)
+  emitSpawn(agentKey, undefined, roleKey, byHand)
 }
 
-async function spawnOrOfferInstall(agentKey: string, roleKey: RoleKey): Promise<void> {
+async function spawnOrOfferInstall(agentKey: string, roleKey: RoleKey, byHand: boolean): Promise<void> {
   cliStatusFetchedAt = 0
   // Offer the install only on a miss the re-detect just confirmed. A failed
   // re-detect leaves the old badge, which may be the very false miss being
   // re-checked; the pane's own exit 127 still catches a real absence.
   const confirmed = await refreshCliStatus()
   if (!confirmed || !missingClis.value.has(agentKey)) {
-    emitSpawn(agentKey, undefined, roleKey)
+    emitSpawn(agentKey, undefined, roleKey, byHand)
     return
   }
   const spec = manualAgentSpecs.value.find((s) => s.agentKey === agentKey)
@@ -5176,7 +5191,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
           <p v-if="modelRefusal" class="hint warn">{{ modelRefusal }}</p>
           <p v-else-if="effortConflict" class="hint warn">{{ effortConflict }}</p>
           <div class="row spawn-actions">
-            <button class="primary wide" :disabled="!canSpawn || !!modelRefusal" @click="spawn()">{{ $t('action.add-to-grid') }}</button>
+            <button class="primary wide" :disabled="!canSpawn || !!modelRefusal" @click="spawn(undefined, undefined, true)">{{ $t('action.add-to-grid') }}</button>
             <button class="ghost wide terminal-btn" :disabled="!canSpawn" @click="openTerminal">{{ $t('action.open-terminal') }}</button>
           </div>
           <div class="row resume-actions">
@@ -5448,7 +5463,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
       :panes="commanderCreatePanes"
       :default-workspace="botWorkspace || workspace || workspacePath"
       :load-accounts="loadBotAccounts"
-      @spawn="emit('spawn', $event)"
+      @spawn="emit('spawn', $event, true)"
     />
     <GroupChatPanel :plugin-contributions="props.pluginContributions" @focus-pane="focusGroupChatPane" @open-plugin="openGroupChatPlugin" />
     <GroupChatCreateDialog :panes="groupChatPanes" :default-workspace="workspace || workspacePath" />

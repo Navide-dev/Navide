@@ -81,6 +81,8 @@ describe('TerminalPane – dropping files onto the terminal', () => {
     mockDisplayStatus.value = 'idle'
     vi.stubGlobal('window', {
       ...window,
+      addEventListener: window.addEventListener.bind(window),
+      removeEventListener: window.removeEventListener.bind(window),
       agentTeam: {
         getPathForFile: mockGetPathForFile,
         stabilizeDroppedPaths: mockStabilize

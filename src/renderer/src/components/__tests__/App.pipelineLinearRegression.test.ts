@@ -59,7 +59,7 @@ const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
 async function load(extraDeps: Record<string, unknown> = {}) {
   const { code } = await transformWithEsbuild(
-    `${RUN_SLOT_STUB}\n${sources.join('\n')}\nreturn { onPipelineStart, onPipelineNext }`,
+    `${RUN_SLOT_STUB}\nconst noteRunMovedBy = () => {}\n${sources.join('\n')}\nreturn { onPipelineStart, onPipelineNext }`,
     'AppPipelineLinear.ts',
     { loader: 'ts' },
   )
@@ -110,6 +110,7 @@ async function load(extraDeps: Record<string, unknown> = {}) {
     persistPaneMuted: vi.fn(),
     onKill: vi.fn(),
     paneAlive: () => true,
+    heldStarts: { settled: async () => {}, state: () => null },
     injectPane: vi.fn(async (id: string, text: string) => {
       events.push(`inject ${id} ${JSON.stringify(text)}`)
       return true
@@ -235,7 +236,7 @@ const gateSource = block(
 
 async function loadGraphRun(graph: PipelineGraph) {
   const { code } = await transformWithEsbuild(
-    `${RUN_SLOT_STUB}\n${sources.join('\n')}\n${gateSource}\nreturn { onPipelineStart, onPipelineNext, onPipelineGateApprove, onPipelineGateReject, onPipelineGateRejectFromPanel }`,
+    `${RUN_SLOT_STUB}\nconst noteRunMovedBy = () => {}\n${sources.join('\n')}\n${gateSource}\nreturn { onPipelineStart, onPipelineNext, onPipelineGateApprove, onPipelineGateReject, onPipelineGateRejectFromPanel }`,
     'AppPipelineDag.ts',
     { loader: 'ts' },
   )

@@ -41,6 +41,10 @@ export interface StartupTrustDeps {
   quietMs: number
   /** The pane's workspace: the one folder whose prompt is accepted. */
   folder: string
+  /** Asked before the keys go in; false leaves the prompt to a person. */
+  mayTrust?: () => Promise<boolean>
+  /** The user is being asked about the folder (mayTrust said no for now). */
+  trustAsked?: () => boolean
 }
 
 /** Watch the pane's first screen and press the accept keys once if the trust
@@ -53,6 +57,12 @@ export async function acceptStartupTrust(agentKey: string, deps: StartupTrustDep
     if (!deps.alive()) return false
     const keys = startupTrustKeys(agentKey, deps.readScreen(), deps.folder)
     if (keys) {
+      const live = (): boolean => deps.alive() && startupTrustKeys(agentKey, deps.readScreen(), deps.folder) === keys
+      if (deps.mayTrust && !(await deps.mayTrust())) {
+        while (deps.trustAsked?.() && live()) await deps.sleep(500)
+        if (!live() || !(await deps.mayTrust())) return false
+      }
+      if (!live()) return false
       await deps.send(keys)
       return true
     }

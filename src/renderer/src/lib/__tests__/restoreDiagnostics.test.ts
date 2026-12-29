@@ -57,7 +57,7 @@ describe('App.vue wiring', () => {
 
   it('an external cli_open_agent pane notes a record write that failed', () => {
     const body = functionSource('createStandaloneRequestedPane')
-    expect(body).toMatch(/void notePaneRecordWrite\(sendQuiet<ProjectPayload>\('manual_pane\.spawn'/)
+    expect(body).toMatch(/const written = notePaneRecordWrite\(sendQuiet<ProjectPayload>\('manual_pane\.spawn'/)
     expect(body).not.toMatch(/void sendQuiet<ProjectPayload>\('manual_pane\.spawn'/)
   })
 

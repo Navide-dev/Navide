@@ -140,7 +140,7 @@ async def test_managed_login_rejects_unverifiable_command(tmp_path, vendor):
     async with backend, backend.connect() as ws:
         response = await backend.request(ws, "terminal.create", {
             "pane_id": vendor, "agent_key": vendor, "command": command,
-            "cwd": str(tmp_path), "is_login": True,
+            "cwd": str(backend.project), "is_login": True,
         }, ok=False)
         assert response["ok"] is False
         assert response["error"]["code"] == "CREDENTIAL_STORE_UNVERIFIED"

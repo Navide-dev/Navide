@@ -186,6 +186,62 @@ describe('SecurityPane', () => {
       expect(under.attributes('inert')).toBeDefined()
       expect(w.get('[data-testid="guard-commands-toggle"]').attributes('aria-checked')).toBe('true')
       expect(w.get('[data-testid="guard-network-toggle"]').attributes('aria-checked')).toBe('true')
+      const rules = w.get('[data-testid="guard-rules-under-master"]')
+      expect(rules.classes()).toContain('gd-off')
+      expect(rules.attributes('inert')).toBeDefined()
+      expect(rules.find('[data-testid="guard-builtin"]').exists()).toBe(true)
+      // What the master does not cover is in neither.
+      for (const id of ['terminal-protection', 'guard-unattended-row', 'guard-audit-row']) {
+        expect(w.get(`[data-testid="${id}"]`).element.closest('[inert], .gd-off') !== null, id).toBe(id === 'guard-unattended-row')
+      }
+    })
+
+    it('puts the protections first and their rules last', async () => {
+      i18n.global.locale.value = 'zh-TW'
+      const w = await render()
+      const labels = w.findAll('.settings-section-label').map((l) => l.text())
+      const at = (text: string) => labels.findIndex((l) => l.startsWith(text))
+      const order = ['AI 要動手時', '開啟別人的專案時', '資料傳出去時', 'Webhook 無人值守', 'guard.terminal.title', 'guard.test.title',
+        'guard.taint.title', 'guard.audit.title', 'guard.policy.title', 'guard.vendors.title', 'guard.builtin.title', 'guard.rules.title']
+        .map((k) => at(k.startsWith('guard.') ? i18n.global.t(k) : k))
+      expect(order).not.toContain(-1)
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+    })
+
+    it('shows each switch in its group, as the backend has it', async () => {
+      i18n.global.locale.value = 'zh-TW'
+      mock.setResponse('guard.status', {
+        enabled: true, commands_enabled: false, switches: { recheck: true, mask: false, git: false }, counts: {}, hook_support: {},
+      })
+      const w = await render()
+      const rows = w.findAll('[data-testid="guard-switch-row"]')
+      expect(rows.map((r) => r.attributes('data-switch'))).toEqual(['recheck', 'git', 'review', 'mask'])
+      // review: the backend said nothing of it, which counts as on.
+      expect(rows.map((r) => r.get('[data-testid="guard-switch-toggle"]').attributes('aria-checked'))).toEqual(['true', 'false', 'true', 'false'])
+      expect(rows.map((r) => r.get('.gd-item-meta').text())).toEqual([
+        '你交代的修改，動手前又收到別的訊息時。',
+        '已關閉：查看 Git 時，可能會執行專案指定的程式。',
+        '不套用專案帶來的設定，禁止規則除外。',
+        '已關閉：傳到聊天軟體的文字，以及手機上的提問、回覆和確認卡，不會遮住金鑰和密碼。',
+      ])
+      expect(w.get('[data-testid="guard-commands-row"]').text()).toContain('已關閉：危險動作不會被擋。')
+      expect(w.get('[data-testid="guard-network-row"]').text()).toContain('Navide 外掛網路：acme.tool')
+    })
+
+    it.each(['recheck', 'git', 'review', 'mask'])('switches %s alone', async (name) => {
+      const w = await render()
+      await w.get(`[data-switch="${name}"] [data-testid="guard-switch-toggle"]`).trigger('click')
+      await flushPromises()
+      expect(mock.sent.filter((m) => m.type.startsWith('guard.set_')).map((m) => [m.type, m.payload])).toEqual([
+        ['guard.set_switch', { name, enabled: false }],
+      ])
+    })
+
+    it('has no network row without a plugin to limit', async () => {
+      api.listInstalled.mockResolvedValue([])
+      const w = await render()
+      expect(w.find('[data-testid="guard-network-row"]').exists()).toBe(false)
+      expect(w.find('[data-switch="mask"]').exists()).toBe(true)
     })
 
     it('switches the command check on its own', async () => {
@@ -215,6 +271,90 @@ describe('SecurityPane', () => {
       await w.get('[data-testid="guard-unattended-confirm"]').trigger('click')
       await flushPromises()
       expect(mock.sent.find((m) => m.type === 'webhook.trigger.set_unattended')?.payload).toEqual({ id: 't1', unattended: true })
+    })
+
+    describe('unattended while the master is off', () => {
+      const row = (w: VueWrapper, id: string) => w.get(`[data-testid="guard-unattended-row"][data-trigger="${id}"]`)
+      const press = async (w: VueWrapper, id: string) => {
+        await row(w, id).get('[data-testid="guard-unattended-toggle"]').trigger('click')
+        await flushPromises()
+      }
+      const set = () => mock.sent.filter((m) => m.type === 'webhook.trigger.set_unattended').map((m) => m.payload)
+      const triggers = (on: boolean) => mock.setResponse('webhook.status', {
+        triggers: [{ id: 't1', name: 'CI', unattended: false }, { id: 't2', name: 'Daily', unattended: on }], unattended_supported: true,
+      })
+      // A change is read back only once the backend has answered it.
+      beforeEach(() => mock.setResponse('guard.set_enabled', { ok: true }))
+      const master = (on: boolean) => mock.setResponse('guard.status', { enabled: on, commands_enabled: true, counts: {}, hook_support: {} })
+
+      it('can be turned off, and not on', async () => {
+        master(false)
+        triggers(true)
+        const w = await render()
+        expect(row(w, 't2').attributes('inert')).toBeUndefined()
+        expect(row(w, 't2').classes()).not.toContain('gd-off')
+        expect(row(w, 't1').attributes('inert')).toBeDefined()
+        expect(row(w, 't1').classes()).toContain('gd-off')
+        await press(w, 't1')
+        expect(w.find('[data-testid="guard-unattended-disclose"]').exists()).toBe(false)
+        expect(set()).toEqual([])
+        triggers(false)
+        await press(w, 't2')
+        expect(set()).toEqual([{ id: 't2', unattended: false }])
+        expect(row(w, 't2').attributes('inert')).toBeDefined()
+        await press(w, 't2')
+        expect(w.find('[data-testid="guard-unattended-disclose"]').exists()).toBe(false)
+        expect(set()).toHaveLength(1)
+      })
+
+      it('can be turned on again once Guard is on, asking first', async () => {
+        master(false)
+        triggers(false)
+        const w = await render()
+        master(true)
+        await w.get('[data-testid="guard-enabled-toggle"]').trigger('click')
+        await flushPromises()
+        expect(row(w, 't2').attributes('inert')).toBeUndefined()
+        await press(w, 't2')
+        expect(w.find('[data-testid="guard-unattended-disclose"]').exists()).toBe(true)
+        expect(set()).toEqual([])
+      })
+
+      it('closes the question when the master goes off', async () => {
+        master(true)
+        triggers(false)
+        const w = await render()
+        await press(w, 't1')
+        expect(w.find('[data-testid="guard-unattended-disclose"]').exists()).toBe(true)
+        master(false)
+        await w.get('[data-testid="guard-enabled-toggle"]').trigger('click')
+        await flushPromises()
+        expect(w.find('[data-testid="guard-unattended-disclose"]').exists()).toBe(false)
+        expect(row(w, 't1').get('[data-testid="guard-unattended-toggle"]').attributes('aria-checked')).toBe('false')
+      })
+
+      it.each([
+        [true, false, true, '「檢查危險指令」關閉中：這項工作沒有任何檢查。'],
+        [true, true, true, '執行時不會停下來等你確認。'],
+        [false, false, true, '執行時不會停下來等你確認。'],
+        [true, true, false, null],
+        [true, false, false, null],
+        [false, true, false, null],
+      ])('Guard %s, command check %s, unattended %s: says %s', async (on, commands, unattended, says) => {
+        i18n.global.locale.value = 'zh-TW'
+        mock.setResponse('guard.status', { enabled: on, commands_enabled: commands, counts: {}, hook_support: {} })
+        triggers(unattended)
+        const w = await render()
+        const meta = row(w, 't2').find('.gd-item-meta')
+        expect(meta.exists() ? meta.text() : null).toBe(says)
+      })
+
+      it('says when the platform has none, and lets nothing be switched', async () => {
+        mock.setResponse('webhook.status', { triggers: [{ id: 't1', name: 'CI', unattended: false }], unattended_supported: false })
+        const w = await render()
+        expect(w.text()).toContain('Not available on Windows yet.')
+        expect(row(w, 't1').get('[data-testid="guard-unattended-toggle"]').attributes('disabled')).toBeDefined()
+      })
     })
   })
 

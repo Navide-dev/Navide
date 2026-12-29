@@ -50,28 +50,37 @@ function playTone(
   osc.stop(startTime + duration)
 }
 
-/** Pleasant ascending chime — plays when a CLI pane finishes its turn. */
-export function playDoneSound(): void {
-  if (!notifySoundEnabled()) return
+/** Play `chime`, unless the desktop app plays the system alert instead: on some
+ *  Macs any audio output of ours makes macOS ask for the microphone. */
+async function playUnlessReplaced(kind: 'done' | 'attention', chime: (audioCtx: AudioContext) => void): Promise<void> {
   try {
-    const c = getCtx()
-    const now = c.currentTime
-    playTone(523.25, now, 0.28, 0.28, c)        // C5
-    playTone(659.25, now + 0.2, 0.38, 0.22, c)  // E5
+    if (window.agentTeam?.notifySoundInstead && (await window.agentTeam.notifySoundInstead(kind))) return
+  } catch {
+    // The desktop app could not say: play the chime.
+  }
+  try {
+    chime(getCtx())
   } catch {
     // Web Audio not available or blocked — silently skip.
   }
 }
 
+/** Pleasant ascending chime — plays when a CLI pane finishes its turn. */
+export function playDoneSound(): void {
+  if (!notifySoundEnabled()) return
+  void playUnlessReplaced('done', (c) => {
+    const now = c.currentTime
+    playTone(523.25, now, 0.28, 0.28, c)        // C5
+    playTone(659.25, now + 0.2, 0.38, 0.22, c)  // E5
+  })
+}
+
 /** Double ping — plays when the CLI needs user attention/input. */
 export function playAttentionSound(): void {
   if (!notifySoundEnabled()) return
-  try {
-    const c = getCtx()
+  void playUnlessReplaced('attention', (c) => {
     const now = c.currentTime
     playTone(880, now, 0.15, 0.32, c)           // A5
     playTone(880, now + 0.22, 0.15, 0.32, c)    // A5 (repeat)
-  } catch {
-    // Web Audio not available or blocked — silently skip.
-  }
+  })
 }

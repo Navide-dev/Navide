@@ -72,3 +72,27 @@ def test_a_relayed_chat_instruction_stays_chat(clock) -> None:
 def test_a_chat_that_names_no_channel_is_unknown(clock) -> None:
     user_commands.issue("p-1", "local", "from somewhere", {"chat_id": "1"})
     assert user_commands.origin_of("p-1") == ("unknown", None)
+
+
+def test_a_pasted_text_is_one_line_submitted_by_enter() -> None:
+    pasted = "\x1b[200~first\rsecond\r\x1b[201~"
+    assert user_commands.note_typed("p-1", pasted) == []
+    assert user_commands.origin_of("p-1") == ("unknown", None)
+    assert len(user_commands.note_typed("p-1", " and more\r")) == 1
+    assert user_commands.origin_of("p-1") == ("local", None)
+
+
+@pytest.mark.parametrize("cut", range(6, len("\x1b[200~first\rsecond\x1b[201~")))
+def test_a_paste_arriving_in_pieces_is_still_one_paste(cut: int) -> None:
+    pasted = "\x1b[200~first\rsecond\x1b[201~"
+    # The opening marker (6 characters) always comes whole, in the first piece.
+    assert user_commands.note_typed("p-1", pasted[:cut]) == []
+    assert user_commands.note_typed("p-1", pasted[cut:]) == []
+    assert len(user_commands.note_typed("p-1", "\r")) == 1
+
+
+def test_a_paste_goes_on_past_something_else_put_into_the_pane() -> None:
+    user_commands.note_typed("p-1", "\x1b[200~first\r")
+    user_commands.forget_local("p-1")
+    assert user_commands.note_typed("p-1", "second\r\x1b[201~") == []
+    assert len(user_commands.note_typed("p-1", "\r")) == 1

@@ -187,6 +187,17 @@ class Database:
                 if conn is self._conn:
                     cur.close()
 
+    @contextmanager
+    def waiting(self, seconds: float) -> Iterator[None]:
+        """Wait only this long for another connection's lock in here (else 5 s)."""
+        with self._lock:
+            before = self._conn.execute("PRAGMA busy_timeout").fetchone()[0]
+            self._conn.execute(f"PRAGMA busy_timeout={int(seconds * 1000)}")
+            try:
+                yield
+            finally:
+                self._conn.execute(f"PRAGMA busy_timeout={before}")
+
     def _rollback_after_failure(self) -> None:
         """Roll back after a failed body or COMMIT without masking its error.
 
@@ -438,6 +449,8 @@ class WorkspaceDatabases:
         self._dbs: dict[str, Database] = {}
         # Workspaces already warned about as removed from disk (warn once).
         self._gone_warned: set[str] = set()
+        #: Whether any project's own files were opened since this launch.
+        self.any_opened = False
 
     def _workspace_gone(self, ws: str) -> None:
         """Warn once that a workspace with an open db vanished from disk."""
@@ -505,6 +518,7 @@ class WorkspaceDatabases:
                 # Late import: projects.py imports this module at top level.
                 from .projects import ensure_workspace_data_dir
 
+                self.any_opened = True
                 data_dir = ensure_workspace_data_dir(ws)
                 db = Database(data_dir / DB_FILENAME)
                 self._dbs[ws] = db

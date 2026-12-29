@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { transformWithEsbuild } from 'vite'
 import { describe, expect, it } from 'vitest'
 
 // App.vue mounts backend/terminal/onboarding lifecycles, so it isn't practical
@@ -45,6 +46,30 @@ describe('ui.messaging.readIncoming threading and hold', () => {
     // Live queue state: it exists nowhere but the window that owns the queue,
     // so this reply is the only place cli_read_incoming can get it.
     expect(cmd).toContain('hold: m.hold ? { key: m.hold.key, n: m.hold.n ?? null } : null,')
+  })
+
+  it('keeps back what waits for the user to pick a conversation, and says how many', async () => {
+    const { code } = await transformWithEsbuild(cmd, 'cmd.ts', { loader: 'ts' })
+    const row = (uid: string, status: string) => ({ uid, status, to: 'me', from: 'a', content: uid, createdAt: 1 })
+    const read = (waits: boolean, args: object): { messages: { uid: string }[]; reserved: string[]; heldForChoice: number } => {
+      let run!: (args: object) => never
+      const scope: Record<string, unknown> = {
+        registerCommand: (_name: string, fn: typeof run) => { run = fn },
+        panes: { value: [{ id: 'p', messagingName: 'me' }] }, waitsForSessionChoice: () => waits,
+        messaging: {
+          messages: { value: [row('old', 'delivered'), row('q1', 'queued'), row('q2', 'queued')] }, paused: { value: false },
+          queuedCountFor: () => 2, reserveIncoming: (_p: string, uids: string[]) => uids.map((uid) => ({ uid })),
+        },
+      }
+      new Function(...Object.keys(scope), code)(...Object.values(scope))
+      return run({ paneId: 'p', ...args })
+    }
+    const uids = (waits: boolean, args: object = {}): string[] => read(waits, args).messages.map((m) => m.uid)
+    expect(uids(false)).toEqual(['q1', 'q2'])
+    expect(read(true, {})).toMatchObject({ messages: [], reserved: [], heldForChoice: 2 })
+    expect(uids(true, { reserve: false })).toEqual([])
+    expect(uids(true, { uids: ['q1'] })).toEqual([])
+    expect(uids(true, { includeDelivered: true })).toEqual(['old'])
   })
 
   it('still returns the fields it always did', () => {

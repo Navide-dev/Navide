@@ -63,6 +63,9 @@ export type SkipReason =
   /** A heavy job held while memory is critical; it runs once the level drops. */
   | 'deferred_resource'
 
+/** The pipeline a run was not begun of, and the API key account it would use. */
+export type JobErrorAbout = { pipeline: string; account: string }
+
 export interface JobState {
   next_run_at?: number | null
   running_at?: number | null
@@ -72,6 +75,8 @@ export interface JobState {
   /** The failed run's reason code ('no_window', 'pipeline_not_found', ...);
    *  `last_error` keeps the backend's own words for it. */
   last_error_code?: string | null
+  /** The names those words need, for a reason that has any. */
+  last_error_about?: JobErrorAbout | null
   last_duration_ms?: number | null
   consecutive_errors?: number
   backoff_until?: number | null
@@ -143,13 +148,16 @@ export type JobDraft = Omit<
  *  SCHEDULER_<CODE>; a code with words under scheduler.fail-reason reads as
  *  them, anything else as `fallback` (the backend's own words). */
 export function schedulerFailReason(
-  t: (key: string) => string,
+  t: (key: string, params?: Record<string, unknown>) => string,
   te: (key: string) => boolean,
   code: string | null | undefined,
-  fallback: string
+  fallback: string,
+  about?: JobErrorAbout | null
 ): string {
   const reason = (code ?? '').replace(/^SCHEDULER_/, '').toLowerCase()
-  const key = `scheduler.fail-reason.${reason}`
+  if (reason === 'agents-not-allowed' && about) return t('scheduler.not-started-key', about)
+  // Worded once, where a pick of an account says it too.
+  const key = reason === 'agents-not-allowed' ? `pane.routing.reason.${reason}` : `scheduler.fail-reason.${reason}`
   return reason && te(key) ? t(key) : fallback
 }
 

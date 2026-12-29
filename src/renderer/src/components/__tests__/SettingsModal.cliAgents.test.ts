@@ -330,6 +330,15 @@ describe('Settings CLI agent cards and drawer', { timeout: 15000 }, () => {
     expect(wrapper!.get('[data-testid="settings-crumbs"]').text()).toContain(t('settings.nav.general'))
   })
 
+  it('still finds the Navide plugin network by the name its switch has in Extensions', async () => {
+    await mountModal('appearance')
+    const t = i18n.global.t
+    await wrapper!.get('.s-search-input').setValue(t('settings.extensions.networkStrict'))
+    const hit = wrapper!.findAll('[data-testid="settings-search-row"]').find((entry) => entry.text().includes(t('guard.network.title')))!
+    expect(hit).toBeDefined()
+    expect(hit.text()).toContain(t('guard.nav'))
+  })
+
   it('focuses the search on Cmd/Ctrl+F', async () => {
     await mountModal('appearance')
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, bubbles: true }))

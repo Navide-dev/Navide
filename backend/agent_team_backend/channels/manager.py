@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import inspect
 import io
 import json
 import logging
@@ -32,18 +33,20 @@ import time
 import unicodedata
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Sequence
 from urllib.parse import quote
 
-from . import account_menu, app_update, cli_menu, group_chat_bridge, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, prompt_action, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, sync_menu, wake
-from .. import error_ledger, pane_model_queue, prompt_skills
+from . import account_menu, app_update, cli_menu, group_chat_bridge, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, outgoing, pdf, plugin_cmds, prompt_action, quick_menu, redact, relay, report, resend, secret_values, share_cmds, shipped_cmds, status_card, sync_menu, wake
+from .. import error_ledger, login_panes, pane_model_queue, prompt_skills
 from ..db_executor import run_in_db_thread
 from . import outbound
 from .outbound import OutboundRetry
 from .group_chat_bridge import GroupChatBridge
 from .mirror import (
-    Mirror, chat_text, normalize_verbosity, result_text, source_chat, source_pane, status_word,
+    parse_command as parse_mirror_command,
+    Mirror, chat_text, normalize_verbosity, result_text, shows, source_chat, source_pane, status_word,
 )
 from .base import (RETRY_AFTER_CAP_S, ChannelAdapter, ChannelSendError, InboundMessage, Location, MediaTooLarge,
                    is_shared_sender)
@@ -197,10 +200,17 @@ REPEAT_WINDOW_S = 60.0
 STATUS_EDIT_MIN_INTERVAL_S = 1.0
 STATUS_EDIT_MAX_FAILURES = 3
 STATUS_EDIT_EVERY_S = 5.0
+CANCEL_TOLD_S = 10.0  # how long "cancelled" waits for the waiting message still on its way
 STATUS_SEND_WAIT_S = 5.0  # how long a turn's end waits for a status message still on its way
+STATUS_YIELD_S = 1.0  # a rate-limited status edit is made this long after the limit: replies go first
 TYPING_EVERY_S = 4.0
 AWAITING_PROBE_EVERY_S = 5.0
 AWAITING_RETRY_MAX = 3  # relay attempts per awaiting prompt before giving up
+ASK_AGAIN_WAIT_S = 10.0  # how long a chat's message waits for a card another path is sending
+ASK_AGAIN_POLL_S = 0.05
+# What arrives this soon after a reconnect may have been written before it. Chosen, not measured.
+RECONNECT_BACKLOG_S = 30.0
+ANSWER_SETTLE_S = 10.0  # an answered prompt still on screen this soon is not asked again
 LIMIT_PROBE_EVERY_S = 15.0  # a running chat run asks the window whether its CLI hit a usage limit
 # Probes that may hold the usage-limit notice while a quota switch can still carry the pane
 # on; the next one sends it anyway, so the chat is never left without an answer.
@@ -224,6 +234,7 @@ OFFLINE_HOLD_MAX = 500
 # status says the reply is being read; past EMPTY_TURN_GRACE_S the chat is told it will
 # follow, and it does, until RUN_WATCH_MAX_S.
 LATE_TEXT_STATUS_AFTER_S = 10.0
+LEFT_RUN_KEEP_S = 600.0  # a pane restarted later than this answers nobody's earlier question
 RUN_WATCH_MAX_S = 1800.0  # stop typing/editing after this; a late turn_complete still replies
 HOOK_REPLIED_REMEMBERED = 16  # per pane: turn texts a Stop hook answered, for the log's late copy
 VERDICT_POLL_S = 5.0
@@ -441,7 +452,8 @@ class Seams:
     # agent_key -> whether an automatic quota switch is under way or can still move its panes
     # to another account (quota_failover.holds_limit_notice); False holds nothing
     limit_hold: Callable[[str], Awaitable[bool]] = lambda _agent_key: _no_hold()
-    # pane_id -> {login_expired: bool}: whether the pane's CLI reports an expired login, via
+    # pane_id -> {login_expired, login_step: bool}: whether the pane's CLI reports an expired
+    # login, or is on a sign-in screen now, via
     # the UI probe; {} (never held) when the window does not say
     cli_health: Callable[[str], Awaitable[dict[str, Any]]] = lambda _pane_id: _no_health()
     # msg_key -> its status in the persisted message log (queued|delivered|failed), "" unknown
@@ -497,6 +509,11 @@ class Seams:
     # pane_id -> the earlier MSG-holding messages of the turn its last Stop hook ended
     # (app.take_hook_turn_msgs), used up by the call; "" when none
     hook_turn_msgs: Callable[[str], str] = lambda _pane_id: ""
+    # pane_id -> when (wall time) the Stop it was handed a message at arrived, else None
+    hook_stopped_at: Callable[[str], float | None] = lambda _pane_id: None
+    # pane_id -> whether the turn a hook ends may be the handoff to another CLI, which no
+    # chat hears: the log tells (its entry's "handoff")
+    asked_for_handoff: Callable[[str], bool] = lambda _pane_id: False
     # pane_id -> {agent_key, model, effort, supports_model, efforts, known}: the recorded
     # model and effort, what the CLI accepts, and the models this workspace's panes of the
     # same CLI were recorded on; {} when unknown. Blocking (reads the pane records)
@@ -533,6 +550,8 @@ class Seams:
     # (pane_id, agent_key, who) -> pane_cli_switch's answer: {ok, pane_id, agent_key, note, ...}
     # or {ok: False, error, error_code, restored?}; audited as from `who`
     switch_cli: Callable[[str, str, str], Awaitable[dict[str, Any]]] = lambda *_a: _no_set_model()
+    # (pane_id, the switch's id) -> it was called off, still waiting for the old CLI (pane_cli_switch.cancel)
+    cancel_switch: Callable[[str, str], bool] = lambda *_a: False
 
 
 async def _no_pane_card() -> dict[str, Any]:
@@ -706,6 +725,8 @@ class _Pending:
     status_send: asyncio.Task[str] | None = None  # the status message's send, while its id is not back
     status_failures: int = 0
     last_edit: float = 0.0
+    status_text: str = ""  # what the status message should say now
+    status_first: bool = False  # it went out with the replies, not with the pane's activity
     started: float = field(default_factory=time.monotonic)
     awaiting_posted: bool = False
     task: asyncio.Task[None] | None = None
@@ -725,6 +746,13 @@ class _Pending:
     # line last shown; cleared once a message of this chat goes in.
     position_key: str = ""
     position_text: str = ""
+    # The turn the log brought, and the chat was sent, while a Stop hook was being decided
+    # and this run's message was not confirmed yet: for that Stop hook's reply only.
+    told: str = ""
+    # How the last _post_reply that did not go ended: it may be in the chat all the same,
+    # or the platform refused it, with this left where the start of it is in the chat.
+    unsure: bool = False
+    unsent: str = ""
 
 
 @dataclass
@@ -755,6 +783,8 @@ class _Shown:
 
     prompt: str
     request_id: str = ""  # its live relay id; "" for a notice, or once answered
+    answered_at: float | None = None  # when a chat answered it (manager clock)
+    card: relay.RelayRequest | None = None  # the last card sent, until it is answered
 
 
 @dataclass
@@ -775,6 +805,21 @@ class _Debounce:
     task: asyncio.Task[None] | None = None
     attachments: list[Any] = field(default_factory=list)
     inbound_ids: list[int] = field(default_factory=list)
+
+
+def _chat_of(loc: Location) -> tuple[str, str, str]:
+    """The chat of ``loc``: all its topics are one."""
+    return loc.platform, loc.account, loc.chat_id
+
+
+def _with_skipped(lang: str, text: str, result: dict[str, Any]) -> str:
+    """``text`` and, below it, the panes a chat's reclaim kept and why (0.2.59 Q10)."""
+    line = quick_menu.reclaim_skipped_text(lang, [r for r in result.get("skipped") or [] if isinstance(r, dict)])
+    return f"{text}\n{line}" if line else text
+
+
+def _sentence(text: str) -> str:
+    return text[:1].upper() + text[1:]
 
 
 class ChannelManager:
@@ -847,6 +892,7 @@ class ChannelManager:
         self.sync_menus = sync_menu.SyncMenus(clock=clock)
         self.accounts = account_menu.AccountMenus(clock=clock)
         self.cli_menus = cli_menu.CliMenus(clock=clock)
+        self._switch_waits: dict[str, cli_menu.SwitchWait] = {}  # by the switch's own id
         self.share_buttons = share_cmds.RevokeButtons(clock=clock)
         self.resend_buttons = resend.ResendButtons(clock=clock)
         self._debounce: dict[tuple[str, str], _Debounce] = {}
@@ -854,18 +900,41 @@ class ChannelManager:
         # One serial worker per location: order kept within a chat, chats never block each other.
         self._workers: dict[str, _Worker] = {}
         self._known_panes: set[str] = set()
+        #: pane id that went away -> (when, the chat's run it was working on), for the pane
+        #: it is restarted as.
+        self._left_runs: dict[str, tuple[float, _Pending]] = {}
         self._awaiting_posted: set[str] = set()
         # Chat location -> the usage limit it was last told of, so one limit is told once
         # however many runs (new chat messages, panes rebuilt by a reload) see it.
         self._limit_told: dict[str, str] = {}
+        # (chat, CLI) -> the last notice there that accounts ran out.
+        # Notices of spent accounts and stopped runs: when a chat last heard one, the topic
+        # (Location.key()) each CLI's went to, and the chats that still have to hear one.
+        self._spent_last: dict[tuple[str, str, str], float] = {}
+        self._spent_topic: dict[tuple[tuple[str, str, str], str], str] = {}
+        self._spent_held: dict[str, dict[tuple[str, str, str], float]] = {}  # and from when it may
+        # (chat, CLI) -> sends that failed since one went, and when the last one went.
+        self._spent_failed: dict[tuple[tuple[str, str, str], str], int] = {}
+        self._spent_at: dict[tuple[tuple[str, str, str], str], float] = {}
+        # (chat, one running out of an account) -> notices there that spoke of it.
+        self._spent_count: dict[tuple[tuple[str, str, str], str], int] = {}
         self._awaiting_failures: dict[str, int] = {}
         self._awaiting_shown: dict[str, _Shown] = {}
         self._awaiting_busy: set[str] = set()  # panes whose prompt is being read or relayed
+        # Panes whose last card the chat answered: only then is the next one an ordinary card
+        # (relay.RelayRequest.reissued).
+        self._awaiting_answered: set[str] = set()
+        # Panes a card that had run out was sent again for (_ask_again), until their turn ends.
+        self._asked_again: set[str] = set()
+        self._last_tick = 0.0
         # The Navide language as last read, for the few sync paths that cannot await a read.
         self.chat_lang = prompt_skills.DEFAULT_LANGUAGE
         self._wake_limits = wake.WakeLimits(clock=clock)
         # location -> (kept at, message): what reached a pane that was not online, for its wake
         self._wake_kept: dict[str, list[tuple[float, InboundMessage]]] = {}
+        self._kept_watching: set[str] = set()  # locations whose kept messages are being watched
+        # location -> the message its pane opens for once the wake limits let it (_open_next)
+        self._wake_next: dict[str, InboundMessage] = {}
         # Open restore-scope cards: token -> (the card's chat, the wake it answers, asked at,
         # whether that wake's unclear key account was already confirmed, and whether waking it
         # although it is open in another pane was).
@@ -877,6 +946,9 @@ class ChannelManager:
         # permission prompt, sent in once the prompt clears (channels.held)
         self._prompt_held: dict[str, list[tuple[float, InboundMessage, Binding]]] = {}
         self._held_watching: set[str] = set()  # panes whose kept messages are being watched
+        # pane_id -> (message, its job): on their chat's queue but not through it yet, so still
+        # ahead of whatever comes later (_go_in)
+        self._going_in: dict[str, list[tuple[InboundMessage, Callable[[], Awaitable[Any]]]]] = {}
         # pane_id -> (kept at, message, binding): what a chat sent while the pane's CLI reported
         # an expired login, sent in once it is signed in again (channels.inbound)
         self._cli_held: dict[str, list[tuple[float, InboundMessage, Binding]]] = {}
@@ -886,6 +958,8 @@ class ChannelManager:
         self._live_inbound: set[int] = set()
         self._parked: set[int] = set()
         self._last_turn_text: dict[str, str] = {}  # pane_id -> its last turn's text, for /status
+        # (conversation, chat) told once that a reply could not be sent (app._SEND_LATE_REPLIES)
+        self._held_told: set[tuple[str, str]] = set()
         self.mirror = Mirror(self)
         self.outbound = OutboundRetry(self)
         self.group_chats = GroupChatBridge(self)
@@ -928,6 +1002,7 @@ class ChannelManager:
         for platform, account in list(self._adapters):
             await self._stop_bot(platform, account)
         self._workers.clear()
+        self._going_in.clear()
         self._debounce.clear()
         self.mirror.stop()
         tasks = list(self._tasks)
@@ -981,6 +1056,7 @@ class ChannelManager:
             if worker.task:
                 worker.task.cancel()
         self._workers.clear()
+        self._going_in.clear()
         for buf in self._debounce.values():
             if buf.task:
                 buf.task.cancel()
@@ -1034,7 +1110,7 @@ class ChannelManager:
         # a bot that ignored it would route into another bot's bindings.
         if str(getattr(adapter, "account", DEFAULT_ACCOUNT)) != account:
             raise ValueError(f"{platform} adapter did not take account {account!r}")
-        return adapter
+        return outgoing.wrap(adapter)  # whatever it sends is masked
 
     def _lease_holder(self, fingerprint: str, bot: BotKey) -> str | None:
         holder = self._lease.get(fingerprint)
@@ -1196,6 +1272,7 @@ class ChannelManager:
             if current and current != b.pane_id and current not in taken:
                 if self.store.rename_pane(b.pane_id, current):
                     self.mirror.rename_pane(b.pane_id, current)
+                    self._take_run(b.pane_id, current)
                     taken.discard(b.pane_id)
                     taken.add(current)
                     changed = True
@@ -1528,7 +1605,7 @@ class ChannelManager:
             token = await adapter.managed_bot_token(bot_id)
         except Exception as exc:  # noqa: BLE001 — reported to the window that asked
             log.warning("channels: reading the token of managed bot %s failed: %s", bot_id, exc)
-            event.update(ok=False, reason="token_unavailable", error=redact.redact_text(str(exc)))
+            event.update(ok=False, reason="token_unavailable", error=redact.redact_always(str(exc)))
         else:
             account = self._new_account_id()
             try:
@@ -1820,6 +1897,7 @@ class ChannelManager:
         else:
             return {"ok": False, "error": f"unknown mode {mode!r}"}
         previous = next((b for b in self.store.bindings() if b.pane_id == pane_id), None)
+        same = previous is not None and previous.location().key() == loc.key()
         level = level or (previous.verbosity if previous else DEFAULT_VERBOSITY)
         try:
             binding = await run_in_db_thread(self.store.bind, pane_id, loc, verbosity=level)
@@ -1827,6 +1905,11 @@ class ChannelManager:
             group_name = await self.group_chats.chat_name(taken.holder.group_chat_id) or taken.holder.title
             return {"ok": False, "error": group_chat_bridge.text(await self._lang(), "taken_by_group",
                                                                  name=group_name)}
+        if not same:
+            # Kept for the pane this chat drove until now, and for this pane from its old chat.
+            self._drop_kept(binding)
+            if previous is not None:
+                self._drop_kept(previous)
         await self._remember_wake_target(binding, pane_id)
         if previous is not None and previous.location().key() != loc.key():
             # Moved to another chat: child topics left in the old one would keep
@@ -1848,12 +1931,11 @@ class ChannelManager:
     async def unbind(self, pane_id: str, *, reason: str = "", pane_name: str = "") -> dict[str, Any]:
         removed = await run_in_db_thread(self.store.unbind, pane_id)
         self._drop_pending(pane_id)
+        self._left_runs.pop(pane_id, None)
         self._drop_held(pane_id)
         if removed:
             # What was kept for the chat's wake goes with the binding it was kept for.
-            await self._finish_inbound(tuple(i for _, m in self._wake_kept.get(removed.location().key(), [])
-                                             for i in m.inbound_ids))
-            self._set_kept(removed.location().key(), [])
+            self._drop_kept(removed)
             self._forget_lost(removed.location().key())
             await self.mirror.release_children(pane_id)
             await self._changed()
@@ -1884,6 +1966,7 @@ class ChannelManager:
         parked = await run_in_db_thread(self.store.park, pane_id, workspace_path=workspace_path,
                                         session_id=session_id, agent=agent)
         self._drop_pending(pane_id)
+        self._left_runs.pop(pane_id, None)
         self._drop_held(pane_id)
         if parked is None:
             return {"ok": True, "parked": False}
@@ -1967,6 +2050,7 @@ class ChannelManager:
             self._pending[to_pane_id] = pending
             if pending.armed_at is not None:
                 pending.task = self._spawn(self._while_running(to_pane_id, pending))
+        self._take_run(from_pane_id, to_pane_id)
         binding = next((b for b in self.store.bindings() if b.pane_id == to_pane_id), None)
         await self._changed()
         return {"ok": True, **({"binding": binding.public()} if binding else {})}
@@ -2010,12 +2094,14 @@ class ChannelManager:
         binding = await run_in_db_thread(self.store.set_verbosity, pane_id, level)
         if binding is None:
             return {"ok": False, "error": "this pane is not connected to a chat"}
+        self.mirror.drop_hidden(binding.location(), level)
         stack = [pane_id]
         while stack:
             parent = stack.pop()
             for b in self.store.bindings():
                 if b.auto and b.parent_pane_id == parent and b.verbosity != level:
                     await run_in_db_thread(self.store.set_verbosity, b.pane_id, level)
+                    self.mirror.drop_hidden(b.location(), level)
                     stack.append(b.pane_id)
         await self._changed()
         return {"ok": True, "binding": binding.public()}
@@ -2064,16 +2150,30 @@ class ChannelManager:
         A turn the log already ended was answered from there; a turn no chat message asked
         for is left to the log, which mirrors it at the binding's verbosity, as before."""
         earlier = self._seams.hook_turn_msgs(pane_id)
+        if self._seams.asked_for_handoff(pane_id):
+            return  # left to the log
+        pending = self._pending.get(pane_id)
+        told = ""
+        if pending is not None:
+            told, pending.told = pending.told, ""
         # A turn that ended without words replies with its earlier chat blocks, if any.
         reply = _with_turn_msgs(earlier, text)
         if log_ended or not reply.strip():
             return
         if text.strip():
-            self._last_turn_text[pane_id] = redact.redact_text(text)  # whole, before any cut
-        pending = self._pending.get(pane_id)
+            self._last_turn_text[pane_id] = text  # as it is: /status masks what it shows
         if pending is None or pending.armed_at is None:
             return
+        stopped = self._seams.hook_stopped_at(pane_id)
+        if stopped is not None and time.time() - (self._clock() - pending.armed_at) > stopped:
+            # Armed while the hook asked the window for a message: that message's run, not
+            # the turn that ended here. This turn's words are left to the log.
+            return
         self._close_run(pane_id, pending)
+        if reply.strip() == told:
+            # The log was read while this Stop was being decided, and posted it.
+            self._spawn(self._finish_status(pending))
+            return
         replied = self._hook_replied.setdefault(pane_id, deque(maxlen=HOOK_REPLIED_REMEMBERED))
         replied.append((time.time(), text.strip()))
         self._spawn(self._send_reply(pending, reply))
@@ -2100,6 +2200,7 @@ class ChannelManager:
             # Unregistered is not closed: a rebuild, detach or workspace switch
             # unregisters too. Only the running watch goes; the binding stays
             # until channels.unbind / channels.rebind.
+            self._keep_run(pane_id)
             self._drop_pending(pane_id)
             self._retire_relay(pane_id, "relay_pane_gone")
             self._known_panes.discard(pane_id)
@@ -2110,21 +2211,34 @@ class ChannelManager:
             # First activity from this id (e.g. after a restart): rebind by alias.
             self._known_panes.add(pane_id)
             self._sync_bindings()
+            self._take_run(pane_id, pane_id)
         pending = self._pending.get(pane_id)
+        blocked = entry.get("blocked_end")
+        if blocked:
+            # The turn ended in words, though its Stop hook kept the pane working.
+            entry = {**entry, **blocked, "event_type": "turn_complete"}
         is_turn_end = entry.get("event_type") == "turn_complete"
+        if entry.get("turn_start") or (
+                is_turn_end and self._seams.pane_state(pane_id).get("display_status") != "awaiting"):
+            self._asked_again.discard(pane_id)  # the turn is over (or was stopped, and a new one began)
         if is_turn_end:
             # A conversation started in the window, not from the chat, is what a later wake resumes.
             bound = next((b for b in self.store.bindings() if b.pane_id == pane_id), None)
             if bound is not None:
                 self._spawn(self._remember_wake_target(bound, pane_id))
+        if is_turn_end and entry.get("handoff"):
+            return  # Navide's own errand: a chat message sent meanwhile is answered by its own turn
         final = str(entry.get("text") or "")
         source = str(entry.get("source") or "")
         if is_turn_end and final.strip():
-            self._last_turn_text[pane_id] = redact.redact_text(final)  # whole, before any cut
+            self._last_turn_text[pane_id] = final  # as it is: /status masks what it shows
         # MSG blocks the turn wrote before its final message ride along with it. A textless
         # turn end stays textless (its words may follow in a second line); its blocks are
         # held and posted if no words come.
         held_msgs = str(entry.get("turn_msgs") or "") if is_turn_end else ""
+        if is_turn_end and entry.get("held_back"):
+            self._tell_held_back(pane_id, entry, pending)
+            return
         text = _with_turn_msgs(held_msgs, final) if final.strip() else final
         if source == "hook" and is_turn_end and (text.strip() or entry.get("log_ended")):
             # The log ended this turn before its hook came, and that log turn end has
@@ -2152,7 +2266,7 @@ class ChannelManager:
                 # turn before it (an interrupted turn): its text is not coming.
                 self._lose_held(pane_id, head, "the log has no end for the turn")
         if is_turn_end and source == "log" \
-                and self._take_hook_replied(pane_id, final, entry.get("event_wall")):
+                and self._take_hook_replied(pane_id, final, None if blocked else entry.get("event_wall")):
             # The log's end of a turn whose Stop hook already answered the chat with this
             # same text (_handle_hook_reply): posted once. Arriving late, it is neither the
             # reply to a run armed since nor a turn to mirror.
@@ -2169,13 +2283,26 @@ class ChannelManager:
         # A hook's turn end is mirrored by nothing: the log's own turn end brings the text.
         if pending is None or pending.armed_at is None or not is_turn_end:
             if is_turn_end and source != "hook":
-                self._mirror_unclaimed_turn(pane_id, text)
+                told = self._mirror_unclaimed_turn(pane_id, text)
+                if told and blocked and pending is not None:
+                    pending.told = text.strip()
             return
         if float(entry.get("ts_monotonic") or 0) <= pending.armed_at:
             # The turn that was running when the message went in: not this reply's,
             # but still something the chat should hear about.
             if source != "hook":
                 self._mirror_unclaimed_turn(pane_id, text)
+            return
+        if blocked:
+            # A run armed by the time the turn ended is answered by the blocked hook itself.
+            # It ended by its Stop at the latest, though its words can be stamped after.
+            wall, stopped = entry.get("event_wall"), self._seams.hook_stopped_at(pane_id)
+            if wall is not None and stopped is not None:
+                wall = min(wall, stopped)
+            if wall is not None and float(entry["ts_monotonic"]) - (time.time() - wall) < pending.armed_at:
+                self._mirror_unclaimed_turn(pane_id, text)
+            else:
+                pending.told = ""  # another turn's words, even when they are the same
             return
         self._close_run(pane_id, pending)
         if source == "hook":
@@ -2195,6 +2322,33 @@ class ChannelManager:
             self._textless[pane_id] = (pending, self._spawn(self._reply_textless(pane_id, pending)), held_msgs)
             return
         self._spawn(self._send_reply(pending, text))
+
+    def _tell_held_back(self, pane_id: str, entry: dict[str, Any], pending: _Pending | None) -> None:
+        """A turn ended whose words were kept back, as they may be old: the chat waiting on
+        it, or addressed in it, is told once per conversation that a reply was not sent."""
+        held = entry["held_back"]
+        loc = None
+        if any(":" in to and to.split(":", 1)[0] in all_platforms() for to in held["to"]):
+            route = self.mirror.route(pane_id)
+            loc = route.binding.location() if route is not None else None
+        # A question asked since the turn ended is not answered by it.
+        ended = float(entry.get("ts_monotonic") or 0)
+        run = next(iter(self._await_text.get(pane_id) or ()), None)
+        if run is not None and ended > (run.pending.armed_at or 0):
+            # Its hook ended the run before, without the words.
+            self._unhold(pane_id, run)
+            loc = run.pending.loc if run.pending.chat else loc
+        elif pending is not None and pending.armed_at is not None and ended > pending.armed_at:
+            self._close_run(pane_id, pending)
+            loc = pending.loc if pending.chat else loc
+        if loc is None or (held["session"], loc.key()) in self._held_told:
+            return
+        self._held_told.add((held["session"], loc.key()))
+        self._spawn(self._tell_reply_held(held["session"], loc))
+
+    async def _tell_reply_held(self, session_id: str, loc: Location) -> None:
+        if not await self._tell_reply_lost(loc):
+            self._held_told.discard((session_id, loc.key()))  # did not go: said at the next one
 
     def _close_run(self, pane_id: str, pending: _Pending) -> None:
         """The turn ``pending`` waited on has ended: the run is over, whatever answers it."""
@@ -2363,16 +2517,17 @@ class ChannelManager:
             log.warning("channels: could not read the turn of %s from its log: %s", pane_id, exc)
             return ""
 
-    def _mirror_unclaimed_turn(self, pane_id: str, text: str) -> None:
+    def _mirror_unclaimed_turn(self, pane_id: str, text: str) -> bool:
         """A turn end no chat message asked for (typed at the keyboard, delegated by
-        another pane, or run by a child): the bound chat still hears the result."""
+        another pane, or run by a child): the bound chat still hears the result.
+        Whether it was posted."""
         if not text.strip():
-            return
+            return False
         route = self.mirror.route(pane_id)
         if route is None:
             if _chat_msg_bodies(text):
                 log.warning("channels: %s addressed a chat in an MSG block but is not connected to one", pane_id)
-            return
+            return False
         source = self._writer(pane_id)
         armed = self._pending.get(pane_id)
         if armed is not None and armed.chat and armed.loc == route.binding.location() \
@@ -2380,8 +2535,9 @@ class ChannelManager:
             source = armed.source  # the running turn answered the chat's message (sent in mid-turn)
         pending = self._pending_for(pane_id, route, source)
         if pending.silent and not _chat_msg_bodies(text):
-            return  # an MSG block addressed to the chat is posted at any level
+            return False  # an MSG block addressed to the chat is posted at any level
         self._spawn(self._send_reply(pending, text))
+        return True
 
     def _pending_for(self, pane_id: str, route: Any, source: str) -> _Pending:
         """The run record for a turn the chat did not start; verbosity decides how loud it is."""
@@ -2410,69 +2566,102 @@ class ChannelManager:
     async def _send_reply(self, pending: _Pending, text: str) -> None:
         """Post a finished turn to the chat. A pane answering a chat writes MSG blocks
         addressed to the sender ("telegram:alice"): only those bodies are posted, and
-        if they cannot be, the whole turn text goes instead. Never anything back to the pane."""
+        if the platform refuses one, the whole turn text goes instead, without what is in the
+        chat already. One that may be there is not sent again: the chat is told it is lost.
+        Never anything back to the pane."""
         adapter = self._adapters.get((pending.loc.platform, pending.loc.account))
-        if adapter is None:
+        if adapter is None and not self._bot_enabled((pending.loc.platform, pending.loc.account)):
+            # The user turned this bot off: nothing is posted, now or later.
             if _chat_msg_bodies(text):
                 log.warning("channels: MSG reply for %s dropped: %s is not connected",
                             pending.loc.key(), pending.loc.platform)
             return
-        if pending.status_id or pending.status_send is not None:
-            elapsed = int(self._clock() - pending.started)
-            await self._edit_status(adapter, pending, notices.text(await self._lang(), "done", elapsed=elapsed), force=True)
+        await self._finish_status(pending)
+        pending.unsure = False  # an earlier reply's: one of files only does not go through _post_reply
         # One chat message per MSG block, in the order written; the same block twice in a
         # turn (an earlier message repeated in the final one) is posted once.
         bodies = list(dict.fromkeys(_chat_msg_bodies(text)))
         paths: list[str] = []
+        unsure = False
         for index, block in enumerate(bodies):
             reply, paths = media.split_attachments(block)
             # A reply that only sends files posts no "(no text output)" placeholder.
-            if (paths and not reply.strip()) or await self._post_reply(pending, reply):
+            if (paths and not reply.strip()) or await self._post_reply(pending, reply) or pending.unsure:
+                unsure = unsure or pending.unsure
                 if paths:
                     await self._send_attachments(pending, paths)
                 continue
             log.warning("channels: MSG reply to %s failed; posting the turn text instead", pending.loc.key())
-            if index:
-                # Earlier blocks already went: only what has not goes, as plain text.
-                text = "\n\n".join(bodies[index:])
+            if index or pending.unsent:
+                # What came before already went: only what has not goes, as plain text.
+                text = "\n\n".join([pending.unsent or block, *bodies[index + 1:]])
             paths = [p for b in bodies[index:] for p in media.split_attachments(b)[1]]
             break
         else:
             if bodies:
+                if unsure:
+                    await self._say_reply_lost(pending.loc)
                 return
         if not bodies and pending.silent:
             return
         # Only an MSG block to the chat sends files; elsewhere the lines are dropped, not posted.
         body = media.split_attachments(strip_msg_markers(text))[0]
-        await self._post_reply(pending, body)
+        if not await self._post_reply(pending, body, first=bool(bodies) or pending.chat) or unsure:
+            await self._say_reply_lost(pending.loc)
         if bodies and paths:
             # The text went as the turn text instead; the files the reply named still go.
             await self._send_attachments(pending, paths)
 
-    async def _post_reply(self, pending: _Pending, body: str) -> bool:
-        """Chunk and send one reply, every chunk in order; False when a chunk could not be sent."""
+    async def _say_reply_lost(self, loc: Location) -> None:
+        if not await self._tell_reply_lost(loc):
+            self.outbound.keep_reply(loc, "")  # told when the chat can be reached again
+
+    def _bot_enabled(self, bot: BotKey) -> bool:
+        return self.store.global_enabled() and bool((self.store.accounts().get(bot) or {}).get("enabled"))
+
+    async def _finish_status(self, pending: _Pending) -> None:
+        """The status message of a finished run says so."""
+        adapter = self._adapters.get((pending.loc.platform, pending.loc.account))
+        if adapter is not None and (pending.status_id or pending.status_send is not None):
+            elapsed = int(self._clock() - pending.started)
+            await self._edit_status(adapter, pending, notices.text(await self._lang(), "done", elapsed=elapsed), force=True)
+
+    async def _post_reply(self, pending: _Pending, body: str, *, first: bool = True) -> bool:
+        """Chunk and send one reply, every chunk in order; False when a chunk could not be sent.
+        ``first``: it answers the chat. The result of a turn the chat did not ask for waits
+        with the pane's activity instead.
+        One that surely did not go out is kept with the rest, to be sent once more later
+        (channels.outbound), and counts as sent here. Else ``pending.unsure`` says whether it
+        may be in the chat, and ``pending.unsent`` what did not go after chunks that went."""
+        pending.unsure, pending.unsent = False, ""
         body = self._for_chat(pending.loc, body)
         reply_lang = await self._lang()
         empty = notices.text(reply_lang, "empty_reply")
         body = result_text(pending.source, body or empty, pending.child, reply_lang) if pending.source else body
-        chunks = chunk_for(pending.loc.platform, redact.redact_text(body)) or [empty]
-        for index, chunk in enumerate(chunks):
-            try:
-                ids = await self.mirror.send(pending.loc, chunk)
-            except Exception as exc:  # noqa: BLE001
-                why = share_cmds.mask_links(str(exc))
-                log.warning("channels: reply to %s failed: %s", pending.loc.key(), why)
-                # Neither the chat nor the app learns of this otherwise: keep it
-                # where ui_diagnostics (and self-evolution) can read it back.
-                error_ledger.record(
-                    "backend", "error", "channels.reply_failed",
-                    f"reply to {pending.loc.key()} failed at chunk {index + 1}/{len(chunks)}:"
-                    f" {type(exc).__name__}: {why}",
-                    pane_id=pending.owner,
-                )
-                return False
-            if pending.owner:
+        chunks = chunk_for(pending.loc.platform, redact.redact_outgoing(body)) or [empty]
+        # A child in its ancestor's chat shows its results from "standard" on (_pending_for).
+        level = "" if first else "standard" if pending.child else "minimal"
+        sent, exc = await self.mirror.send_parts(pending.loc, chunks, first=first, level=level)
+        if pending.owner:
+            for ids in sent:
                 self.mirror.owners.remember(pending.loc.key(), ids, pending.owner)
+        if exc is not None:
+            why = share_cmds.mask_links(str(exc))
+            log.warning("channels: reply to %s failed: %s", pending.loc.key(), why)
+            # Neither the chat nor the app learns of this otherwise: keep it
+            # where ui_diagnostics (and self-evolution) can read it back.
+            error_ledger.record(
+                "backend", "error", "channels.reply_failed",
+                f"reply to {pending.loc.key()} failed at chunk {len(sent) + 1}/{len(chunks)}:"
+                f" {type(exc).__name__}: {why}",
+                pane_id=pending.owner,
+            )
+            left = "\n".join(chunks[len(sent):])
+            pending.unsent = left if sent else ""
+            if isinstance(exc, ChannelSendError) and exc.retryable:
+                return self.outbound.keep_reply(pending.loc, left, pending.owner)
+            pending.unsure = not (isinstance(exc, ChannelSendError) and exc.refused)
+            return False
         return True
 
     # --- inbound ------------------------------------------------------------------
@@ -2587,11 +2776,18 @@ class ChannelManager:
         commander_service.unregister_binding_summary(self.commander_bindings)
 
     async def _reply(self, msg: InboundMessage, text: str,
-                     buttons: list[tuple[str, str]] | None = None, typed_hint: str = "") -> str:
+                     buttons: list[tuple[str, str]] | None = None, typed_hint: str = "",
+                     keep_for: float = 0.0, owner: str = "") -> str:
+        """``keep_for``: a reply that must not be lost is sent again for this many seconds when
+        it fails or its bot is off (channels.outbound), its buttons written out as the commands to type.
+        ``owner``: kept with it (outbound.HELD_NOTICE)."""
         adapter = self._adapters.get((msg.platform, msg.account))
-        if adapter is None:
-            return ""
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
+        if adapter is None:
+            if keep_for > 0:  # its bot is off: sent once it is back
+                self.outbound.keep(loc, text + _typed_hint(buttons or [], typed_hint or MSG_TYPED_HINT, msg.platform),
+                                   owner, keep_for=keep_for)
+            return ""
         if not adapter.capabilities.buttons:
             if buttons and not typed_hint:
                 typed_hint = wake.text(await self._lang(), "typed_hint", commands="{commands}")
@@ -2602,6 +2798,9 @@ class ChannelManager:
             return ids[0] if ids else ""
         except Exception as exc:  # noqa: BLE001
             log.warning("channels: reply on %s failed: %s", msg.platform, exc)
+            if keep_for > 0:
+                self.outbound.keep(loc, text + _typed_hint(buttons or [], typed_hint or MSG_TYPED_HINT, msg.platform),
+                                   owner, keep_for=keep_for)
             return ""
 
     async def handle_inbound(self, msg: InboundMessage) -> None:
@@ -2631,6 +2830,14 @@ class ChannelManager:
                 return
             log.info("channels: %s dropped: group sender not allowed", _loc_log(msg))
             return  # group strangers are dropped silently
+        stop = cli_menu.parse_stop(msg.callback_data)
+        if stop and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
+            # Past the chat's queue: the switch it stops may be what that queue is busy with.
+            # Not kept: no switch outlives a restart.
+            self._not_to_pane(msg, "a button that stops a CLI switch")
+            self._spawn(self._cli_stop_press(msg, stop))
+            return
+        msg.received_at = self._tick()
         # Kept before the adapter confirms it to the platform: a restart from here on replays it.
         msg = await self._persist_inbound(msg)
         self._enqueue(msg.location_key(), lambda: self._settle(msg, lambda: self._process_inbound(msg)))
@@ -2684,6 +2891,7 @@ class ChannelManager:
             log.warning("channels: reading unsettled messages of %s failed: %s", _bot_label(bot), exc)
             return
         old: dict[str, list[InboundMessage]] = {}
+        expired: list[InboundMessage] = []
         replayed = 0
         for row_id, created_at, payload in rows:
             if row_id in self._live_inbound:
@@ -2701,16 +2909,26 @@ class ChannelManager:
             if time.time() - created_at > inbound.REPLAY_MAX_AGE_S:
                 old.setdefault(msg.location_key(), []).append(msg)
                 continue
+            if msg.kept_at and not payload.get("handed_key") and not payload.get("login_held") \
+                    and self._kept_left(msg) <= 0:
+                # The chat was told that it lasts wake.STASH_TTL_S, and a restart does not make
+                # it last longer. Any other is processed again for up to a day.
+                expired.append(msg)
+                continue
             replayed += 1
             self._enqueue(msg.location_key(), lambda m=msg: self._settle(m, lambda: self._process_inbound(m)))
         if replayed:
             log.info("channels: replaying %d unsettled message(s) of %s", replayed, _bot_label(bot))
+        for key in {m.location_key() for m in expired}:
+            self._enqueue(key, lambda k=key: self._tell_expired(
+                [m for m in expired if m.location_key() == k], wake.STASH_TTL_S))
         for msgs in old.values():
             async def tell(msgs: list[InboundMessage] = msgs) -> None:
                 lang = await self._lang()
                 previews = [_preview(m) for m in msgs]
                 await self._reply(msgs[0], wake.text(lang, "not_sent_restart", count=len(msgs),
-                                                     items=wake.quoted(previews)))
+                                                     items=wake.quoted(previews)),
+                                  keep_for=inbound.REPLAY_MAX_AGE_S)
                 await self._finish_inbound(tuple(i for m in msgs for i in m.inbound_ids))
 
             self._enqueue(msgs[0].location_key(), tell)
@@ -2757,6 +2975,11 @@ class ChannelManager:
             if answer is not None:
                 self._not_to_pane(msg, f"an answer to prompt {answer.request_id}")
                 await self._handle_relay_answer(msg, answer)
+                return
+            early = self._early_bare_answer(msg) if not msg.callback_data else None
+            if early is not None:
+                self._not_to_pane(msg, f"a bare answer that does not count for prompt {early.id}")
+                await self._bare_refused(msg, early)
                 return
             draft_of = _clear_draft_request_id(msg.text) if not msg.callback_data else ""
             if draft_of and self.relay.get(draft_of) is not None:
@@ -2971,52 +3194,77 @@ class ChannelManager:
             if wake_asked:
                 self._not_to_pane(msg, "a wake")
                 return
+        if await self._navide_command(msg, binding, pane_id):
+            return
+        if key in self._wake_kept:
+            # What was kept before it still waits for the pane to leave a prompt, or for its
+            # window, closed meanwhile: behind them.
+            lang = await self._lang()
+            self._park(msg)
+            await self._note_kept(msg)
+            self._set_kept(key, [*self._wake_kept.get(key, []), (self._clock(), msg)])
+            kept = await self._live_kept(key)
+            if any(m is msg for _, m in kept):
+                minutes = self._kept_minutes(msg)
+                live = self._seams.pane_live(self._seams.resolve_pane(pane_id))
+                await self._reply(msg, held.text(lang, "held", n=len(kept), minutes=minutes) if live
+                                  else wake.text(lang, "offline_wake", minutes=minutes),
+                                  buttons=None if live else await self._offline_offer(lang, binding),
+                                  typed_hint=wake.text(lang, "typed_hint", commands="{commands}"),
+                                  keep_for=wake.STASH_TTL_S)
+            return
+        await self._debounced_deliver(msg, binding, pane_id)
+
+    async def _navide_command(self, msg: InboundMessage, binding: Binding, pane_id: str, *,
+                              fresh: bool = True) -> bool:
+        """What Navide does itself with a message for the open ``pane_id``: a command, or text
+        for one of its child panes. False: it is for the pane. ``fresh``: see ``_deliver``."""
         # "<@bot> stop" or "@bot /cancel" is the command, addressed to the bot.
         command = quick_menu.strip_mention(msg.text, self._identity(msg))
         if _is_stop_word(command):
             self._not_to_pane(msg, "a stop")
             await self._interrupt(msg, pane_id, buttons=resume_buttons(await self._lang()))
-            return
+            return True
         if _command_word(command) in CANCEL_WORDS:
             self._not_to_pane(msg, "a cancel")
             await self._cancel_queued(msg)
-            return
+            return True
         if _command_word(command) in RESUME_WORDS:
             self._not_to_pane(msg, "a resume")
             await self._resume(msg, pane_id)
-            return
+            return True
         if _command_word(command) in QUEUE_SWITCH_WORDS:
             self._not_to_pane(msg, "a switch-and-send")
             await self._switch_and_send(msg, pane_id)
-            return
+            return True
         if _command_word(command) in DIFF_WORDS:
             self._not_to_pane(msg, "a diff command")
             await self._diff_command(msg, binding, pane_id)
-            return
+            return True
         word, _, arg = command.strip().partition(" ")
         if _command_word(word) in VERBOSITY_WORDS:
             self._not_to_pane(msg, "a verbosity command")
             await self._verbosity_command(msg, binding, pane_id, arg.strip().lower())
-            return
+            return True
         model_cmd = model_menu.parse_command(command, _words(msg.platform, model_menu.WORDS))
         if model_cmd is not None:
             self._not_to_pane(msg, "a model command")
             await self._model_command(msg, binding, pane_id, model_cmd)
-            return
+            return True
         cli_cmd = cli_menu.parse_command(command, _words(msg.platform, cli_menu.WORDS))
         if cli_cmd is not None:
             self._not_to_pane(msg, "a cli command")
             await self._cli_command(msg, pane_id, cli_cmd)
-            return
+            return True
         account_cmd = account_menu.parse_command(command, _words(msg.platform, account_menu.WORDS))
         if account_cmd is not False:
             self._not_to_pane(msg, "an account command")
             await self._account_command(msg, binding, pane_id, account_cmd)
-            return
-        if await self.mirror.handle_inbound(msg, binding, pane_id):
+            return True
+        if await self.mirror.handle_inbound(msg, binding, pane_id, fresh=fresh):
             self._not_to_pane(msg, "handled by the mirror (/status, /stop, or routed to a child pane)")
-            return
-        await self._debounced_deliver(msg, binding, pane_id)
+            return True
+        return False
 
     async def _remember_wake_target(self, binding: Binding, pane_id: str) -> None:
         """Keep the online pane's workspace and conversation on its binding, for a later wake."""
@@ -3034,24 +3282,29 @@ class ChannelManager:
                 or (agent and agent != binding.agent):
             await run_in_db_thread(self.store.set_wake_target, pane_id, workspace_path, session_id, agent)
 
+    async def _offline_offer(self, lang: str, binding: Binding) -> list[tuple[str, str]]:
+        """``_offer_buttons``, its wake button saying when it spends the paid API key."""
+        offer = _offer_buttons(lang, binding)
+        if offer == wake_buttons(lang) and await asyncio.to_thread(
+                self._seams.wake_paid, binding.workspace_path, binding.session_id):
+            return [(wake.text(lang, "button_paid"), WAKE_CALLBACK), *offer[1:]]
+        return offer
+
     async def _offline(self, msg: InboundMessage, binding: Binding) -> None:
         """A message for a bound pane that is not online.
 
         A binding without a stored workspace and conversation (one made before waking
-        existed, not seen online since) is only told, as before. Otherwise the chat can wake
-        the pane onto its own conversation, and what it sent is kept for that wake."""
+        existed, not seen online since) is only told, as before. Otherwise what it sent is
+        kept for a wake onto the pane's own conversation: at once for a reclaimed pane, or
+        when the chat asks for it."""
         lang = await self._lang()
         hint = wake.text(lang, "typed_hint", commands="{commands}")
-        offer = _offer_buttons(lang, binding)
+        offer = await self._offline_offer(lang, binding)
         if offer == unlink_buttons(lang):
             # Nothing to wake: no workspace known (a binding made before waking existed, not
             # seen online since), or no conversation and no CLI to start a new one in.
             await self._reply(msg, wake.text(lang, "offline"), buttons=offer, typed_hint=hint)
             return
-        if offer == wake_buttons(lang) and await asyncio.to_thread(
-                self._seams.wake_paid, binding.workspace_path, binding.session_id):
-            # The wake button says it spends the paid API key.
-            offer = [(wake.text(lang, "button_paid"), WAKE_CALLBACK), *offer[1:]]
         command = quick_menu.strip_mention(msg.text, self._identity(msg))
         word = _command_word(command)
         fresh = word in _words(msg.platform, FRESH_WORDS)
@@ -3082,26 +3335,53 @@ class ChannelManager:
             await self._reply(msg, wake.text(lang, "offline_wake_nothing_kept"), buttons=offer, typed_hint=hint)
             return
         key = binding.location().key()
-        kept = await self._live_kept(msg, key, lang)
-        kept.append((self._clock(), msg))
         self._park(msg)  # its channel_inbound row stays: a restart keeps it for the wake
-        self._set_kept(key, kept)
-        await self._reply(msg, wake.text(lang, "offline_wake", minutes=int(wake.STASH_TTL_S // 60)),
-                          buttons=offer, typed_hint=hint)
+        self._set_kept(key, [*self._wake_kept.get(key, []), (self._clock(), msg)])
+        if not any(m is msg for _, m in await self._live_kept(key)):
+            return  # kept before a restart, and its time is up: said so
+        # A reclaimed pane opens for the message, as it does for another pane's. Not one
+        # that would spend a paid key, start a new conversation, or was closed: those ask,
+        # and so does a command meant for Navide, not for the agent. Not opened, the message
+        # stays kept and the wake says so; refused by the wake limits (another pane is
+        # waking), the pane opens by itself once they allow it.
+        if offer == wake_buttons(lang) and self._seams.pane_placeholder(binding.pane_id) \
+                and not self._own_command(command, msg.platform):
+            if self._wake_limits.refusal(key, lang):
+                self._wake_next[key] = msg
+            else:
+                await self._wake(msg, binding, lang, automatic=True)
+                return
+        await self._note_kept(msg)
+        await self._reply(msg, wake.text(lang, "offline_wake", minutes=self._kept_minutes(msg)),
+                          buttons=offer, typed_hint=hint, keep_for=wake.STASH_TTL_S)
+
+    @staticmethod
+    def _own_command(command: str, platform: str) -> bool:
+        """``command`` is one Navide answers itself once the pane is open."""
+        word = _command_word(command.strip().partition(" ")[0])
+        return (word in QUEUE_SWITCH_WORDS | DIFF_WORDS | VERBOSITY_WORDS or parse_mirror_command(command)[0] != ""
+                or model_menu.parse_command(command, _words(platform, model_menu.WORDS)) is not None
+                or cli_menu.parse_command(command, _words(platform, cli_menu.WORDS)) is not None
+                or account_menu.parse_command(command, _words(platform, account_menu.WORDS)) is not False)
 
     async def _wake(self, msg: InboundMessage, binding: Binding, lang: str, *, fresh: bool = False,
-                    restore: str = "", elsewhere: bool = False, key_confirmed: bool = False) -> bool:
+                    restore: str = "", elsewhere: bool = False, key_confirmed: bool = False,
+                    automatic: bool = False) -> bool:
         """Wake the binding's pane back onto its conversation, or (``fresh``) open a new
         conversation in the same CLI and workspace, and drive that pane from the chat.
         ``restore``: the restore scope picked on the chat's card (resume setting "ask").
         ``key_confirmed``: an unclear API key account was confirmed on a card.
-        True when a pane came back (a card asking more is not yet a wake)."""
+        ``automatic``: a message opens the pane; one that would spend a paid key asks instead.
+        The chat then gets one answer, which also says how long the message is kept.
+        True when a pane came back (a card asking more is not yet a wake), or that was asked."""
         key = binding.location().key()
+        keep_for = wake.STASH_TTL_S if automatic else 0.0
         refusal = self._wake_limits.refusal(key, lang)
         if refusal:
-            await self._reply(msg, refusal)
+            await self._reply(msg, refusal, keep_for=keep_for)
             return False
         self._wake_limits.begin(key)
+        self._wake_next.pop(key, None)  # this is its one try, whoever asked
         result: dict[str, Any] = {}
         try:
             await self._reply(msg, wake.text(lang, "waking"))
@@ -3111,6 +3391,8 @@ class ChannelManager:
                     extra["elsewhere"] = True
                 if key_confirmed:
                     extra["key_confirmed"] = True
+                if automatic:
+                    extra["automatic"] = True
                 result = (await self._seams.wake_fresh(binding.pane_id, binding.workspace_path, binding.agent,
                                                        self._binding_name(binding), **extra) if fresh else
                           await self._seams.wake(binding.pane_id, binding.workspace_path, binding.session_id,
@@ -3129,36 +3411,73 @@ class ChannelManager:
             await run_in_db_thread(self.store.rename_pane, binding.pane_id, open_pane)
             await self._changed()
             await self._reply(msg, wake.text(lang, "moved_to_open", name=str(result.get("open_pane_name") or open_pane)))
-            await self._deliver_kept(msg, self._binding_for(msg) or binding, open_pane, lang)
+            moved = self._binding_for(msg) or binding
+            self._enqueue(key, lambda: self._deliver_kept(msg, moved, open_pane, lang))
             return True
         code = str(result.get("code") or "")
+
+        async def why(text: str) -> str:
+            """``text``, and for a message that opened the pane that it is kept for a wake."""
+            if not automatic:
+                return text
+            await self._note_kept(msg)
+            return f"{text}\n{wake.text(lang, 'offline_wake', minutes=self._kept_minutes(msg))}"
+
+        if code == "paid-confirm":
+            await self._note_kept(msg)
+            await self._reply(msg, wake.text(lang, "offline_wake", minutes=self._kept_minutes(msg)),
+                              buttons=[(wake.text(lang, "button_paid"), WAKE_CALLBACK), *unlink_buttons(lang)],
+                              typed_hint=hint, keep_for=wake.STASH_TTL_S)
+            return True
         carded = ((code == "session-open-elsewhere" and open_pane and not elsewhere)
                   or (code == "key-account-unclear" and not key_confirmed)
                   or (code == "ask-refused" and not restore))
-        if carded and await self._no_card_chat(msg, lang):
+        if carded and self._card_location(msg) is None:
+            # No chat where a press on the card would count.
+            await self._reply(msg, await why(wake.text(lang, "dm_first")), buttons=wake_buttons(lang) if automatic else None,
+                              typed_hint=hint, keep_for=keep_for)
             return False
         if code == "session-open-elsewhere" and open_pane and not elsewhere \
                 and await self._ask_wake_elsewhere(msg, binding, lang):
-            await self._reply(msg, wake.text(lang, "elsewhere_confirm"))
+            await self._reply(msg, await why(wake.text(lang, "elsewhere_confirm")), keep_for=keep_for)
             return False
         if code == "key-account-unclear" and not key_confirmed \
                 and await self._ask_wake_key(msg, binding, lang, fresh=fresh, restore=restore):
-            await self._reply(msg, wake.text(lang, "key_account_confirm"))
+            await self._reply(msg, await why(wake.text(lang, "key_account_confirm")), keep_for=keep_for)
             return False
         if code == "ask-refused" and not restore \
-                and await self._ask_wake_scope(msg, lang, key_confirmed=key_confirmed, elsewhere=elsewhere):
+                and await self._ask_wake_scope(msg, lang, key_confirmed=key_confirmed, elsewhere=elsewhere,
+                                               question=await why(wake.text(lang, "ask_scope"))):
+            loc = self._card_location(msg)
+            if automatic and loc is not None and loc.key() != msg.location_key():
+                # The card is in the sender's own chat: this one is told so, and that its message is kept.
+                await self._reply(msg, await why(notices.text(lang, "relay_sent_to_dm")), keep_for=keep_for)
             return False
         if code == "quota":
-            # Waking again would be refused the same way: the way out is another account.
-            await self._reply(msg, wake.text(lang, "quota_switch", agent=str(result.get("agent") or "CLI")),
+            # Refused the same way until another account is chosen; a kept message then needs a wake.
+            await self._reply(msg, await why(wake.text(lang, "quota_switch", agent=str(result.get("agent") or "CLI"))),
                               buttons=[(account_menu.text(lang, "open"), account_menu.OPEN_CALLBACK),
-                                       *unlink_buttons(lang)], typed_hint=hint)
+                                       *(wake_buttons(lang) if automatic else unlink_buttons(lang))],
+                              typed_hint=hint, keep_for=keep_for)
             return False
         if not result.get("ok"):
-            buttons = (fresh_buttons(lang) if code in wake.UNRESUMABLE_REASONS and binding.agent and not fresh
+            # Unlinking does not help a key agents may not use; waking again, once allowed, does.
+            buttons = (_offer_buttons(lang, binding)[:0 if fresh else 1] if code == "agents-not-allowed"
+                       else fresh_buttons(lang) if code in wake.UNRESUMABLE_REASONS and binding.agent and not fresh
                        else unlink_buttons(lang) if code in wake.DEAD_END_CODES or fresh
                        else _offer_buttons(lang, binding))
-            await self._reply(msg, wake.outcome_text(lang, result), buttons=buttons, typed_hint=hint)
+            text = wake.outcome_text(lang, result)
+            if code not in wake.UNRESUMABLE_REASONS and code not in wake.DEAD_END_CODES:
+                text = await why(text)  # else no wake brings its conversation back
+            elif automatic:
+                # The chat takes it as not sent: a restart must not send it in hours later.
+                await self._note_kept(msg)
+                if buttons == fresh_buttons(lang):
+                    text += "\n" + wake.text(lang, "kept_fresh", minutes=self._kept_minutes(msg))
+            if automatic and buttons == wake_buttons(lang) and (
+                    code in wake.UNRESUMABLE_REASONS or code in ("session-open-elsewhere", "key-account-unclear")):
+                buttons = unlink_buttons(lang)  # a wake would be refused the same way
+            await self._reply(msg, text, buttons=buttons, typed_hint=hint, keep_for=keep_for)
             return False
         pane_id = str(result.get("pane_id") or binding.pane_id)
         if self._successor_bound_elsewhere(result, binding, pane_id):
@@ -3166,7 +3485,8 @@ class ChannelManager:
             # follow it (a pane has one binding), so it stays where it is and may unlink.
             await self._reply(msg, wake.text(lang, "succeeded_bound", name=self._binding_name(binding),
                                              to=str(result.get("pane_name") or pane_id)),
-                              buttons=unlink_buttons(lang), typed_hint=hint)
+                              buttons=unlink_buttons(lang), typed_hint=hint, keep_for=keep_for)
+            self._drop_kept(binding)  # no wake brings the pane back to this chat
             return True
         if pane_id != binding.pane_id:
             await run_in_db_thread(self.store.rename_pane, binding.pane_id, pane_id)
@@ -3175,18 +3495,21 @@ class ChannelManager:
             await run_in_db_thread(self.store.activate, pane_id)
             await self._changed()
         current = self._binding_for(msg) or binding
-        kept = await self._live_kept(msg, key, lang)
+        kept = await self._live_kept(key)
         woke = "woke_fresh" if fresh else "woke"
         if result.get("succeeded"):
             # The closed pane was taken over: the chat now drives the successor.
             await self._reply(msg, wake.text(lang, "succeeded", name=self._binding_name(binding),
                                              to=str(result.get("pane_name") or pane_id)))
         else:
-            await self._reply(msg, wake.text(lang, "woke_sent", count=len(kept)) if kept and not fresh
+            await self._reply(msg, wake.text(lang, "woke_sent", count=len(kept))
+                              if kept and not fresh and not self._on_prompt(pane_id)
                               else wake.text(lang, woke))
         if result.get("paid"):
             await self._reply(msg, wake.text(lang, "woke_paid"))
-        await self._deliver_kept(msg, current, pane_id, lang)
+        # A job of its own: a wake approved on a card runs outside the chat's worker, and two
+        # senders of the kept messages at once could swap them.
+        self._enqueue(key, lambda: self._deliver_kept(msg, current, pane_id, lang))
         return True
 
     def _card_location(self, msg: InboundMessage) -> Location | None:
@@ -3203,14 +3526,7 @@ class ChannelManager:
         chat = next((c for c in chats if msg.sender_id and _direct_sender(msg.platform, c) == msg.sender_id), None)
         return Location(msg.platform, msg.account, str(chat["chat_id"]), "", "") if chat is not None else None
 
-    async def _no_card_chat(self, msg: InboundMessage, lang: str) -> bool:
-        """True, said, when a card for ``msg`` has no chat where its press would count."""
-        if self._card_location(msg) is not None:
-            return False
-        await self._reply(msg, wake.text(lang, "dm_first"))
-        return True
-
-    async def _ask_wake_scope(self, msg: InboundMessage, lang: str, *, key_confirmed: bool = False,
+    async def _ask_wake_scope(self, msg: InboundMessage, lang: str, *, question: str, key_confirmed: bool = False,
                               elsewhere: bool = False) -> bool:
         """The resume setting "ask every time": the chat gets the window's question, every
         choice it offers plus Cancel. False when no card could be shown."""
@@ -3223,7 +3539,7 @@ class ChannelManager:
         token = secrets.token_urlsafe(8)
         buttons = [(wake.text(lang, f"scope_{c}"), f"{WAKE_SCOPE_PREFIX}{token}:{c}")
                    for c in (*WAKE_SCOPE_CHOICES, "cancel")]
-        if not await self._notice(adapter, loc, wake.text(lang, "ask_scope"), buttons=buttons):
+        if not await self._notice(adapter, loc, question, buttons=buttons):
             return False
         self._wake_scopes[token] = (loc.key(), msg, self._clock(), key_confirmed, elsewhere)
         return True
@@ -3324,29 +3640,153 @@ class ChannelManager:
         so a restart replays it into the same wait instead of losing it."""
         if kept:
             self._wake_kept[key] = kept
+            if key not in self._kept_watching:
+                self._kept_watching.add(key)
+                self._spawn(self._watch_kept(key))
         else:
             self._wake_kept.pop(key, None)
+            self._wake_next.pop(key, None)
 
-    async def _live_kept(self, msg: InboundMessage, key: str, lang: str) -> list[tuple[float, InboundMessage]]:
+    async def _note_kept(self, msg: InboundMessage) -> None:
+        """The chat is about to be told how long ``msg`` is kept: it counts from now, once."""
+        if msg.kept_at:
+            return
+        msg.kept_at = time.time()
+        try:
+            await run_in_db_thread(self.store.note_inbound, msg.inbound_ids, "kept_at", msg.kept_at)
+        except Exception as exc:  # noqa: BLE001 — at worst a restart lets it last longer
+            log.warning("channels: noting the wait on inbound rows %s failed: %s", msg.inbound_ids, exc)
+
+    def _kept_left(self, msg: InboundMessage, since: float | None = None,
+                   ttl: float = wake.STASH_TTL_S) -> float:
+        """Seconds ``msg`` may still be kept, counted from when the chat was told so (or else,
+        for a wait longer than wake.STASH_TTL_S, from when it was sent): neither a restart, a
+        computer that slept nor a wait before this one starts it again. ``since``: when this
+        wait began, on ``_clock``."""
+        began = msg.kept_at
+        if not began and ttl > wake.STASH_TTL_S:
+            began = min((t for t in (msg.received_at, msg.ts) if t > 0), default=0.0)
+        age = time.time() - began if began else 0.0
+        return ttl - max(age, self._clock() - since if since is not None else 0.0)
+
+    def _kept_minutes(self, msg: InboundMessage, since: float | None = None) -> int:
+        """``_kept_left`` as the chat is told it."""
+        return max(1, math.ceil(self._kept_left(msg, since) / 60))
+
+    async def _tell_expired(self, msgs: list[InboundMessage], ttl: float) -> None:
+        """Tell one chat which of its messages outlived ``ttl`` and were not sent in."""
+        key = "not_sent_expired_day" if ttl >= inbound.REPLAY_MAX_AGE_S else "not_sent_expired"
+        await self._reply(msgs[0], wake.text(await self._lang(), key, minutes=int(ttl // 60),
+                                             count=len(msgs), items=wake.quoted([_preview(m) for m in msgs])),
+                          keep_for=inbound.REPLAY_MAX_AGE_S)
+        await self._finish_inbound(tuple(i for m in msgs for i in m.inbound_ids))
+
+    async def _live_kept(self, key: str) -> list[tuple[float, InboundMessage]]:
         """What is kept for ``key`` and still within its TTL; the chat is told which expired."""
         kept = list(self._wake_kept.get(key, []))
-        expired = [k for k in kept if self._clock() - k[0] >= wake.STASH_TTL_S]
+        # With its bot off nobody can be told: it expires, said so, once the bot is back.
+        expired = [k for k in kept if self._bot_on(k[1]) and self._kept_left(k[1], k[0]) <= 0]
         if expired:
-            kept = [k for k in kept if k not in expired]
-            self._set_kept(key, kept)
-            await self._reply(msg, wake.text(lang, "not_sent_expired", minutes=int(wake.STASH_TTL_S // 60),
-                                             count=len(expired), items=_previews(expired)))
-            await self._finish_inbound(tuple(i for _, m in expired for i in m.inbound_ids))
-        return kept
+            self._set_kept(key, [k for k in kept if k not in expired])
+            await self._tell_expired([m for _, m in expired], wake.STASH_TTL_S)
+        return list(self._wake_kept.get(key, []))
+
+    def _drop_kept(self, binding: Binding) -> None:
+        """The chat no longer drives ``binding``'s pane: what was kept for it is not sent, said so."""
+        key = binding.location().key()
+        dropped = [(at, m, binding) for at, m in self._wake_kept.get(key, [])]
+        self._set_kept(key, [])
+
+        async def tell() -> None:
+            await self._tell_held(dropped, await self._lang(), "revoked")
+
+        if dropped:
+            self._enqueue(key, tell)
+
+    def _bot_on(self, msg: InboundMessage) -> bool:
+        """Channels are on and the bot ``msg`` came through is running."""
+        return self.store.global_enabled() and (msg.platform, msg.account) in self._adapters
+
+    def _on_prompt(self, pane_id: str) -> bool:
+        """The pane waits on a prompt or a menu (a resume menu, a folder to trust, a paid
+        choice): text typed now would answer it."""
+        return self._seams.pane_state(pane_id).get("display_status") == "awaiting"
+
+    async def _watch_kept(self, key: str) -> None:
+        """While something is kept for ``key``: send it in once its pane is open, however it was
+        opened, and say so when it expires. On the chat's own worker, so it keeps its place
+        among the chat's messages; not queued behind a job still running there."""
+        try:
+            while self._wake_kept.get(key):
+                await asyncio.sleep(AWAITING_PROBE_EVERY_S)
+                kept = self._wake_kept.get(key)
+                if kept and key not in self._workers:
+                    self._enqueue(key, lambda m=kept[0][1]: self._check_kept(m, key))
+        finally:
+            self._kept_watching.discard(key)
+
+    async def _check_kept(self, msg: InboundMessage, key: str) -> None:
+        await self._live_kept(key)
+        binding = self._binding_for(msg)
+        pane_id = self._seams.resolve_pane(binding.pane_id) if binding is not None else ""
+        if not self._bot_on(msg) or binding is None or not pane_id:
+            return
+        if self._seams.pane_placeholder(pane_id):
+            await self._open_next(binding, key)
+            return
+        if not self._seams.pane_live(pane_id):
+            return
+        await self._deliver_kept(msg, binding, pane_id, await self._lang())
+
+    async def _open_next(self, binding: Binding, key: str) -> None:
+        """Open the binding's pane for a kept message the wake limits held back, once they
+        allow it: one try, and only while the message is kept and its sender allowed."""
+        msg = self._wake_next.get(key)
+        if msg is None:
+            return
+        if not any(m is msg for _, m in self._wake_kept.get(key, [])) \
+                or not self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
+            del self._wake_next[key]
+            return
+        lang = await self._lang()
+        if not self._seams.windows_open() or _offer_buttons(lang, binding) != wake_buttons(lang) \
+                or self._wake_limits.refusal(key, lang):
+            return
+        # The wake itself asks before it spends a paid key, and says why when nothing opened.
+        await self._wake(msg, binding, lang, automatic=True)
 
     async def _deliver_kept(self, msg: InboundMessage, binding: Binding, pane_id: str, lang: str) -> None:
         """Send in, in order, what was kept for the binding while its pane was not online,
-        before what follows; each row stays until the pane has it (``_deliver``)."""
+        before what follows; each row stays until the pane has it (``_deliver``). Each is taken
+        off the list before anything is awaited, so it goes in once; what is left when the pane
+        comes to a prompt, or its window closes, stays kept, behind what waits for the prompt."""
         key = binding.location().key()
-        kept = await self._live_kept(msg, key, lang)
-        self._set_kept(key, [])
-        for _kept_at, kept_msg in kept:
-            await self._settle(kept_msg, lambda m=kept_msg: self._deliver(m, binding, pane_id, fresh=False))
+        await self._live_kept(key)
+        # Nothing from the chat goes in while channels or its bot are off; it stays kept, and ages.
+        while self._wake_kept.get(key) and self._bot_on(msg):
+            # A kept /cli or /model may have put a new pane in this one's place.
+            pane_id = self._seams.resolve_pane(pane_id)
+            if not pane_id or self._seams.pane_placeholder(pane_id) or not self._seams.pane_live(pane_id) \
+                    or self._on_prompt(pane_id):
+                return
+            if self._prompt_held.get(pane_id) or self._going_in.get(pane_id):
+                self._release_held(pane_id)  # behind them: looked at again once they are in
+                return
+            kept_at, kept_msg = self._wake_kept[key][0]
+            self._set_kept(key, self._wake_kept[key][1:])
+            current = self._binding_for(kept_msg)
+            if current is None or pane_id not in (current.pane_id, self._seams.resolve_pane(current.pane_id)) \
+                    or not self.gate.is_allowed(kept_msg.platform, kept_msg.sender_id, kept_msg.account):
+                # Unbound, rebound, or its sender taken off the allowlist, while it was kept.
+                await self._tell_held([(kept_at, kept_msg, binding)], lang, "revoked")
+                continue
+
+            async def send(m: InboundMessage = kept_msg, at: float = kept_at, bound: Binding = current,
+                           to: str = pane_id) -> None:
+                if not await self._navide_command(m, bound, to, fresh=False):
+                    await self._deliver(m, bound, to, held_since=at, fresh=False)
+
+            await self._settle(kept_msg, send)
 
     def _adopt_lost_kept(self) -> None:
         """At start: what was kept for a wake when the backend last stopped is gone. Hold its
@@ -3463,7 +3903,110 @@ class ChannelManager:
             return None
         if (text or "," in choice) and relay.answer_payload(live[0], choice, text) is None:
             return None  # "2 more tests please" is a message, not an answer
+        if live[0].needs_id:
+            return None
+        if live[0].reissued and not self._written_after(live[0], msg):
+            return None  # meant for the card this one replaced (_early_bare_answer)
         return relay.RelayAnswer(live[0].id, choice, text)
+
+    def _early_bare_answer(self, msg: InboundMessage) -> relay.RelayRequest | None:
+        """The card a bare ``1`` / ``yes`` would have answered had that card not needed its
+        id with it, or had it not been written before the re-sent card reached the chat."""
+        choice, text = relay.parse_bare(msg.text)
+        live = self.relay.for_location(msg.location_key())
+        if not choice or text or len(live) != 1:
+            return None
+        if live[0].needs_id:
+            return live[0]
+        if not live[0].reissued:
+            return None
+        return None if self._written_after(live[0], msg) else live[0]
+
+    def _tick(self) -> float:
+        """time.time(), always later than the last one: which of two events came first, even
+        on a coarse clock or one that was set back."""
+        self._last_tick = max(time.time(), self._last_tick + 1e-6)
+        return self._last_tick
+
+    def _card_sent(self, request: relay.RelayRequest, ids: list[str], text: str) -> None:
+        """``request``'s card reached its chat as the messages ``ids``; the last one has the
+        buttons, and is the one an answer is compared with."""
+        request.message_id = ids[-1]
+        # A chunked prompt keeps only its last chunk in the edited message.
+        request.message_text = text if len(ids) == 1 else ""
+        request.sent_at = self._tick()
+
+    def _written_after(self, request: relay.RelayRequest, msg: InboundMessage) -> bool:
+        """Whether ``msg`` was written after ``request``'s card reached the chat: by the
+        platform's own order where it has one (OrderedAdapter), so this machine's clock does
+        not matter; elsewhere by the order Navide saw them in, except for what comes in right
+        after a reconnect, which may have waited since before the card. False when unclear."""
+        adapter = self._adapters.get((msg.platform, msg.account))
+        if not request.sent_at or adapter is None:
+            return False
+        compare = getattr(adapter, "written_after", None)
+        known = compare(request.message_id, msg) if compare is not None else None
+        if known is not None:
+            return bool(known)
+        connected = adapter.status.last_connected_at or 0.0
+        if msg.received_at - connected < RECONNECT_BACKLOG_S:
+            return False
+        return msg.received_at > request.sent_at
+
+    async def _ask_again(self, msg: InboundMessage, pane_id: str, *,
+                         follows: bool = False) -> relay.RelayRequest | None:
+        """The live request of a pane parked on a prompt, for the user who just did something
+        in ``msg``'s chat: the one there is, or else a new card read off the screen as it is
+        now (its last one ran out, or none was ever sent). None when nothing could be sent.
+        ``follows``: a live card was answered just now, and the screen had moved on; the new
+        one takes a button or its id only (RelayRequest.replaced)."""
+        for _ in range(int(ASK_AGAIN_WAIT_S / ASK_AGAIN_POLL_S)):
+            if pane_id not in self._awaiting_busy:
+                break
+            await asyncio.sleep(ASK_AGAIN_POLL_S)  # another card is being read or sent: that one will do
+        self.relay.prune()
+        live = self.relay.for_pane(pane_id)
+        if not live and self._seams.pane_state(pane_id).get("display_status") == "awaiting":
+            route = self.mirror.route(pane_id)
+            await self._post_awaiting(pane_id, Location(msg.platform, msg.account, msg.chat_id, msg.thread_id),
+                                      route.child if route else "", again=True, follows=follows)
+            live = self.relay.for_pane(pane_id)
+        return live[0] if live else None
+
+    def _just_answered(self, pane_id: str) -> bool:
+        """Whether a chat answered the pane's prompt so recently that it may still be on screen."""
+        shown = self._awaiting_shown.get(pane_id)
+        return shown is not None and shown.answered_at is not None \
+            and self._clock() - shown.answered_at < ANSWER_SETTLE_S
+
+    def _pane_of_old_card(self, msg: InboundMessage, request_id: str) -> str:
+        """The pane an expired card in ``msg``'s chat was for: the one last shown it, else
+        the chat's own; "" for a chat that drives no pane."""
+        binding = self._binding_for(msg)
+        if binding is None:
+            return ""
+        for pane_id, shown in self._awaiting_shown.items():
+            if shown.request_id == request_id:
+                route = self.mirror.route(pane_id)
+                if route is not None and route.binding.location().key() == msg.location_key():
+                    return pane_id
+        return self._seams.resolve_pane(binding.pane_id)
+
+    async def _expired_answer(self, msg: InboundMessage, request_id: str) -> None:
+        """An answer to a card that is gone: the chat is told, and shown the card that
+        stands now, a new one if the pane still waits with none. The answer is not used."""
+        text = notices.text(await self._lang(), "relay_expired")
+        pane_id = self._pane_of_old_card(msg, request_id)
+        live = [r for r in self.relay.for_pane(pane_id) if r.loc.key() == msg.location_key()] if pane_id else []
+        if live and live[0].message_id:
+            try:
+                await self.mirror.send(live[0].loc, text, reply_to=live[0].message_id)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("channels: reply on %s failed: %s", msg.platform, exc)
+            return
+        await self._reply(msg, text)
+        if pane_id:
+            await self._ask_again(msg, pane_id)
 
     async def _held_by_prompt(self, msg: InboundMessage, pane_id: str, binding: Binding,
                               since: float | None = None) -> bool:
@@ -3472,7 +4015,9 @@ class ChannelManager:
         (``_watch_held``), for held.HELD_TTL_S at most. ``since``: when it was first kept."""
         if self._seams.pane_state(pane_id).get("display_status") != "awaiting":
             return False
+        self.relay.prune()  # a card past its time has buttons that no longer work
         live = self.relay.for_pane(pane_id)
+        local_only = asked_again = False
         if not live:
             try:
                 info = await self._seams.awaiting_info(pane_id)
@@ -3480,42 +4025,64 @@ class ChannelManager:
                 return False
             if info.get("kind") != "permission":
                 return False  # a question is answered by typing
-        choice, rest = relay.parse_bare(msg.text)
-        if choice and not rest:
+            local_only = not info.get("answerable", True)
+            request = None if local_only else await self._ask_again(msg, pane_id)
+            if request is not None:
+                live = [request]
+                asked_again = request.loc.key() == msg.location_key()
+        # Several lines that came with files are kept, files and all.
+        if relay.only_bare_answers(msg.text) and not (msg.attachments and "\n" in msg.text.strip()):
             self._not_to_pane(msg, "a bare answer while the pane waits on a prompt; the chat is told")
             # A bare yes / 2 that answered nothing here is not kept: sent in later, it would
             # answer whatever prompt is on the screen by then.
-            if live:
-                await self._held_with_buttons(msg, live[0])
+            if live and not asked_again:
+                await self._bare_refused(msg, live[0])
             else:
                 lang = await self._lang()
-                await self._reply(msg, notices.text(lang, "held_by_prompt", how=notices.text(lang, "awaiting_local")))
+                how = (relay.answer_hint(live[0], lang, example=True) if live
+                       else notices.text(lang, "awaiting_local") if local_only else "")
+                await self._reply(msg, notices.text(lang, "held_by_prompt", how=how).rstrip())
             return True
+        if not self._prompt_held.get(pane_id) \
+                and self._seams.pane_state(pane_id).get("display_status") != "awaiting":
+            return False  # cleared while its card was being read: nothing left to wait for
         log.info("channels: %s -> pane %s: kept: the pane waits on a prompt", _loc_log(msg), pane_id)
-        await self._hold(msg, binding, pane_id, live[0] if live else None, since)
+        await self._hold(msg, binding, pane_id, live[0] if live else None, since,
+                         local_only=local_only, card_above=asked_again)
         return True
 
     async def _hold(self, msg: InboundMessage, binding: Binding, pane_id: str,
-                    request: relay.RelayRequest | None, since: float | None) -> None:
+                    request: relay.RelayRequest | None, since: float | None, *,
+                    local_only: bool = False, card_above: bool = False) -> None:
         """Keep ``msg`` for ``pane_id`` until its prompt clears and tell the chat, quoting the
-        prompt with its own buttons as the old warning did, plus a withdraw button."""
+        prompt with its own buttons as the old warning did, plus a withdraw button.
+        ``local_only``: no keys Navide could press for this CLI. ``card_above``: the
+        prompt's card was sent just now, so it is not quoted again."""
         lang = await self._lang()
+        since = self._clock() if since is None else since
+        await self._note_kept(msg)
+        if self._kept_left(msg, since) <= 0:
+            await self._tell_held([(since, msg, binding)], lang, "expired", minutes=int(held.HELD_TTL_S // 60))
+            return
         kept = self._prompt_held.setdefault(pane_id, [])
-        kept.append((self._clock() if since is None else since, msg, binding))
+        kept.append((since, msg, binding))
         self._park(msg)
         if pane_id not in self._held_watching:
             self._held_watching.add(pane_id)
             self._spawn(self._watch_held(pane_id))
-        notice = held.text(lang, "held", n=len(kept), minutes=int(held.HELD_TTL_S // 60))
+        notice = held.text(lang, "held", n=len(kept), minutes=self._kept_minutes(msg, since))
+        owner = outbound.HELD_NOTICE + msg.message_id
         withdraw = [busy_buttons(lang)[0]]
         adapter = self._adapters.get((msg.platform, msg.account))
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
-        if request is None or adapter is None:
-            await self._reply(msg, f"{notice}\n{notices.text(lang, 'awaiting_local')}", buttons=withdraw)
+        if request is None or adapter is None or card_above:
+            local = f"\n{notices.text(lang, 'awaiting_local')}" if local_only else ""
+            await self._reply(msg, f"{notice}{local}", buttons=withdraw, keep_for=held.HELD_TTL_S, owner=owner)
             return
         if request.loc.key() != loc.key():
             # Prompted in another chat: an answer from here is refused, and its message is not here.
-            await self._reply(msg, f"{notice}\n{relay.answer_hint(request, lang)}", buttons=withdraw)
+            await self._reply(msg, f"{notice}\n{relay.answer_hint(request, lang)}", buttons=withdraw,
+                              keep_for=held.HELD_TTL_S, owner=owner)
             return
         text = f"{notice}\n{relay.held_text(request, lang)}"
         buttons = (_relay_buttons(adapter, request, lang) or []) + (withdraw if adapter.capabilities.buttons else [])
@@ -3523,10 +4090,17 @@ class ChannelManager:
             ids = await self.mirror.send(loc, text, buttons=buttons or None, reply_to=request.message_id)
         except Exception as exc:  # noqa: BLE001
             log.warning("channels: reply on %s failed: %s", msg.platform, exc)
+            # How long it is kept is said all the same; the prompt has its own card.
+            await self._reply(msg, notice, buttons=withdraw, keep_for=held.HELD_TTL_S, owner=owner)
             return
         if ids:
             # Settled with the prompt; a chunked notice keeps only its last chunk.
             request.held.append((ids[-1], text if len(ids) == 1 else ""))
+
+    def _still_held(self, loc: Location, message_id: str) -> bool:
+        """That message of the chat still waits for a prompt to clear."""
+        return any(m.message_id == message_id and m.location_key() == loc.key()
+                   for kept in self._prompt_held.values() for _since, m, _binding in kept)
 
     async def _watch_held(self, pane_id: str) -> None:
         """Send in, in order and on each chat's own worker, what was kept while ``pane_id``
@@ -3535,42 +4109,106 @@ class ChannelManager:
         try:
             while self._prompt_held.get(pane_id):
                 await asyncio.sleep(AWAITING_PROBE_EVERY_S)
+                lang = await self._lang()
+                # No await from here until the list is written back: a new message lets it in too.
                 kept = self._prompt_held.get(pane_id) or []
                 if not kept:
                     break
-                lang = await self._lang()
-                now = self._clock()
-                expired = [k for k in kept if now - k[0] >= held.HELD_TTL_S]
+                expired = [k for k in kept if self._bot_on(k[1]) and self._kept_left(k[1], k[0]) <= 0]
                 if expired:
-                    kept = [k for k in kept if k not in expired]
-                    self._prompt_held[pane_id] = kept
+                    self._prompt_held[pane_id] = [k for k in kept if k not in expired]
                     await self._tell_held(expired, lang, "expired", minutes=int(held.HELD_TTL_S // 60))
-                if not kept:
+                    try:
+                        await self._offer_prompt(pane_id, expired)
+                    except Exception as exc:  # noqa: BLE001 — what is still kept must stay watched
+                        log.warning("channels: asking pane %s's prompt again failed: %s", pane_id, exc)
+                if not self._prompt_held.get(pane_id):
                     break
                 if not self._seams.resolve_pane(pane_id):
-                    self._prompt_held.pop(pane_id, None)
-                    await self._tell_held(kept, lang, "gone")
+                    await self._tell_held(self._prompt_held.pop(pane_id), lang, "gone")
                     break
                 if self._seams.pane_state(pane_id).get("display_status") == "awaiting":
                     continue
-                self._prompt_held.pop(pane_id, None)
-                for since, msg, binding in kept:
-                    self._enqueue(msg.location_key(), lambda m=msg, b=binding, s=since: self._settle(
-                        m, lambda: self._send_held(m, b, pane_id, s, lang)))
+                self._release_held(pane_id)
         finally:
             if not self._prompt_held.get(pane_id):
                 self._prompt_held.pop(pane_id, None)
             self._held_watching.discard(pane_id)
 
+    def _release_held(self, pane_id: str) -> None:
+        """``pane_id``'s prompt cleared: what waited for it goes in, in order, each on its own
+        chat's worker."""
+        for since, msg, binding in self._prompt_held.pop(pane_id, []):
+            async def send(m: InboundMessage = msg, b: Binding = binding, s: float = since) -> None:
+                await self._send_held(m, b, pane_id, s, await self._lang())
+
+            self._go_in(pane_id, msg, send)
+
+    def _go_in(self, pane_id: str, msg: InboundMessage, job: Callable[[], Awaitable[Any]]) -> None:
+        """Queue ``job``, which sends ``msg`` into ``pane_id``, on its chat's worker. Until it
+        has run, ``msg`` counts as ahead of what comes later; then what was kept for a wake
+        behind it is looked at, not at the next tick of its watch."""
+        entry, key = (msg, job), msg.location_key()
+        self._going_in.setdefault(pane_id, []).append(entry)
+
+        async def run() -> None:
+            try:
+                await self._settle(msg, job)
+            finally:
+                left = [e for e in self._going_in.get(pane_id, []) if e is not entry]
+                if left:
+                    self._going_in[pane_id] = left
+                else:
+                    self._going_in.pop(pane_id, None)
+            if not left and self._wake_kept.get(key):
+                self._enqueue(key, lambda: self._check_kept(msg, key))
+
+        self._enqueue(key, run)
+
+    def _queued_behind(self, msg: InboundMessage, pane_id: str, send: Callable[[], Awaitable[Any]]) -> bool:
+        """Whether ``msg`` went behind messages that waited for ``pane_id``'s prompt, now
+        cleared: they are let in at once and ``msg`` (by ``send``) after them."""
+        going = self._going_in.get(pane_id, [])
+        own = next((job for m, job in going if m is msg), None)
+        if self._on_prompt(pane_id) or not (self._prompt_held.get(pane_id) or (going and own is None)):
+            return False
+        self._release_held(pane_id)
+        self._park(msg)
+        self._go_in(pane_id, msg, own or send)
+        return True
+
+    async def _offer_prompt(self, pane_id: str, expired: list[tuple[float, InboundMessage, Binding]]) -> None:
+        """After kept messages were dropped with the pane still on its prompt: the chat of the
+        last one that may still drive the pane gets a card it can answer. One with half its
+        time left is quoted, once; an older one is replaced. A card live in another chat stays."""
+        if self._seams.pane_state(pane_id).get("display_status") != "awaiting":
+            return
+        for _since, msg, binding in reversed(expired):
+            current = self._binding_for(msg)
+            if not self.store.global_enabled() or (msg.platform, msg.account) not in self._adapters \
+                    or current is None or current.pane_id != binding.pane_id \
+                    or not self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
+                continue
+            self.relay.prune()
+            live = self.relay.for_pane(pane_id)
+            here = [r for r in live if r.loc.key() == msg.location_key()]
+            if here and (len(here) < len(live) or self._clock() - here[0].created < relay.REQUEST_TTL_S / 2):
+                if not here[0].offered:
+                    here[0].offered = True
+                    await self._held_with_buttons(msg, here[0])
+            elif here or not live:
+                self._retire_relay(pane_id, "relay_superseded")
+                request = await self._ask_again(msg, pane_id)
+                if request is not None:
+                    request.offered = True
+            return
+
     async def _send_held(self, msg: InboundMessage, binding: Binding, pane_id: str, since: float,
                          lang: str) -> None:
-        if not self.store.global_enabled() or (msg.platform, msg.account) not in self._adapters:
+        if not self._bot_on(msg):
             # Channels turned off, or this bot stopped or removed, while it was kept: nothing
-            # from the chat goes in now. Told where the bot still runs; otherwise only logged.
-            if (msg.platform, msg.account) in self._adapters:
-                await self._tell_held([(since, msg, binding)], lang, "revoked")
-            else:
-                log.info("channels: a kept message for %s was dropped: its bot is no longer running", pane_id)
+            # from the chat goes in now. Told at once, or when the bot is back.
+            await self._tell_held([(since, msg, binding)], lang, "revoked")
             return
         current = self._binding_for(msg)
         if current is None or current.pane_id != binding.pane_id \
@@ -3578,6 +4216,9 @@ class ChannelManager:
             # Unbound, rebound elsewhere, or its sender taken off the allowlist while it was
             # kept: what the chat may no longer send is not sent for it now.
             await self._tell_held([(since, msg, binding)], lang, "revoked")
+            return
+        if self._kept_left(msg, since) <= 0:
+            await self._tell_held([(since, msg, binding)], lang, "expired", minutes=int(held.HELD_TTL_S // 60))
             return
         if await self._deliver(msg, binding, pane_id, held_since=since, fresh=False):
             await self._reply(msg, held.text(lang, "sent", items=wake.quoted([_preview(msg)])))
@@ -3591,7 +4232,8 @@ class ChannelManager:
             by_loc.setdefault(msg.location_key(), []).append(msg)
         for msgs in by_loc.values():
             items = wake.quoted([_preview(m) for m in msgs])
-            await self._reply(msgs[0], held.text(lang, key, count=len(msgs), items=items, **kw))
+            await self._reply(msgs[0], held.text(lang, key, count=len(msgs), items=items, **kw),
+                              keep_for=inbound.REPLAY_MAX_AGE_S)
         await self._finish_inbound(tuple(i for _s, m, _b in dropped for i in m.inbound_ids))
 
     def _drop_held(self, pane_id: str) -> None:
@@ -3626,9 +4268,9 @@ class ChannelManager:
                 lines.append(held.text(lang, "status_awaiting", minutes=minutes))
         if kept:
             lines.append(held.text(lang, "status_held", count=len(kept)))
-        # Redacted whole (again: a secret registered since it was stored), then cut: a cut
-        # first could split a secret where redaction no longer recognises it.
-        last = " ".join(redact.redact_text(self._last_turn_text.get(pane_id, "")).split())
+        # Redacted whole, as Guard's switch stands now, then cut: a cut first could split
+        # a secret where redaction no longer recognises it.
+        last = " ".join(redact.redact_outgoing(self._last_turn_text.get(pane_id, "")).split())
         if last:
             if len(last) > STATUS_LAST_CHARS:
                 last = last[:STATUS_LAST_CHARS - 1] + "…"
@@ -3659,10 +4301,23 @@ class ChannelManager:
         wherever it was asked: every pane's prompts and change cards move here, and
         pairing requests are named (they are answered on their own card)."""
         everywhere = self._from_allowed_dm(msg)
-        live = self.relay.all() if everywhere else self.relay.for_location(msg.location_key())
+        bound = self._binding_for(msg)
+        pane_id = self._seams.resolve_pane(bound.pane_id) if bound is not None else ""
+        self.relay.prune()
+        asked, told = None, False
+        if pane_id and not self.relay.for_pane(pane_id) \
+                and self._seams.pane_state(pane_id).get("display_status") == "awaiting":
+            # Its card ran out, or none was ever sent: it is waiting all the same.
+            asked = await self._ask_again(msg, pane_id)
+            # Without a card (told to use the computer, or it could not be sent) the pane still
+            # waits, unless it was answered a moment ago: "none" would be wrong.
+            told = asked is not None or not self._just_answered(pane_id) \
+                and self._seams.pane_state(pane_id).get("display_status") == "awaiting"
+        live = [r for r in (self.relay.all() if everywhere else self.relay.for_location(msg.location_key()))
+                if r is not asked]
         lang = await self._lang()
         others = await self._list_pending_elsewhere(msg, lang) if everywhere else 0
-        if not live and others:
+        if not live and (others or told):
             return
         if not live:
             # A bot that does not drive this chat stays quiet when several share it.
@@ -3688,8 +4343,8 @@ class ChannelManager:
                 continue
             old = dataclasses.replace(request)
             request.loc = to  # answered from here now
-            request.message_id = ids[-1]
-            request.message_text = text if len(ids) == 1 else ""
+            request.reissued = True
+            self._card_sent(request, ids, text)
             self._spawn(self._settle_prompt(old, "pending_relisted"))
 
     # ── /sync: synced items waiting for the user, in one message (sync_menu) ──
@@ -3840,6 +4495,20 @@ class ChannelManager:
                                                 name=clean(r.sender_name) or clean(r.sender_id), platform=r.platform))
         return cards + len(pairings)
 
+    async def _bare_refused(self, msg: InboundMessage, request: relay.RelayRequest) -> None:
+        """Tell the chat that its bare "1" / "yes" did not answer ``request``, and what will."""
+        adapter = self._adapters.get((msg.platform, msg.account))
+        if adapter is None or not request.replaced or request.loc.key() != msg.location_key():
+            await self._held_with_buttons(msg, request)
+            return
+        lang = await self._lang()
+        how = "relay_press_or_code" if _relay_buttons(adapter, request, lang) else "relay_code_only"
+        text = f"{notices.text(lang, how)}\n{relay.answer_hint(request, lang, example=True)}"
+        try:
+            await self.mirror.send(request.loc, text, reply_to=request.message_id)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("channels: reply on %s failed: %s", msg.platform, exc)
+
     async def _held_with_buttons(self, msg: InboundMessage, request: relay.RelayRequest) -> None:
         """The warning carries the prompt's options and buttons, and quotes the prompt
         message, so a chat that scrolled past the prompt can answer from here."""
@@ -3850,9 +4519,9 @@ class ChannelManager:
         lang = await self._lang()
         if request.loc.key() != loc.key():
             # Prompted in another chat: an answer from here is refused, and its message is not here.
-            await self._reply(msg, notices.text(lang, "held_by_prompt", how=relay.answer_hint(request, lang)))
+            await self._reply(msg, notices.text(lang, "held_by_prompt", how=relay.answer_hint(request, lang, example=True)))
             return
-        text = notices.text(lang, "held_by_prompt", how="\n" + relay.held_text(request, lang))
+        text = notices.text(lang, "held_by_prompt", how="\n" + relay.held_text(request, lang, example=True))
         buttons = _relay_buttons(adapter, request, lang)
         try:
             ids = await self.mirror.send(loc, text, buttons=buttons or None, reply_to=request.message_id)
@@ -3868,7 +4537,10 @@ class ChannelManager:
         lang = await self._lang()
         # The very chat (bot, chat and topic) the prompt went to: another bot in the
         # same group, or another topic, is not the one the pane asked.
-        if request is None or request.loc.key() != msg.location_key():
+        if request is None:
+            await self._expired_answer(msg, answer.request_id)
+            return
+        if request.loc.key() != msg.location_key():
             await self._reply(msg, notices.text(lang, "relay_expired"))
             return
         if answer.choice in ("more", "back"):
@@ -3882,6 +4554,9 @@ class ChannelManager:
             if not answer.choice:
                 await self._reply(msg, notices.text(lang, "relay_none_ticked"))
                 return
+        if relay.presses_paid(request, answer.choice):
+            await self._reply(msg, f"⚠️ {relay.text(lang, 'paid_option')}")
+            return
         if self._kind_at(request.loc) != "direct" and request.loc.platform in USER_PLATFORMS:
             # What a group chat may not allow (Guard's refusal, or a choice that allows it
             # for good) is confirmed in the private chat of whoever asked to, before the
@@ -3929,9 +4604,7 @@ class ChannelManager:
             info = await self._seams.awaiting_info(request.pane_id)
         except Exception:  # noqa: BLE001
             info = {}
-        if not (relay.same_prompt(str(info.get("prompt") or ""), request.prompt)
-                and relay.same_prompt(str(info.get("command") or ""), request.command)
-                and relay.same_options([str(o) for o in info.get("options") or []], request.options)):
+        if not (relay.same_run(request, info) and relay.same_question(info, request)):
             await self._relay_prompt_changed(msg, request)
             return
         expected = relay.expected_screen(request)
@@ -3950,6 +4623,12 @@ class ChannelManager:
             # Nothing was pressed: the prompt stays answerable with "Other" alone.
             await self._reply(msg, notices.text(lang, "relay_other_alone"))
             return
+        if result.get("error_code") == "computer-only":
+            # Nothing was pressed: the folder it would trust, or its cursor, cannot be read.
+            from .. import change_gate_text
+
+            await self._reply(msg, f"⚠️ {change_gate_text.s('window_notice_body', lang)}")
+            return
         if result.get("ok"):
             self.relay.take(request.id)  # used up only once the keys went in
             self._spawn(self._settle_prompt(request, "relay_answered_in_chat", payload))
@@ -3962,6 +4641,9 @@ class ChannelManager:
             shown = self._awaiting_shown.get(request.pane_id)
             if shown is not None and shown.request_id in answered:
                 shown.request_id = ""  # answered: only a different prompt is relayed next
+                shown.card = None
+                shown.answered_at = self._clock()
+            self._awaiting_answered.add(request.pane_id)
             route = self.mirror.route(request.pane_id)
             self._spawn(self._follow_up(request.pane_id, request.loc, route.child if route else ""))
             await self._reply(msg, notices.text(lang, "answer_sent", answer=relay.describe_answer(payload, lang, request.options)))
@@ -3996,6 +4678,10 @@ class ChannelManager:
         card = self.relay.create(request.pane_id, request.kind, request.options, dm, prompt=request.prompt,
                                  agent_key=request.agent_key, multi=request.multi)
         card.command, card.cut, card.scopes, card.direct = request.command, request.cut, list(request.scopes), True
+        card.run = request.run
+        card.reissued = True  # a "yes" already on its way in this chat is not for this one
+        card.needs_id = request.needs_id
+        card.replaced = request.replaced
         decision = self._grade(card)
         self._describe(card, decision, lang)
         if decision is not None and decision.action != "allow":
@@ -4023,8 +4709,7 @@ class ChannelManager:
             await self._reply(msg, notices.text(lang, "relay_dm_send_failed"))
             return
         if ids and buttons:
-            card.message_id = ids[-1]
-            card.message_text = text if len(ids) == 1 else ""
+            self._card_sent(card, ids, text)
         await self._reply(msg, notices.text(lang, "relay_sent_to_dm"))
 
     async def _relay_clear_draft(self, msg: InboundMessage, request_id: str) -> None:
@@ -4043,7 +4728,7 @@ class ChannelManager:
             info = await self._seams.awaiting_info(request.pane_id)
         except Exception:  # noqa: BLE001
             info = {}
-        if not (relay.same_prompt(str(info.get("prompt") or ""), request.prompt)
+        if not (relay.same_run(request, info) and relay.same_prompt(str(info.get("prompt") or ""), request.prompt)
                 and relay.same_options([str(o) for o in info.get("options") or []], request.options)):
             await self._relay_prompt_changed(msg, request)
             return
@@ -4098,9 +4783,13 @@ class ChannelManager:
 
     async def _relay_prompt_changed(self, msg: InboundMessage, request: relay.RelayRequest) -> None:
         """The screen moved on: this id is stale, and the pane's prompt as it is now is
-        relayed again for the chat to pick from."""
+        relayed again at once for the chat to pick from."""
         self.relay.take(request.id)
         self._spawn(self._settle_prompt(request, "relay_superseded"))
+        for other in self.relay.for_pane(request.pane_id):
+            if (other.prompt, other.command, other.options) == (request.prompt, request.command, request.options):
+                self.relay.take(other.id)  # the same prompt's card in another chat is as stale
+                self._spawn(self._settle_prompt(other, "relay_superseded"))
         shown = self._awaiting_shown.get(request.pane_id)
         if not (shown and shown.request_id != request.id and self.relay.get(shown.request_id)):
             # A probe that already relayed the new prompt keeps it: relaying it
@@ -4109,6 +4798,7 @@ class ChannelManager:
         route = self.mirror.route(request.pane_id)
         self._spawn(self._follow_up(request.pane_id, request.loc, route.child if route else ""))
         await self._reply(msg, notices.text(await self._lang(), "relay_prompt_changed"))
+        await self._ask_again(msg, request.pane_id, follows=True)
 
     def _direct_answer(self, msg: InboundMessage, request: relay.RelayRequest) -> bool:
         """The answer comes from the user in person (counts_as_user) in the
@@ -4299,7 +4989,7 @@ class ChannelManager:
         if self._kind_at(loc) != "direct":
             # As /account: a group chat sees the accounts, never switches them.
             self.accounts.close(menu)
-            await self._reply(msg, redact.redact_text(self.accounts.body(menu, group=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
+            await self._reply(msg, redact.redact_outgoing(self.accounts.body(menu, group=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
             return
         try:
             ranked = await self._seams.failover_candidates(menu.agent_key)
@@ -4367,7 +5057,8 @@ class ChannelManager:
         """Download ``msg``'s files into the media folder; one ``[附件]`` line each.
 
         Only an allowed sender's files are fetched (a stranger never reaches delivery, and
-        this checks again). A refused or failed file is reported to the chat and skipped.
+        this checks again). A refused or failed file is reported to the chat and skipped;
+        the pane is told of a failed one too, when something else goes to it.
         """
         if not msg.attachments:
             return []
@@ -4401,6 +5092,17 @@ class ChannelManager:
         await self._prune_media(root)
         limit = media.human_size(media.INBOUND_MAX_BYTES)
         lines: list[str] = []
+        received = False
+
+        async def failed(exc: Exception) -> None:
+            # The kind of error only: its text may hold a URL with the bot's token in it.
+            log.warning("channels: %s -> pane %s: a file was not received: %s", _loc_log(msg), pane_id,
+                        getattr(exc, "kind", type(exc).__name__))
+            lines.append(media.missed_line(att.kind, name))
+            # Its own sentence: only what broke off may arrive when the user sends it again.
+            key = "download_broke_off" if getattr(exc, "again", False) else "download_failed"
+            await self._reply(msg, media.text(lang, key, name=name, error=_failure_text(exc)))
+
         for att in msg.attachments:
             name = media.safe_name(att.name, att.kind, att.mime)
             if att.size is not None and att.size > media.INBOUND_MAX_BYTES:
@@ -4409,8 +5111,7 @@ class ChannelManager:
             try:
                 dest = await asyncio.to_thread(media.new_inbound_path, root, pane_id, name)
             except OSError as exc:  # the folder cannot be made: report it, the text still goes
-                await self._reply(msg, media.text(lang, "download_failed", name=name,
-                                                  error=_failure_text(exc)))
+                await failed(exc)
                 continue
             try:
                 size = await adapter.download(att, dest, media.INBOUND_MAX_BYTES)
@@ -4420,11 +5121,12 @@ class ChannelManager:
                 continue
             except Exception as exc:  # noqa: BLE001 — reported to the chat, the text still goes
                 dest.unlink(missing_ok=True)
-                await self._reply(msg, media.text(lang, "download_failed", name=name,
-                                                  error=_failure_text(exc)))
+                await failed(exc)
                 continue
+            received = True
             lines.append(media.attachment_line(att.kind, name, size, dest))
-        return lines
+        # Only files that failed and no words: the chat knows, and there is nothing to work on.
+        return lines if received or msg.text else []
 
     async def _prune_media(self, root: Path) -> None:
         now = time.monotonic()
@@ -4478,7 +5180,7 @@ class ChannelManager:
             try:
                 ids, title = await self._send_one(adapter, loc, opened, spec, lang, limit, budget_end, note)
             except Exception as exc:  # noqa: BLE001
-                await note(media.text(lang, "send_failed", name=name, error=redact.redact_text(str(exc))))
+                await note(media.text(lang, "send_failed", name=name, error=redact.refusal(exc)))
                 continue
             finally:
                 opened.fh.close()
@@ -4541,7 +5243,7 @@ class ChannelManager:
             with os.fdopen(fd, "rb") as fh:
                 return await send_photo(loc, fh, f"{stem}.png")
         except Exception as exc:  # noqa: BLE001
-            log.warning("channels: sending a report preview to %s failed: %s", loc.key(), redact.redact_text(str(exc)))
+            log.warning("channels: sending a report preview to %s failed: %s", loc.key(), redact.redact_always(str(exc)))
             return []
 
     def _hold_for_window(self, msg: InboundMessage, binding: Binding, pane_id: str) -> bool:
@@ -4611,14 +5313,35 @@ class ChannelManager:
                 and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account))
 
     async def _deliver(self, msg: InboundMessage, binding: Binding, pane_id: str, *,
-                       held_since: float | None = None, past_login: bool = False, fresh: bool = True) -> bool:
+                       held_since: float | None = None, past_login: bool = False, fresh: bool = True,
+                       then: Callable[[], Awaitable[Any]] | None = None) -> bool:
         """True when the text went to the pane; every refusal has already been replied to.
         ``held_since``: a kept message sent in after a prompt, kept since then. ``fresh``: just
         sent from the chat; one kept earlier (a wake, a prompt, a login) is not rate-limited
-        again when it goes in, or a burst of them would drop the ones it already took."""
+        again when it goes in, or a burst of them would drop the ones it already took.
+        ``then``: what the caller says on True, run here when the text went in only later,
+        behind messages that waited for a prompt (False is returned then)."""
         reuse = await self._handed_key(msg, pane_id)
         if reuse is None:
             return False  # already in the pane before a restart: its rows are settled
+
+        async def in_turn() -> None:
+            # As in _send_held: what the chat may no longer send is not sent for it now. The binding
+            # may have been renamed after its pane meanwhile.
+            current = self._binding_for(msg)
+            if not self._bot_on(msg) or current is None \
+                    or self._seams.resolve_pane(current.pane_id) != self._seams.resolve_pane(binding.pane_id) \
+                    or not self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
+                await self._tell_held([(self._clock(), msg, binding)], await self._lang(), "revoked")
+                return
+            if await self._deliver(msg, binding, pane_id, held_since=held_since, past_login=past_login,
+                                   fresh=fresh, then=then) and then is not None:
+                await then()
+
+        if self._queued_behind(msg, pane_id, in_turn):
+            if reuse:
+                self._handed[msg.inbound_ids[0]] = reuse  # handed over under it when its turn comes
+            return False
         if await self._held_by_prompt(msg, pane_id, binding, held_since):
             return False
         if not past_login and await self._held_by_cli(msg, pane_id, binding):
@@ -4806,19 +5529,23 @@ class ChannelManager:
             return notices.text(lang, "queued_next")
         return notices.text(lang, "queued_at", n=ahead + 1, m=ahead)
 
-    async def _cli_login_expired(self, pane_id: str) -> bool:
+    async def _cli_login_state(self, pane_id: str) -> str:
+        """"step" on a sign-in screen, "expired" with an expired login reported, else ""."""
         try:
             info = await asyncio.wait_for(self._seams.cli_health(pane_id), inbound.CLI_PROBE_TIMEOUT_S)
         except Exception:  # noqa: BLE001 — a window that does not answer never holds a message
-            return False
-        return info.get("login_expired") is True
+            return ""
+        if info.get("login_step") is True:
+            return "step"
+        return "expired" if info.get("login_expired") is True else ""
 
     async def _held_by_cli(self, msg: InboundMessage, pane_id: str, binding: Binding) -> bool:
-        """A pane whose CLI reports an expired login would take the text and fail it: it is
+        """A pane whose CLI reports an expired login would take the text and fail it, and one
+        on a sign-in screen would take it as the code or a pick: it is
         queued here instead, the chat told, and sent in once the login is back
         (``_watch_cli_held``). Behind ones already queued, a new one waits its turn."""
         kept = self._cli_held.get(pane_id)
-        if not kept and not await self._cli_login_expired(pane_id):
+        if not kept and not await self._cli_login_state(pane_id):
             return False
         lang = await self._lang()
         kept = self._cli_held.setdefault(pane_id, [])
@@ -4826,6 +5553,10 @@ class ChannelManager:
         agent = "Claude" if agent in ("", "claude") else agent
         kept.append((self._clock(), msg, binding))
         self._park(msg)
+        try:
+            await run_in_db_thread(self.store.note_inbound, msg.inbound_ids, "login_held", True)
+        except Exception as exc:  # noqa: BLE001 — at worst a restart lets it expire sooner
+            log.warning("channels: noting the login wait on inbound rows %s failed: %s", msg.inbound_ids, exc)
         log.info("channels: %s -> pane %s: kept: its CLI reports an expired login", _loc_log(msg), pane_id)
         if pane_id not in self._cli_watching:
             self._cli_watching.add(pane_id)
@@ -4847,7 +5578,17 @@ class ChannelManager:
                     self._cli_held.pop(pane_id, None)
                     await self._tell_cli_held(kept, lang, "gone")
                     break
-                if await self._cli_login_expired(pane_id):
+                expired = [k for k in kept if self._bot_on(k[1])
+                           and self._kept_left(k[1], k[0], inbound.REPLAY_MAX_AGE_S) <= 0]
+                if expired:
+                    kept = self._cli_held[pane_id] = [k for k in kept if k not in expired]
+                    for key in {m.location_key() for _s, m, _b in expired}:
+                        await self._tell_expired([m for _s, m, _b in expired if m.location_key() == key],
+                                                 inbound.REPLAY_MAX_AGE_S)
+                login = await self._cli_login_state(pane_id)
+                if login == "step":
+                    continue  # nothing is typed into a sign-in screen while it is up
+                if login:
                     # Never stuck behind a login: past CLI_HELD_MAX_WAIT_S it goes in anyway
                     # (a login flag that is wrong would otherwise hold it for good).
                     now = self._clock()
@@ -4869,18 +5610,27 @@ class ChannelManager:
 
     async def _send_cli_held(self, msg: InboundMessage, binding: Binding, pane_id: str, lang: str,
                              anyway: bool = False) -> None:
-        if not self.store.global_enabled() or (msg.platform, msg.account) not in self._adapters:
-            log.info("channels: a message queued for %s was dropped: its bot is no longer running", pane_id)
+        if not self._bot_on(msg):  # as in _send_held
+            await self._tell_cli_held([(0.0, msg, binding)], lang, "revoked")
             return
         current = self._binding_for(msg)
         if current is None or current.pane_id != binding.pane_id \
                 or not self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
             await self._tell_cli_held([(0.0, msg, binding)], lang, "revoked")
             return
-        if await self._deliver(msg, binding, pane_id, past_login=anyway, fresh=False):
+        try:
+            # No longer waiting for the login: what it waits for next has its own limit.
+            await run_in_db_thread(self.store.note_inbound, msg.inbound_ids, "login_held", False)
+        except Exception as exc:  # noqa: BLE001 — at worst a restart keeps it for up to a day
+            log.warning("channels: noting the end of a login wait on %s failed: %s", msg.inbound_ids, exc)
+
+        async def say_sent() -> None:
             key = "sent_anyway" if anyway else "sent"
             await self._reply(msg, inbound.text(lang, key, items=wake.quoted([_preview(msg)]),
                                                 minutes=int(inbound.CLI_HELD_MAX_WAIT_S // 60)))
+
+        if await self._deliver(msg, binding, pane_id, past_login=anyway, fresh=False, then=say_sent):
+            await say_sent()
 
     async def _tell_cli_held(self, dropped: list[tuple[float, InboundMessage, Binding]], lang: str,
                              key: str) -> None:
@@ -4889,7 +5639,8 @@ class ChannelManager:
             by_loc.setdefault(msg.location_key(), []).append(msg)
         for msgs in by_loc.values():
             items = wake.quoted([_preview(m) for m in msgs])
-            await self._reply(msgs[0], inbound.text(lang, key, count=len(msgs), items=items))
+            await self._reply(msgs[0], inbound.text(lang, key, count=len(msgs), items=items),
+                              keep_for=inbound.REPLAY_MAX_AGE_S)
         await self._finish_inbound(tuple(i for _s, m, _b in dropped for i in m.inbound_ids))
 
     # --- quick menu ------------------------------------------------------------
@@ -4986,14 +5737,14 @@ class ChannelManager:
             return
         if not adapter.capabilities.buttons or not hasattr(adapter, "send_menu"):
             # No buttons: the same menu as numbered lines, picked with "/prompts <n>" or "/skills <n>".
-            await self._reply(msg, redact.redact_text(self.quick.render_text(menu)))
+            await self._reply(msg, redact.redact_outgoing(self.quick.render_text(menu)))
             return
         body, rows = self.quick.render(menu, 0)
         try:
-            menu.message_id = await adapter.send_menu(binding.location(), redact.redact_text(body), rows)
+            menu.message_id = await adapter.send_menu(binding.location(), redact.redact_outgoing(body), rows)
         except Exception as exc:  # noqa: BLE001
             log.warning("channels: sending the quick menu on %s failed: %s", msg.platform, exc)
-            await self._reply(msg, quick_menu.text(lang, "send_failed", error=redact.redact_text(str(exc))))
+            await self._reply(msg, quick_menu.text(lang, "send_failed", error=redact.refusal(exc)))
 
     # --- /model: switch a pane's model from the chat (channels.model_menu) ----------------
 
@@ -5111,7 +5862,7 @@ class ChannelManager:
         if menu.step in ("pane", "model"):
             # The two chat menus link to each other: /account is one press away.
             rows = [*rows[:-1], [(account_menu.text(menu.lang, "open"), account_menu.OPEN_CALLBACK)], rows[-1]]
-        text = redact.redact_text(body if body is not None else text)
+        text = redact.redact_outgoing(body if body is not None else text)
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         if menu.message_id:
             try:
@@ -5124,7 +5875,7 @@ class ChannelManager:
         except Exception as exc:  # noqa: BLE001
             log.warning("channels: sending the model menu on %s failed: %s", msg.platform, exc)
             self.models.close(menu)
-            await self._reply(msg, quick_menu.text(menu.lang, "send_failed", error=redact.redact_text(str(exc))))
+            await self._reply(msg, quick_menu.text(menu.lang, "send_failed", error=redact.refusal(exc)))
 
     async def _model_settle(self, msg: InboundMessage, menu: model_menu.Menu, body: str) -> None:
         """The menu's message as plain text, its buttons gone (the menu itself is kept)."""
@@ -5134,7 +5885,7 @@ class ChannelManager:
             return
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         try:
-            await adapter.edit_menu(loc, menu.message_id, redact.redact_text(body), [])
+            await adapter.edit_menu(loc, menu.message_id, redact.redact_outgoing(body), [])
         except Exception as exc:  # noqa: BLE001 — its buttons are dead anyway
             log.warning("channels: closing the model menu on %s failed: %s", msg.platform, exc)
 
@@ -5288,9 +6039,10 @@ class ChannelManager:
                 "who": self._model_who(msg), "platform": msg.platform,
             })
         else:
-            error = str(result.get("error") or result.get("error_code") or "")
+            why = model_menu.FAILED_WHY.get(str(result.get("error_code") or ""))
+            error = model_menu.text(lang, why) if why else str(result.get("error") or result.get("error_code") or "")
             lines = [model_menu.text(lang, "failed", pane=row.name, model=shown, error=error)]
-        await self._reply(msg, redact.redact_text("\n".join(lines)))
+        await self._reply(msg, redact.redact_outgoing("\n".join(lines)))
 
     async def _model_queue(self, msg: InboundMessage, row: model_menu.PaneRow, model: str, effort: str,
                            lang: str, *, restart: bool, menu: model_menu.Menu | None = None) -> None:
@@ -5449,11 +6201,11 @@ class ChannelManager:
         body, buttons = self.cli_menus.render(menu)
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         try:
-            menu.message_id = await adapter.send_menu(loc, redact.redact_text(body), buttons)
+            menu.message_id = await adapter.send_menu(loc, redact.redact_outgoing(body), buttons)
         except Exception as exc:  # noqa: BLE001
             log.warning("channels: sending the CLI menu on %s failed: %s", msg.platform, exc)
             self.cli_menus.close(menu)
-            await self._reply(msg, quick_menu.text(lang, "send_failed", error=redact.redact_text(str(exc))))
+            await self._reply(msg, quick_menu.text(lang, "send_failed", error=redact.refusal(exc)))
 
     async def _cli_settle(self, msg: InboundMessage, menu: cli_menu.Menu, body: str) -> None:
         """The menu's message as plain text, its buttons gone."""
@@ -5462,7 +6214,7 @@ class ChannelManager:
             return
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         try:
-            await adapter.edit_menu(loc, menu.message_id, redact.redact_text(body), [])
+            await adapter.edit_menu(loc, menu.message_id, redact.redact_outgoing(body), [])
         except Exception as exc:  # noqa: BLE001 — its buttons are dead anyway
             log.warning("channels: closing the CLI menu on %s failed: %s", msg.platform, exc)
 
@@ -5495,13 +6247,134 @@ class ChannelManager:
 
     async def _cli_switch(self, msg: InboundMessage, pane_id: str, lang: str, key: str, label: str,
                           current: str) -> None:
-        result = await self._seams.switch_cli(pane_id, key, self._model_who(msg))
-        if result.get("ok"):
-            await self._reply(msg, cli_menu.text(lang, "done", label=label))
+        asked = cli_menu.Asked(msg.location_key())
+        token = cli_menu.ASKED.set(asked)
+        try:
+            result = await self._seams.switch_cli(pane_id, key, self._model_who(msg))
+        finally:
+            cli_menu.ASKED.reset(token)
+        if result.get("error_code") == "switch-cancelled":
+            if asked.wait is not None:
+                with contextlib.suppress(TimeoutError):  # a platform that keeps putting it off
+                    await asyncio.wait_for(asked.wait.sent.wait(), CANCEL_TOLD_S)
+            if asked.wait is None or all(t.loc.key() != asked.loc_key for t in asked.wait.told):
+                await self._reply(msg, cli_menu.text(lang, "cancelled"))
+            return  # else its waiting message says so
+        await self._reply(msg, cli_menu.outcome(lang, result, label, current))
+
+    # --- a switch that waits for its old CLI's handoff (pane_cli_switch) -------------------
+
+    def _bound_chats(self, pane_id: str) -> list[Binding]:
+        """The chats bound to the pane itself, no others."""
+        now = self._seams.resolve_pane(pane_id) or pane_id
+        return [b for b in self.store.bindings() if (self._seams.resolve_pane(b.pane_id) or b.pane_id) == now]
+
+    async def notify_switch_writing(self, run: str, pane_id: str, name: str, current: str, label: str) -> int:
+        """A switch still waits for the old CLI (``current``) to write its handoff: once in each
+        chat bound to the pane, with Cancel in a direct chat that has buttons. Returns how many."""
+        # Registered before anything is awaited: what comes of the wait may come any moment.
+        asked = cli_menu.ASKED.get()
+        wait = cli_menu.SwitchWait(run, pane_id, current, label, from_chat=asked.loc_key if asked else "")
+        if asked:
+            asked.wait = wait
+        # Cancelled ones are kept for a second press of their button; not for good.
+        for old in [r for r, w in self._switch_waits.items() if w.state == "cancelled"][:-cli_menu.MAX_MENUS]:
+            del self._switch_waits[old]
+        self._switch_waits[run] = wait
+        try:
+            await self._tell_switch_writing(wait, name)
+        finally:
+            wait.sent.set()
+        await self._settle_switch_wait(wait)
+        return len(wait.told)
+
+    async def _tell_switch_writing(self, wait: cli_menu.SwitchWait, name: str) -> None:
+        wait.lang = lang = await self._lang()
+        text = redact.redact_outgoing(cli_menu.text(lang, "writing", name=name, agent=wait.current, label=wait.label))
+        for b in self._bound_chats(wait.pane_id):
+            loc = b.location()
+            adapter = self._adapters.get((loc.platform, loc.account))
+            if adapter is None or wait.state != "writing":
+                continue
+            buttons = self._kind_at(loc) == "direct" and adapter.capabilities.buttons and hasattr(adapter, "send_menu")
+            try:
+                if buttons:
+                    message_id = await adapter.send_menu(
+                        loc, text + cli_menu.text(lang, "writing_stop"),
+                        [[(cli_menu.text(lang, "cancel"), cli_menu.STOP_PREFIX + wait.token)]])
+                else:
+                    await self.mirror.send(loc, text)
+                    message_id = ""
+                wait.told.append(cli_menu.Told(loc, message_id, text))
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: a waiting switch notice to %s failed: %s", loc.platform, exc)
+
+    async def switch_written(self, run: str, *, cancelled: bool = False) -> None:
+        """The old CLI is no longer waited for: Cancel goes from every message."""
+        wait = self._switch_waits.get(run)
+        if wait is None or wait.state != "writing":
             return
-        reason = cli_menu.reason(lang, str(result.get("error_code") or ""))
-        key_ = "restored" if result.get("restored") else "refused"
-        await self._reply(msg, cli_menu.text(lang, key_, reason=reason, current=current))
+        wait.state = "cancelled" if cancelled else "switching"
+        await self._settle_switch_wait(wait)
+
+    def switch_heard(self, run: str) -> bool:
+        """Whether chats were told, or are being told, that this switch waits."""
+        wait = self._switch_waits.get(run)
+        return wait is not None and wait.state != "cancelled" and (bool(wait.told) or not wait.sent.is_set())
+
+    async def switch_over(self, run: str, result: dict[str, Any]) -> None:
+        """How the switch ended, where its chats were told that it waits."""
+        wait = self._switch_waits.get(run)
+        if wait is None or wait.state == "cancelled":
+            return  # a cancelled one stays known: a second press of its button says nothing
+        del self._switch_waits[run]
+        wait.state, lang = "over", wait.lang or await self._lang()
+        wait.say = cli_menu.outcome(lang, result, wait.label, wait.current)
+        await self._settle_switch_wait(wait)
+
+    async def _settle_switch_wait(self, wait: cli_menu.SwitchWait) -> None:
+        """Bring the messages of ``wait`` up to what it came to, their buttons gone."""
+        async with wait.lock:
+            if wait.state == "writing":
+                return
+            for told in wait.told:
+                asked_here = told.loc.key() == wait.from_chat
+                say = wait.say if wait.state == "over" and not asked_here else cli_menu.text(
+                    wait.lang, "cancelled") if wait.state == "cancelled" else cli_menu.text(
+                    wait.lang, "working", label=wait.label)
+                say = redact.redact_outgoing(say)
+                if told.shown == say or (not told.message_id and (
+                        wait.state == "switching" or (asked_here and wait.state == "over"))):
+                    continue
+                told.shown = say
+                try:
+                    if told.message_id:
+                        adapter = self._adapters.get((told.loc.platform, told.loc.account))
+                        if adapter is not None:
+                            await adapter.edit_menu(told.loc, told.message_id, say, [])
+                    else:
+                        await self.mirror.send(told.loc, say)
+                except Exception as exc:  # noqa: BLE001 — its button is dead anyway
+                    log.warning("channels: closing a waiting switch notice on %s failed: %s", told.loc.platform, exc)
+
+    async def _cli_stop_press(self, msg: InboundMessage, token: str) -> None:
+        """Cancel under a waiting switch notice. A second press of one that counted says nothing."""
+        wait = next((w for w in self._switch_waits.values() if w.token == token), None)
+        if wait is None:
+            await self._reply(msg, cli_menu.text(await self._lang(), "expired"))
+            return
+        if wait.state == "cancelled":
+            return
+        bound = {b.location().key() for b in self._bound_chats(wait.pane_id)}
+        if msg.location_key() not in bound or self._kind_at(Location(
+                msg.platform, msg.account, msg.chat_id, msg.thread_id)) != "direct":
+            await self._reply(msg, cli_menu.text(wait.lang, "expired"))
+            return
+        if wait.state == "writing" and self._seams.cancel_switch(wait.pane_id, wait.run):
+            wait.state = "cancelled"
+            await self._settle_switch_wait(wait)
+            return
+        await self._reply(msg, _sentence(cli_menu.reason(wait.lang, "switch-in-progress")))
 
     # --- /account: switch the CLI account from the chat (channels.account_menu) ------------
 
@@ -5550,18 +6423,18 @@ class ChannelManager:
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         if self._kind_at(loc) != "direct":
             self.accounts.close(menu)
-            await self._reply(msg, redact.redact_text(self.accounts.body(menu, group=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
+            await self._reply(msg, redact.redact_outgoing(self.accounts.body(menu, group=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
             return
         if index is not None:
             if not 1 <= index <= len(rows) or rows[index - 1].id == menu.active_id:
                 self.accounts.close(menu)
-                await self._reply(msg, redact.redact_text(self.accounts.body(menu, numbered=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
+                await self._reply(msg, redact.redact_outgoing(self.accounts.body(menu, numbered=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
                 return
             await self._account_switch(msg, pane_id, menu, rows[index - 1].id)
             return
         if not self._menu_buttons(msg):
             self.accounts.close(menu)
-            await self._reply(msg, redact.redact_text(self.accounts.body(menu, numbered=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
+            await self._reply(msg, redact.redact_outgoing(self.accounts.body(menu, numbered=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
             return
         await self._account_show(msg, menu)
 
@@ -5583,11 +6456,11 @@ class ChannelManager:
         body, rows = self._account_buttons(menu)
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         try:
-            menu.message_id = await adapter.send_menu(loc, redact.redact_text(body), rows)
+            menu.message_id = await adapter.send_menu(loc, redact.redact_outgoing(body), rows)
         except Exception as exc:  # noqa: BLE001
             log.warning("channels: sending the account menu on %s failed: %s", msg.platform, exc)
             self.accounts.close(menu)
-            await self._reply(msg, quick_menu.text(menu.lang, "send_failed", error=redact.redact_text(str(exc))))
+            await self._reply(msg, quick_menu.text(menu.lang, "send_failed", error=redact.refusal(exc)))
 
     def _account_buttons(self, menu: account_menu.Menu) -> tuple[str, list[list[tuple[str, str]]]]:
         body, rows = self.accounts.render(menu)
@@ -5605,7 +6478,7 @@ class ChannelManager:
         try:
             if adapter is None or not menu.message_id:
                 raise RuntimeError("no menu message to edit")
-            await adapter.edit_menu(loc, menu.message_id, redact.redact_text(body), rows)
+            await adapter.edit_menu(loc, menu.message_id, redact.redact_outgoing(body), rows)
         except Exception as exc:  # noqa: BLE001 — the old buttons are dead: say so
             log.warning("channels: redrawing the account menu on %s failed: %s", msg.platform, exc)
             self.accounts.close(menu)
@@ -5619,7 +6492,7 @@ class ChannelManager:
             return False
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         try:
-            await adapter.edit_menu(loc, menu.message_id, redact.redact_text(body), [])
+            await adapter.edit_menu(loc, menu.message_id, redact.redact_outgoing(body), [])
             return True
         except Exception as exc:  # noqa: BLE001 — its buttons are dead anyway
             log.warning("channels: closing the account menu on %s failed: %s", msg.platform, exc)
@@ -5677,7 +6550,7 @@ class ChannelManager:
 
         async def settled(answer: dict[str, Any]) -> None:
             # A queued switch ended: its own message, the queued one stays as it was.
-            await self._reply(msg, redact.redact_text(self._account_result(answer, menu, to_label, scope)))
+            await self._reply(msg, redact.redact_outgoing(self._account_result(answer, menu, to_label, scope)))
 
         who = self._model_who(msg)
         extra = self._offline_switch(menu, pane_id)
@@ -5691,7 +6564,7 @@ class ChannelManager:
         else:
             body = self._account_result(result, menu, to_label, scope)
         if not await self._account_settle(msg, menu, body):
-            await self._reply(msg, redact.redact_text(body))
+            await self._reply(msg, redact.redact_outgoing(body))
 
     async def _account_confirm(self, msg: InboundMessage, pane_id: str, menu: account_menu.Menu,
                                target: str, to_label: str, scope: str) -> bool:
@@ -5704,14 +6577,14 @@ class ChannelManager:
         who = self._model_who(msg)
 
         async def settled(answer: dict[str, Any]) -> None:
-            await self._reply(msg, redact.redact_text(self._account_result(answer, menu, to_label, scope)))
+            await self._reply(msg, redact.redact_outgoing(self._account_result(answer, menu, to_label, scope)))
 
         async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             extra: dict[str, Any] = {"live_is_current": menu.active_id, **self._offline_switch(menu, pane_id)}
             if scope != "all":
                 extra["scope"] = scope
             result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled, **extra)
-            await self._reply(msg, redact.redact_text(self._account_result(result, menu, to_label, scope)))
+            await self._reply(msg, redact.redact_outgoing(self._account_result(result, menu, to_label, scope)))
             ok = str(result.get("status") or "") in ("switched", "switched-signed-out", "switched-pane", "queued")
             return [{"id": i["id"], "ok": ok} for i in items]
 
@@ -5882,7 +6755,7 @@ class ChannelManager:
         if not body:
             await self._reply(msg, quick_menu.text(lang, "mcp_gone", name=press.label))
             return
-        await self._reply(msg, redact.redact_text(body))
+        await self._reply(msg, redact.redact_outgoing(body))
 
     async def _quick_cast(self, msg: InboundMessage, press: quick_menu.Press, binding: Binding,
                           pane_id: str, settings: dict[str, Any], lang: str) -> None:
@@ -5898,9 +6771,13 @@ class ChannelManager:
         if not text:
             await self._reply(msg, quick_menu.text(lang, "gone", name=press.label))
             return
-        # Sent once, as if typed: the default prompt skill starts no loop from chat.
-        if await self._deliver(dataclasses.replace(msg, text=text, callback_data=""), binding, pane_id):
+
+        async def say_sent() -> None:
             await self._reply(msg, quick_menu.text(lang, "sent", name=press.label))
+
+        # Sent once, as if typed: the default prompt skill starts no loop from chat.
+        if await self._deliver(dataclasses.replace(msg, text=text, callback_data=""), binding, pane_id, then=say_sent):
+            await say_sent()
 
     async def _quick_page(self, msg: InboundMessage, menu: quick_menu.Menu, page: int) -> None:
         adapter = self._adapters.get((msg.platform, msg.account))
@@ -5908,7 +6785,7 @@ class ChannelManager:
             return
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         body, rows = self.quick.render(menu, page)
-        body = redact.redact_text(body)
+        body = redact.redact_outgoing(body)
         try:
             await adapter.edit_menu(loc, menu.message_id, body, rows)
         except Exception as exc:  # noqa: BLE001 — too old to edit, or deleted: post the page anew
@@ -5918,7 +6795,7 @@ class ChannelManager:
             except Exception as exc2:  # noqa: BLE001
                 log.warning("channels: sending the quick menu on %s failed: %s", msg.platform, exc2)
                 await self._reply(msg, quick_menu.text(menu.lang, "send_failed",
-                                                       error=redact.redact_text(str(exc2))))
+                                                       error=redact.refusal(exc2)))
 
     # --- share links -------------------------------------------------------------
 
@@ -5943,7 +6820,7 @@ class ChannelManager:
         except (share_links.ShareError, sync_keyring.KeyringError) as exc:
             error = exc
         log.info("channels: a share link call from %s failed: %s", msg.platform, error)
-        await self._reply(msg, quick_menu.text(lang, "shares_failed", error=redact.redact_text(str(error))))
+        await self._reply(msg, quick_menu.text(lang, "shares_failed", error=redact.redact_outgoing(str(error))))
         return "failed", None
 
     async def _revoke_all_here(self, msg: InboundMessage, lang: str) -> bool:
@@ -6014,21 +6891,21 @@ class ChannelManager:
                 await self._reply(msg, quick_menu.text(lang, "plugins_stopped_all", count=len(stopped)))
             else:
                 error = str(answer.get("error") or answer.get("error_code") or "")
-                await self._reply(msg, redact.redact_text(quick_menu.text(lang, "plugins_stop_failed", id="all", error=error)))
+                await self._reply(msg, redact.redact_outgoing(quick_menu.text(lang, "plugins_stop_failed", id="all", error=error)))
         elif command == "status":
             if answer.get("ok") is True and isinstance(answer.get("plugins"), list):
-                await self._reply(msg, redact.redact_text(plugin_cmds.render_status(lang, answer["plugins"])))
+                await self._reply(msg, redact.redact_outgoing(plugin_cmds.render_status(lang, answer["plugins"])))
             else:
                 await self._reply(msg, quick_menu.text(lang, "plugins_unavailable"))
         elif answer.get("ok") is True:
             key = "plugins_stopped" if answer.get("changed") is True else "plugins_already_stopped"
-            await self._reply(msg, redact.redact_text(quick_menu.text(lang, key, id=arg)),
+            await self._reply(msg, redact.redact_outgoing(quick_menu.text(lang, key, id=arg)),
                               [notice_actions.resume_plugin_button(lang, arg)])
         elif answer.get("error_code") == "NOT_INSTALLED":
-            await self._reply(msg, redact.redact_text(quick_menu.text(lang, "plugins_stop_none", id=arg)))
+            await self._reply(msg, redact.redact_outgoing(quick_menu.text(lang, "plugins_stop_none", id=arg)))
         else:
             error = str(answer.get("error") or answer.get("error_code") or "")
-            await self._reply(msg, redact.redact_text(quick_menu.text(lang, "plugins_stop_failed", id=arg, error=error)))
+            await self._reply(msg, redact.redact_outgoing(quick_menu.text(lang, "plugins_stop_failed", id=arg, error=error)))
         return True
 
     async def _shipped_command(self, msg: InboundMessage, arg: str) -> bool:
@@ -6048,7 +6925,7 @@ class ChannelManager:
         if not links:
             await self._reply(msg, quick_menu.text(lang, "shares_empty"))
             return
-        body = redact.redact_text(share_cmds.render_list(lang, links))
+        body = redact.redact_outgoing(share_cmds.render_list(lang, links))
         adapter = self._adapters.get((msg.platform, msg.account))
         if adapter is None or not adapter.capabilities.buttons or not hasattr(adapter, "send_menu"):
             await self._reply(msg, body)  # /revoke still works without buttons
@@ -6067,7 +6944,7 @@ class ChannelManager:
         link_id = str(link["linkId"])
         outcome, _ = await self._share_call(msg, lang, lambda client: share_links.revoke(client, link_id))
         if outcome == "ok":
-            await self._reply(msg, redact.redact_text(quick_menu.text(
+            await self._reply(msg, redact.redact_outgoing(quick_menu.text(
                 lang, "revoked", title=share_cmds.title(lang, link), short=share_cmds.short(link))))
         return outcome != "unavailable"
 
@@ -6099,7 +6976,7 @@ class ChannelManager:
     async def _diff_command(self, msg: InboundMessage, binding: Binding, pane_id: str) -> None:
         """/diff: the uncommitted changes (staged, then not) in the folder the pane runs in,
         redacted; a long one as its head plus diff.txt where the chat takes files."""
-        from .. import git_service
+        from .. import git_read_settings, git_service
 
         lang = await self._lang()
         names = {str(p.get("pane_id")): str(p.get("name") or "") for p in self._seams.pane_directory()}
@@ -6110,19 +6987,26 @@ class ChannelManager:
             await self._reply(msg, notices.text(lang, "diff_unavailable", name=name))
             return
         diff = "".join(str(p.get("diff") or "") for p in parts).strip("\n")
+        left_out = {path for p in parts for path in p.get("left_out") or ()}
+        not_looked = [name for p in parts for name in p.get("not_looked") or ()]
         if not diff:
-            await self._reply(msg, notices.text(lang, "diff_none", name=name))
+            await self._reply(msg, notices.nothing_to_show(lang, left_out, not_looked) if left_out or not_looked
+                              else notices.text(lang, "diff_none", name=name))
             return
         files = len({line for line in diff.splitlines() if line.startswith("diff --git ")})
         head = notices.text(lang, "diff_head", name=name, files=files)
+        if left_out:
+            head += "\n" + notices.text(lang, "diff_left_out", n=len(left_out))
+        if not_looked:
+            head += "\n" + notices.text(lang, "inner_not_looked", names=git_read_settings.names_shown(not_looked))
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         if len(diff) <= DIFF_TEXT_MAX:
             await self.mirror.send(loc, f"{head}\n{diff}", plain=True)
         elif self.mirror._takes_files(loc):
-            await self.mirror._post_with_text_file(loc, f"{head}\n{diff[:DIFF_TEXT_MAX]}" + chat_text(lang, "prompt_cut"),
+            await self.mirror._post_with_text_file(loc, f"{head}\n{outgoing.head(diff, DIFF_TEXT_MAX)}" + chat_text(lang, "prompt_cut"),
                                                    diff, "", lang, "diff.txt")
         else:
-            await self.mirror.send(loc, f"{head}\n{diff[:DIFF_TEXT_MAX * 4]}"
+            await self.mirror.send(loc, f"{head}\n{outgoing.head(diff, DIFF_TEXT_MAX * 4)}"
                                    + (chat_text(lang, "prompt_truncated") if len(diff) > DIFF_TEXT_MAX * 4 else ""),
                                    plain=True)
 
@@ -6187,7 +7071,8 @@ class ChannelManager:
         approve, reject, _counted = change_gate_text.card_labels(request, lang)
         rows = [(approve if d == "approve" else reject, CHANGE_CALLBACK_PREFIX + t) for t, d in buttons]
         try:
-            parts = change_gate_text.card_parts(request, lang, *self._one_message(chat_ref))
+            with change_gate_text.for_a_chat():
+                parts = change_gate_text.card_parts(request, lang, *self._one_message(chat_ref))
             for i, part in enumerate(parts):
                 last = rows if i == len(parts) - 1 else None
                 try:
@@ -6215,7 +7100,7 @@ class ChannelManager:
         loc = Location(platform, account, str(chat_ref.get("chat_id") or ""), str(chat_ref.get("thread_id") or ""))
 
         def shown(line: str) -> str:
-            return redact.redact_text(self._for_chat(loc, line))
+            return redact.redact_outgoing(self._for_chat(loc, line))
 
         adapter = self._adapters.get((platform, account))
         if adapter is None:
@@ -6237,7 +7122,9 @@ class ChannelManager:
         if self._kind_at(self._chat_ref_loc(chat_ref)) != "direct":
             return  # never a group, whatever found it
         lang = str(chat_ref.get("lang") or await self._lang())
-        await self._post_to_chat(chat_ref, change_gate_text.window_notice_text(request, lang), None, plain=True)
+        with change_gate_text.for_a_chat():
+            text = change_gate_text.window_notice_text(request, lang)
+        await self._post_to_chat(chat_ref, text, None, plain=True)
 
     async def post_change_summary(self, chat_ref: dict[str, Any], text: str, items: list[dict[str, Any]]) -> None:
         """Tell the chat an instruction it gave was carried out."""
@@ -6380,13 +7267,20 @@ class ChannelManager:
 
         Asked from a chat (``prefer``), the card stays on that chat's platform:
         only its main bot's direct chats, never another platform's (2026-12-17,
-        the user's choice). With no ``prefer``, any platform's, as in 0.2.57."""
+        the user's choice). With no ``prefer``, any platform's, as in 0.2.57.
+        An instruction given in a group (``sender_id``: by whom) is asked in that
+        person's own direct chat with the same bot."""
         platform = str(prefer.get("channel") or "") if prefer else ""
         if platform:
             at = Location(platform, str(prefer.get("account") or DEFAULT_ACCOUNT),
                           str(prefer.get("chat_id") or ""), str(prefer.get("thread_id") or ""))
             if self._card_chat(at):
                 return dict(prefer)
+            adapter = self._adapters.get((at.platform, at.account))
+            for c in self.store.chats(at.platform, _bot_key(adapter)) if adapter and prefer.get("sender_id") else []:
+                own = Location(at.platform, at.account, c["chat_id"], "")
+                if _direct_sender(at.platform, c) == str(prefer["sender_id"]) and self._card_chat(own):
+                    return {**prefer, "chat_id": own.chat_id, "thread_id": ""}
         mains = [b for b in self._main_bot_chats()
                  if (not platform or b.platform == platform) and self._card_chat(b.location())]
         directory = {str(p.get("pane_id") or ""): p for p in self._seams.pane_directory()}
@@ -6427,6 +7321,16 @@ class ChannelManager:
         who = _direct_sender(loc.platform, chat) if chat is not None else ""
         return bool(who) and self.gate.is_allowed(loc.platform, who, loc.account)
 
+    def main_bot_name(self, chat_ref: dict[str, Any]) -> str:
+        """The main bot's name when ``chat_ref`` is a direct chat of it that a card may
+        go to (as :meth:`find_change_chat` takes one); "" for any other bot, or unnamed."""
+        platform, account = str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT)
+        at = Location(platform, account, str(chat_ref.get("chat_id") or ""))
+        if account != DEFAULT_ACCOUNT or not self._card_chat(at):
+            return ""
+        _state, name = self.bot_login_states().get(f"{platform}:{account}", (None, account))
+        return "" if name == account else name
+
     @staticmethod
     def _chat_ref(b: Binding) -> dict[str, Any]:
         return {"channel": b.platform, "account": b.account, "chat_id": b.chat_id, "thread_id": b.thread_id}
@@ -6464,7 +7368,7 @@ class ChannelManager:
         loc = Location(str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT),
                        str(chat_ref.get("chat_id") or ""), str(chat_ref.get("thread_id") or ""))
         lang = str(chat_ref.get("lang") or await self._lang())
-        data = change_gate_text.shown(redact.redact_text(self._for_chat(loc, text)), lang).encode("utf-8")
+        data = change_gate_text.shown(redact.redact_outgoing(self._for_chat(loc, text)), lang).encode("utf-8")
         limit = int(getattr(adapter, "upload_max_bytes", 0) or 0)
         if limit and len(data) > limit:
             data = data[:limit].decode("utf-8", "ignore").encode("utf-8")
@@ -6516,7 +7420,7 @@ class ChannelManager:
         text = notices.text(lang, key, **fields)
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.RETRY_FOR_S)
+                await self.mirror.send(b.location(), redact.redact_outgoing(text), keep=outbound.RETRY_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a main-bot notice to %s failed: %s", b.platform, exc)
 
@@ -6561,7 +7465,7 @@ class ChannelManager:
         """An agent moved a plan to review: tell the user's direct chats (_user_dms_for), with
         the plan as a PDF where the chat takes files. Returns how many chats it reached."""
         lang = await self._lang()
-        text = notices.text(lang, "plan_in_review", title=title, summary=summary.strip()[:600]).rstrip()
+        text = notices.text(lang, "plan_in_review", title=title, summary=outgoing.head(summary.strip(), 600)).rstrip()
         chats = self._user_dms_for(pane_id)
         sent = 0
         for loc in chats:
@@ -6575,7 +7479,10 @@ class ChannelManager:
         if not takers or not html:
             return sent
         # Masked before it is rendered: a PDF cannot be redacted afterwards.
-        html = (await asyncio.to_thread(redact.redact_text, html.decode("utf-8", "replace"))).encode("utf-8")
+        page = html.decode("utf-8", "replace")
+        masked = await asyncio.to_thread(redact.redact_outgoing, page)
+        # A page takes "<redacted>" for a tag and shows nothing.
+        html = (masked if masked == page else masked.replace(redact.REDACTED, "&lt;redacted&gt;")).encode("utf-8")
         async with pdf.converted(html, self._seams.pdf_root(), self._seams.render_pdf, pdf.TIMEOUT_S) as result:
             if result.path is None:
                 log.info("channels: a plan in review went without its PDF: %s", result.failure)
@@ -6600,10 +7507,10 @@ class ChannelManager:
         # goes to the log only.
         from ..change_gate_text import clean
 
-        shown = clean(redact.redact_text(message), APP_ERROR_TEXT_MAX)
+        shown = clean(redact.redact_outgoing(message), APP_ERROR_TEXT_MAX)
         if code != APP_RELOAD_GAVE_UP:
             log.info("channels: app error %s (%s): %s", code, report_key or "no key",
-                     redact.redact_text(message[:2000]))
+                     redact.redact_always(message[:2000]))
         said, where = APP_TOAST_NOTICES.get(report_key, ("", "")) if code != APP_RELOAD_GAVE_UP else ("", "")
         if where == "told":
             return False
@@ -6636,21 +7543,26 @@ class ChannelManager:
         sent = 0
         for b in self._workspace_chats(workspace) if workspace else self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.RETRY_FOR_S)
+                await self.mirror.send(b.location(), redact.redact_outgoing(text), keep=outbound.RETRY_FOR_S)
                 sent += 1
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a shipped-log digest to %s failed: %s", b.platform, exc)
         return sent
 
-    async def notify_panes_not_recovered(self, text: str, workspace: str = "") -> int:
+    async def notify_panes_not_recovered(self, text: str, workspace: str = "", *, closed_pane_id: str = "") -> int:
         """Panes a window could not bring back after an account switch, a restore or
         a backend restart (plan 0-2-55_72703f G4), already worded by the window in
         the user's language: to the direct chats bound to that workspace's panes;
-        without a workspace, the main bot's. Returns how many chats it reached."""
+        without a workspace, the main bot's. ``closed_pane_id`` is a pane that is gone,
+        which no workspace knows any more: the direct chat bound to it hears it too.
+        Returns how many chats it reached."""
         sent = 0
-        for b in self._workspace_chats(workspace) if workspace else self._main_bot_chats():
+        chats = self._workspace_chats(workspace) if workspace else self._main_bot_chats()
+        chats += [b for b in self.store.bindings()
+                  if closed_pane_id and b.pane_id == closed_pane_id and self._chat_kind(b) == "direct" and b not in chats]
+        for b in chats:
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.RETRY_FOR_S)
+                await self.mirror.send(b.location(), redact.redact_outgoing(text), keep=outbound.RETRY_FOR_S)
                 sent += 1
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a pane recovery notice to %s failed: %s", b.platform, exc)
@@ -6737,27 +7649,64 @@ class ChannelManager:
                                        hold=scheduler.RUNAWAY_BACKOFF_MS // 60_000),
         )
 
-    async def notify_cli_switch_failed(self, pane_id: str, code: str, *, restored: bool, current: str) -> int:
-        """A pane's own queued CLI switch (cli_set_cli on itself) did not happen: the chats
-        bound to it, in the user's language, with the short reason for ``code``. Returns
-        how many chats it reached."""
+    async def notify_cli_switch_failed(self, pane_id: str, code: str, *, restored: bool, current: str,
+                                       workspace_path: str = "", parent_pane_id: str = "") -> int:
+        """A CLI switch did not happen, or its handoff did not go in: _switch_chats hear it,
+        in the user's language, with the short reason for ``code``. Returns how many
+        chats it reached."""
         lang = await self._lang()
-        reason = cli_menu.reason(lang, code)
-        if code == "kickoff-failed":
+        if code == "kickoff-failed" and not restored:
             # The switch happened; only the handoff did not go in.
-            text = reason[:1].upper() + reason[1:]
+            text = cli_menu.text(lang, "handoff_queued")
         else:
-            text = cli_menu.text(lang, "restored" if restored else "refused", reason=reason, current=current)
-        sent = 0
-        for b in self.store.bindings():
-            if b.pane_id != pane_id and (self._seams.resolve_pane(b.pane_id) or "") != pane_id:
-                continue
-            try:
-                await self.mirror.send(b.location(), text)
-                sent += 1
-            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
-                log.warning("channels: a CLI switch notice to %s failed: %s", b.platform, exc)
-        return sent
+            text = cli_menu.text(lang, "restored" if restored else "refused", reason=cli_menu.reason(lang, code), current=current)
+        return await self._send_notice(self._switch_chats(pane_id, workspace_path, parent_pane_id), text, None, "a CLI switch notice")
+
+    async def notify_switch_not_back(self, pane_id: str, workspace_path: str, parent_pane_id: str, old: str, current: str,
+                                     *, unsure: bool = False) -> int:
+        """The CLI a pane was switched from did not start again: it stays on ``current``.
+        ``unsure``: its handoff may be in already and is not sent again."""
+        text = cli_menu.text(await self._lang(), "not_back_unsure" if unsure else "not_back", old=old, current=current)
+        return await self._send_notice(self._switch_chats(pane_id, workspace_path, parent_pane_id), text, None, "a CLI switch notice")
+
+    async def notify_switch_unverified(self, pane_id: str, workspace_path: str, parent_pane_id: str, label: str) -> int:
+        """A pane's handoff went in late and may not have arrived."""
+        text = cli_menu.text(await self._lang(), "handoff_unverified", label=label)
+        return await self._send_notice(self._switch_chats(pane_id, workspace_path, parent_pane_id), text, None, "a handoff notice")
+
+    def _switch_chats(self, pane_id: str, workspace_path: str, parent_pane_id: str) -> list[Binding]:
+        """Who hears of a pane's CLI switch, the same for every word on it: the chats bound
+        to the pane, or else those a pane notice reaches."""
+        pane_id = self._seams.resolve_pane(pane_id) or pane_id  # a switch that failed tells with the id from before it
+        chats = [b for b in self.store.bindings() if (self._seams.resolve_pane(b.pane_id) or b.pane_id) == pane_id]
+        return chats or self._pane_chats(pane_id, workspace_path, parent_pane_id)
+
+    async def notify_switch_delivered(self, pane_id: str, workspace_path: str, parent_pane_id: str, label: str) -> int:
+        """The handoff the same chats heard was still waiting is in."""
+        chats = self._switch_chats(pane_id, workspace_path, parent_pane_id)
+        return await self._send_notice(chats, cli_menu.text(await self._lang(), "done", label=label), None, "a handoff notice")
+
+    async def notify_switch_stalled(self, pane_id: str, name: str, workspace_path: str, parent_pane_id: str,
+                                    *, screen: str, withheld: bool = False, approval: str = "") -> int:
+        """A pane switched to another CLI has not taken its handoff in the first minute.
+        ``screen``: the launch prompt it is stopped on, "" while it is only starting.
+        ``withheld``, or a ``screen`` that may hold a sign-in (``approval``: the tool's
+        approval box in it): only that it waits at the computer. Returns how many it reached."""
+        chats = self._switch_chats(pane_id, workspace_path, parent_pane_id)
+        if not chats:
+            return 0
+        lang = await self._lang()
+        if withheld or login_panes.holds_sign_in_around(screen, approval):
+            return await self._send_notice(chats, cli_menu.text(lang, "stopped_private", name=name), None, "a stalled switch notice")
+        if not screen:
+            return await self._send_notice(chats, cli_menu.text(lang, "slow_start", name=name), None, "a stalled switch notice")
+        shown = self._awaiting_shown.get(pane_id)
+        if shown is not None and shown.card is not None and relay.same_prompt(screen, shown.card.prompt):
+            card_at = shown.card.loc.key()  # that chat has this very prompt, the others do not
+            chats = [b for b in chats if b.location().key() != card_at]
+        # Answered at the computer only.
+        text = cli_menu.text(lang, "stopped_screen", name=name) + "\n\n" + redact.mask_emails(redact.redact_always(screen.strip()))
+        return await self._send_notice(chats, text, None, "a stalled switch notice")
 
     async def notify_account_needs_login(self, account: str) -> None:
         """The main bot's direct chat, in the user's language: the claude
@@ -6766,7 +7715,7 @@ class ChannelManager:
         text = quick_menu.text(lang, "account_needs_login", account=account)
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
+                await self.mirror.send(b.location(), redact.redact_outgoing(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an account sign-in notice to %s failed: %s", b.platform, exc)
 
@@ -6802,10 +7751,10 @@ class ChannelManager:
         for b in self._main_bot_chats():
             try:
                 if buttons:
-                    await self.mirror.send(b.location(), redact.redact_text(text), buttons=buttons)
+                    await self.mirror.send(b.location(), redact.redact_outgoing(text), buttons=buttons)
                 else:
                     # An account's state an hour on is likely stale: told soon or not at all.
-                    await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
+                    await self.mirror.send(b.location(), redact.redact_outgoing(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a sign-in notice to %s failed: %s", b.platform, exc)
 
@@ -6829,7 +7778,7 @@ class ChannelManager:
             text += "\n\n" + quick_menu.text(lang, "app_unresponsive_reclaimable", panes=panes)
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
+                await self.mirror.send(b.location(), redact.redact_outgoing(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an unresponsive-app notice to %s failed: %s", b.platform, exc)
 
@@ -6860,9 +7809,9 @@ class ChannelManager:
         for b in self._main_bot_chats():
             try:
                 loc = b.location()
-                ids = await self.mirror.send(loc, redact.redact_text(text), buttons=buttons)
+                ids = await self.mirror.send(loc, redact.redact_outgoing(text), buttons=buttons)
                 if ids:
-                    self._reclaim_notices[loc.key()] = (ids[-1], redact.redact_text(text))
+                    self._reclaim_notices[loc.key()] = (ids[-1], redact.redact_outgoing(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a critical-memory notice to %s failed: %s", b.platform, exc)
 
@@ -6880,7 +7829,7 @@ class ChannelManager:
             text += "\n" + quick_menu.text(lang, "disk_low_growth", folders=lines)
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
+                await self.mirror.send(b.location(), redact.redact_outgoing(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a low-disk notice to %s failed: %s", b.platform, exc)
 
@@ -6891,7 +7840,7 @@ class ChannelManager:
                                free=_size(disk.get("free_bytes")))
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
+                await self.mirror.send(b.location(), redact.redact_outgoing(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a disk-recovered notice to %s failed: %s", b.platform, exc)
 
@@ -6952,7 +7901,7 @@ class ChannelManager:
             if detail:
                 why = f"{why} ({detail})"
             lines.append(notices.text(lang, "update_pane_problem", name=name, reason=why))
-        text = redact.redact_text("\n".join(lines))
+        text = redact.redact_outgoing("\n".join(lines))
         for b in self._main_bot_chats():
             try:
                 await self.mirror.send(b.location(), text)
@@ -6993,8 +7942,8 @@ class ChannelManager:
         text = notices.text(lang, "update_restarting", version=available)
         if busy:
             text += "\n" + notices.text(lang, "update_restarting_busy", panes=", ".join(busy))
-        await self._reply(msg, redact.redact_text(text))
-        app_update.remember_request(current, [{"name": p.name, "workspace": p.workspace_path} for p in registered])
+        await self._reply(msg, redact.redact_outgoing(text))
+        app_update.remember_request(current, [{"name": p.name, "workspace": p.workspace_path} for p in registered if p.realized])
         result = await app_update.request_install()
         if result.get("ok"):
             return
@@ -7020,7 +7969,7 @@ class ChannelManager:
         message_id, text = notice
         body = f"{text}\n\n{question}" if question else text
         try:
-            await adapter.edit_menu(loc, message_id, redact.redact_text(self._for_chat(loc, body)), rows)
+            await adapter.edit_menu(loc, message_id, redact.redact_outgoing(self._for_chat(loc, body)), rows)
         except Exception as exc:  # noqa: BLE001 — asked in a new message instead
             log.warning("channels: editing the critical-memory notice on %s failed: %s", msg.platform, exc)
             return False
@@ -7040,7 +7989,7 @@ class ChannelManager:
             return
         count = int(out.get("count") or 0)
         if count == 0:
-            await self._reply(msg, quick_menu.text(lang, "resource_reclaim_none"))
+            await self._reply(msg, _with_skipped(lang, quick_menu.text(lang, "resource_reclaim_none"), out))
             return
         question = quick_menu.text(lang, "resource_reclaim_confirm_one" if count == 1 else "resource_reclaim_confirm",
                                    count=count)
@@ -7074,13 +8023,12 @@ class ChannelManager:
         lang = await self._lang()
         result = await resource_monitor.reclaim_idle(f"chat:{msg.platform}")
         names = [str(n) for n in result.get("names") or []]
-        if result.get("skipped"):
-            # Kept out of the chat's reply until its wording is settled.
-            log.info("channels: reclaim from %s left %s", msg.platform, result["skipped"])
         if result.get("ok") and names:
-            return quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names)), True
+            return _with_skipped(
+                lang, quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names)), result,
+            ), True
         if result.get("ok"):
-            return quick_menu.text(lang, "resource_reclaim_none"), False
+            return _with_skipped(lang, quick_menu.text(lang, "resource_reclaim_none"), result), False
         if result.get("error") == "unavailable":
             return quick_menu.text(lang, "resource_reclaim_unavailable"), False
         # Its reason is the reclaimer's own word ("busy") or an exception's text: never shown.
@@ -7140,6 +8088,14 @@ class ChannelManager:
             chats.append(b)
         return chats
 
+    def pane_chats_are_one_person(self, pane_id: str, workspace_path: str, parent_pane_id: str) -> bool:
+        """Whether everyone a pane's notice goes to is one account of one platform; False
+        when that is not known of any of them."""
+        people = {(b.platform, next((c["sender_id"] for c in self.store.chats(b.platform, _bot_key(self._adapters[(b.platform, b.account)]))
+                                     if c["chat_id"] == b.chat_id), ""))
+                  for b in self._pane_chats(pane_id, workspace_path, parent_pane_id)}
+        return len(people) == 1 and all(sender for _platform, sender in people)
+
     async def _send_notice(self, chats: list[Binding], text: str, buttons: list[tuple[str, str]] | None,
                            what: str, *, keep: float = outbound.RETRY_FOR_S, kept_text: str = "") -> int:
         """Send one notice (masked) to each of ``chats``, with ``buttons`` when given; one
@@ -7147,7 +8103,7 @@ class ChannelManager:
         One with buttons is never sent again as itself: given ``kept_text`` (its words without
         pointing at a button), that is sent again instead, without the buttons.
         Returns how many it reached."""
-        text = redact.redact_text(text)
+        text = redact.redact_outgoing(text)
         sent = 0
         for b in chats:
             try:
@@ -7160,7 +8116,7 @@ class ChannelManager:
                 log.warning("channels: %s to %s failed: %s", what, b.platform, exc)
                 if buttons and kept_text and keep > 0:
                     loc = b.location()
-                    self.outbound.keep(loc, redact.redact_text(self._for_chat(loc, kept_text)), keep_for=keep)
+                    self.outbound.keep(loc, redact.redact_outgoing(self._for_chat(loc, kept_text)), keep_for=keep)
         return sent
 
     async def notify_routing_fallback(self, pane: str, pane_id: str, workspace_path: str, parent_pane_id: str,
@@ -7173,10 +8129,17 @@ class ChannelManager:
             pane=pane, category=category, used=used, skipped=names,
         ), pane_id, workspace_path, parent_pane_id)
 
+    def _direct_chats(self, pane_ids: list[str]) -> list[Location]:
+        """The direct chats bound to those panes, each once. Read before the first send: a
+        pane that is reopened meanwhile gets a new id, and its chat would no longer match."""
+        now = {self._seams.resolve_pane(p) for p in pane_ids} - {""}
+        return list({b.location().key(): b.location() for b in self.store.bindings()
+                     if self._seams.resolve_pane(b.pane_id) in now and self._chat_kind(b) == "direct"}.values())
+
     async def notify_failover_switch(self, *, agent_key: str, pane_ids: list[str], from_id: str,
                                      from_label: str, to_id: str, to_label: str,
                                      needs_login: bool = False, from_builtin: bool = False,
-                                     to_builtin: bool = False) -> int:
+                                     to_builtin: bool = False, on_key: bool = False) -> int:
         """An automatic quota switch (plan agent-0-2-42_3f728e P3): once per bound direct
         chat whose pane was moved by the switch. Where the chat has
         buttons, a claude switch carries "switch back": a one-row /account menu, so the
@@ -7184,6 +8147,9 @@ class ChannelManager:
         re-checked by the window, written to account_switch_log). Any other chat with an
         open run on a moved pane (a group, say) hears one "carrying on" line instead.
         Returns the chats told."""
+        # Only the panes the switch moved: "runs that CLI" reached every bot.
+        chats = self._direct_chats(pane_ids)
+        runs = [pending for pane_id, pending in self._pending.items() if pane_id in pane_ids]
         lang = await self._lang()
         from_row = account_menu.AccountRow(id=from_id, label=account_menu.mask_email(from_label or from_id),
                                            builtin=from_builtin)
@@ -7192,19 +8158,11 @@ class ChannelManager:
         shown_from, shown_to = from_row.name(lang), to_row.name(lang)
         body = account_menu.text(lang, "failover_needs_login" if needs_login else "failover_done",
                                  to=shown_to, **{"from": shown_from})
-        moved = set(pane_ids)
+        if on_key:  # it charges from now on; the key is not named
+            body = account_menu.text(lang, "failover_on_key", agent=agent_key.capitalize())
         told = 0
-        seen: set[str] = set()
         heard: set[str] = set()  # chats the switch notice reached
-        for b in self.store.bindings():
-            loc = b.location()
-            if loc.key() in seen or self._chat_kind(b) != "direct":
-                continue
-            # Only the panes the switch moved: "runs that CLI" reached every bot.
-            pane_id = self._seams.resolve_pane(b.pane_id)
-            if not pane_id or pane_id not in moved:
-                continue
-            seen.add(loc.key())
+        for loc in chats:
             adapter = self._adapters.get((loc.platform, loc.account))
             if adapter is None:
                 continue
@@ -7221,7 +8179,7 @@ class ChannelManager:
                 )
                 rows = self.accounts.render_single(menu, from_id, account_menu.text(lang, "switch_back", to=shown_from))
                 buttons = [row[0] for row in rows]
-            if await self._notice(adapter, loc, redact.redact_text(body), buttons=buttons):
+            if await self._notice(adapter, loc, redact.redact_outgoing(body), buttons=buttons):
                 told += 1
                 heard.add(loc.key())
         if needs_login:
@@ -7229,10 +8187,8 @@ class ChannelManager:
         # Every other chat with an open run on a moved pane (a group, say) hears it carries
         # on: the correction of a "wait for the reset" it may have been told. It names no
         # account: a group's members are not the account's owner.
-        line = account_menu.text(lang, "failover_carry_on")
-        for pane_id, pending in list(self._pending.items()):
-            if pane_id not in moved:
-                continue
+        line = body if on_key else account_menu.text(lang, "failover_carry_on")  # a key charges: said here too
+        for pending in [p for p in self._pending.values() if p in runs]:
             pending.limit_noticed = False
             pending.limit_deferred = 0
             loc = pending.loc
@@ -7244,14 +8200,191 @@ class ChannelManager:
                 heard.add(loc.key())
         return told
 
+    async def notify_on_key(self, *, agent_key: str, pane_ids: list[str], told: set[str]) -> int:
+        """Panes whose subscription ran out go on by an API key, which charges: once per
+        bound direct chat of those panes. ``told`` holds the chats that heard it already.
+        A group is not told: its members are not the account's owner. Returns the chats told."""
+        chats = self._direct_chats(pane_ids)
+        body = account_menu.text(await self._lang(), "failover_on_key", agent=agent_key.capitalize())
+        sent = 0
+        for loc in chats:
+            adapter = self._adapters.get((loc.platform, loc.account))
+            if adapter is None or loc.key() in told:
+                continue
+            told.add(loc.key())
+            if await self._notice(adapter, loc, redact.redact_outgoing(body)):
+                sent += 1
+            else:
+                told.discard(loc.key())
+        return sent
+
+    def spent_notice_wait(self, agent_key: str, at: float) -> float | None:
+        """Seconds until the chats that could not hear the last notice yet may."""
+        held = self._spent_held.get(agent_key)
+        return min(held.values()) - at if held else None
+
+    def _spent_full(self, chat: tuple[str, str, str], spent_round: str) -> bool:
+        """The chat had all the notices there are of this running out."""
+        from ..quota_failover import SPENT_REMINDERS_MAX
+
+        return self._spent_count.get((chat, spent_round), 0) > SPENT_REMINDERS_MAX
+
+    def _spent_chats(self, agent_key: str, pane_ids: list[str], first_pane: str,
+                     ) -> list[tuple[tuple[str, str, str], Location, set[str]]]:
+        """The bound direct chats with a pane of ``pane_ids``, each once whatever its
+        topics: the chat, where to post and every pane bound there. Posted where the last
+        notice went, else in the topic of ``first_pane``, else in the first."""
+        chats: dict[tuple[str, str, str], list[tuple[str, Location]]] = {}
+        for b in self.store.bindings():
+            pane_id = self._seams.resolve_pane(b.pane_id)
+            if pane_id and self._chat_kind(b) == "direct":
+                chats.setdefault(_chat_of(b.location()), []).append((pane_id, b.location()))
+        named = set(pane_ids)
+        found = []
+        for chat, bound in chats.items():
+            places = [(pane_id, loc) for pane_id, loc in bound if pane_id in named]
+            if not places:
+                continue
+            topic = self._spent_topic.get((chat, agent_key))
+            place = next((loc for _, loc in places if loc.key() == topic), None) \
+                or next((loc for pane_id, loc in places if pane_id == first_pane), places[0][1])
+            found.append((chat, place, {pane_id for pane_id, _ in bound}))
+        return found
+
+    async def _tell_spent(self, chat: tuple[str, str, str], loc: Location, agent_key: str, body: str, *,
+                          at: float | None, only: dict[tuple[str, str, str], float] | None = None,
+                          rounds: Sequence[str] = (), given_up_at: float | None = None,
+                          force: bool = False, joined: bool = False, beside: bool = False) -> bool:
+        """Post ``body``, with "switch account" where the chat has buttons. ``at``: a chat
+        that heard one less than SPENT_NOTICE_GAP_S before is held back until then, one
+        that could not be reached gets it that much later, SPENT_RETRIES_MAX times
+        (None = neither). ``only``: the chats that wait. ``rounds``: what it is counted
+        for. ``given_up_at``: a switch was, then; no chat waits longer than the gap for
+        that. ``force``: do not wait for the next try. ``joined``: a forced one said this
+        too. ``beside``: neither held back nor holding others back."""
+        from ..quota_failover import SPENT_NOTICE_GAP_S, SPENT_RETRIES_MAX
+
+        adapter = self._adapters.get((loc.platform, loc.account))
+        if adapter is None or (only is not None and chat not in only):
+            return False
+        key = (chat, agent_key)
+        last, topic = self._spent_last.get(chat), self._spent_topic.get(key)
+        held = self._spent_held.setdefault(agent_key, {})
+        if at is not None:
+            if joined and self._spent_at.get(key) == at:
+                return False
+            due = only[chat] if only is not None and not force else at
+            if last is not None and not beside:
+                free = last + SPENT_NOTICE_GAP_S
+                due = max(due, free if given_up_at is None else min(free, given_up_at + SPENT_NOTICE_GAP_S))
+            if due > at:
+                held[chat] = min(due, held.get(chat, due))
+                return False
+            held.pop(chat, None)
+            if not beside:
+                self._spent_last[chat], self._spent_topic[key] = at, loc.key()
+        lang = await self._lang()
+        buttons = ([(account_menu.text(lang, "open"), account_menu.OPEN_CALLBACK)]
+                   if adapter.capabilities.buttons and loc.platform == "telegram" else None)
+        if await self._notice(adapter, loc, redact.redact_outgoing(body), buttons=buttons):
+            self._spent_failed.pop(key, None)
+            if at is not None:
+                self._spent_at[key] = at
+            for spent_round in {r for r in rounds if r}:
+                self._spent_count[(chat, spent_round)] = self._spent_count.get((chat, spent_round), 0) + 1
+            return True
+        if at is not None:  # not heard: nothing is held back for it, and it is tried again
+            failed = self._spent_failed[key] = 1 + (self._spent_failed.get(key, 0) if only is not None else 0)
+            if failed <= SPENT_RETRIES_MAX:
+                held[chat] = at + SPENT_NOTICE_GAP_S
+            else:
+                del self._spent_failed[key]
+            if not beside:
+                self._spent_last.pop(chat, None)
+                self._spent_topic.pop(key, None)
+                if last is not None:
+                    self._spent_last[chat] = last
+                if topic is not None:
+                    self._spent_topic[key] = topic
+        return False
+
+    @staticmethod
+    def _spent_lines(lang: str, agent: str, accounts: list[dict[str, Any]], *, named: bool) -> list[str]:
+        """One "out of quota" line per account."""
+        lines = []
+        for account in accounts:
+            who = agent
+            if named:
+                row = account_menu.AccountRow(id="", label=account_menu.mask_email(account["label"]),
+                                              builtin=account["builtin"])
+                who = f"{agent} ({row.name(lang)})"
+            try:
+                t = datetime.fromisoformat(account["resets_at"].replace("Z", "+00:00")).astimezone()
+                lines.append(notices.text(lang, "usage_limit", agent=who,
+                                          reset=f"{t.month}/{t.day} {t.hour:02d}:{t.minute:02d}"))
+            except ValueError:
+                lines.append(notices.text(lang, "usage_limit_no_reset", agent=who))
+        return lines
+
+    async def notify_quota_spent(self, *, agent_key: str, pane_ids: list[str], resets_at: str,
+                                 told_pane_ids: list[str], at: float,
+                                 accounts: Sequence[dict[str, Any]] = (), first_pane: str = "",
+                                 held: bool = False, spent_round: str = "", capped: bool = False,
+                                 force: bool = False, joined: bool = False) -> int:
+        """An account ran out while the policy only notifies: once per bound direct chat
+        of a pane on that account, whatever its topics, with a line for each of
+        ``accounts`` the chat has a pane on. A chat with an open run on one of
+        ``told_pane_ids`` hears it from there (_check_usage_limit). ``held``: only the chats that could not
+        hear it before. ``capped``: an account a chat had all its notices of is left out;
+        ``spent_round`` is the one of an account that is not among ``accounts``. ``force``
+        and ``joined``: see _tell_spent. Returns the chats told."""
+        only = self._spent_held.pop(agent_key, {}) if held else None
+        lang = await self._lang()
+        running = {_chat_of(pending.loc) for pane_id, pending in self._pending.items() if pane_id in told_pane_ids}
+        told = 0
+        for chat, loc, bound in self._spent_chats(agent_key, pane_ids, first_pane):
+            mine = [a for a in accounts if bound & set(a["pane_ids"])] or [
+                {"resets_at": resets_at, "round": spent_round}]
+            said = [a for a in mine if not (capped and self._spent_full(chat, a.get("round", "")))]
+            rounds = [a.get("round", "") for a in said]
+            if not said:
+                continue
+            if chat in running:
+                self._spent_last[chat], self._spent_topic[(chat, agent_key)] = at, loc.key()
+                for r in filter(None, rounds):
+                    self._spent_count[(chat, r)] = self._spent_count.get((chat, r), 0) + 1
+                continue
+            lines = self._spent_lines(lang, agent_key.capitalize(), said, named=len(mine) > 1)
+            told += await self._tell_spent(chat, loc, agent_key, "\n".join(lines), at=at, only=only,
+                                           rounds=rounds, force=force, joined=joined)
+        return told
+
     async def notify_failover_stuck(self, *, agent_key: str, pane_ids: list[str], reason: str,
                                     minutes: int, expires_in: str, final: bool,
                                     blocked_pane: dict[str, Any] | None = None,
-                                    held_pane: dict[str, Any] | None = None) -> int:
+                                    held_pane: dict[str, Any] | None = None, held_follows: bool = False,
+                                    target: tuple[str, bool] = ("", False),
+                                    current: tuple[str, bool] = ("", False),
+                                    all_spent: bool = False, back_at: str | None = None,
+                                    key_held: tuple[str, bool] | None = None,
+                                    key_held_builtin: bool = False, key_held_why: str = "",
+                                    at: float | None = None, held: bool = False,
+                                    accounts: Sequence[dict[str, Any]] = (), first_pane: str = "",
+                                    busy_panes: Sequence[dict[str, Any]] = (),
+                                    own_panes: set[str] | None = None, spent_round: str = "",
+                                    capped: bool = False, given_up_at: float | None = None,
+                                    force: bool = False, joined: bool = False) -> int:
         """A stopped automatic continuation nobody acted on (a reminder), or its
         expiry (``final``): once per bound direct chat whose pane reported the
-        exhaustion. Where the chat has buttons, a Telegram one carries "switch
-        account": the /account menu, the same as typing it. Returns the chats told."""
+        exhaustion, whatever its topics. ``key_held``: the account whose unread quota kept an
+        API key from being used. ``at`` and ``held``: see _tell_spent. Several spent
+        ``accounts`` of the chat are named, a line each. What names one pane to act on is
+        never held back and goes to that pane's topic. ``busy_panes``: who the run waited
+        for in vain. A pane is named only
+        in a chat with a pane of ``own_panes``, those on the run's account. Where the chat has buttons, a
+        Telegram one carries "switch account": the /account menu, the same as typing it.
+        ``spent_round`` and ``capped``: see notify_quota_spent; a switch given up on
+        (``given_up_at``) is told whatever the count. Returns the chats told."""
         lang = await self._lang()
         agent = agent_key.capitalize()
         # Stopped by one pane waiting on a prompt: name it, so the reader knows
@@ -7265,38 +8398,83 @@ class ChannelManager:
         blocked_name = ""
         if not final and blocked_pane and blocked_pane.get("reason") == "permission-pending":
             blocked_name = named_pane(blocked_pane)
-        # A pane the switch left behind that did not follow: how it ended.
+        def account(label: str, builtin: bool) -> str:
+            return account_menu.AccountRow(id="", label=account_menu.mask_email(label), builtin=builtin).name(lang)
+
+        # A pane the switch left behind that did not follow: how it ended. One
+        # its window still follows (``held_follows``) moves once it can.
+        end = str((held_pane or {}).get("end") or "")
         held_key = {"unanswered": "failover_held_unanswered", "no-account": "failover_held_no_account",
-                    "failed": "failover_held_failed"}.get(str((held_pane or {}).get("end") or ""))
-        held_name = named_pane(held_pane) if final and held_pane and held_key else ""
-        if held_name and held_key:
-            body = account_menu.text(lang, held_key, agent=agent, pane=held_name)
+                    "background": "failover_held_failed", "busy": "failover_held_failed",
+                    "failed": "failover_held_failed"}.get(end)
+        if held_follows:
+            held_key = {"unanswered": "failover_held_needs_user", "background": "failover_held_background",
+                        "busy": None}.get(end, held_key)
+        reason_key = "failover_reason_" + reason.replace("-", "_")
+        held_name = named_pane(held_pane) if final and held_pane else ""
+        waited_for, listed = False, ""
+        if final and held_pane:
+            if not held_name or not held_key:
+                return 0
+            body = account_menu.text(lang, held_key, agent=agent, pane=held_name, account=account(*current))
         elif final:
-            body = account_menu.text(lang, "failover_stuck_expired", agent=agent, reason=reason)
+            body = account_menu.text(lang, "failover_stuck_expired", agent=agent)
         elif blocked_name:
             body = account_menu.text(lang, "failover_stuck_awaiting", agent=agent, pane=blocked_name,
                                      minutes=minutes, expires=expires_in)
+        elif busy_panes and not final:
+            waited_for = True
+            names = [f"「{n}」" if lang in ("zh-TW", "zh-CN", "ja-JP") else f'"{n}"'
+                     for n in map(named_pane, busy_panes)]
+            listed = ("、" if names[0][0] == "「" else ", ").join(names[:3])
+            listed += f" +{len(names) - 3}" if len(names) > 3 else ""
+            body = account_menu.text(lang, "failover_stuck_busy", agent=agent, panes=listed)
+        elif all_spent:
+            back = account_menu.back_time(lang, back_at) if back_at else ""
+            body = (account_menu.text(lang, "failover_all_spent_until", agent=agent, time=back) if back
+                    else account_menu.text(lang, "failover_all_spent", agent=agent))
+        elif key_held is not None:
+            body = account_menu.text(lang, "failover_stuck", agent=agent, reason=account_menu.text(
+                lang, "_".join(["failover_key_held", *key_held_why.split("-")]).rstrip("_")
+                + ("_default" if key_held_builtin and key_held_why in ("", "signed-out") else ""),
+                account=account(*key_held)))
+        elif reason_key in account_menu.STRINGS["en-US"]:
+            body = account_menu.text(lang, "failover_stuck", agent=agent, reason=account_menu.text(
+                lang, reason_key, target=account(*target), source=account(*current)))
         else:
-            body = account_menu.text(lang, "failover_stuck", agent=agent, reason=reason,
-                                     minutes=minutes, expires=expires_in)
-        named = set(pane_ids)
+            body = account_menu.text(lang, "failover_stuck_plain", agent=agent)
+        one_pane = blocked_pane if blocked_name else held_pane if held_name else None
+        only = self._spent_held.pop(agent_key, {}) if held else None
+        if one_pane:
+            first_pane = str(one_pane.get("paneId") or "")
         told = 0
-        seen: set[str] = set()
-        for b in self.store.bindings():
-            loc = b.location()
-            if loc.key() in seen or self._chat_kind(b) != "direct":
+        for chat, loc, bound in self._spent_chats(agent_key, pane_ids, first_pane):
+            may_name = own_panes is None or bool(bound & own_panes)
+            mine = [a for a in accounts if bound & set(a["pane_ids"])]
+            listed_now = [a for a in mine if not (capped and self._spent_full(chat, a.get("round", "")))]
+            if capped and given_up_at is None and not (
+                    listed_now if mine else not self._spent_full(chat, spent_round)):
                 continue
-            pane_id = self._seams.resolve_pane(b.pane_id)
-            if not pane_id or pane_id not in named:
+            how: dict[str, Any] = {"only": only, "given_up_at": given_up_at, "force": force, "joined": joined}
+            if not may_name and (final or one_pane or waited_for):  # these name a pane
+                if final:
+                    continue
+                plain = account_menu.text(lang, "failover_stuck_plain", agent=agent)
+                told += await self._tell_spent(chat, loc, agent_key, plain, at=at,
+                                               rounds=[a.get("round", "") for a in listed_now], **how)
                 continue
-            seen.add(loc.key())
-            adapter = self._adapters.get((loc.platform, loc.account))
-            if adapter is None:
-                continue
-            buttons = ([(account_menu.text(lang, "open"), account_menu.OPEN_CALLBACK)]
-                       if adapter.capabilities.buttons and loc.platform == "telegram" else None)
-            if await self._notice(adapter, loc, redact.redact_text(body), buttons=buttons):
-                told += 1
+            if one_pane:
+                loc = next((b.location() for b in self.store.bindings() if _chat_of(b.location()) == chat
+                            and self._seams.resolve_pane(b.pane_id) == first_pane), loc)
+            more = (self._spent_lines(lang, agent, listed_now, named=True)
+                    if len(mine) > 1 and not final and not one_pane else [])
+            said = body
+            if waited_for and loc.platform != "telegram":  # no "switch account" button there
+                said = account_menu.text(lang, "failover_stuck_busy_typed", agent=agent, panes=listed,
+                                         cmd=_typed_command(account_menu.OPEN_CALLBACK, loc.platform))
+            told += await self._tell_spent(chat, loc, agent_key, "\n".join([said, *more]), at=at,
+                                           rounds=[spent_round, *(a.get("round", "") for a in listed_now)],
+                                           beside=bool(one_pane) and given_up_at is None, **how)
         return told
 
     async def notify_switch_interrupted(self, *, pane_ids: list[str], pane: str, to_label: str,
@@ -7331,7 +8509,7 @@ class ChannelManager:
                 buttons = [(account_menu.text(lang, "continue_button"), data)]
             else:
                 text = account_menu.text(lang, "switch_interrupted_window", pane=pane, to=to_row.name(lang))
-            if await self._notice(adapter, loc, redact.redact_text(text), buttons=buttons):
+            if await self._notice(adapter, loc, redact.redact_outgoing(text), buttons=buttons):
                 told += 1
         return told
 
@@ -7545,9 +8723,12 @@ class ChannelManager:
             if pending.status_id:
                 await self._edit_status(adapter, pending, working, force=True)
             else:
+                first = pending.status_first = pending.chat
+
                 async def send_status() -> str:
                     try:
-                        ids = await self.mirror.send(pending.loc, working)
+                        ids = await self.mirror.send(pending.loc, working, first=first,
+                                                     level="" if first else "standard")
                     except Exception:  # noqa: BLE001
                         return ""
                     return ids[0] if ids else ""
@@ -7647,6 +8828,8 @@ class ChannelManager:
         await self._notice(adapter, pending.loc, "\n".join(lines), buttons=buttons)
 
     async def _edit_status(self, adapter: ChannelAdapter, pending: _Pending, text: str, *, force: bool = False) -> None:
+        """Change the status message to ``text``. It never waits out a rate limit, which would
+        hold up the reply behind it: a ``force``d text is put there afterwards instead."""
         if not pending.status_id and pending.status_send is not None:
             # The turn ended before the status message's id came back: wait for it, bounded.
             # No id in time, and the text goes as a fresh message, ahead of the reply.
@@ -7656,7 +8839,9 @@ class ChannelManager:
             except asyncio.TimeoutError:
                 pass
             if not pending.status_id:
-                self.mirror.post(pending.loc, text)
+                # In the line the status message waits in, so it still comes after it.
+                self.mirror.post(pending.loc, text, first=pending.status_first,
+                                 level="" if pending.status_first else "standard")
                 return
         if not pending.status_id or pending.status_failures >= STATUS_EDIT_MAX_FAILURES:
             return
@@ -7664,22 +8849,25 @@ class ChannelManager:
         if not force and now - pending.last_edit < STATUS_EDIT_MIN_INTERVAL_S:
             return
         pending.last_edit = now
-        for _attempt in range(2):
-            try:
-                await adapter.edit_text(pending.loc, pending.status_id, text)
-                pending.status_failures = 0
-                return
-            except ChannelSendError as exc:
-                # A rate limit is not a broken status message: wait as asked, then try again.
-                if exc.retry_after is not None and _attempt == 0:
-                    await asyncio.sleep(min(max(exc.retry_after, 0.0), RETRY_AFTER_CAP_S))
-                    continue
-                if exc.retry_after is None:
-                    pending.status_failures += 1
-                return
-            except Exception:  # noqa: BLE001
+        pending.status_text = text
+        yields = {"wait": False} if "wait" in inspect.signature(adapter.edit_text).parameters else {}
+        try:
+            await adapter.edit_text(pending.loc, pending.status_id, text, **yields)
+            pending.status_failures = 0
+        except ChannelSendError as exc:
+            # A rate limit is not a broken status message.
+            if exc.retry_after is None:
                 pending.status_failures += 1
-                return
+            elif force:
+                self._spawn(self._edit_status_later(adapter, pending, text, exc.retry_after))
+        except Exception:  # noqa: BLE001
+            pending.status_failures += 1
+
+    async def _edit_status_later(self, adapter: ChannelAdapter, pending: _Pending, text: str,
+                                 wait_s: float) -> None:
+        await asyncio.sleep(min(max(wait_s, 0.0), RETRY_AFTER_CAP_S) + STATUS_YIELD_S)
+        if pending.status_text == text:  # else a newer one took its place
+            await self._edit_status(adapter, pending, text, force=True)
 
     async def _check_awaiting(self, adapter: ChannelAdapter, pane_id: str, pending: _Pending) -> None:
         state = self._seams.pane_state(pane_id)
@@ -7700,16 +8888,19 @@ class ChannelManager:
         await self._post_awaiting(pane_id, pending.loc, pending.child)
 
     async def _post_awaiting(self, pane_id: str, loc: Location, child: str = "", *,
-                             only_if_changed: bool = False) -> None:
+                             only_if_changed: bool = False, again: bool = False,
+                             follows: bool = False) -> None:
         """Relay a pane's permission/question to ``loc`` (always pushed, whoever started the turn).
 
         ``only_if_changed``: the pane's prompt was relayed already; post again only when
-        the screen shows a different prompt or the posted id ran out unanswered."""
+        the screen shows a different prompt or the posted id ran out unanswered.
+        ``again``: see _ask_again. ``follows``: sent only because a card before it was, not by
+        what sends every card (_sends_every_card)."""
         if pane_id in self._awaiting_busy:
             return  # a probe and a status change raced: one relay is enough
         self._awaiting_busy.add(pane_id)
         try:
-            await self._relay_awaiting(pane_id, loc, child, only_if_changed)
+            await self._relay_awaiting(pane_id, loc, child, only_if_changed, again, follows)
         finally:
             self._awaiting_busy.discard(pane_id)
 
@@ -7731,9 +8922,27 @@ class ChannelManager:
         """After an answer, relay the pane's next prompt even with no run probing it."""
         await asyncio.sleep(AWAITING_PROBE_EVERY_S)
         if self._seams.pane_state(pane_id).get("display_status") == "awaiting":
-            await self._post_awaiting(pane_id, loc, child, only_if_changed=True)
+            await self._post_awaiting(pane_id, loc, child, only_if_changed=True, follows=True)
 
-    async def _relay_awaiting(self, pane_id: str, loc: Location, child: str, only_if_changed: bool) -> None:
+    def _sends_every_card(self, pane_id: str) -> bool:
+        """The chat gets each of the pane's prompts without anyone asking: a run from a chat is
+        watching it (_check_awaiting), or its chat shows prompts at all (Mirror.on_status)."""
+        pending, route = self._pending.get(pane_id), self.mirror.route(pane_id)
+        return (pending is not None and pending.armed_at is not None) \
+            or (route is not None and shows(route.binding.verbosity, "minimal"))
+
+    @staticmethod
+    def _asks_the_same(info: dict[str, Any], kind: str, old: relay.RelayRequest | None) -> bool:
+        """Whether the screen still asks what the card ``old`` asked; False when that cannot be
+        told. ``old`` is gone once the pane has left its prompt: the same words may be asked twice."""
+        if old is None or kind != old.kind or not str(info.get("prompt") or "").strip() or not old.command.strip():
+            return False
+        if kind == "permission" and (info.get("command_cut") or old.cut):
+            return False  # the start of the box, and so the command, was not on screen
+        return relay.same_question(info, old)
+
+    async def _relay_awaiting(self, pane_id: str, loc: Location, child: str, only_if_changed: bool,
+                              again: bool = False, follows: bool = False) -> None:
         adapter = self._adapters.get((loc.platform, loc.account))
         if only_if_changed:
             shown = self._awaiting_shown.get(pane_id)
@@ -7758,6 +8967,11 @@ class ChannelManager:
                     return
                 info = {}  # last attempt: a generic prompt beats none
         prompt = str(info.get("prompt") or "")
+        if again:
+            if self._seams.pane_state(pane_id).get("display_status") != "awaiting":
+                return  # cleared while the screen was read
+            if self._just_answered(pane_id) and relay.same_prompt(prompt, self._awaiting_shown[pane_id].prompt):
+                return  # answered a moment ago: the screen has not caught up
         kind = str(info.get("kind") or "") or "permission"
         options = [str(o) for o in (info.get("options") or [])]
         if not options and str(info.get("agent") or "") in relay.MENU_AGENTS:
@@ -7766,7 +8980,8 @@ class ChannelManager:
             # A prompt relayed earlier stays up; leaving awaiting settles it.
             shown = self._awaiting_shown.get(pane_id)
             self._awaiting_failures.pop(pane_id, None)
-            self._awaiting_shown[pane_id] = _Shown(prompt, shown.request_id if shown else "")
+            self._awaiting_shown[pane_id] = _Shown(prompt, shown.request_id if shown else "",
+                                                   card=shown.card if shown else None)
             return
         if kind == "question" and not options:
             # A plain-text question at turn end: the turn's text already reached the
@@ -7787,13 +9002,26 @@ class ChannelManager:
             await self._notice(adapter, loc, who + notices.text(lang, "awaiting_kind", kind=kind))
             self._awaiting_shown[pane_id] = _Shown(prompt)
             return
+        self.relay.prune()  # one that ran out says so, rather than "superseded"
         self._retire_relay(pane_id, "relay_superseded")  # one live request per pane
         request = self.relay.create(pane_id, kind, options, loc, prompt=prompt,
                                     agent_key=str(info.get("agent") or ""),
                                     multi=any(relay.is_multi_select(o) for o in options))
+        request.reissued = again or pane_id not in self._awaiting_answered
+        self._awaiting_answered.discard(pane_id)
         # The whole permission box, read from its start: the card shows it and Guard screens it.
         request.command = str(info.get("command") or "")
         request.cut = bool(info.get("command_cut"))
+        request.run = str(info.get("run") or "")
+        if follows:
+            request.needs_id = pane_id in self._asked_again and not self._sends_every_card(pane_id)
+            if again:  # at once, not some seconds later as by _follow_up
+                request.needs_id = request.replaced = True
+        elif again:
+            shown = self._awaiting_shown.get(pane_id)
+            last = shown.card if shown is not None else None
+            request.needs_id = (last is not None and last.needs_id) or not self._asks_the_same(info, kind, last)
+            self._asked_again.add(pane_id)
         request.scopes = relay.option_scopes(info.get("option_scopes"), options)
         # Offered the "don't ask again" rows only where an answer can count as the
         # user's own (user_chat, as counts_as_user decides it for the answer).
@@ -7809,11 +9037,9 @@ class ChannelManager:
             self._awaiting_failed(pane_id, str(exc))
             return
         if ids:
-            request.message_id = ids[-1]
-            # A chunked prompt keeps only its last chunk in the edited message.
-            request.message_text = text if len(ids) == 1 else ""
+            self._card_sent(request, ids, text)
         self._awaiting_failures.pop(pane_id, None)
-        self._awaiting_shown[pane_id] = _Shown(prompt, request.id)
+        self._awaiting_shown[pane_id] = _Shown(prompt, request.id, card=request)
         # Relayed: a run's probe that has not seen it yet must not post it a second time.
         self._awaiting_posted.add(pane_id)
 
@@ -7829,6 +9055,7 @@ class ChannelManager:
         # A group on a platform whose private chat can count as the user's: what it
         # may not allow (Guard's refusal, or an 允許 that lasts for good) goes there.
         request.confirm_in_dm = (self._kind_at(request.loc) != "direct" and request.loc.platform in USER_PLATFORMS
+                                 and not relay.presses_paid(request, "y")
                                  and (decision.action != "allow" or relay.presses_permanent(request, "y")))
         seen = (request.command or request.prompt).strip()
         request.level = "unknown" if not seen or (request.cut and decision.level == "normal") else decision.level
@@ -7845,7 +9072,8 @@ class ChannelManager:
         request.card = prompt_action.describe(
             request.prompt, request.command, request.agent_key, decision, request.kind, lang, pane=pane,
             cut=request.cut, options=request.options, scopes=request.scopes,
-            blocked=request.local_only and request.top_rule.startswith("user-deny:"))
+            blocked=request.local_only and request.top_rule.startswith("user-deny:"),
+            masked=secret_values.on())
 
     def _retire_relay(self, pane_id: str, note: str) -> None:
         """Expire the pane's relay requests and mark their chat prompts settled, so a
@@ -7874,7 +9102,7 @@ class ChannelManager:
         for message_id, message_text in [(request.message_id, request.message_text), *request.held]:
             text = f"{message_text}\n\n{note}" if message_text else note
             try:
-                await adapter.edit_text(request.loc, message_id, redact.redact_text(self._for_chat(request.loc, text)))
+                await adapter.edit_text(request.loc, message_id, redact.redact_outgoing(self._for_chat(request.loc, text)))
             except Exception as exc:  # noqa: BLE001
                 log.warning("channels: settling relay prompt in %s failed: %s", request.loc.key(), exc)
 
@@ -7907,6 +9135,27 @@ class ChannelManager:
         if pending is not None:
             pending.awaiting_posted = False
 
+    def _keep_run(self, pane_id: str) -> None:
+        """A pane went away on the chat's own question: a restart (an account switch)
+        carries on with it under a new id, and its answer is still the chat's."""
+        waiting = self._await_text.get(pane_id)
+        run = waiting[0].pending if waiting else self._pending.get(pane_id)
+        if run is not None and run.chat and run.armed_at is not None:
+            self._left_runs[pane_id] = (self._clock(), run)
+
+    def _take_run(self, from_pane_id: str, to_pane_id: str) -> None:
+        """Give the pane restarted as ``to_pane_id`` the run ``from_pane_id`` left."""
+        left_at, run = self._left_runs.pop(from_pane_id, (0.0, None))
+        if run is None or to_pane_id in self._pending or self._clock() - left_at > LEFT_RUN_KEEP_S:
+            return
+        route = self.mirror.route(to_pane_id)
+        if route is None or route.binding.location() != run.loc:  # that chat has another pane by now
+            return
+        run.owner = to_pane_id
+        run.task = None
+        self._pending[to_pane_id] = run
+        run.task = self._spawn(self._while_running(to_pane_id, run))
+
     def _drop_pending(self, pane_id: str) -> None:
         pending = self._pending.pop(pane_id, None)
         if pending and pending.task:
@@ -7923,6 +9172,8 @@ class ChannelManager:
         self._awaiting_posted.discard(pane_id)
         self._awaiting_failures.pop(pane_id, None)
         self._awaiting_shown.pop(pane_id, None)
+        self._awaiting_answered.discard(pane_id)
+        self._asked_again.discard(pane_id)
 
 
     # --- Settings overview (channels.overview / unbind_many / focus_pane) ------------
@@ -8078,7 +9329,7 @@ def _failure_text(exc: BaseException) -> str:
         return exc.strerror
     if isinstance(exc, OSError):
         return type(exc).__name__
-    return redact.redact_text(str(exc))
+    return redact.redact_outgoing(str(exc))
 
 
 def _default_media_root() -> Path:
@@ -8146,10 +9397,6 @@ def _strip_controls(text: str, keep: str = "\t") -> str:
 
 def _preview(msg: InboundMessage) -> str:
     return wake.preview(msg.text) or "📎"
-
-
-def _previews(kept: list[tuple[float, InboundMessage]]) -> str:
-    return wake.quoted([_preview(m) for _, m in kept])
 
 
 def _typed_hint(buttons: list[tuple[str, str]], template: str = MSG_TYPED_HINT, platform: str = "") -> str:

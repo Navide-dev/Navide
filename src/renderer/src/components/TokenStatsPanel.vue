@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { CLI_AGENT_SPECS } from '@navide/plugin-shell'
 import { executeCommand, settingsGet, settingsSet } from '@navide/plugin-ui/shared'
 import { useTokens, type TokenBucket, type ResetScope } from '../composables/useTokens'
@@ -375,6 +375,29 @@ const collapsedTotal = computed(() => fmt(runTotals.value.input + runTotals.valu
 
 // fmt (lib/tokenViews fmtTokens) caps every figure at six characters.
 
+/** Outer width of the tab body: the inner one changes with the scrollbar, which
+ *  the figures' own height can bring and take away again. Below the first limit
+ *  "999.9M" may not fit every table beside a scrollbar; below the second its
+ *  number alone may not fit the account table. */
+const bodyEl = ref<HTMLElement | null>(null)
+const bodyWidth = ref(Infinity)
+const narrow = computed(() => bodyWidth.value < 285)
+const tight = computed(() => bodyWidth.value < 225)
+const bodyObserver = new ResizeObserver(([entry]) => { bodyWidth.value = entry!.borderBoxSize[0]!.inlineSize })
+watch(bodyEl, (el) => {
+  bodyObserver.disconnect()
+  if (el) bodyObserver.observe(el, { box: 'border-box' })
+}, { flush: 'post' })
+onBeforeUnmount(() => bodyObserver.disconnect())
+
+/** The figure as [number, unit]. Only a narrow panel draws the two apart, so
+ *  that the unit can wrap: apart, they are not drawn quite as they are whole. */
+function fmtParts(n: number): [string, string] {
+  const text = fmt(n)
+  const unit = /[a-z]$/i.exec(text)?.[0] ?? ''
+  return [text.slice(0, text.length - unit.length), unit]
+}
+
 // ─────────────────────── Reset confirmations ──────────────────────────────
 
 const { confirm: notifyConfirm } = useNotify()
@@ -471,7 +494,7 @@ function openTurnStats(): void {
       <template v-else-if="activeTab === 'tokens'">
       <div v-if="loading && !snapshot" class="msg">{{ $t('label.loading') }}</div>
 
-      <div class="body">
+      <div ref="bodyEl" class="body" :class="{ narrow, tight }">
         <!-- Current run total -->
         <section class="block">
           <div class="block-hdr">
@@ -566,8 +589,8 @@ function openTurnStats(): void {
             <tbody>
               <tr v-for="row in vendorRows" :key="row.key">
                 <th v-truncate>{{ row.label }}</th>
-                <td v-truncate>{{ fmt(row.bucket.input) }}</td>
-                <td v-truncate>{{ fmt(row.bucket.output) }}</td>
+                <td v-truncate><template v-if="narrow">{{ fmtParts(row.bucket.input)[0] }}<wbr>{{ fmtParts(row.bucket.input)[1] }}</template><template v-else>{{ fmt(row.bucket.input) }}</template></td>
+                <td v-truncate><template v-if="narrow">{{ fmtParts(row.bucket.output)[0] }}<wbr>{{ fmtParts(row.bucket.output)[1] }}</template><template v-else>{{ fmt(row.bucket.output) }}</template></td>
                 <td class="dim" v-truncate>{{ row.bucket.calls }}</td>
               </tr>
               <tr class="head">
@@ -586,8 +609,8 @@ function openTurnStats(): void {
             <tbody>
               <tr v-for="row in accountRows" :key="row.key" data-row="account" :data-account="row.key" :class="{ unknown: row.unknown }">
                 <th :title="row.key" v-truncate>{{ row.label }}</th>
-                <td v-truncate>{{ fmt(row.bucket.input) }}</td>
-                <td v-truncate>{{ fmt(row.bucket.output) }}</td>
+                <td v-truncate><template v-if="narrow">{{ fmtParts(row.bucket.input)[0] }}<wbr>{{ fmtParts(row.bucket.input)[1] }}</template><template v-else>{{ fmt(row.bucket.input) }}</template></td>
+                <td v-truncate><template v-if="narrow">{{ fmtParts(row.bucket.output)[0] }}<wbr>{{ fmtParts(row.bucket.output)[1] }}</template><template v-else>{{ fmt(row.bucket.output) }}</template></td>
                 <td class="dim" v-truncate>{{ row.bucket.calls }}</td>
                 <td class="dim quota" data-part="quota" v-truncate>{{ row.quota }}</td>
               </tr>
@@ -606,8 +629,8 @@ function openTurnStats(): void {
             <tbody>
               <tr v-for="row in stageRows" :key="row.id">
                 <th v-truncate>{{ row.label }}</th>
-                <td v-truncate>{{ fmt(row.bucket.input) }}</td>
-                <td v-truncate>{{ fmt(row.bucket.output) }}</td>
+                <td v-truncate><template v-if="narrow">{{ fmtParts(row.bucket.input)[0] }}<wbr>{{ fmtParts(row.bucket.input)[1] }}</template><template v-else>{{ fmt(row.bucket.input) }}</template></td>
+                <td v-truncate><template v-if="narrow">{{ fmtParts(row.bucket.output)[0] }}<wbr>{{ fmtParts(row.bucket.output)[1] }}</template><template v-else>{{ fmt(row.bucket.output) }}</template></td>
                 <td class="dim" v-truncate>{{ row.bucket.calls }}</td>
               </tr>
 
@@ -623,8 +646,8 @@ function openTurnStats(): void {
             <tbody>
               <tr v-for="row in groupRows" :key="row.key">
                 <th v-truncate>{{ row.label }}</th>
-                <td v-truncate>{{ fmt(row.bucket.input) }}</td>
-                <td v-truncate>{{ fmt(row.bucket.output) }}</td>
+                <td v-truncate><template v-if="narrow">{{ fmtParts(row.bucket.input)[0] }}<wbr>{{ fmtParts(row.bucket.input)[1] }}</template><template v-else>{{ fmt(row.bucket.input) }}</template></td>
+                <td v-truncate><template v-if="narrow">{{ fmtParts(row.bucket.output)[0] }}<wbr>{{ fmtParts(row.bucket.output)[1] }}</template><template v-else>{{ fmt(row.bucket.output) }}</template></td>
                 <td class="dim" v-truncate>{{ row.bucket.calls }}</td>
               </tr>
 
@@ -640,8 +663,8 @@ function openTurnStats(): void {
             <tbody>
               <tr v-for="row in paneRows" :key="row.id">
                 <th :title="row.sub" v-truncate>{{ row.label }}</th>
-                <td v-truncate>{{ fmt(row.bucket.input) }}</td>
-                <td v-truncate>{{ fmt(row.bucket.output) }}</td>
+                <td v-truncate><template v-if="narrow">{{ fmtParts(row.bucket.input)[0] }}<wbr>{{ fmtParts(row.bucket.input)[1] }}</template><template v-else>{{ fmt(row.bucket.input) }}</template></td>
+                <td v-truncate><template v-if="narrow">{{ fmtParts(row.bucket.output)[0] }}<wbr>{{ fmtParts(row.bucket.output)[1] }}</template><template v-else>{{ fmt(row.bucket.output) }}</template></td>
                 <td class="dim" v-truncate>{{ row.bucket.calls }}</td>
               </tr>
 
@@ -916,4 +939,9 @@ function openTurnStats(): void {
 .grid td.dim { color: var(--text-secondary); }
 .grid-accounts tr.unknown th { color: var(--text-muted); font-style: italic; }
 .grid-accounts td.quota { width: 5ch; }
+/* Narrow panels: the figures get most of their cell's padding, and one that
+   still does not fit puts its unit on a second line, never a digit. */
+.narrow .grid tr:not(.head) td:not(.quota) { padding-left: 0; padding-right: 1px; white-space: normal; }
+/* The account table has a column more. */
+.tight .grid-accounts tr:not(.head) td:not(.quota) { font-size: 9px; }
 </style>

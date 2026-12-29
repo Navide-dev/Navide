@@ -74,8 +74,8 @@ describe('follow switch wiring: off means unchanged', () => {
 describe('follow switch wiring: flag on', () => {
   it('rebuilds on the chosen account and never forces a pane mid-turn', () => {
     const body = functionBody('moveFollowPanes')
-    expect(body).toContain('rebuildPaneViaResume(id, { profileId, suppressBusyToast: true })')
-    expect(body).not.toContain('forceWhenRunning')
+    expect(body).toContain("rebuildTakingDraft(id, { profileId, reopenReason: 'account-move', suppressBusyToast: true, spentAccount, tellStopped: atLimit, forceWhenRunning: atLimit && limitLeftIdle(id), heldBeforeKill: () => chosenPaneHeld(id, typed, atLimit), switchCause: cause ?? undefined })")
+    expect(body.match(/forceWhenRunning/g)).toEqual(['forceWhenRunning'])
     expect(body).toContain("i18n.global.t('account-follow.done-partial'")
   })
 
@@ -83,8 +83,9 @@ describe('follow switch wiring: flag on', () => {
     const body = functionBody('followPaneBusy')
     expect(body).toContain("if (status === 'awaiting') return true")
     expect(body).toContain('const hold = messagingHoldKey(paneId)')
-    expect(body).toContain("if (hold === null || hold === 'gone') return false")
-    expect(functionBody('moveFollowPanes')).toContain('isBusy: followPaneBusy,')
+    expect(body).toContain("if (hold === 'gone') return false")
+    expect(body).toContain('if (hold !== null) return true')
+    expect(functionBody('moveFollowPanes')).toContain('isBusy: (id) => followPaneBusy(id, atLimit),')
   })
 
   it('finds a chosen pane again by its session once another rebuild replaced its id', () => {
@@ -116,8 +117,9 @@ describe('follow switch wiring: flag on', () => {
 
   it('moves the out-of-quota pane first, then the peers ticked', () => {
     expect(functionBody('onQuotaSwitchAccount')).toContain(
-      'await moveFollowPanes([paneId, ...choice.paneIds], choice.targetId, sessions)',
+      "await moveFollowPanes([paneId, ...choice.paneIds], choice.targetId, sessions, choice.paneIds.length ? 'together' : null, undefined, true)",
     )
+    expect(functionBody('releaseExhaustedPin')).toContain("await moveFollowPanes([pane.id], '', sessions, 'spent-pin', spentAccount, true)")
   })
 })
 
@@ -190,8 +192,10 @@ describe('scheme A (plan claude_f1bf4b): live switch, panes follow unless fixed'
     expect(appSource).toContain('@toggle-account-follow="toggleAccountPin(p.id)"')
     const body = functionBody('toggleAccountPin')
     // A pane with no transcript yet reopens fresh rather than failing resume.
-    expect(body).toContain('rebuildPaneViaResume(paneId, { freshWhenNoTranscript: true })')
-    expect(body).toContain('rebuildPaneViaResume(paneId, { profileId: live, freshWhenNoTranscript: true })')
+    // '' is the live login, never the API key chosen for new panes.
+    expect(body).toContain('await reopenForUser(paneId, {')
+    expect(body).toContain("profileId: '', freshWhenNoTranscript: true,")
+    expect(body).toContain('reopenForUser(paneId, { profileId: live, freshWhenNoTranscript: true })')
     // Fixing on an account without a dir login sends the user to sign in.
     expect(body).toContain('if (!followDirSignedIn(live))')
     expect(body).toContain('onCliLoginSpawn(FOLLOW_SWITCH_AGENT, undefined, { accountDirProfileId: live })')
@@ -208,7 +212,7 @@ describe('scheme A (plan claude_f1bf4b): live switch, panes follow unless fixed'
     expect(appSource.slice(start, appSource.indexOf('\n})\n', start))).toContain('unpinAll: unpinAllAccountPanes,')
     const body = functionBody('unpinAllAccountPanes')
     expect(body).toContain("askFollowDialog({ mode: 'unpin'")
-    expect(body).toContain("await moveFollowPanes(ids, '', sessions)")
+    expect(body).toContain("await moveFollowPanes(ids, '', sessions, 'follow-all')")
     // The flag goes on the pane as it is now, not on an id a rebuild retired.
     expect(body).toContain('const now = followPaneNow(id, sessions)')
     expect(body).toContain('if (now) accountFollow.add(now)')
@@ -227,18 +231,21 @@ describe('scheme A (plan claude_f1bf4b): live switch, panes follow unless fixed'
     // the move is the point there too. Reconnecting a pane whose Navide tools
     // never connected (reconnectPaneMcp) rebuilds that one pane on the user's
     // click, and a pane nobody typed in has no conversation to lose. The follow
-    // batch and every other rebuild keep the plain resume preflight.
+    // batch and every other rebuild keep the plain resume preflight. An agent's
+    // unfix (unfixAgentPaneAccount) is the same single-pane move as the header's.
     const optIns = appSource.split('freshWhenNoTranscript: true').length - 1
-    expect(optIns).toBe(9)
+    expect(optIns).toBe(10)
     expect(functionBody('reconnectPaneMcp').split('freshWhenNoTranscript: true').length - 1).toBe(1)
     expect(functionBody('fixDescendantsToAccount').split('freshWhenNoTranscript: true').length - 1).toBe(1)
     expect(functionBody('toggleAccountPin').split('freshWhenNoTranscript: true').length - 1).toBe(2)
+    // The same unfixing, asked for from a chat or by an agent.
+    expect(functionBody('unfixAgentPaneAccount').split('freshWhenNoTranscript: true').length - 1).toBe(1)
     // One shared options object, used by both the fixed and the following path.
     const moveAgent = functionBody('moveAgentPaneAccount')
     expect(moveAgent.split('freshWhenNoTranscript: true').length - 1).toBe(1)
-    expect(moveAgent.split('rebuildPaneViaResume(paneId, rebuild)').length - 1).toBe(2)
+    expect(moveAgent.split('rebuildCarrying(paneId, rebuild, profileId, ').length - 1).toBe(2)
     expect(appSource).toContain(
-      'await rebuildPaneViaResume(paneId, { profileId, forceWhenRunning: true, freshWhenNoTranscript: true })'
+      'await reopenForUser(paneId, { profileId, forceWhenRunning: true, freshWhenNoTranscript: true })'
     )
     expect(functionBody('moveFollowPanes')).not.toContain('freshWhenNoTranscript')
   })
@@ -248,7 +255,7 @@ describe('scheme A (plan claude_f1bf4b): live switch, panes follow unless fixed'
     expect(appSource.slice(start, appSource.indexOf('\n})\n', start))).toContain('movePane: moveFixedAccountPane,')
     const body = functionBody('moveFixedAccountPane')
     expect(body).toContain('if (!pane || pane.isLogin || !paneAccountFixed(pane) || !followDirSignedIn(profileId)) return')
-    expect(body).toContain('await rebuildPaneViaResume(paneId, { profileId, freshWhenNoTranscript: true })')
+    expect(body).toContain('await reopenForUser(paneId, { profileId, freshWhenNoTranscript: true })')
     for (const banned of ['setPaneDefault', 'setDefault', 'cliAccountSwitch', 'accountFollow.add', 'continueWith']) {
       expect(body).not.toContain(banned)
     }

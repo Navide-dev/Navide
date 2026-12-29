@@ -66,6 +66,8 @@ describe('composerOwner', () => {
     expect(composerOwner(RESTORED, { ...none, draft: RESTORED })).toBe('user')
     expect(composerOwner('[Pasted text #1 +12 lines]', none)).toBe('user-paste')
     expect(composerOwner('[Pasted text #1 +12 lines]', { ...none, navideTypedLast: true })).toBe('navide')
+    expect(composerOwner('[Pasted Content 2706 chars]', none)).toBe('user-paste')
+    expect(composerOwner('[Pasted Content 2706 chars]', { ...none, navideTypedLast: true })).toBe('navide')
     expect(composerOwner(claudeComposerText(wrapped) as string, none)).toBe('navide')
     expect(composerOwner(RESTORED, none)).toBe('restored')
     expect(composerOwner(`${RESTORED} [Pasted text #1 +3 lines]`, none)).toBe('restored')

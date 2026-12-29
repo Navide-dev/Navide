@@ -749,6 +749,14 @@
  "_SETTING_DONE": {
   "guard.enabled=false": "Guard 已关闭：agent 执行的指令不再检查，插件的网络限制停用，无人值守的 Webhook 也不再经过检查。",
   "guard.commands_enabled=false": "已关闭危险指令检查，之后 agent 执行的指令不再经过 Guard 检查。",
+  "guard.recheck_enabled=false": "已关闭：动手前又收到别的消息时，不会再问你。",
+  "guard.recheck_enabled=true": "你交代的修改，动手前又收到别的消息时。",
+  "guard.mask_enabled=false": "已关闭：发送到聊天软件的文字，以及手机上的提问、回复和确认卡，不会遮住密钥和密码。",
+  "guard.mask_enabled=true": "发送到聊天软件的文字，以及手机上的提问、回复和确认卡，遮住认得出来的；聊天发送失败的记录也是。",
+  "guard.review_enabled=false": "已关闭：AI 审查会套用项目带来的设置。",
+  "guard.review_enabled=true": "不套用项目带来的设置，禁止规则除外。",
+  "guard.git_enabled=false": "已关闭：查看 Git 时，可能会执行项目指定的程序。",
+  "guard.git_enabled=true": "有些文件会改成显示原始内容。",
   "agentTeam.yolo=true": "已开启 YOLO，所有 CLI 之后都不会再询问权限。"
  },
  "_LEADS": {
@@ -878,6 +886,7 @@
   "restore": "删除的计划任务 24 小时内可以在计划任务面板的“已删除”标签页恢复。",
   "unasked": "这不是你下的指令，是 {pane} 自己提出的。",
   "unasked_outside": "这不是你下的指令，是外部工具自己提出的。",
+  "instructed_before": "你之前向这个分格下过指令，但它后来又收到别的内容，无法确认这一项是不是你要的。",
   "button_only": "这一项只能由你亲自确认。",
   "irreversible": "删除后无法恢复。",
   "card_title": "{pane} 想做一项修改，要执行吗？",
@@ -886,6 +895,7 @@
   "decided_ok": "已执行。",
   "decided_no": "已取消。",
   "spent": "这个按钮已经用过或已过期。",
+  "expired": "这张确认卡太久没有回答，已经失效。还需要的话，请再说一次。",
   "press_in_dm": "这张卡片要在和 bot 的私聊里点。",
   "press_not_listed": "只有允许名单上的人可以点这张卡片。",
   "wrong_chat": "这张卡片不属于这个聊天。",
@@ -899,6 +909,11 @@
   "elsewhere_rejected": "这项变更已在电脑上被拒绝。",
   "still_working": "电脑还在处理，有结果会再通知你。",
   "no_record": "已应用，但没有留下变更记录。",
+  "read_outside": "这个分格刚读过外部内容。",
+  "plugin_high_risk": "插件将此标为高风险。",
+  "cannot_undo": "不能撤销",
+  "not_all_kept": "原来的内容没有完整保留，不能撤销。",
+  "last_kept": "修改前的内容可以在“设置 → 记忆”中还原，但只保留最近一版。",
   "resend_word": "重发",
   "security_warning": "🔴 安全警告：{text}",
   "warn_line": "⚠️ {text}",
@@ -1028,6 +1043,7 @@
  "_BUILTIN_KEEPS_SECRETS": "内置插件的密钥会保留",
  "_BIND_ON_APPROVE": "允许后也会把对方的聊天室绑定到分格“{pane}”（{asker} 的请求）",
  "_RESTART_NOTE": "已打开的分格要重新打开才会生效。",
+ "_NOT_SENT_YET": "Navide 还没有开始接收这些数据，目前不会发送。",
  "_SETTING_ADDED": "新增：",
  "_APPLICATION_FIELDS": {
   "applicant_type": "申请身份",
@@ -1316,6 +1332,10 @@
    "guard.commands_enabled": "检查危险指令",
    "agentTeam.yolo": "默认略过权限提示",
    "agentTeam.cliPermission": "权限略过",
+   "guard.recheck_enabled": "收到别的消息后再问一次",
+   "guard.mask_enabled": "遮住密钥和密码",
+   "guard.review_enabled": "AI 审查用你自己的设置",
+   "guard.git_enabled": "查看 Git 时不执行项目的程序",
    "guard.allow_prefixes": "Guard 允许例外",
    "agentTeam.limits.arenaMaxCandidates": "模型擂台最多几个模型",
    "agentTeam.resources.autoReclaim": "内存紧张时回收闲置分格",
@@ -1356,6 +1376,7 @@
    "agentTeam.resumeConcurrency": "同时恢复上限",
    "agentTeam.quotaResetResume": "额度恢复后自动继续",
    "agentTeam.paneRescue.auto": "自动接回卡住的分格",
+   "agentTeam.browser.autoReturn": "用完浏览器自动交还给 agent",
    "channels.share_open_notify": "分享链接被打开时通知",
    "quota_failover.policy": "额度耗尽时的账号切换",
    "agentTeam.loopFailoverResume": "循环遇到额度耗尽时，切换后立即继续",
@@ -1482,5 +1503,22 @@
    "不要",
    ""
   ]
+ },
+ "_FOLDER_START": {
+  "folder.start": [
+   "要在这个文件夹启动吗？",
+   "Navide 还没有在这台电脑的这个文件夹启动过 AI。启动后，AI 可以读写这里的文件，也可能运行里面的程序。",
+   "只有信得过来源时才按“启动”。",
+   "启动",
+   "取消",
+   "已同意，正在启动。"
+  ]
+ },
+ "_FOLDER_KINDS": {
+  "runs": "会运行命令",
+  "address": "会更改连接地址",
+  "tools": "会接入工具",
+  "unsure": "无法确认里面的设置会做什么",
+  "none": "没有找到认得的设置，不代表没有。"
  }
 }

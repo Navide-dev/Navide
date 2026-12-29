@@ -60,7 +60,7 @@ export interface WebCredentialServiceDeps {
   /** The view registry's side (see PluginWebViewRegistry). */
   views: {
     credentialOrigin(pluginId: string, viewId: string, caller: WebAgentCaller | undefined): string | null
-    fillSecret(pluginId: string, viewId: string, caller: WebAgentCaller | undefined, origin: string, secret: WebCredentialSecret): Promise<WebFillOutcome>
+    fillSecret(pluginId: string, viewId: string, caller: WebAgentCaller | undefined, origin: string, secret: WebCredentialSecret, onTyping?: () => void): Promise<WebFillOutcome>
   }
   /** Show the sign-in dialog over the caller's window. */
   prompt(context: CredentialCallContext, origin: string, canSave: boolean): { done: Promise<CredentialPromptSubmission | null>; close(): void }
@@ -186,12 +186,15 @@ export class WebCredentialService {
     // A sign-in the user marked high risk: chats only get a notice, and
     // every fill needs proof of presence on this computer.
     const highRiskRecord = record.risk === 'high'
+    let filled = (_whole: boolean): void => undefined
+    let typing = false
     const answer = await this.deps.ask({
       kind: highRiskRecord ? 'plugin.web_credential_use_high' : 'plugin.web_credential_use',
       plugin: context.plugin,
       ...(context.caller?.workspace ? { workspace: context.caller.workspace } : {}),
       ...(context.caller?.paneId ? { paneId: context.caller.paneId } : {}),
       items: [{ id: record.handle, label: record.origin, lines: [record.username] }],
+      done: new Promise<boolean>(resolve => { filled = resolve }),
     })
     if (answer !== true) return { status: 'declined', username: record.username }
     // Raised to high risk while the question was open: that answer may have
@@ -217,9 +220,17 @@ export class WebCredentialService {
     const outcome = await this.deps.views.fillSecret(context.plugin.id, context.viewId, context.caller, record.origin, {
       username: secret.username,
       password: secret.password,
-    })
+    }, () => { typing = true }).catch((error: unknown) => { if (typing) filled(false); throw error })
     this.deps.log?.(`[web-credentials] filled ${record.handle} for ${record.origin}: ${outcome}`)
-    if (outcome === 'filled') this.deps.store.markUsed(record.handle)
+    if (outcome === 'filled') {
+      filled(true)
+      try {
+        this.deps.store.markUsed(record.handle)
+      } catch (error) {
+        // It is in the page: an agent told of a failure would type it again.
+        this.deps.log?.(`[web-credentials] use of ${record.handle} not noted: ${(error as NodeJS.ErrnoException).code ?? 'failed'}`)
+      }
+    }
     return { status: outcome, username: record.username }
   }
 }

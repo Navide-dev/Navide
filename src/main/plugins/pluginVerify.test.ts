@@ -175,6 +175,12 @@ describe('sensitiveCapabilities', () => {
     expect(sensitiveCapabilities(['fs', 'git', 'terminal', 'ui'])).toEqual(['fs', 'terminal'])
     expect(sensitiveCapabilities(['git', 'search'])).toEqual([])
   })
+
+  it('flags the whole-settings ui namespace of a Manifest v1 package', () => {
+    expect(sensitiveCapabilities(['git', 'ui'], true)).toEqual(['ui'])
+    expect(sensitiveCapabilities(['fs', 'ui'], true)).toEqual(['fs', 'ui'])
+    expect(sensitiveCapabilities(['ui'])).toEqual([])
+  })
 })
 
 describe('verifyPackage policy', () => {

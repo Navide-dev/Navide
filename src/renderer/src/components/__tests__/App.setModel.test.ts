@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import ts from 'typescript'
+import { describe, expect, it, vi } from 'vitest'
+import { claudePickerLabel, liveModelCommand } from '../../lib/liveModelSwitch'
+import * as keys from '../../lib/paneAnswerKeys'
 
 // Reads the source like the other App.*.test.ts files: mounting App starts
 // its backend and terminal lifecycles. The keys themselves are unit-tested in
@@ -85,6 +88,140 @@ describe('cli_set_model: claude through the /model picker', () => {
   })
 })
 
+// Run as written on a picker whose Fable row is marked, IO replaced.
+describe('cli_set_model: a model that draws on extra usage', () => {
+  const PICKER = [
+    ' Select model', '',
+    ' ❯ 1.  Opus 5.5 ✔   For complex work',
+    '   2.  Fable 5.2    Most capable · uses extra usage',
+    '   3.  Opus 5.5 (1M context)   Long sessions · uses extra usage', '',
+    ' Enter to set as default · s to use this session only · Esc to cancel',
+  ].join('\n')
+
+  /** `shown`: what each opening of the picker puts up, the last one again after that. */
+  async function ask(args: Record<string, unknown>, shown: string | string[] = PICKER, agentKey = 'claude') {
+    let screen = ''
+    const screens = [shown].flat()
+    let opened = 0
+    const sent: string[] = []
+    const pane = { id: 'p1', realized: true, agentKey, model: 'opus', effort: '' }
+    const rebuild = vi.fn(async (_id: string, _opts: unknown) => undefined)
+    const scope: Record<string, unknown> = {
+      ...keys, claudePickerLabel, liveModelCommand, AWAITING_SCREEN_LINES: 25, ANSWER_STEP_GAP_MS: 0,
+      MODEL_PICKER_WAIT_MS: 50, MODEL_CONFIRM_WAIT_MS: 50, MODEL_PICKER_POLL_MS: 0,
+      panes: { value: [pane] }, paneRefs: { p1: { sessionId: 't1', displayStatus: 'idle', readScreenTail: () => screen } },
+      sleep: () => new Promise((r) => setTimeout(r, 0)), TERMINAL_AGENT_KEY: 'terminal', SIGN_IN_PANE_INPUT_REFUSAL: '',
+      workspaceTrustShown: () => false, userDialogShown: () => false, userDialogNotPicker: () => false,
+      acp: { owns: () => false }, messagingHoldKey: () => null, modelSwitchingPanes: new Set(),
+      missingPaneIdMessage: () => '', unknownPaneIdError: () => new Error('unknown'), rebuildPaneViaResume: rebuild,
+      injectPane: async () => { screen = screens[Math.min(opened++, screens.length - 1)]; return true },
+      backend: { send: async (_type: string, payload: { data: string }) => {
+        sent.push(payload.data)
+        if (payload.data === '\x1b') screen = ''
+        if (payload.data === 's') screen = ' ⎿  Set model to Fable 5.2 for this session only'
+        return { ok: true }
+      } },
+    }
+    const handler = action.slice(action.indexOf('async (args)'))
+    const js = ts.transpileModule(`${picker}\n}\n${reader}\n}\nconst handler = ${handler}\n}`, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
+    }).outputText
+    const run = new Function(...Object.keys(scope), `${js}\nreturn handler`)(...Object.values(scope))
+    return { result: await run({ paneId: 'p1', ...args }), sent, pane, rebuild, opened: () => opened }
+  }
+
+  it.each([{ model: 'fable' }, { model: 'fable', effort: 'high' }, { model: 'opus[1m]' }, { model: 'fable', restart: false }])(
+    'is refused for %j: the picker is left, nothing restarts, the model stays', async (args) => {
+      const { result, sent, pane, rebuild } = await ask(args)
+      expect(result).toMatchObject({ ok: false, error_code: 'model-extra-usage' })
+      expect(sent).toEqual(['\x1b'])
+      expect(rebuild).not.toHaveBeenCalled()
+      expect(pane.model).toBe('opus')
+    })
+
+  it('is switched to when the user picks it at the computer', async () => {
+    const { result, sent } = await ask({ model: 'fable', atComputer: true })
+    expect(result).toMatchObject({ ok: true, method: 'picker' })
+    expect(sent).toContain('s')
+  })
+
+  // As an agent, a chat (it asks for no restart) and a switch with an effort
+  // ask; a phone has no request of its own.
+  const asks = (model: string) => [{ model }, { model, restart: false }, { model, effort: 'high' }]
+  const UNMARKED = PICKER.replaceAll(' · uses extra usage', '')
+  const NO_1M = PICKER.split('\n').filter((l) => !l.includes('1M context')).join('\n')
+
+  it.each([
+    ...asks('claude-opus-4-1').map((args) => ['the picker marks a row and lists no such model', args, PICKER] as const),
+    ...asks('opus[1m]').map((args) => ['it has no 1M row and only another model is marked', args, NO_1M] as const),
+  ])('is refused when %s: %j', async (_when, args, shown) => {
+    const { result, pane, rebuild } = await ask(args, shown)
+    expect(result).toMatchObject({ ok: false, error_code: 'model-extra-usage' })
+    expect(rebuild).not.toHaveBeenCalled()
+    expect(pane.model).toBe('opus')
+    expect((await ask({ ...args, restart: undefined, atComputer: true }, shown)).result).toMatchObject({ ok: true })
+  })
+
+  it.each([
+    ['nothing is marked and it is not listed', 'claude-opus-4-1', UNMARKED],
+    ['nothing is marked, a 1M one', 'opus[1m]', UNMARKED],
+  ])('is switched to as before when %s', async (_when, model, shown) => {
+    const { result, rebuild } = await ask({ model }, shown)
+    expect(result).toMatchObject({ ok: true, method: 'restart' })
+    expect(rebuild).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([...asks('claude-opus-4-1'), ...asks('fable'), ...asks('opus[1m]')])(
+    'is not switched to when the picker does not come up twice: %j', async (args) => {
+      const { result, pane, rebuild, opened } = await ask(args, '')
+      expect(result).toMatchObject({ ok: false, error_code: 'picker-not-shown' })
+      expect(opened()).toBe(2)
+      expect(rebuild).not.toHaveBeenCalled()
+      expect(pane.model).toBe('opus')
+      expect((await ask({ ...args, restart: undefined, atComputer: true }, '')).result).toMatchObject({ ok: true, method: 'restart' })
+    })
+
+  it.each(asks('fable'))('is read on the second try, and still refused when marked: %j', async (args) => {
+    const { result, rebuild } = await ask(args, ['', PICKER])
+    expect(result).toMatchObject({ ok: false, error_code: 'model-extra-usage' })
+    expect(rebuild).not.toHaveBeenCalled()
+  })
+
+  it.each([{ model: 'claude-opus-5-5' }, { model: 'claude-opus-5-5', effort: 'high' }])('is switched to once the second try shows it unmarked: %j', async (args) => {
+    const { result, rebuild } = await ask(args, ['', PICKER])
+    expect(result).toMatchObject({ ok: true, method: 'restart' })
+    expect(rebuild).toHaveBeenCalledTimes(1)
+  })
+
+  it('is not taken for free on a picker painted halfway', async () => {
+    const half = PICKER.split('\n').slice(0, PICKER.split('\n').findIndex((l) => l.includes('Fable'))).join('\n')
+    expect(keys.onModelPicker(half)).toBe(true)
+    for (const [shown, code] of [[[half, PICKER], 'model-extra-usage'], [half, 'picker-not-shown']] as const) {
+      const { result, pane, rebuild } = await ask({ model: 'fable' }, typeof shown === 'string' ? shown : [...shown])
+      expect(result).toMatchObject({ ok: false, error_code: code })
+      expect(rebuild).not.toHaveBeenCalled()
+      expect(pane.model).toBe('opus')
+    }
+  })
+
+  it('may stay on the model the pane is on, picker or not', async () => {
+    expect((await ask({ model: 'opus', effort: 'high' }, '')).result).toMatchObject({ ok: true, method: 'restart' })
+  })
+
+  it('is no question on another CLI', async () => {
+    const { result, sent } = await ask({ model: 'fable', effort: 'high' }, '', 'codex')
+    expect(result).toMatchObject({ ok: true, method: 'restart' })
+    expect(sent).toEqual([])
+  })
+
+  it('leaves every other model alone, restarts included', async () => {
+    expect((await ask({ model: 'claude-opus-5-5' })).sent).toContain('s')
+    const { result, rebuild } = await ask({ model: 'opus', effort: 'high' })
+    expect(result).toMatchObject({ ok: true, method: 'restart' })
+    expect(rebuild).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('cli_set_model: the message queue is held during the switch', () => {
   const gate = block('function messagingHoldKey(', '\n}\n')
 
@@ -97,6 +234,12 @@ describe('cli_set_model: the message queue is held during the switch', () => {
     expect(add).toBeGreaterThan(action.indexOf("refuse('pane-busy'"))
     expect(add).toBeLessThan(action.indexOf('setModelViaPicker('))
     expect(action).toContain('} finally {\n    modelSwitchingPanes.delete(pane.id)\n  }')
+  })
+})
+
+describe('cli_set_model: whose restart it is', () => {
+  it('is the user\'s only when the backend says so', () => {
+    expect(action.slice(action.indexOf('rebuildPaneViaResume('))).toContain('byUser: a.byUser,')
   })
 })
 

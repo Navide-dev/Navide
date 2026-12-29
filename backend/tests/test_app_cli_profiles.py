@@ -24,7 +24,7 @@ import pytest
 
 
 from agent_team_backend import app
-from agent_team_backend import guard_hooks, ws_handlers
+from agent_team_backend import guard_hooks, ws_handlers, session_marks
 from agent_team_backend.credential_vault import CredentialVault
 from agent_team_backend.profiles_store import CliProfilesStore
 from agent_team_backend.db import Database
@@ -208,6 +208,12 @@ def _env_without_guard_token(env: dict[str, str] | None) -> dict[str, str] | Non
         if k not in (guard_hooks.PANE_TOKEN_ENV, "MCP_TIMEOUT")
     }
     return rest or None
+
+
+def _mark_env(pane_id: str) -> dict[str, str]:
+    """The one other thing every claude pane gets, and no other CLI: the file its
+    /clear leaves a mark in (session_marks)."""
+    return {session_marks.ENV: str(session_marks.folder() / pane_id)}
 
 
 def _session() -> app.Session:
@@ -1146,6 +1152,32 @@ async def _record_announce(sink: list, slot_id: str | None, reading: bool) -> No
     sink.append((slot_id, reading))
 
 
+@pytest.mark.parametrize(("agent_key", "unreadable", "needs_login"), [
+    ("claude", True, False),
+    ("claude", False, True),
+    ("codex", True, True),  # nobody can tell for the others
+])
+async def test_set_default_asks_for_no_sign_in_when_the_login_cannot_be_read(
+    store: CliProfilesStore, events: list[dict[str, Any]], vault: FakeVault, monkeypatch: Any,
+    agent_key: str, unreadable: bool, needs_login: bool,
+) -> None:
+    """A refused Keychain prompt is not a sign-out, so no sign-in pane opens."""
+    from agent_team_backend import account_homes
+
+    monkeypatch.setattr(vault, "claude_login_unreadable", lambda _slot: unreadable, raising=False)
+    monkeypatch.setattr(account_homes, "point_real_home", lambda *a, **k: None)
+    session = _session()
+    profile = store.create(agent_key=agent_key, name="Work")
+    await app.handle_message(session, {
+        "id": "unread",
+        "type": "cli_profiles.set_default",
+        "payload": {"agent_key": agent_key, "profile_id": profile["id"]},
+    })
+    payload = session.websocket.sent[0]["payload"]  # type: ignore[attr-defined]
+    assert payload["needsLogin"] is needs_login
+    assert payload["needsLoginReason"] == ("signed-out" if needs_login else None)
+
+
 async def test_set_default_claude_promises_no_read_when_a_sign_in_is_needed(
     store: CliProfilesStore, events: list[dict[str, Any]], vault: FakeVault,
     monkeypatch: Any,
@@ -1565,6 +1597,7 @@ async def test_terminal_create_claude_active_account_runs_on_its_own_dir(
     created = session.terminals.created[0]  # type: ignore[attr-defined]
     assert _env_without_guard_token(created["env"]) == {
         "CLAUDE_CONFIG_DIR": str(real_vault.account_dir_path(profile["id"])),
+        **_mark_env("claude-pane"),
     }
     assert created["env_remove"] == list(CLAUDE_ENV_OVERRIDES)
     assert created["metadata"]["credential_source"] == "vault"
@@ -1593,7 +1626,7 @@ async def test_terminal_create_without_profile_is_unchanged(
     })
 
     created = session.terminals.created[0]  # type: ignore[attr-defined]
-    assert _env_without_guard_token(created["env"]) is None
+    assert _env_without_guard_token(created["env"]) == _mark_env("claude-pane")
     # The home owner runs with no CLAUDE_CONFIG_DIR; a key inherited from the
     # shell is left alone, as in 0.2.50 (vault.claude_spawn_env).
     assert created["env_remove"] == ["CLAUDE_CONFIG_DIR"]
@@ -1669,6 +1702,7 @@ async def test_terminal_create_signed_out_pin_follows_the_active_account(
     created = session.terminals.created[0]  # type: ignore[attr-defined]
     assert _env_without_guard_token(created["env"]) == {
         "CLAUDE_CONFIG_DIR": str(real_vault.account_dir_path(profile_b["id"])),
+        **_mark_env("claude-pane"),
     }
     assert created["env_remove"] == list(CLAUDE_ENV_OVERRIDES)
     assert created["metadata"]["credential_source"] == "vault"
@@ -1705,7 +1739,7 @@ async def test_terminal_create_pinned_default_stays_on_real_home(
     })
 
     created = session.terminals.created[0]  # type: ignore[attr-defined]
-    assert _env_without_guard_token(created["env"]) is None
+    assert _env_without_guard_token(created["env"]) == _mark_env("claude-pane")
     # The home owner runs with no CLAUDE_CONFIG_DIR; a key inherited from the
     # shell is left alone, as in 0.2.50 (vault.claude_spawn_env).
     assert created["env_remove"] == ["CLAUDE_CONFIG_DIR"]
@@ -1785,6 +1819,30 @@ async def test_terminal_create_login_profile_isolates_claude(
     assert login_home.is_dir()
     # The active account is untouched.
     assert store.list()["defaults"]["claude"] is None
+
+
+@pytest.mark.parametrize("agent_key", ["claude", "codex"])
+async def test_a_sign_in_pane_counts_as_one_until_its_terminal_is_gone(
+    store: CliProfilesStore, spawn_stubs: FakeAttribution, real_vault: CredentialVault,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agent_key: str,
+) -> None:
+    """From the message that opens it to the one that says its terminal ended."""
+    service = QuotaFailoverService(db=Database(tmp_path / "navide.db"))
+    monkeypatch.setattr(app, "quota_failover", service)
+    profile = store.create(agent_key=agent_key, name="Second")
+
+    await _create_login_pane(agent_key, profile["id"])
+    assert list(service._sign_ins.values()) == [(agent_key, profile["id"])]
+
+    monkeypatch.setattr(app, "_PTY_OWNERS", {})
+    await app._active_emit({"type": "terminal.exit", "payload": {"terminal_session_id": "gone"}})
+    for _ in range(200):
+        await asyncio.sleep(0.005)
+        if not service._ending:
+            break
+
+    assert service._sign_ins == {}
+    assert (agent_key, profile["id"]) in service._sign_ins_over
 
 
 async def test_terminal_create_login_profile_codex_skips_pane_home(

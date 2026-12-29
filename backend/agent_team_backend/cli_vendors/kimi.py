@@ -731,6 +731,7 @@ SPEC = VendorSpec(
     live_file=(".kimi-code", "credentials", "kimi-code.json"),
     slot_file="kimi-code.json",
     login_home_secret_file=("credentials", "kimi-code.json"),
+    login_home_conversations=(("sessions",),),
     profile_home_secret_file=("credentials", "kimi-code.json"),
     login_home_env="KIMI_CODE_HOME",
     # Whole-file swap of the OAuth credential; the CLI loads it at startup,

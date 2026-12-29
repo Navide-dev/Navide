@@ -3,13 +3,13 @@
 // fixed-card shape as ClockPanel). The two switches are the Settings →
 // Notifications toggles; App.vue binds them to the shared prefs in
 // useNotifyPrefs, so this component only renders and asks.
-import { onMounted, onUnmounted } from 'vue'
+import { computed, onErrorCaptured, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ToggleSwitch from './settings/ToggleSwitch.vue'
 import ChangeRequestCard from './ChangeRequestCard.vue'
 import type { ChangeRequestActions, ChangeRequestEntry } from '../composables/useChangeRequests'
 
-defineProps<{
+const props = defineProps<{
   systemNotify: boolean
   notifySound: boolean
   /** usePermissions' notifications status; 'not-applicable' hides the row. */
@@ -26,6 +26,23 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+// Every change waiting for the user is answered here, so one card that cannot
+// be drawn must not take the others with it: it is left out, and said so.
+const undrawn = ref(new Set<string>())
+/** What Vue calls a failure while a component is set up or drawn (the words in
+ *  development, the error-reference number in a build). */
+const DRAW_FAILURE = /^(?:setup function|render function|component update)$|#runtime-(?:0|1|15)$/
+onErrorCaptured((err, instance, info) => {
+  const id = (instance?.$props as { entry?: ChangeRequestEntry } | undefined)?.entry?.request?.request_id
+  if (typeof id !== 'string' || !DRAW_FAILURE.test(info)) return
+  // eslint-disable-next-line no-console
+  console.error('[notify] a change card could not be drawn', err)
+  undrawn.value = new Set([...undrawn.value, id])
+  return false
+})
+const drawnRequests = computed(() => (props.changeRequests ?? []).filter((entry) => !undrawn.value.has(entry.request.request_id)))
+const someUndrawn = computed(() => (props.changeRequests ?? []).some((entry) => undrawn.value.has(entry.request.request_id)))
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') emit('close')
@@ -47,8 +64,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       <button class="nt-btn" data-act="close" :title="t('notifyBar.close')" @click="emit('close')">✕</button>
     </div>
     <div v-if="changeRequests?.length && changeRequestActions" class="nt-requests" data-testid="notify-requests">
+      <div v-if="someUndrawn" class="nt-unshown" data-testid="notify-requests-unshown">{{ t('announce.unshown') }}</div>
       <ChangeRequestCard
-        v-for="entry in changeRequests"
+        v-for="entry in drawnRequests"
         :key="entry.request.request_id"
         :entry="entry"
         :actions="changeRequestActions"
@@ -124,6 +142,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   max-height: min(60vh, 520px);
   overflow-y: auto;
   border-bottom: 1px solid var(--border-muted);
+}
+.nt-unshown {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-muted);
+  color: var(--text-muted);
 }
 .nt-requests > :deep(.cr-card:last-child) {
   border-bottom: 0;

@@ -11,11 +11,14 @@ import json
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from agent_team_backend import app, osplat, storage_service, terminals
+from agent_team_backend.credential_vault import CredentialVault
+from agent_team_backend.profiles_store import CliProfilesStore
 from agent_team_backend.storage_service import StorageGuardError
 
 
@@ -266,6 +269,288 @@ def test_cleanup_never_unlinks_a_live_slots_shared_symlinks(
     assert (shared / "shell-snapshots" / "snap.sh").exists()
     assert result["totalFreedBytes"] == 12
     assert not real_cache.exists()
+
+
+_SIGN_IN_CONVERSATIONS = {
+    "claude": "projects/-work/one.jsonl",
+    "codex": "sessions/2026/12/one.jsonl",
+    "grok": "home/.grok/sessions/one/chat.jsonl",
+    "kimi": "sessions/one/wire.jsonl",
+    "pi": "sessions/one.jsonl",
+    "droid": "sessions/one.jsonl",
+    "mcode": "v2/sqlite/runtime-state.sqlite",
+}
+
+
+def test_every_cli_with_a_sign_in_folder_says_where_its_conversations_are() -> None:
+    from agent_team_backend.cli_vendors.registry import VENDORS
+
+    own_folder = {key for key, spec in VENDORS.items() if spec.login_home_env} | {"claude", "grok"}
+    assert {key for key, spec in VENDORS.items() if spec.login_home_conversations} == own_folder
+    assert set(_SIGN_IN_CONVERSATIONS) == own_folder
+
+
+@pytest.mark.parametrize("agent_key", _SIGN_IN_CONVERSATIONS)
+@pytest.mark.parametrize("signed_in", [True, False])
+def test_a_sign_in_folder_with_conversations_is_not_a_cache(
+    roots: dict[str, Path], agent_key: str, signed_in: bool
+) -> None:
+    login_home = roots["profiles"] / agent_key / "slot-1" / "login-home"
+    talk = _write(login_home / _SIGN_IN_CONVERSATIONS[agent_key], 40)
+    if signed_in:
+        _write(login_home / "auth.json", 5)
+
+    report = storage_service.collect_usage([], 30)
+    storage_service.cleanup(["cliProfileCaches", "cliProfileOther"], [], 30)
+
+    assert _item(report, "cliProfileCaches")["paths"] == []
+    assert _item(report, "cliProfileOther")["bytes"] == (45 if signed_in else 40)
+    assert [p.stat().st_size for p in login_home.parent.rglob(talk.name)] == [40]
+    # Claude's login is stored under a name made from this folder's path.
+    assert agent_key != "claude" or talk.exists()
+
+
+@pytest.mark.parametrize("agent_key", _SIGN_IN_CONVERSATIONS)
+def test_a_sign_in_folder_without_conversations_is_still_a_cache(
+    roots: dict[str, Path], agent_key: str
+) -> None:
+    login_home = roots["profiles"] / agent_key / "slot-1" / "login-home"
+    (login_home / _SIGN_IN_CONVERSATIONS[agent_key]).parent.mkdir(parents=True)
+    _write(login_home / "auth.json", 5)
+
+    storage_service.cleanup(["cliProfileCaches"], [], 30)
+
+    assert not login_home.exists()
+
+
+@pytest.mark.skipif(not osplat.paths.enforces_posix_modes(), reason="needs a folder this user cannot read")
+@pytest.mark.parametrize("closed", ["", "sessions"])
+def test_a_sign_in_folder_that_cannot_be_read_is_not_a_cache(roots: dict[str, Path], closed: str) -> None:
+    login_home = roots["profiles"] / "pi" / "slot-1" / "login-home"
+    talk = _write(login_home / "sessions" / "one.jsonl", 40)
+    (login_home / closed).chmod(0)
+    try:
+        report = storage_service.collect_usage([], 30)
+        storage_service.cleanup(["cliProfileCaches"], [], 30)
+    finally:
+        [kept] = login_home.parent.iterdir()
+        (kept / closed).chmod(0o700)
+    assert _item(report, "cliProfileCaches")["paths"] == []
+    assert (kept / "sessions" / talk.name).stat().st_size == 40
+    # With the folder itself closed nobody can tell whether a login is in it.
+    assert (kept == login_home) == (closed == "")
+
+
+# ── a sign-in given up with conversations in its folder ─────────────────────
+
+
+# What each CLI's login looks like in its sign-in folder, and what the file
+# holds before there is one (None: no file). Claude's is not a file, and the
+# vault does not take its folder for a sign-in under way.
+_MCODE_LOGIN = {
+    "schemaVersion": 1, "accessToken": "a", "refreshToken": "r", "tokenType": "Bearer",
+    "clientId": "mcode-public", "scopes": ["s"], "audience": "agent-backend",
+    "expiresAtMs": 1, "generation": 1,
+}
+_SIGN_IN_FILES: dict[str, tuple[str, str, str | None]] = {
+    "codex": ("auth.json", '{"tokens": {}}', None),
+    "grok": ("home/.grok/auth.json", '{"key": "k"}', None),
+    "kimi": ("credentials/kimi-code.json", '{"access_token": "t"}', None),
+    "pi": ("auth.json", '{"anthropic": {"type": "oauth"}}', "{}"),
+    "droid": ("auth.v2.loginkeychain", "blob", None),
+    "mcode": (
+        "auth/auth.json",
+        json.dumps({"schemaVersion": 1, "records": {
+            "com.minimax.mcode.oauth.prod.en\0hash": _MCODE_LOGIN,
+        }}),
+        '{"schemaVersion": 1, "records": {}}',
+    ),
+}
+
+
+def _vault(roots: dict[str, Path], tmp_path: Path) -> CredentialVault:
+    return CredentialVault(
+        root=roots["profiles"], real_home=tmp_path / "home",
+        security_runner=lambda args, input_text=None: (1, ""), platform="linux",
+    )
+
+
+def _given_up(roots: dict[str, Path], agent_key: str, slot: str = "slot-1") -> Path:
+    """A sign-in folder with a conversation and no login; its slot."""
+    home = roots["profiles"] / agent_key / slot / "login-home"
+    _write(home / _SIGN_IN_CONVERSATIONS[agent_key], 40)
+    rel, _login, empty = _SIGN_IN_FILES[agent_key]
+    if empty is not None:
+        (home / rel).parent.mkdir(parents=True, exist_ok=True)
+        (home / rel).write_text(empty, encoding="utf-8")
+    return home.parent
+
+
+def _set_aside(slot: Path) -> list[Path]:
+    return sorted(slot.glob("login-home-conversations-*"))
+
+
+def _clean_caches() -> dict[str, Any]:
+    [result] = storage_service.cleanup(["cliProfileCaches"], [], 30)["results"]
+    return result
+
+
+@pytest.mark.parametrize("agent_key", _SIGN_IN_FILES)
+def test_cleaning_ends_a_given_up_sign_in_and_keeps_its_conversations(
+    roots: dict[str, Path], tmp_path: Path, agent_key: str
+) -> None:
+    vault = _vault(roots, tmp_path)
+    slot = _given_up(roots, agent_key)
+    assert vault.login_pending(agent_key, "slot-1")
+
+    result = _clean_caches()
+
+    assert result["ok"] and result["freedBytes"] == 0
+    assert not vault.login_pending(agent_key, "slot-1")
+    [kept] = _set_aside(slot)
+    assert (kept / _SIGN_IN_CONVERSATIONS[agent_key]).stat().st_size == 40
+    report = storage_service.collect_usage([], 30)
+    assert _item(report, "cliProfileCaches")["paths"] == []
+    assert _item(report, "cliProfileOther")["bytes"] >= 40
+
+
+@pytest.mark.parametrize("agent_key", _SIGN_IN_FILES)
+def test_cleaning_leaves_a_finished_sign_in_for_the_vault(
+    roots: dict[str, Path], tmp_path: Path, agent_key: str
+) -> None:
+    vault = _vault(roots, tmp_path)
+    slot = _given_up(roots, agent_key)
+    rel, login, _empty = _SIGN_IN_FILES[agent_key]
+    (slot / "login-home" / rel).parent.mkdir(parents=True, exist_ok=True)
+    (slot / "login-home" / rel).write_text(login, encoding="utf-8")
+
+    _clean_caches()
+
+    assert _set_aside(slot) == []
+    scope = {"pi": "anthropic", "mcode": "en"}.get(agent_key)
+    assert vault.login_secret_present(agent_key, "slot-1", scope=scope)
+
+
+@pytest.mark.parametrize("login", [
+    b"\xff\xfe",
+    pytest.param(None, marks=pytest.mark.skipif(
+        not osplat.paths.enforces_posix_modes(), reason="needs a file this user cannot read"
+    )),
+], ids=["not-text", "unreadable"])
+def test_cleaning_leaves_a_sign_in_whose_login_cannot_be_read(
+    roots: dict[str, Path], login: bytes | None
+) -> None:
+    slot = _given_up(roots, "pi")
+    secret = slot / "login-home" / "auth.json"
+    if login is None:
+        secret.chmod(0)
+    else:
+        secret.write_bytes(login)
+
+    result = _clean_caches()
+
+    assert result["ok"] and [p.name for p in slot.iterdir()] == ["login-home"]
+
+
+@pytest.mark.parametrize("talked", [True, False])
+def test_cleaning_waits_for_a_running_sign_in(
+    roots: dict[str, Path], monkeypatch: pytest.MonkeyPatch, talked: bool
+) -> None:
+    slot, other = _given_up(roots, "pi"), _given_up(roots, "pi", "slot-2")
+    if not talked:
+        (slot / "login-home" / _SIGN_IN_CONVERSATIONS["pi"]).unlink()
+    pane = SimpleNamespace(closed=False, agent_key="pi", metadata={"login_profile_id": "slot-1"})
+    monkeypatch.setitem(app._PTY_OWNERS, "t1", SimpleNamespace(terminals={"t1": pane}))
+
+    result = _clean_caches()
+
+    assert result["ok"] and result["error"] is None
+    assert (slot / "login-home" / "auth.json").exists() and _set_aside(slot) == []
+    assert len(_set_aside(other)) == 1
+
+    pane.closed = True
+    _clean_caches()
+    assert not (slot / "login-home").exists()
+    assert len(_set_aside(slot)) == (1 if talked else 0)
+
+
+def test_cleaning_spares_a_sign_in_opened_after_the_scan(
+    roots: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    homes = [roots["profiles"] / "pi" / slot / "login-home" for slot in ("slot-1", "slot-2")]
+    for home in homes:
+        _write(home / "auth.json", 5)
+    pane = SimpleNamespace(closed=False, agent_key="pi", metadata={"login_profile_id": "slot-1"})
+    scan = storage_service._scan
+
+    def scan_then_open(*args: Any) -> Any:
+        found = scan(*args)
+        monkeypatch.setitem(app._PTY_OWNERS, "t1", SimpleNamespace(terminals={"t1": pane}))
+        return found
+
+    monkeypatch.setattr(storage_service, "_scan", scan_then_open)
+    result = _clean_caches()
+
+    assert result["ok"] and result["freedBytes"] == 5
+    assert [home.exists() for home in homes] == [True, False]
+
+
+def test_cleaning_twice_keeps_both_sets_of_conversations(roots: dict[str, Path]) -> None:
+    slots = [_given_up(roots, "pi"), _given_up(roots, "pi", "slot-2")]
+    _clean_caches()
+    _given_up(roots, "pi")
+    _clean_caches()
+    assert [len(_set_aside(slot)) for slot in slots] == [2, 1]
+    assert all((kept / "sessions" / "one.jsonl").exists() for slot in slots for kept in _set_aside(slot))
+
+
+def test_deleting_the_account_takes_the_kept_conversations_with_it(
+    roots: dict[str, Path], tmp_path: Path
+) -> None:
+    store = CliProfilesStore(path=tmp_path / "cli-profiles.json", profiles_root=roots["profiles"])
+    profile = store.create(agent_key="droid", name="a")
+    slot = _given_up(roots, "droid", profile["id"])
+    _clean_caches()
+    assert len(_set_aside(slot)) == 1
+
+    store.delete(profile["id"])
+
+    assert list((roots["profiles"] / "droid").iterdir()) == []
+
+
+def test_cleaning_leaves_the_folder_of_the_default_account(roots: dict[str, Path]) -> None:
+    slot = _given_up(roots, "pi", "__default__")
+    _clean_caches()
+    assert [p.name for p in slot.iterdir()] == ["login-home"]
+
+
+def test_cleaning_does_not_rename_a_linked_sign_in_folder(roots: dict[str, Path], tmp_path: Path) -> None:
+    talk = _write(tmp_path / "elsewhere" / "sessions" / "one.jsonl", 40)
+    slot = roots["profiles"] / "pi" / "slot-1"
+    slot.mkdir(parents=True)
+    (slot / "login-home").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    _clean_caches()
+    assert [p.name for p in slot.iterdir()] == ["login-home"] and talk.exists()
+
+
+def test_a_folder_that_cannot_be_renamed_is_reported_and_stops_nothing(
+    roots: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stuck, other = _given_up(roots, "pi"), _given_up(roots, "pi", "slot-2")
+    cache = _write(roots["profiles"] / "claude" / "slot-3" / "home" / "cache" / "a", 5)
+    rename = Path.rename
+
+    def refuse(self: Path, target: Path) -> Path:
+        if self == stuck / "login-home":
+            raise PermissionError("in use")
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", refuse)
+    result = _clean_caches()
+
+    assert not result["ok"] and "in use" in result["error"]
+    assert (stuck / "login-home" / "sessions" / "one.jsonl").exists()
+    assert len(_set_aside(other)) == 1 and not cache.exists()
 
 
 # ── workspace manual logs ───────────────────────────────────────────────────

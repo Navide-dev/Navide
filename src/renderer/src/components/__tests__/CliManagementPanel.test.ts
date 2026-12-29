@@ -250,6 +250,33 @@ describe('CliManagementPanel', () => {
     )
   })
 
+  it('says only that it was cancelled when the user cancels', async () => {
+    const mock = await mountPanel()
+    await wrapper!.findAll('button').find((button) => button.text().includes('claude update'))!.trigger('click')
+    await flushPromises()
+    await wrapper!.get('[data-testid="install-terminal-cancel"]').trigger('click')
+    await flushPromises()
+
+    expect(mock.sent.filter((s) => s.type === 'terminal.kill')).toHaveLength(1)
+    expect(wrapper!.get('.cm-message').text()).toBe(i18n.global.t('install-terminal.cancelled'))
+    expect(wrapper!.text()).not.toContain('Exited with code')
+  })
+
+  it('still reports a failure when the cancel timed out and the command then failed', async () => {
+    const mock = await mountPanel()
+    await wrapper!.findAll('button').find((button) => button.text().includes('claude update'))!.trigger('click')
+    await flushPromises()
+    mock.setRejection('terminal.kill', 'request terminal.kill timeout')
+    await wrapper!.get('[data-testid="install-terminal-cancel"]').trigger('click')
+    await flushPromises()
+    expect(wrapper!.find('.cm-message').exists()).toBe(false)
+    await exitRun(mock, { exit_code: 2 })
+
+    expect(wrapper!.get('.cm-message').text()).toBe(
+      i18n.global.t('cli-manage.run-failed', { command: 'claude update', error: 'Exited with code 2' })
+    )
+  })
+
   it('says a refused command is unavailable instead of starting anything', async () => {
     const mock = await mountPanel()
     mock.setResponse('onboarding.run', { ok: false, error: 'agent has no update command' })

@@ -211,6 +211,46 @@ def test_probe_pane_counts_a_session_named_twice_once(tmp_path) -> None:
         agent_messaging._reset_for_test()
 
 
+def test_probe_pane_counts_the_terminal_the_window_shows_in_it() -> None:
+    # Two panes attached to one terminal: it is filed under the other pane's id.
+    class Shown(FakeTerminals):
+        closed = False
+
+        def get(self, sid: str) -> Any:
+            session = super().get(sid)
+            if session is not None:
+                session.closed = self.closed
+            return session
+
+    terminals = Shown({"twin": 100})
+    found = rg.probe_pane("p", terminals, terminal_session_id="twin", process_tree=FakeTree(MAC))
+    assert "no_session" not in found and found["work_count"] == 3
+    # Ended, or never there: the pane's CLI is gone as before.
+    terminals.closed = True
+    assert rg.probe_pane("p", terminals, terminal_session_id="twin", process_tree=FakeTree(MAC))["no_session"] is True
+    assert rg.probe_pane("p", terminals, terminal_session_id="other", process_tree=FakeTree(MAC))["no_session"] is True
+
+
+@pytest.mark.asyncio
+async def test_reclaim_probe_handler_passes_the_shown_terminal(monkeypatch) -> None:
+    from agent_team_backend import ws_handlers
+
+    seen: list[dict[str, Any]] = []
+    monkeypatch.setattr(rg, "probe_pane", lambda *_a, **kw: seen.append(kw) or {"probe_ok": True})
+
+    class FakeWsSession:
+        terminals = object()
+
+        async def send_json(self, payload: dict[str, Any]) -> None:
+            pass
+
+    await ws_handlers.pane_reclaim_probe(
+        FakeWsSession(), "m1", "pane.reclaim_probe",  # type: ignore[arg-type]
+        {"pane_id": "p", "terminal_session_id": "pty-1"},
+    )
+    assert seen == [{"former_pane_ids": [], "terminal_session_id": "pty-1"}]
+
+
 @pytest.mark.asyncio
 async def test_reclaim_probe_handler_passes_the_windows_former_ids(monkeypatch) -> None:
     from agent_team_backend import ws_handlers
@@ -236,6 +276,40 @@ async def test_reclaim_probe_handler_passes_the_windows_former_ids(monkeypatch) 
     )
     assert seen["args"] == ("pane-new", ["pane-old"])
     assert sent and sent[0]["payload"]["probe_ok"] is True
+    assert sent[0]["payload"]["awaiting_reply"] is False
+
+
+@pytest.mark.asyncio
+async def test_reclaim_probe_says_when_the_pane_waits_on_an_answer_under_either_id(monkeypatch) -> None:
+    # 0.2.59 Q37: the window's timed sweep keeps it (App.vue autoReclaimIdlePane).
+    from agent_team_backend import reply_wait, resource_monitor, ws_handlers
+
+    monkeypatch.setattr(resource_monitor, "_level", resource_monitor.NORMAL)
+    monkeypatch.setattr(rg, "probe_pane", lambda *a, **kw: {"probe_ok": True, "work": [], "alive": [],
+                                                           "work_count": 0, "alive_count": 0})
+    monkeypatch.setattr(reply_wait, "_WAITING", {})
+    reply_wait.note_sent("pane-old", "commander")
+    sent: list[dict[str, Any]] = []
+
+    class FakeWsSession:
+        terminals = object()
+
+        async def send_json(self, payload: dict[str, Any]) -> None:
+            sent.append(payload)
+
+    await ws_handlers.pane_reclaim_probe(
+        FakeWsSession(), "m1", "pane.reclaim_probe",  # type: ignore[arg-type]
+        {"pane_id": "pane-new", "former_pane_ids": ["pane-old"]},
+    )
+    assert sent[0]["payload"]["awaiting_reply"] is True
+    assert sent[0]["payload"]["memory_short"] is False
+    monkeypatch.setattr(resource_monitor, "_level", resource_monitor.WARNING)
+    await ws_handlers.pane_reclaim_probe(
+        FakeWsSession(), "m2", "pane.reclaim_probe",  # type: ignore[arg-type]
+        {"pane_id": "pane-new", "former_pane_ids": ["pane-old"]},
+    )
+    assert sent[1]["payload"]["awaiting_reply"] is True
+    assert sent[1]["payload"]["memory_short"] is True
 
 
 def test_memory_auto_reclaim_skips_a_pane_with_live_work_and_records_it(monkeypatch) -> None:
@@ -307,7 +381,7 @@ def test_the_auto_reclaim_tells_the_live_work_check_each_panes_window() -> None:
             self.window_id = window_id
 
     class FakeWindows:
-        async def candidates(self, idle_minutes: int) -> list[dict[str, Any]]:
+        async def candidates(self, idle_minutes: int, reason: str = "") -> list[dict[str, Any]]:
             return [
                 {"paneId": "a", "name": "a", "lastTouchedAt": 1.0, "window": Win("w-1")},
                 {"paneId": "b", "name": "b", "lastTouchedAt": 2.0, "window": Win("w-2")},
@@ -339,7 +413,7 @@ def test_a_pane_held_by_live_work_is_passed_over_for_the_next_oldest() -> None:
             self.rows = rows
             self.reclaims: list[tuple[Any, list[str], str]] = []
 
-        async def candidates(self, idle_minutes: int) -> list[dict[str, Any]]:
+        async def candidates(self, idle_minutes: int, reason: str = "") -> list[dict[str, Any]]:
             return [dict(r) for r in self.rows]
 
         async def reclaim(self, window: Any, pane_ids: list[str], idle_minutes: int, reason: str) -> list[str]:

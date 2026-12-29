@@ -105,4 +105,14 @@ describe('release.yml', () => {
       expect(workflow.jobs[name].if).toContain("vars.WINDOWS_SIGN_LOCALLY != 'true'")
     }
   })
+
+  it('never mirrors or publishes v0.2.60 by itself, and still builds it', () => {
+    const held = Object.keys(workflow.jobs).filter((name) => workflow.jobs[name].if?.includes("github.ref_name != 'v0.2.60'"))
+    expect(held).toEqual(['mirror-release', 'publish-release'])
+    for (const name of held) {
+      // Joined with && only: an || would let another condition publish it.
+      expect(workflow.jobs[name].if).toMatch(/ && github\.ref_name != 'v0\.2\.60'$/)
+      expect(workflow.jobs[name].if).not.toContain('||')
+    }
+  })
 })

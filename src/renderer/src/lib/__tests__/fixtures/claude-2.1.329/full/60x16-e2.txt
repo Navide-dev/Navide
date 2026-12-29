@@ -1,0 +1,16 @@
+ ▝▝   ▝▝   /private/tmp/demo
+
+
+
+────────────────────────────────────────────────────────────
+  Select model
+  Your pick is the default for new sessions. For other 
+  models, use --model.
+    ↑ 2 more
+    3. Fable                  Fable 5.2 · Most capable for
+                              your hardest and 
+                              longest-running tasks · 
+                              $8/$40 per Mtok
+  ❯ 4. Sonnet ✔               Sonnet 5.5 · Efficient for 
+                              routine tasks · $2/$10 per 
+                              Mtok

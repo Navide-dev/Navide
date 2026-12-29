@@ -32,6 +32,16 @@ export function paneOpenAnswer(opts: {
   return { realized, reason, paneId: opts.paneId, launchedSessionId: opts.launchedSessionId ?? null }
 }
 
+/** The conversation an open pane is on now; '' or undefined when not known. A pane started
+ *  fresh that only shows its saved conversation's id (`pinnedFromRestore`) is not on it, so
+ *  it answers with what it was launched on. */
+export function openPaneSessionId(
+  pane: { launchedSessionId?: string; pinnedFromRestore?: boolean },
+  sessionId: string,
+): string | undefined {
+  return pane.pinnedFromRestore ? pane.launchedSessionId : sessionId || pane.launchedSessionId
+}
+
 /** Wait out a realize still running for `pane`: under its own id, or under the placeholder id
  *  it replaced (a restore keys its realize by the placeholder). A restore marks the pane
  *  realized and registers it before it records the session it launched it on — it still
@@ -71,6 +81,15 @@ export function sessionHeldElsewhere(
   if (!sessionId) return false
   return holders.some((h) => h.id !== paneId && h.agentKey === agentKey && h.sessionId === sessionId
     && (h.realized || h.restoring || scheduled.has(h.id)))
+}
+
+/** Whether a pane other than `paneId` runs this conversation now, or is being restored onto
+ *  it. A pane stays realized after its CLI ended, so `ended` says which ones have. */
+export function sessionRunningElsewhere(
+  holders: readonly SessionHolder[], paneId: string, agentKey: string, sessionId: string, ended: (id: string) => boolean,
+): boolean {
+  const running = holders.filter((h) => h.restoring || (h.realized && !ended(h.id)))
+  return sessionHeldElsewhere(running, paneId, agentKey, sessionId, new Set())
 }
 
 /** Conversations a chat's wake brought back, which a later restore must not open a second

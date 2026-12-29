@@ -45,12 +45,13 @@ export function isDestructiveButton(button: WorkbenchButton): boolean {
 
 /** Runs the steps in order and stops at the first that fails: a later step was
  *  written assuming the earlier one happened. A step no button may run stops
- *  the whole button before any step does. Answers the step that failed. */
-export async function runWorkbenchButton(button: WorkbenchButton): Promise<{ failedAt: number; error?: string } | null> {
+ *  the whole button before any step does. Answers the step that failed.
+ *  `press` is the user's click, which tells a command they ran it. */
+export async function runWorkbenchButton(button: WorkbenchButton, press?: Event): Promise<{ failedAt: number; error?: string } | null> {
   const refused = button.steps.findIndex((step) => !isButtonAction(step.action, isPluginCommand))
   if (refused !== -1) return { failedAt: refused, error: `${button.steps[refused].action} cannot run from a button` }
   for (const [index, step] of button.steps.entries()) {
-    const result = await invokeCommand(step.action)
+    const result = await invokeCommand(step.action, undefined, press)
     if (!result.ok) return { failedAt: index, ...(result.error ? { error: result.error } : {}) }
   }
   return null

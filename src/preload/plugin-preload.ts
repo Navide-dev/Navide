@@ -9,7 +9,7 @@
 
 import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron'
 import { PLUGIN_API_VERSION } from '../../packages/plugin-contracts/src/apiVersion'
-import { USER_GESTURE_CAPABILITY_ADDRESSES } from '../../packages/plugin-contracts/src/userGesture'
+import { USER_GESTURE_CAPABILITY_ADDRESSES, USER_GESTURE_REPORTED_ADDRESSES } from '../../packages/plugin-contracts/src/userGesture'
 
 // The manager injects `--plugin-id=<id>` via webPreferences.additionalArguments,
 // so the id is authoritative (main also verifies by sender) and not spoofable
@@ -59,6 +59,29 @@ function consumeFreshUserGesture(): boolean {
   const fresh = performance.now() - lastUserGestureAt <= USER_GESTURE_WINDOW_MS
   lastUserGestureAt = Number.NEGATIVE_INFINITY
   return fresh
+}
+// A press kept for one call the view has yet to get ready for. It is taken from
+// the window above, so nothing else can use it, and only a reported address can
+// have it: there it opens nothing the Host would otherwise refuse to do.
+const HELD_GESTURE_MS = 60_000
+let heldGesture: { address: string; at: number } | null = null
+function holdUserGesture(address: string): () => void {
+  if (!USER_GESTURE_REPORTED_ADDRESSES.includes(address) || !consumeFreshUserGesture()) return () => undefined
+  const held = { address, at: performance.now() }
+  heldGesture = held
+  return () => {
+    if (heldGesture === held) heldGesture = null
+  }
+}
+function consumeHeldGesture(address: string): boolean {
+  if (heldGesture?.address !== address) return false
+  const kept = performance.now() - heldGesture.at <= HELD_GESTURE_MS
+  heldGesture = null
+  return kept
+}
+function reportsUserGesture(address: string): boolean {
+  if (USER_GESTURE_REPORTED_ADDRESSES.includes(address)) return consumeHeldGesture(address) || consumeFreshUserGesture()
+  return USER_GESTURE_CAPABILITY_ADDRESSES.includes(address) && consumeFreshUserGesture()
 }
 
 interface CapabilityResponse {
@@ -318,11 +341,14 @@ const nav = {
       method,
       args,
       reqId: globalThis.crypto.randomUUID(),
-      // The Host owns the catalog gate; only its gesture-gated operations
-      // consume this one-shot preload observation.
-      userGesture: USER_GESTURE_CAPABILITY_ADDRESSES.includes(`${ns}.${method}`) && consumeFreshUserGesture(),
+      // The Host owns the catalog gate; only its gesture-gated operations, and
+      // those it asks about, consume this one-shot preload observation.
+      userGesture: reportsUserGesture(`${ns}.${method}`),
     })
   },
+  /** Keep the press being handled for one later call of `address`. Returns what
+   *  lets go of it. */
+  holdUserGesture,
   /** Fixed Host-owned first-party action bridge used by the bundled Git
    *  package for its existing Git/Issues adapters. The main process validates
    *  the sender, action, method, and workspace before dispatch. */

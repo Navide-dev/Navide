@@ -108,7 +108,7 @@ describe('confirmQueuedKickoff counts the turn ends it has', () => {
       paneTurnCompleteAt: s.completeAt,
       paneLastActiveAt: s.activeAt,
       paneTurnCompleteTimes: s.completeTimes,
-      paneParkedOnPrompt: () => false,
+      paneHoldsTyping: () => false,
       paneAlive: () => true,
       sleep: async (ms: number) => {
         vi.setSystemTime(Date.now() + ms)

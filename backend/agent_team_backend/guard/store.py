@@ -28,8 +28,13 @@ COMPONENT = "guard"
 #: command check here, the plugins' network limits in the Host, and through
 #: the command check an unattended webhook run's checks).
 KV_ENABLED = "guard.enabled"
+#: The last stretch the master switch was off, once it is on again: {since, until}.
+KV_LAST_OFF = "guard.last_off"
 #: The dangerous-command check, adjustable on its own while the master is on.
 KV_COMMANDS = "guard.commands_enabled"
+#: The protections with a switch of their own under the master, by name, each
+#: kept at :func:`switch_key`. One is on unless the user turned it off.
+SWITCHES: tuple[str, ...] = ("recheck", "mask", "review", "git")
 #: A one-time notice the upgrade left for the user ("" once seen).
 KV_UPGRADE_NOTICE = "guard.upgrade_notice"
 #: Set by main at spawn: the plugins whose "only declared hosts" switch is on.
@@ -37,6 +42,14 @@ NETWORK_STRICT_PLUGINS_ENV = "NAVIDE_NETWORK_STRICT_PLUGINS"
 AUDIT_KEEP = 5000
 TAINT_EVENTS_KEEP = 50  # per pane
 TAINT_EVENTS_TOTAL = 5000  # across panes: a closed pane never clears its own rows
+
+
+def switch_key(name: str) -> str:
+    return f"guard.{name}_enabled"
+
+
+def _switch_cache(name: str) -> str:
+    return f"_switch_{name}_cache"
 
 
 def _v1(cur: sqlite3.Cursor) -> None:
@@ -173,6 +186,8 @@ class GuardStore:
         # no database lock; this store is their only writer.
         self._enabled_cache: bool | None = None
         self._commands_cache: bool | None = None
+        for name in SWITCHES:
+            setattr(self, _switch_cache(name), None)
         self._rules_cache: list[dict[str, Any]] | None = None
         self._taint_cache: dict[str, dict[str, Any]] | None = None
         # Caches load on evaluate()'s worker thread while setters run on the
@@ -227,14 +242,67 @@ class GuardStore:
             return None
         return True
 
+    def master_cached(self) -> bool | None:
+        """The master switch as already held in memory, or None when it was
+        not read yet; never touches the database."""
+        with self._cache_lock:
+            return self._enabled_cache
+
     def set_enabled(self, enabled: bool) -> None:
         """The master switch."""
-        self._db.kv_set(KV_ENABLED, bool(enabled), now=int(time.time()))
+        now, since = time.time(), self._off_since()
+        if since is None or enabled:  # off already: it keeps the time it went off
+            if since is not None:
+                self._db.kv_set(KV_LAST_OFF, {"since": since, "until": now}, now=int(now))
+            self._db.kv_set(KV_ENABLED, bool(enabled), now=int(now))
         self._invalidate(_enabled_cache=bool(enabled))
+
+    def _off_since(self) -> float | None:
+        """When the master switch went off, or None while it is on."""
+        if self._db.kv_get(KV_ENABLED, True):
+            return None
+        return float(self._db.kv_updated_at(KV_ENABLED) or 0)
+
+    def last_off(self) -> tuple[float, float | None] | None:
+        """When the master switch was last off, (since, until): ``until`` None
+        while it still is, and None altogether when it never was."""
+        since = self._off_since()
+        if since is not None:
+            return since, None
+        held = self._db.kv_get(KV_LAST_OFF)
+        return (float(held["since"]), float(held["until"])) if isinstance(held, dict) else None
 
     def set_commands_enabled(self, enabled: bool) -> None:
         self._db.kv_set(KV_COMMANDS, bool(enabled), now=int(time.time()))
         self._invalidate(_commands_cache=bool(enabled))
+
+    def switch_enabled(self, name: str) -> bool:
+        """The own switch of the protection ``name``, whatever the master says."""
+        return self._cached(_switch_cache(name), lambda: self._db.kv_get(switch_key(name), True) is not False)
+
+    def switch_cached(self, name: str) -> bool | None:
+        """The same as already held in memory, or None when it was not read
+        yet; never touches the database."""
+        with self._cache_lock:
+            return getattr(self, _switch_cache(name))
+
+    def switches(self) -> dict[str, bool]:
+        """Every own switch, read where it was not yet. One that cannot be read
+        counts as on and does not keep the others from being told."""
+        states: dict[str, bool] = {}
+        for name in SWITCHES:
+            try:
+                states[name] = self.switch_enabled(name)
+            except Exception as error:  # noqa: BLE001
+                log.warning("guard: the %s switch could not be read, taken as on: %r", name, error)
+                states[name] = True
+        return states
+
+    def set_switch(self, name: str, enabled: bool) -> None:
+        if name not in SWITCHES:
+            raise ValueError("no such switch")
+        self._db.kv_set(switch_key(name), bool(enabled), now=int(time.time()))
+        self._invalidate(**{_switch_cache(name): bool(enabled)})
 
     def upgrade_notice(self) -> str:
         return str(self._db.kv_get(KV_UPGRADE_NOTICE, "") or "")

@@ -8,6 +8,7 @@ the loop it watches, so every test here blocks the loop for real with
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import re
 import threading
@@ -379,3 +380,112 @@ async def test_recovery_listeners_hear_how_long_the_loop_stalled(
         await fast_watchdog.stop()
 
     assert len(heard) == 1 and heard[0] >= 0.3
+
+
+# ── what else was going on: garbage collection and the other threads ────────
+
+
+@pytest.mark.asyncio
+async def test_a_slow_collection_is_logged_by_the_watcher_not_by_the_callback(
+    fast_watchdog, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    caplog.set_level(logging.INFO, logger="agent_team_backend.loop_watchdog")
+    monkeypatch.setattr(fast_watchdog, "GC_SLOW_S", 0.0)
+    fast_watchdog.start(asyncio.get_running_loop())
+    try:
+        gc.collect()
+        for _ in range(500):
+            if "slow garbage collection" in caplog.text:
+                break
+            await asyncio.sleep(0.01)
+    finally:
+        await fast_watchdog.stop()
+
+    slow = [r for r in caplog.records if "slow garbage collection" in r.getMessage()]
+    assert slow and {r.threadName for r in slow} == {"loop-watchdog"}
+    for record in slow:
+        assert re.fullmatch(r"slow garbage collection: times=\d+ total=[\d.]+s longest=[\d.]+s \(generation \d\)",
+                            record.getMessage())
+    assert fast_watchdog._watchdog._on_gc not in gc.callbacks
+
+
+@pytest.mark.asyncio
+async def test_a_stall_says_what_was_collected_meanwhile(
+    fast_watchdog, reports: _Reports, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING, logger="agent_team_backend.loop_watchdog")
+    fast_watchdog.start(asyncio.get_running_loop())
+    try:
+        await asyncio.sleep(0.05)
+        await _stall_loop(reports, await_recovery=False)
+        fast_watchdog._watchdog._on_gc("start", {"generation": 2})
+        time.sleep(0.05)
+        fast_watchdog._watchdog._on_gc("stop", {"generation": 2})
+    finally:
+        await fast_watchdog.stop()
+
+    recovery = _messages(caplog)[-1]
+    found = re.search(r"garbage collection: times=(\d+) total=[\d.]+s longest=([\d.]+)s \(generation 2\)$", recovery)
+    assert found, recovery
+    assert int(found.group(1)) >= 1 and float(found.group(2)) >= 0.04
+
+
+@pytest.mark.asyncio
+async def test_what_was_collected_before_the_stall_counted_as_one_is_told_too(
+    fast_watchdog, reports: _Reports, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The loop stops in a collection; the watcher looks (more than once) while
+    # the stamp is still younger than the threshold.
+    monkeypatch.setattr(fast_watchdog, "STALL_THRESHOLD_S", 1.0)
+    caplog.set_level(logging.WARNING, logger="agent_team_backend.loop_watchdog")
+    watchdog = fast_watchdog._watchdog
+    fast_watchdog.start(asyncio.get_running_loop())
+    try:
+        await asyncio.sleep(0.05)
+        watchdog._on_gc("start", {"generation": 2})
+        time.sleep(0.05)
+        watchdog._on_gc("stop", {"generation": 2})
+        time.sleep(0.3)
+        assert not watchdog._gc_runs  # read already
+        await _stall_loop(reports)
+    finally:
+        await fast_watchdog.stop()
+
+    messages = _messages(caplog)
+    index = max(i for i, m in enumerate(messages) if "stalled for" in m and "_stall_loop" in m)
+    found = re.search(r"garbage collection: times=\d+ total=[\d.]+s longest=([\d.]+)s", messages[index + 1])
+    assert found and float(found.group(1)) >= 0.04, messages[index + 1]
+
+
+def _parked(words: str, release: threading.Event) -> None:
+    release.wait(30)
+    del words
+
+
+@pytest.mark.asyncio
+async def test_a_stall_places_the_other_threads_without_a_value_or_a_name(
+    fast_watchdog, reports: _Reports, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="agent_team_backend.loop_watchdog")
+    words = "-".join(["what", "somebody", "typed"])
+    release = threading.Event()
+    parked = [threading.Thread(target=_parked, args=(words, release), name=words, daemon=True) for _ in range(2)]
+    for thread in parked:
+        thread.start()
+    fast_watchdog.start(asyncio.get_running_loop())
+    try:
+        await asyncio.sleep(0.05)
+        await _stall_loop(reports)
+    finally:
+        await fast_watchdog.stop()
+        release.set()
+        for thread in parked:
+            thread.join()
+
+    others = [r.getMessage() for r in caplog.records if "other threads during" in r.getMessage()]
+    assert others and "_stall_loop" not in others[-1]
+    lines = others[-1].splitlines()[1:]
+    assert any(line.startswith("  2x ") and "test_loop_watchdog.py:" in line and " _parked" in line for line in lines)
+    for line in lines:  # nothing but counts, file names, line numbers and functions
+        assert re.fullmatch(r"  \d+x [^\s/\\]+:\S+ \S+( < [^\s/\\]+:\S+ \S+)*", line), line
+    assert words not in caplog.text

@@ -1229,3 +1229,17 @@ def test_parse_activity_records_steps_tools_and_images(
     assert events[5].entries == [text_entry("One file.")]
     assert events[-1].event_type == "turn_complete" and events[-1].text == "One file."
     assert not events[-1].entries
+
+
+def test_store_under_another_device_number_is_read_on(fake_copilot_root: Path) -> None:
+    reader = CopilotLogReader()
+    db = _store(fake_copilot_root)
+    _add_session(db)
+    _add_usage(db, input_tokens=100, output_tokens=10)
+    checkpoint = reader.parse_incremental(db, {}).checkpoint
+    dev, ino = checkpoint["identity"].split(":")
+    moved = {**checkpoint, "identity": f"{int(dev) + 1}:{ino}"}
+    again = reader.parse_incremental(db, moved)
+    assert again.events == [] and again.checkpoint["identity"] == moved["identity"]
+    _add_usage(db, input_tokens=7, output_tokens=3)
+    assert [e.input_tokens for e in reader.parse_incremental(db, moved).events] == [7]

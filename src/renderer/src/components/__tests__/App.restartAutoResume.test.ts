@@ -32,6 +32,11 @@ describe('recording what a pane was doing', () => {
     expect(appSource).toMatch(/if \(stage === 'saving'\) \{\s*flushSettingsOnExit\(\)[\s\S]*?syncPaneBusy\(\)\s*\}/)
   })
 
+  it('writes them as a window closes too: an update closes the windows first', () => {
+    expect(appSource).toContain("window.addEventListener('beforeunload', syncPaneBusy)")
+    expect(appSource).toContain("window.removeEventListener('beforeunload', syncPaneBusy)")
+  })
+
   it('logs why each restored pane is or is not interrupted', () => {
     expect(appSource).toMatch(/interruptedAtLaunch: wasInterruptedAtLaunch\(saved\) \|\| undefined,\s*\}\s*diagLog\(terminalPort, 'interrupted-at-launch'/)
   })
@@ -45,8 +50,9 @@ describe('recording what a pane was doing', () => {
   it('writes only real turn states, deduped, and never for a pane still parked by a restore', () => {
     const body = fn('persistPaneTurnState')
     // A quiet turn stays working until its turn end (0.2.54 F), from the same
-    // turn clocks the reclaim guard reads.
-    expect(body).toContain('const quietTurn = paneQuietTurnInFlight(pane)')
+    // turn clocks the reclaim guard reads. Only on a conversation /clear began
+    // with no turn in it yet does the record /clear leaves not count as one.
+    expect(body).toContain('const quietTurn = paneQuietTurnInFlight(pane, paneClearedUnused(pane) ? paneTurnActiveAt.get(pane.id) ?? 0 : undefined)')
     expect(body).toContain('turnStateToPersist(status, quietTurn)')
     expect(body).toMatch(/diagLog\(terminalPort, 'turn-state'/)
     // A resumed pane waiting on its continue button has unfinished work: writing
@@ -145,9 +151,9 @@ describe('telling the parent', () => {
 describe('F: background retry never fights the user', () => {
   it('leaves a placeholder being opened, a running pane and a rebuild in flight alone', () => {
     const body = fn('retryInterruptedPane')
-    expect(body).toContain("if (restoringPanePromises.has(paneId)) return { outcome: 'taken-over', id: paneId }")
+    expect(body).toContain("if (restoringPanePromises.has(paneId) || placeholderTwin(paneId)) return { outcome: 'taken-over', id: paneId }")
     expect(body).toContain("if (!afterLoss && !paneEndedOrFailed(paneId)) return { outcome: 'taken-over', id: paneId }")
-    expect(body).toContain("if (failure === 'busy' || failure === 'locked' || failure === 'declined') return { outcome: 'taken-over', id: current }")
+    expect(body).toContain("if (failure === 'busy' || failure === 'locked' || failure === 'declined' || failure === 'open-elsewhere') return { outcome: 'taken-over', id: current }")
   })
 
   it('runs off the wave, in batches of the cap', () => {

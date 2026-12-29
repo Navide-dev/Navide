@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { capabilitiesV1 } from '../../../packages/plugin-contracts/src/index'
 import { PUBLIC_CAPABILITY_CATALOG } from './pluginCapabilityCatalog'
 import { AI_CLI_DISPATCH_CANCEL_COOLDOWN_MS, AiCliDispatchDialogGate, aiCliDispatchDialogText, validateAiCliDispatchRequest } from './aiCliDispatch'
+import type { SupportedLocale } from '../hostLocale'
 
 describe('aiCli.dispatch', () => {
   it('is a public aiCli method in both catalogs', () => {
@@ -129,7 +130,7 @@ describe('aiCli.dispatch', () => {
     // Button 0 (the default and the cancel button) sends nothing.
     expect(text.buttons).toEqual(['Cancel', 'Send'])
     expect(aiCliDispatchDialogText({ pluginName: 'p', agentLabel: 'a', text: 't' }, 'zh-TW').buttons).toEqual(['取消', '送出'])
-    expect(aiCliDispatchDialogText({ pluginName: 'p', agentLabel: 'a', text: 't' }, 'fr-FR').title).toBe('Send a task to an AI agent')
+    expect(aiCliDispatchDialogText({ pluginName: 'p', agentLabel: 'a', text: 't' }, 'xx-XX' as SupportedLocale).title).toBe('Send a task to an AI agent')
   })
 
   it('takes an optional pane id of plain id characters', () => {

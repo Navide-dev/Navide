@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 import agent_team_backend.channels as channels_pkg
-from agent_team_backend import agent_messaging
+from agent_team_backend import agent_messaging, launch_id
 from agent_team_backend.channels import app_update, notices
 from agent_team_backend.channels.base import Location
 from agent_team_backend.channels.manager import UPDATE_INSTALL_CALLBACK, _bot_key
@@ -34,9 +34,9 @@ def host(env: Env, tmp_path, monkeypatch) -> list[str]:
     monkeypatch.setattr(app_update, "_auto", None)
     monkeypatch.setattr(channels_pkg, "get_manager", lambda: env.m)
     monkeypatch.setattr(agent_messaging, "list_panes", lambda workspace_path=None: [
-        SimpleNamespace(name="build", qualified_name="", busy=True, workspace_path="/ws/a"),
-        SimpleNamespace(name="idle-one", qualified_name="", busy=False, workspace_path="/ws/a"),
-        SimpleNamespace(name="docs", qualified_name="", busy=False, workspace_path="/ws/b"),
+        SimpleNamespace(name="build", qualified_name="", busy=True, workspace_path="/ws/a", realized=True),
+        SimpleNamespace(name="idle-one", qualified_name="", busy=False, workspace_path="/ws/a", realized=True),
+        SimpleNamespace(name="docs", qualified_name="", busy=False, workspace_path="/ws/b", realized=True),
     ])
     requests: list[str] = []
 
@@ -286,6 +286,134 @@ async def test_an_update_no_chat_asked_for_reports_after_the_wait_without_a_wind
     assert notices.text("zh-TW", "update_panes_back", back=1, total=1) in report
 
 
+async def test_a_terminal_left_for_the_user_to_open_is_not_in_the_report(env: Env, host: list[str]) -> None:
+    # It has no conversation to bring back: neither back nor missing.
+    await _push(DOWNLOADED)
+    await env.inbound("核准", chat=ME, thread="", direct=True)
+    await _push({"status": "not-available", "currentVersion": "0.2.56"})
+    await app_update.handle_outcome(_Session(False), "o", app_update.OUTCOME_TYPE,
+                                    {"workspace_path": "/ws/a", "resumed": ["build"], "failed": [],
+                                     "left_closed": ["idle-one"]})
+    await _outcome("/ws/b/", [], [{"name": "docs", "reason": "fresh"}])
+    report = await _report(env)
+    assert report.splitlines() == [
+        notices.text("zh-TW", "update_done", version="0.2.56"),
+        notices.text("zh-TW", "update_panes_back", back=1, total=2),
+        notices.text("zh-TW", "update_panes_resumed", names="build"),
+        notices.text("zh-TW", "update_pane_problem", name="docs",
+                     reason=notices.text("zh-TW", "update_reason_fresh")),
+    ]
+
+
+async def test_a_pane_the_old_version_remembered_though_it_was_not_open_is_left_out(
+        env: Env, host: list[str], monkeypatch) -> None:
+    # 0.2.59 wrote the list with every registered pane. The window says which were not open;
+    # one that was open and failed, and one no window names, are still reported.
+    app_update.remember_request("0.2.59", [
+        {"name": n, "workspace": "/ws/a"} for n in ("build", "idle-one", "gone", "unknown")])
+    await _push({"status": "not-available", "currentVersion": "0.2.60"})
+    await app_update.handle_outcome(_Session(False), "o", app_update.OUTCOME_TYPE,
+                                    {"workspace_path": "/ws/a", "resumed": ["build"],
+                                     "failed": [{"name": "gone", "reason": "fresh"}],
+                                     "left_closed": [], "not_open": ["idle-one", "gone"]})
+    for _ in range(500):
+        if _texts(env) and "0.2.60" in _texts(env)[-1]:
+            break
+        await asyncio.sleep(0.01)
+    assert _texts(env)[-1].splitlines() == [
+        notices.text("zh-TW", "update_done", version="0.2.60"),
+        notices.text("zh-TW", "update_panes_back", back=1, total=3),
+        notices.text("zh-TW", "update_panes_resumed", names="build"),
+        notices.text("zh-TW", "update_pane_problem", name="gone",
+                     reason=notices.text("zh-TW", "update_reason_fresh")),
+        notices.text("zh-TW", "update_pane_problem", name="unknown",
+                     reason=notices.text("zh-TW", "update_reason_missing")),
+    ]
+
+
+async def test_an_update_no_chat_asked_for_with_no_pane_open_stays_quiet(
+        env: Env, host: list[str], monkeypatch) -> None:
+    monkeypatch.setattr(app_update, "AUTO_REPORT_SETTLE_S", 0.01)
+    app_update._state = {"status": "not-available", "currentVersion": "0.2.56"}
+    before = len(env.tg.sent)
+    await app_update.handle_outcome(_Session(False), "o", app_update.OUTCOME_TYPE,
+                                    {"workspace_path": "/ws/a", "resumed": [], "failed": [],
+                                     "left_closed": [], "not_open": ["idle-one"]})
+    await asyncio.sleep(0.05)
+    assert len(env.tg.sent) == before
+
+
+@pytest.mark.parametrize("restarted", [True, False])
+async def test_not_open_is_not_believed_from_a_backend_that_restarted_again(
+        env: Env, host: list[str], monkeypatch, restarted: bool) -> None:
+    # /ws/a came back, then the backend restarted: /ws/b now compares its panes with a
+    # launch that never opened them.
+    monkeypatch.setattr(launch_id, "_current", "after-the-update")
+    app_update.remember_request("0.2.55", [{"name": "build", "workspace": "/ws/a"},
+                                           {"name": "docs", "workspace": "/ws/b"}])
+    await _push({"status": "not-available", "currentVersion": "0.2.56"})
+    await _outcome("/ws/a", ["build"])
+    if restarted:
+        monkeypatch.setattr(launch_id, "_current", "restarted-again")
+        await _push({"status": "not-available", "currentVersion": "0.2.56"})
+    await app_update.handle_outcome(_Session(False), "o", app_update.OUTCOME_TYPE,
+                                    {"workspace_path": "/ws/b", "resumed": [], "failed": [],
+                                     "left_closed": [], "not_open": ["docs"]})
+    missing = [notices.text("zh-TW", "update_pane_problem", name="docs",
+                            reason=notices.text("zh-TW", "update_reason_missing"))]
+    assert (await _report(env)).splitlines() == [
+        notices.text("zh-TW", "update_done", version="0.2.56"),
+        notices.text("zh-TW", "update_panes_back", back=1, total=2 if restarted else 1),
+        notices.text("zh-TW", "update_panes_resumed", names="build"),
+        *(missing if restarted else []),
+    ]
+
+
+def test_not_open_is_not_believed_when_no_window_names_a_pane_that_was_open() -> None:
+    # The backend restarted again before the panes came back: the last launch is then the
+    # one that never opened any, and every pane reads as not open.
+    report: dict[str, Any] = {"panes": [{"name": "a", "workspace": "/w"}, {"name": "b", "workspace": "/w"}],
+                              "outcomes": {}}
+    app_update._merge(report["outcomes"], "/w", {"resumed": [], "failed": [], "left_closed": [],
+                                                 "not_open": ["a", "b"]})
+    assert app_update.summarize(report) == (0, 2, [("a", "missing", ""), ("b", "missing", "")])
+
+
+@pytest.mark.parametrize(("named", "problems"), [
+    ({"resumed": ["c"]}, []),
+    ({"failed": [{"name": "c", "reason": "fresh"}]}, [("c", "fresh", "")]),
+    ({"left_closed": ["c"]}, []),
+])
+def test_not_open_is_believed_once_any_workspace_names_a_pane_that_was_open(
+        named: dict[str, Any], problems: list[tuple[str, str, str]]) -> None:
+    report: dict[str, Any] = {"panes": [{"name": "a", "workspace": "/w"}, {"name": "c", "workspace": "/other"}],
+                              "outcomes": {}}
+    app_update._merge(report["outcomes"], "/w", {"not_open": ["a"]})
+    app_update._merge(report["outcomes"], "/other", named)
+    back = len(named.get("resumed", []))
+    assert app_update.summarize(report) == (back, back + len(problems), problems)
+
+
+def test_a_pane_that_failed_is_reported_beside_a_terminal_of_the_same_name() -> None:
+    # Two windows on one workspace: a name is unique in each window only.
+    outcomes: dict[str, Any] = {}
+    app_update._merge(outcomes, "/w", {"resumed": [], "failed": [], "left_closed": ["x"]})
+    app_update._merge(outcomes, "/w", {"resumed": [], "failed": [{"name": "x", "reason": "fresh"}], "left_closed": []})
+    assert app_update.summarize({"panes": [{"name": "x", "workspace": "/w"}], "outcomes": outcomes}) == (
+        0, 1, [("x", "fresh", "")])
+
+
+async def test_an_update_no_chat_asked_for_with_only_terminals_still_names_the_version(
+        env: Env, host: list[str], monkeypatch) -> None:
+    monkeypatch.setattr(app_update, "AUTO_REPORT_SETTLE_S", 0.01)
+    app_update._state = {"status": "not-available", "currentVersion": "0.2.56"}
+    await _restoring("/ws/a")
+    await app_update.handle_outcome(_Session(False), "o", app_update.OUTCOME_TYPE,
+                                    {"workspace_path": "/ws/a", "resumed": [], "failed": [],
+                                     "left_closed": ["idle-one"]})
+    assert await _report(env) == notices.text("zh-TW", "update_done", version="0.2.56")
+
+
 def test_summarize_reports_manual_and_failed_reasons() -> None:
     report = {"panes": [{"name": "ssh", "workspace": "/w"}, {"name": "x", "workspace": "/w"}],
               "outcomes": {app_update._ws("/w"): {"resumed": [], "failed": [
@@ -450,6 +578,35 @@ async def test_a_blocked_install_offers_to_give_up_and_retry_and_says_what_is_lo
     (_label, again), = env.tg.buttons[_texts(env)[-1]]
     await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=again)
     assert "report" not in app_update._read()
+
+
+@pytest.mark.parametrize("forced", [False, True])
+async def test_a_pane_not_open_before_the_update_is_not_expected_back(
+    env: Env, host: list[str], actions, monkeypatch, forced: bool,
+) -> None:
+    # Still on "Click to resume" when the update was asked for: no window brings it back.
+    monkeypatch.setattr(agent_messaging, "list_panes", lambda workspace_path=None: [
+        SimpleNamespace(name="build", qualified_name="", busy=False, workspace_path="/ws/a", realized=True),
+        SimpleNamespace(name="closed", qualified_name="", busy=False, workspace_path="/ws/a", realized=False),
+        SimpleNamespace(name="elsewhere", qualified_name="", busy=False, workspace_path="/ws/b", realized=False),
+    ])
+    await _push(DOWNLOADED)
+    if forced:
+        await env.m.notify_update_blocked(["Plans"])
+        (_label, data), = env.tg.buttons[_texts(env)[-1]]
+        await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+        assert actions["asked"] == ["force-install"]
+    else:
+        await env.inbound("/update", chat=ME, thread="", direct=True)
+        assert host == ["install"]
+    await _push({"status": "not-available", "currentVersion": "0.2.56"})
+    await _outcome("/ws/a", ["build"])
+    await _outcome("/ws/b", [])
+    assert (await _report(env)).splitlines() == [
+        notices.text("zh-TW", "update_done", version="0.2.56"),
+        notices.text("zh-TW", "update_panes_back", back=1, total=1),
+        notices.text("zh-TW", "update_panes_resumed", names="build"),
+    ]
 
 
 async def test_an_imessage_direct_chat_cannot_ask_even_from_an_allowed_number(env: Env, host: list[str]) -> None:

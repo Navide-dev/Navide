@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from agent_team_backend import (
-    agent_messaging, api_key_accounts, app, change_gate, change_gate_text, channels, commander_service, user_commands,
+    account_homes, agent_messaging, api_key_accounts, app, change_gate, change_gate_text, channels, commander_service, user_commands,
 )
 from agent_team_backend.commander_store import CommanderStore
 from agent_team_backend.mcp_server import gated_admin_tools as tools
@@ -219,6 +219,29 @@ async def test_a_workspace_other_than_the_panes_own_is_refused(env) -> None:
                                        user_instruction=_receipt())
     assert out["ok"] is False and out["error_code"] == "BAD_REQUEST", out
     assert env["moved"] == [] and _names(env["svc"]) == [] and change_gate.audit().recent() == []
+
+
+@pytest.mark.parametrize("active_allowed", [False, True])
+async def test_a_key_that_would_not_reach_the_pane_needs_the_active_key_allowed(
+    env, monkeypatch: pytest.MonkeyPatch, active_allowed: bool,
+) -> None:
+    """With one home per codex account the pane runs on the active key, not on the one named."""
+    active, named = ({"id": key_id, "agentKey": "codex", "name": key_id, "authKind": api_key_accounts.AUTH_KIND,
+                      "allowAgents": allowed} for key_id, allowed in (("key-a", active_allowed), ("key-b", True)))
+    env["accounts"].update(profiles=[active, named], defaults={"codex": "key-a"})
+    app.cli_profiles_store.get_default_profile = lambda _agent: active
+    monkeypatch.setattr(app, "credential_vault", SimpleNamespace(), raising=False)
+    monkeypatch.setattr(account_homes, "config_dir_switch", lambda _vault, _agent: True)
+
+    out = await tools.commander_create(name="Ops", agent="codex", account_id="key-b", ctx=None,
+                                       user_instruction=_receipt())
+
+    if active_allowed:
+        assert out["ok"] is True and out["status"] == "executed", out
+        assert _names(env["svc"]) == ["Ops"] and len(env["spawns"]) == 1
+    else:
+        assert out["ok"] is False and out["error_code"] == "agents-not-allowed", out
+        assert env["seen"]["announced"] == [] and env["spawns"] == [] and _names(env["svc"]) == []
 
 
 async def test_an_account_agents_may_not_use_is_refused_before_any_card(env) -> None:

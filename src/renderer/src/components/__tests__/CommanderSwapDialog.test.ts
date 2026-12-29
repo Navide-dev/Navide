@@ -29,6 +29,7 @@ async function openSwap(swap: unknown, switched: unknown = { ok: true, pane_id: 
     'commander.swap_preview': preview,
     'commander.swap_cli': swap,
     'pane.switch_cli': switched,
+    'pane.switch_cli_cancel': { ok: true },
   })
   const store = useCommanders()
   store.bind(backend)
@@ -97,6 +98,19 @@ describe('CommanderSwapDialog', () => {
     expect(store.byId('c1')?.agent_key).toBe('claude')
   })
 
+  it('says where to allow the key when agents may not use it', async () => {
+    const { wrapper } = await openSwap(refusal('AGENTS_NOT_ALLOWED', 'raw reason'))
+    await wrapper.find('[data-testid="commander-swap-newpane"]').setValue(true)
+    await wrapper.find('[data-testid="commander-swap-submit"]').trigger('click')
+    await flushPromises()
+
+    const told = wrapper.find('[data-testid="commander-swap-error"]').text()
+    expect(told).toBe(t('commander.swap.key-not-allowed', { agent: 'Codex' }))
+    expect(told).toContain('Codex')
+    expect(told).toContain(t('settings.accounts.api-keys.detail.allow-agents'))
+    expect(told).not.toContain('raw reason')
+  })
+
   it('cannot submit the CLI and account the commander already has', async () => {
     const { wrapper } = await openSwap(undefined)
     await wrapper.find('[data-agent="claude"]').trigger('click')
@@ -139,6 +153,41 @@ describe('CommanderSwapDialog', () => {
       .toContain(t('commander.swap.done-inplace', { agent: 'Codex' }))
   })
 
+  it('calls an in-place switch off while it is under way', async () => {
+    let answer!: (payload: unknown) => void
+    const { wrapper, backend, store } = await openSwap(undefined, () => new Promise((done) => { answer = done }))
+    await wrapper.find('[data-testid="commander-swap-submit"]').trigger('click')
+    const button = wrapper.find('[data-testid="commander-swap-cancel"]')
+    expect(button.attributes('disabled')).toBeDefined()
+    backend.emit('pane.switch_cli_asking', { pane_id: 'body-1', asking: true })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="commander-swap-writing"]').text()).toBe(t('paneCliSwitch.writing', { agent: 'Claude Code' }))
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('click')
+    await flushPromises()
+    expect(backend.sent.filter((m) => m.type === 'pane.switch_cli_cancel').map((m) => m.payload)).toEqual([{ pane_id: 'body-1' }])
+    expect(wrapper.find('[data-testid="commander-swap"]').exists()).toBe(false)
+    answer({ ok: false, error_code: 'switch-cancelled' })
+    await flushPromises()
+    expect(store.opError.value).toBe('')
+  })
+
+  it.each([['asked', 'Codex', 'Claude Code'], ['itself', 'Claude Code', 'Codex']])(
+    'says which CLI did not start again and which one the pane is on (%s)', async (not_back, old, agent) => {
+      const { wrapper } = await openSwap(undefined, { ok: false, error: 'x', error_code: 'switch-spawn-failed', restored: false, not_back })
+      await wrapper.find('[data-testid="commander-swap-submit"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="commander-swap-error"]').text()).toBe(t('paneCliSwitch.not-back', { old, agent }))
+    })
+
+  it('says the handoff may be there already when it is not sent again', async () => {
+    const { wrapper } = await openSwap(undefined, { ok: false, error: 'x', error_code: 'switch-spawn-failed', restored: false, not_back: 'asked', handoff_unsure: true })
+    await flushPromises()
+    await wrapper.find('[data-testid="commander-swap-submit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="commander-swap-error"]').text()).toBe(t('paneCliSwitch.not-back-unsure', { old: 'Codex', agent: 'Claude Code' }))
+  })
+
   it('keeps the dialog open with the reason when an in-place switch is refused', async () => {
     const { wrapper } = await openSwap(undefined, { ok: false, error: 'the pane is working', error_code: 'pane-busy' })
     await wrapper.find('[data-testid="commander-swap-submit"]').trigger('click')
@@ -146,6 +195,14 @@ describe('CommanderSwapDialog', () => {
     const shown = wrapper.find('[data-testid="commander-swap-error"]').text()
     expect(shown).toBe(t('paneCliSwitch.refused', { reason: t('paneCliSwitch.reason.busy') }))
     expect(shown).not.toContain('the pane is working')
+  })
+
+  it('names the old CLI when its handoff was not finished in time', async () => {
+    const { wrapper } = await openSwap(undefined, { ok: false, error_code: 'pane-busy', still_writing: true })
+    await wrapper.find('[data-testid="commander-swap-submit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="commander-swap-error"]').text())
+      .toBe(t('paneCliSwitch.refused', { reason: t('paneCliSwitch.reason.still-writing', { agent: 'Claude Code' }) }))
   })
 
   it('greys out a CLI that is not installed and never picks it', async () => {

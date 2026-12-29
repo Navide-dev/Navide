@@ -61,6 +61,7 @@ from ..log_readers.base import (
     user_prompt_text,
 )
 from .. import osplat, rich_images
+from ..applog import cli_query_dir
 
 log = logging.getLogger("agent_team_backend.log_readers.antigravity")
 
@@ -755,6 +756,7 @@ async def _read_agy_usage(binary: str) -> dict:
     try:
         proc = await asyncio.create_subprocess_exec(
             *osplat.paths.launch_argv(binary, ("usage", "--json")),
+            cwd=cli_query_dir(),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,

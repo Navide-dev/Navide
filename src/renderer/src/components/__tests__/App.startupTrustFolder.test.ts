@@ -68,4 +68,12 @@ describe('startup trust dialog: Enter only for the pane\'s own workspace', () =>
     expect(fn.indexOf('const lateHeld')).toBeGreaterThan(-1)
     expect(fn.indexOf('const lateHeld')).toBeLessThan(late)
   })
+
+  it('says so on the pane for as long as it holds, so its kickoff waits too', () => {
+    const fn = body('async function waitHeldWorkspaceTrust')
+    const on = fn.indexOf('pane.startupTrustHeld = true')
+    expect(on).toBeGreaterThan(-1)
+    expect(fn.indexOf('await waitTrustAnswered(')).toBeGreaterThan(on)
+    expect(fn.slice(fn.indexOf('finally'))).toContain('pane.startupTrustHeld = false')
+  })
 })

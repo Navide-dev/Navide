@@ -9,6 +9,7 @@ export {
   settingsReady,
   retrySettings,
   settingsRemove,
+  settingsSaved,
   settingsSet,
   SETTINGS_FLUSH_DEBOUNCE_MS,
   MIGRATED_LOCALSTORAGE_KEYS,

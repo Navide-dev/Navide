@@ -18,9 +18,10 @@
 import { canonicalJson } from '../../../shared/canonicalJson'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { LegalRoute } from '../../../shared/legalLinks'
+import { LEGAL_SITE, type LegalRoute } from '../../../shared/legalLinks'
 import { linkErrorKey } from '../lib/linkStatus'
 import { usePairingState } from '../composables/usePairingState'
+import { pendingRead } from '../lib/pendingRead'
 import NavideCloudMark from './NavideCloudMark.vue'
 import MobileAppSection from './MobileAppSection.vue'
 import type { useBackend } from '../composables/useBackend'
@@ -46,8 +47,8 @@ import {
   type TrustNotice,
 } from './cloud/account/types'
 
-/** Where an account without a password sets one (the server's reset page). */
-const PASSWORD_RESET_URL = 'https://cloud.navide.dev/account/reset'
+/** Where an account without a password asks for one: the reset page is not open yet. */
+const PASSWORD_RESET_URL = `${LEGAL_SITE}/support/`
 
 const props = defineProps<{
   open: boolean
@@ -185,7 +186,7 @@ const dotClass = computed(() => dotFor(state.value))
 /** "Connecting" resolves on its own, so the modal keeps asking while open. */
 let timer: ReturnType<typeof setInterval> | null = null
 
-async function loadStatus(): Promise<void> {
+async function readStatus(): Promise<void> {
   try {
     const resp = await props.backend.send<{ status: LinkStatus }>('p2p.link.status', {})
     if (resp.ok && resp.payload?.status) {
@@ -198,6 +199,8 @@ async function loadStatus(): Promise<void> {
     /* non-fatal: the status line keeps its last value */
   }
 }
+const statusRead = pendingRead(readStatus)
+const loadStatus = statusRead.run
 
 /**
  * Re-read the network view.
@@ -214,12 +217,14 @@ const loadNetwork = pairingState.refresh
 /** How many agent widgets the phones page counts; null hides the line. Read
  *  only while that page is open, and left null when the read fails. */
 const widgetCount = ref<number | null>(null)
-async function loadWidgets(): Promise<void> {
+async function readWidgets(): Promise<void> {
   if (section.value !== 'phones') return
   const resp = await props.backend.send('agent_widgets.summary', {})
   const count = (resp.payload as { count?: unknown } | undefined)?.count
   widgetCount.value = resp.ok && typeof count === 'number' ? count : null
 }
+const widgetsRead = pendingRead(readWidgets)
+const loadWidgets = widgetsRead.run
 
 /** Trusted phones on this machine, for the sidebar and the overview; null
  *  until read, and when the read fails. Not on the timer: the read can ask the
@@ -237,9 +242,14 @@ async function loadPhones(): Promise<void> {
 const shownPhoneCount = computed(() => (signedIn.value ? phoneCount.value : null))
 let offPhones: (() => void) | null = null
 
-/** Everything the modal shows, on one tick of the one timer. */
+/** Everything the modal shows, re-read after an action. */
 async function refresh(): Promise<void> {
   await Promise.all([loadStatus(), loadNetwork(), loadWidgets()])
+}
+/** The same reads on one tick of the one timer, each skipped while its last
+ *  request is unanswered. */
+async function poll(): Promise<void> {
+  await Promise.all([statusRead.poll(), pairingState.poll(), widgetsRead.poll()])
 }
 
 const trustNotices = computed<TrustNotice[]>(() => network.value?.trustNotices ?? [])
@@ -1021,13 +1031,21 @@ function onKeyDown(e: KeyboardEvent): void {
   if (e.key === 'Escape' && props.open) emit('close')
 }
 
+/** Nothing read for this long: say so and offer a retry. */
+const SLOW_MS = 15_000
+const slow = ref(false)
+let slowTimer: ReturnType<typeof setTimeout> | null = null
+
 function startPolling(): void {
   stopPolling()
-  void refresh()
-  timer = setInterval(() => void refresh(), 3000)
+  slowTimer = setTimeout(() => { slow.value = true }, SLOW_MS)
+  void poll()
+  timer = setInterval(() => void poll(), 3000)
 }
 function stopPolling(): void {
   if (timer) { clearInterval(timer); timer = null }
+  if (slowTimer) { clearTimeout(slowTimer); slowTimer = null }
+  slow.value = false
 }
 
 watch(() => props.open, (open) => {
@@ -1050,18 +1068,29 @@ onUnmounted(() => {
   <div v-if="open" class="s-overlay nv-modal-overlay acct-overlay" @click.self="emit('close')">
     <div
       class="acct-modal nv-modal-shell"
-      :class="{ 'acct-wide': signedIn || tokenOnly }"
+      :class="{ 'acct-wide': !loaded || signedIn || tokenOnly }"
       role="dialog"
       aria-modal="true"
       :aria-label="t('account.title')"
     >
       <button class="s-close" @click="emit('close')" :title="t('settings.p2p.close')">✕</button>
 
+      <!-- Before the first answer nobody knows whether there is an account, so
+           neither page is shown: no sign-in form, no account. -->
+      <div v-if="!loaded" class="acct-loading" role="status" data-account-loading>
+        <span class="acct-spin" aria-hidden="true"></span>
+        <p class="acct-loading-text">{{ t('settings.p2p.loading') }}</p>
+        <template v-if="slow">
+          <p class="acct-loading-text" data-account-slow>{{ t('voice.error.backend') }}</p>
+          <button type="button" class="btn ghost" data-account-retry @click="startPolling">{{ t('executions.retry') }}</button>
+        </template>
+      </div>
+
       <!-- Signed in, or holding a pasted token: two columns. The sidebar says
            who and whether the link is up and switches pages; each page is its
            own component, and everything they do comes back here, where the
            polling, the confirmations and the error line live. -->
-      <div v-if="signedIn || tokenOnly" class="acct-layout">
+      <div v-else-if="signedIn || tokenOnly" class="acct-layout">
         <AccountSidebar
           v-model:section="section"
           :signed-in="signedIn"
@@ -1307,8 +1336,8 @@ onUnmounted(() => {
                web page footer rather than as part of an app. -->
           <div class="foot-row">
             <p class="status">
-              <span class="dot" :class="loaded ? dotClass : 'idle'"></span>
-              {{ loaded ? t('settings.p2p.state-' + state) : t('settings.p2p.loading') }}
+              <span class="dot" :class="dotClass"></span>
+              {{ t('settings.p2p.state-' + state) }}
             </p>
             <!-- The addresses come from the shared table through preload; nothing
                  here assembles a URL. -->
@@ -1798,6 +1827,15 @@ onUnmounted(() => {
   height: min(600px, 88vh);
   container: acct / inline-size;
 }
+.acct-modal .acct-loading { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.acct-modal .acct-loading-text { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.acct-modal .acct-spin {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 2px solid var(--accent-muted); border-top-color: var(--accent-fg);
+  animation: acct-spin 0.9s linear infinite;
+}
+@keyframes acct-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .acct-modal .acct-spin { animation: none; } }
 .acct-modal .acct-layout { display: flex; flex: 1; min-height: 0; }
 /* The sidebar and the page scroll separately, so sign-out at the foot of the
    sidebar is reachable however short the window gets. */

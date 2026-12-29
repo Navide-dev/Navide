@@ -14,6 +14,7 @@ import { localTrustRecordPath, verifyLocalInstalledPackage } from './pluginLocal
 import { writeLocalInstallTrust, type LocalInstallTrustMetadata } from './pluginLocalInstallTrust'
 import { createLocalTrustRecord, readLocalTrustRecord, writeLocalTrustRecord, type PluginLocalTrustRecord } from './pluginLocalTrust'
 import { canonicalTrustJson } from './pluginRegistryTrust'
+import { SUPPORTED_LOCALES } from '../hostLocale'
 
 const root = generateKeyPairSync('ed25519')
 const rootPem = root.publicKey.export({ type: 'spki', format: 'pem' }).toString()
@@ -97,8 +98,8 @@ describe('the one-time notice', () => {
 })
 
 describe('the dialog text', () => {
-  it('offers keep, disable and remove for a warning, in all three languages', () => {
-    for (const locale of ['zh-TW', 'en-US', 'ja-JP'] as const) {
+  it('offers keep, disable and remove for a warning, in every language', () => {
+    for (const locale of SUPPORTED_LOCALES) {
       const text = digestBlockDialogText({ pluginId: ID, version: '1.0.0', reason: 'qualification-revoked', action: 'warn' }, locale)
       expect(text.buttons).toHaveLength(3)
       expect(text.choices).toEqual(['keep', 'disable', 'remove'])
@@ -110,7 +111,7 @@ describe('the dialog text', () => {
   })
 
   it('names a withdrawn Testplace build as a test build, not a file, with the same three choices', () => {
-    for (const locale of ['zh-TW', 'en-US', 'ja-JP'] as const) {
+    for (const locale of SUPPORTED_LOCALES) {
       const fromFile = digestBlockDialogText({ pluginId: ID, version: '1.0.0', reason: 'admin', action: 'warn' }, locale)
       const text = digestBlockDialogText(
         { pluginId: ID, version: '1.0.0', reason: 'testplace-withdrawn', action: 'warn', testBuild: true }, locale,

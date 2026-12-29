@@ -13,6 +13,8 @@ function setup(pane: AcpHostPane | undefined = { id: 'p1', agentKey: 'opencode',
     started: vi.fn(),
     stopLoop: vi.fn(),
     persistPaneStopped: vi.fn(),
+    startInTurn: vi.fn(),
+    inTurn: vi.fn((_id: string) => false),
   }
   const host = createAcpHost(deps as never)
   const api: AcpPaneApi = {
@@ -43,6 +45,22 @@ describe('createAcpHost', () => {
     expect(host.owns('p1')).toBe(true)
   })
 
+  it('a pane that goes back to its ACP session asks for it by its own id, also after its folder was allowed', async () => {
+    const { host, deps, api } = setup()
+    api.acpSessionId = 'acp-1'
+    host.claim('p1', { display: 'acp', agentKey: 'opencode', workspacePath: '/work', acpSessionId: 'acp-1' })
+    host.setRef('p1', api)
+    expect(host.sessionOf('p1')).toBe('acp-1')
+    expect(host.sessionOf('other')).toBe('')
+
+    api.startHeld = { path: '/work', state: 'waiting' }
+    await host.start('p1', { agentKey: 'opencode', workspacePath: '/work' })
+    api.startHeld = null
+    deps.inTurn.mockReturnValue(true)
+    await host.start('p1', { agentKey: 'opencode', workspacePath: '/work' })
+    expect(vi.mocked(api.spawn).mock.calls.map(([o]) => o.loadSessionId)).toEqual(['acp-1', 'acp-1'])
+  })
+
   it('stops owning a pane once its record is gone', () => {
     let present = true
     const { host, deps } = setup()
@@ -51,6 +69,90 @@ describe('createAcpHost', () => {
 
     present = false
     expect(host.owns('p1')).toBe(false)
+  })
+
+  it('a start that waits for the user holds its messages, and starts again once the folder is allowed', async () => {
+    const { host, deps, api } = setup()
+    api.startHeld = { path: '/work', state: 'waiting' }
+    api.declineHeldStart = vi.fn()
+    host.claim('p1', { display: 'acp', agentKey: 'opencode' })
+    host.setRef('p1', api)
+    await host.start('p1', { agentKey: 'opencode', workspacePath: '/work', userInitiated: true, openedByHand: true })
+    expect(api.spawn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ userInitiated: true, openedByHand: true }))
+    expect(host.holdKey('p1')).toBe('folder-ask')
+    expect(deps.started).toHaveBeenCalledTimes(1)
+
+    host.folderAnswered('/other', 'approved')
+    expect(api.spawn).toHaveBeenCalledTimes(1)
+    api.spawn = vi.fn(async () => { api.startHeld = null })
+    host.folderAnswered('/work', 'approved')
+    host.folderAnswered('/work', 'approved')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(api.spawn).toHaveBeenCalledExactlyOnceWith(expect.not.objectContaining({ userInitiated: true }))
+    expect(api.spawn).toHaveBeenCalledExactlyOnceWith(expect.not.objectContaining({ openedByHand: true }))
+    expect(host.holdKey('p1')).toBeNull()
+
+    api.spawn = vi.fn(async () => { api.startHeld = { path: '/new', state: 'waiting' } })
+    await host.start('p1', { agentKey: 'opencode', workspacePath: '/new' })
+    host.folderAnswered('/new', 'declined')
+    expect(api.declineHeldStart).toHaveBeenCalledTimes(1)
+    expect(api.spawn).toHaveBeenCalledTimes(1)
+    expect(host.startDeclined('p1')).toBe(false)
+    api.startHeld = { path: '/new', state: 'declined' }
+    expect(host.startDeclined('p1')).toBe(true)
+  })
+
+  describe('Guard is switched off while the pane waits', () => {
+    async function waiting() {
+      const all = setup()
+      const refused = vi.fn(async () => { all.api.startHeld = { path: '/work', state: 'waiting' } })
+      all.api.spawn = refused
+      all.api.declineHeldStart = vi.fn()
+      all.host.claim('p1', { display: 'acp', agentKey: 'opencode' })
+      all.host.setRef('p1', all.api)
+      return { ...all, refused, start: () => all.host.start('p1', { agentKey: 'opencode', workspacePath: '/work', userInitiated: true }) }
+    }
+
+    it('it is named, and starts at its turn, once', async () => {
+      const { host, api, start } = await waiting()
+      await start()
+      expect(host.guardOff()).toEqual(['p1'])
+      api.spawn = vi.fn(async () => { api.startHeld = null })
+      await host.startWaiting('p1')
+      await host.startWaiting('p1')
+      expect(api.spawn).toHaveBeenCalledExactlyOnceWith(expect.not.objectContaining({ userInitiated: true }))
+      expect(host.holdKey('p1')).toBeNull()
+    })
+
+    it('a refused one is left alone', async () => {
+      const { host, api, refused, start } = await waiting()
+      await start()
+      api.startHeld = { path: '/work', state: 'declined' }
+      expect(host.guardOff()).toEqual([])
+      await host.startWaiting('p1')
+      expect(refused).toHaveBeenCalledTimes(1)
+    })
+
+    it('one refused just after that is tried once more only', async () => {
+      const { host, deps, start } = await waiting()
+      expect(host.guardOff()).toEqual([])
+      await start()
+      expect(deps.startInTurn.mock.calls).toEqual([[['p1']]])
+      await host.startWaiting('p1')  // Guard is on again
+      expect(deps.startInTurn).toHaveBeenCalledTimes(1)
+      expect(host.holdKey('p1')).toBe('folder-ask')
+    })
+
+    it('a new connection does not start it before its turn', async () => {
+      const { host, deps, refused, start } = await waiting()
+      await start()
+      deps.inTurn.mockReturnValue(true)
+      host.folderAnswered(null, 'approved')
+      expect(refused).toHaveBeenCalledTimes(1)
+      deps.inTurn.mockReturnValue(false)
+      host.folderAnswered(null, 'approved')
+      expect(refused).toHaveBeenCalledTimes(2)
+    })
   })
 
   it('starts the agent in the pane folder with its output log, records it, and reports whether it came up', async () => {
@@ -218,6 +320,7 @@ describe('bringing ACP panes back after a restart', () => {
     await host.restore('/work', spawn)
 
     expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn).toHaveBeenCalledWith({ agentKey: 'claude', workspacePath: '/work', restored: true })  // no person opened it
     expect(api.spawn).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work', agentKey: 'claude', resumeFromPane: 'old-a' }))
     expect(store.saved()).toEqual([
       { paneId: 'old-b', agentKey: 'claude', workspacePath: '/elsewhere' },

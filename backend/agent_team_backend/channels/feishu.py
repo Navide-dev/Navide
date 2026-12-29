@@ -53,7 +53,7 @@ from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from . import media, proxy
-from .adapter_runtime import ReceiveLoop, error_text, send_request
+from .adapter_runtime import ReceiveLoop, SentTimes, epoch, error_text, may_have_gone, refused, send_request
 from .base import (
     STALL_WATCHDOG_S,
     AdapterStatus,
@@ -263,6 +263,7 @@ class FeishuAdapter:
         self._names: dict[str, str] = {}
         self._known_chats: dict[str, dict[str, Any]] = {}
         self._send_lock = asyncio.Lock()
+        self._sent_times = SentTimes()
 
     # --- lifecycle ------------------------------------------------------------
 
@@ -420,7 +421,7 @@ class FeishuAdapter:
             platform=self.platform, account=self.account, chat_id=chat_id, thread_id=thread_id,
             sender_id=open_id, sender_name=name, text=text,
             message_id=str(msg.get("message_id") or ""), is_direct=is_direct,
-            ts=int(created) / 1000.0 if str(created or "").isdigit() else time.time(),
+            ts=epoch(created, 1000),
             reply_to_id=str(msg.get("parent_id") or ""), attachments=files,
         ))
 
@@ -468,18 +469,30 @@ class FeishuAdapter:
         return {"Authorization": f"Bearer {await self._access_token(force=force)}"}
 
     async def _api(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
-        """One API call; ``uuid`` in the body makes sends idempotent, so retries are safe."""
+        """One API call; ``uuid`` in the body makes sends idempotent, so retries are safe.
+        Once a try may have gone out, no later failure says that the message did not."""
+        gone: list[bool] = []
+        try:
+            return await self._api_tries(gone, method, path, **kwargs)
+        except ChannelSendError as exc:
+            if any(gone):
+                exc.retryable = exc.refused = False
+            raise
+
+    async def _api_tries(self, gone: list[bool], method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        """``_api``'s tries; whether each may have gone out before its answer goes to ``gone``."""
         refreshed = False
         rate_retries = 0
         while True:
             try:
                 headers = await self._auth(force=refreshed)
             except ChannelAuthError as exc:
-                raise ChannelSendError(str(exc)) from exc
+                raise ChannelSendError(str(exc), refused=True) from exc
             except ConnectionError as exc:
                 raise ChannelSendError(str(exc), retryable=True) from exc
             resp = await send_request(self._http(), method, path, headers=headers, auth_statuses=(),
                                       idempotent=True, **kwargs)
+            gone.append(may_have_gone(resp))
             try:
                 body = resp.json()
             except ValueError:
@@ -493,7 +506,8 @@ class FeishuAdapter:
                 await asyncio.sleep(self._rate_limit_wait_s * rate_retries)
                 continue
             if resp.status_code >= 400 or code not in (0, None):
-                raise ChannelSendError(f"HTTP {resp.status_code} code {code}: {body.get('msg', '')}")
+                raise ChannelSendError(f"HTTP {resp.status_code} code {code}: {body.get('msg', '')}",
+                                       refused=resp.status_code < 400 or refused(resp.status_code))
             return body.get("data") or {}
 
     async def _send_one(self, loc: Location, text: str) -> str:
@@ -510,7 +524,13 @@ class FeishuAdapter:
             data = await self._api("POST", "/open-apis/im/v1/messages", params={"receive_id_type": "chat_id"},
                                    json={"receive_id": loc.chat_id, "msg_type": msg_type, "content": content,
                                          "uuid": msg_uuid})
-        return str(data.get("message_id") or "")
+        message_id = str(data.get("message_id") or "")
+        self._sent_times.remember(message_id, epoch(data.get("create_time"), 1000))
+        return message_id
+
+    def written_after(self, message_id: str, msg: InboundMessage) -> bool | None:
+        """adapter_runtime.OrderedAdapter: both are Feishu's ``create_time``."""
+        return self._sent_times.after(message_id, msg.ts)
 
     async def send_file(self, loc: Location, fh: BinaryIO, filename: str,
                         caption: Caption | None = None) -> list[str]:

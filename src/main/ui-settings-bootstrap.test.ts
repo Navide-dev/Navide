@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveBackendDataDir, readUiSettingsText, UI_SETTINGS_FILE } from './ui-settings-bootstrap'
+import { resolveBackendDataDir, readUiSettingsStrict, readUiSettingsText, UI_SETTINGS_FILE } from './ui-settings-bootstrap'
 
 const base = {
   isPackaged: true,
@@ -104,6 +104,16 @@ describe('readUiSettingsText', () => {
     const text = JSON.stringify({ 'agent-team:theme': 'dark', 'agent-team:language': 'zh-TW' })
     writeFileSync(file, text, 'utf-8')
     expect(readUiSettingsText(file)).toBe(text)
+  })
+
+  it('tells a missing file from one that cannot be read, when asked to', () => {
+    expect(readUiSettingsStrict(file)).toEqual({})
+    writeFileSync(file, '{"a": "b"}', 'utf-8')
+    expect(readUiSettingsStrict(file)).toEqual({ a: 'b' })
+    for (const broken of ['{"a": "da', '[]', 'null', '']) {
+      writeFileSync(file, broken, 'utf-8')
+      expect(() => readUiSettingsStrict(file)).toThrow()
+    }
   })
 
   it("returns '{}' for corrupt JSON", () => {

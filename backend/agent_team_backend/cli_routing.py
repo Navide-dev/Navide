@@ -283,9 +283,10 @@ def make_probe(
 
         if is_api_key(profile) and not agents_may_use(profile):
             return "agents-not-allowed"
-        if account in _LIVE_ACCOUNT_WORDS:
+        if account in _LIVE_ACCOUNT_WORDS and agent != "codex":
             # A pane opened without an account starts on the key the user
-            # chose for new panes, when there is one.
+            # chose for new panes, when there is one. A codex pane does not
+            # when the key is closed to agents: it opens on the live account.
             chosen = str((doc.get("paneDefaults") or {}).get(agent) or "")
             pane_default = next((p for p in doc.get("profiles") or [] if p.get("id") == chosen), None)
             if is_api_key(pane_default) and not agents_may_use(pane_default):

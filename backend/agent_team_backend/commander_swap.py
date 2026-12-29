@@ -355,7 +355,9 @@ async def swap(
         opened = await open_pane(agent_key, c.name, kickoff, workspace, account_id, model)
         new_pane = str(opened.get("pane_id") or "") if opened.get("ok") else ""
         if not new_pane:
-            raise CommanderInvalid(f"the new pane did not open: {opened.get('error') or 'unknown error'}")
+            refused = CommanderInvalid(f"the new pane did not open: {opened.get('error') or 'unknown error'}")
+            refused.code = "AGENTS_NOT_ALLOWED" if opened.get("error_code") == "agents-not-allowed" else "BAD_REQUEST"
+            raise refused
         try:
             await asyncio.to_thread(commit, svc, commander_id, pane_id=new_pane, workspace=workspace,
                                     agent_key=agent_key, account_id=account_id, old_body=old_body)

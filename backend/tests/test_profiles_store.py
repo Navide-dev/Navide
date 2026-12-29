@@ -381,6 +381,7 @@ def test_corrupt_registry_starts_empty(tmp_path: Path) -> None:
         "defaults": {key: None for key in profiles_mod.SUPPORTED_AGENT_KEYS},
         "defaultNames": {},
         "paneDefaults": {},
+        "paneDefaultAsks": {},
         "slotOrder": {},
         "homeOwners": {},
     }
@@ -565,3 +566,71 @@ def test_normalize_keeps_only_well_formed_slot_orders() -> None:
         "slotOrder": {"claude": ["x", "x", 3, "", "y"], "codex": "nope", "kimi": [], "unknown": ["z"]},
     })
     assert doc is not None and doc["slotOrder"] == {"claude": ["x", "y"]}
+
+
+# ---- asking once about a key an earlier version has for new panes ----
+
+
+def _claude_key_for_new_panes(store: CliProfilesStore) -> str:
+    """As an earlier version stored it: no word on who chose it, or when."""
+    key = str(store.create(agent_key="claude", name="Key")["id"])
+    doc = store._read()
+    doc["profiles"][0]["authKind"] = "api-key"
+    doc["paneDefaults"] = {"claude": key}
+    doc.pop("confirmedPaneDefaults")
+    store._write(doc)
+    return key
+
+
+@pytest.mark.parametrize("keep", [True, False])
+def test_a_claude_key_for_new_panes_is_asked_about_once_and_used_meanwhile(tmp_path: Path, keep: bool) -> None:
+    store = _store(tmp_path)
+    key = _claude_key_for_new_panes(store)
+    assert store.list()["paneDefaultAsks"] == {"claude": key}
+    assert store.list()["paneDefaults"] == {"claude": key}
+    assert store.get_pane_default("claude") == key
+
+    store.set_pane_default("claude", key if keep else None)
+
+    assert store.list()["paneDefaultAsks"] == {}
+    assert store.get_pane_default("claude") == (key if keep else None)
+
+
+def test_only_the_claude_key_for_new_panes_is_asked_about(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    key = _claude_key_for_new_panes(store)
+    codex = str(store.create_api_key(agent_key="codex", name="Codex key", last4="0000", monthly_reminder_usd=None)["id"])
+    assert store.list()["paneDefaultAsks"] == {"claude": key}
+
+    store._write({**store._read(), "paneDefaults": {"claude": key, "codex": codex}, "confirmedPaneDefaults": {}})
+
+    assert store.list()["paneDefaultAsks"] == {"claude": key}, "a Codex key is used from the update on, not asked about"
+    assert store.list()["paneDefaults"] == {"claude": key, "codex": codex}
+
+
+def test_nothing_is_asked_while_the_active_claude_account_is_a_key(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    key = _claude_key_for_new_panes(store)
+    store._write({**store._read(), "defaults": {"claude": key}})
+
+    assert store.list()["paneDefaultAsks"] == {}, "panes are billed by usage as it is"
+
+
+def test_a_claude_key_automatic_switching_chose_is_not_asked_about(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    key = str(store.create(agent_key="claude", name="Key")["id"])
+    doc = store._read()
+    doc["profiles"][0]["authKind"] = "api-key"
+    store._write(doc)
+
+    store.set_pane_default("claude", key, automatic=True)
+
+    assert store.list()["paneDefaultAsks"] == {}
+
+
+def test_a_claude_login_for_new_panes_is_not_asked_about(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    login = str(store.create(agent_key="claude", name="Work")["id"])
+    store._write({**store._read(), "paneDefaults": {"claude": login}, "confirmedPaneDefaults": {}})
+
+    assert store.list()["paneDefaultAsks"] == {}

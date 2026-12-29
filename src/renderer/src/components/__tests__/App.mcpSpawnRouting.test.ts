@@ -23,7 +23,8 @@ function appFunction(name: string): string {
 
 // The real event adapter, spawn orchestration and persistence payloads; only
 // the PTY, messaging and task injection are replaced (as App.mcpSpawnGroup does).
-function harness() {
+function harness({ held = false, stoppedOnMenu = false } = {}) {
+  const queueOpeningTask = vi.fn(() => true)
   const names = ['runGroupsOf', 'resumableGroupId', 'assertRequestedSpawnGroup', 'isLocalWorkspace',
     'createRequestedPane', 'createStandaloneRequestedPane', 'handleMcpSpawnRequest']
   const functions = names.map(appFunction).join('\n')
@@ -44,17 +45,23 @@ function harness() {
   const notifyRestore = { toast: vi.fn() }
   const deps = {
     panes, backend, spawnPane, sendQuiet,
-    injectStandaloneTask: vi.fn(async () => true), kickoffRequestedPane: vi.fn(async () => true),
+    queueOpeningTask, MENU_KEEPS_OUT: 'a menu only the user answers is on its screen',
+    injectStandaloneTask: vi.fn(async (_id: string, _task: string, _label: string, _deps: unknown, opts: { evidence: { heldByPrompt?: boolean; limitMenu?: boolean } }) => {
+      opts.evidence.heldByPrompt = held
+      if (stoppedOnMenu) opts.evidence.limitMenu = true
+      return !held && !stoppedOnMenu
+    }), kickoffRequestedPane: vi.fn(async () => true),
+    heldStarts: { queueTask: () => false }, startDeclined: () => false,
     runGroups: { value: [{ id: 'rg-active' }, { id: 'rg-parent' }] },
     runGroupsByWorkspace: { value: {} },
     currentWorkspace: { value: '/alpha' }, workspaceOrder: { value: ['/alpha'] },
     activeTab: { value: 'rg-active' }, runGroupsReady: { value: true },
     normWs: (path: string) => path.replace(/\/+$/, ''), resolveReadySpawnGroupId,
-    mcpSpawnCommandOverride: () => '',
+    mcpSpawnCommandOverride: (req: { sessionId?: string }) => req.sessionId ? `claude --resume ${req.sessionId}` : '',
     standaloneTaskDeps: () => ({}), standaloneKickoffVerdict, createKickoffReporter,
     evaluateSpawnRequest: (req: Record<string, unknown>) => ({ ok: true, ...req, agentKey: req.agent }),
     spawnGateContextFor: () => ({}), standaloneSpawnGateContext: () => ({}),
-    spawnResumeHolder: () => null, resumePaneInPlace: vi.fn(),
+    spawnResumeHolder: () => null, resumePaneInPlace: vi.fn(), findNewerSessions: vi.fn(async () => {}),
     recordDiagnostic: vi.fn(), terminalPlacementNote: () => null, notePaneRecordWrite, notifyRestore, routingBackupToast,
     i18n: { global: { t: (key: string, params?: Record<string, unknown>) => `${key}${params ? JSON.stringify(params) : ''}` } }, sendSpawnFeedback: vi.fn(),
     seenSpawnRequestIds: new Set(), SEEN_SPAWN_REQUEST_IDS_CAP: 200,
@@ -74,7 +81,8 @@ function harness() {
   }
   const record = () => sendQuiet.mock.calls.find(([kind]) => kind === 'manual_pane.spawn')?.[1] as
     Record<string, unknown>
-  return { open, spawnPane, record, panes, toast: notifyRestore.toast }
+  const verdicts = () => backend.send.mock.calls.filter(([kind]) => kind === 'agent_spawn.kickoff').map(([, payload]) => payload)
+  return { open, verdicts, spawnPane, record, panes, toast: notifyRestore.toast, queueOpeningTask }
 }
 
 const skip = (agent: string, reason: string, rank: number) =>
@@ -102,6 +110,40 @@ describe('MCP spawn task routing', () => {
     const h = harness()
     await h.open({ requester_pane_id: '', target_workspace: '/alpha', routing: firstPick })
     expect(h.spawnPane).toHaveBeenCalledWith(expect.objectContaining({ routing: firstPick, workspacePath: '/alpha' }))
+  })
+
+  it.each([[true, 1], [false, 0]])('a standalone task its launch prompt kept out (%s) waits in the queue', async (held, times) => {
+    const h = harness({ held })
+    await h.open({ requester_pane_id: '', target_workspace: '/alpha' })
+    await new Promise((done) => setTimeout(done, 0))
+    expect(h.queueOpeningTask.mock.calls).toEqual(Array(times).fill(['child', 'review']))
+    if (held) expect(h.verdicts()).toEqual([expect.objectContaining({ pane_id: 'child', kickoff: 'blocked-by-prompt' })])
+  })
+
+  it.each([[undefined, 1], [false, 0]])('so does one a menu came up over, and its sender hears that it goes in by itself (submit: %s)', async (submit, times) => {
+    const h = harness({ stoppedOnMenu: true })
+    await h.open({ requester_pane_id: '', target_workspace: '/alpha', ...(submit === false ? { submit } : {}) })
+    await new Promise((done) => setTimeout(done, 0))
+    expect(h.queueOpeningTask.mock.calls).toEqual(Array(times).fill(['child', 'review']))
+    if (times) expect(h.verdicts()).toEqual([expect.objectContaining({ kickoff: 'blocked-by-prompt', reason: 'a menu only the user answers is on its screen' })])
+  })
+
+  it('a new pane an agent opens is a new pane: it gets the account chosen for those', async () => {
+    const child = harness()
+    await child.open()
+    expect(child.spawnPane.mock.calls[0][0].reopenedFrom).toBeUndefined()
+    const alone = harness()
+    await alone.open({ requester_pane_id: '', target_workspace: '/alpha' })
+    expect(alone.spawnPane.mock.calls[0][0].reopenedFrom).toBeUndefined()
+  })
+
+  it('an old conversation an agent opens is no new pane', async () => {
+    const child = harness()
+    await child.open({ session_id: 'session-1' })
+    expect(child.spawnPane.mock.calls[0][0].reopenedFrom).toBe('')
+    const alone = harness()
+    await alone.open({ requester_pane_id: '', target_workspace: '/alpha', session_id: 'session-1' })
+    expect(alone.spawnPane.mock.calls[0][0].reopenedFrom).toBe('')
   })
 
   it('saves routing with the pane record, so the badge survives a restore', async () => {
@@ -162,7 +204,8 @@ describe('restored pane routing', () => {
   function restoredSpawn(saved: Record<string, unknown>) {
     const spawnPane = vi.fn(async (_opts: Record<string, unknown>) => null)
     const deps = {
-      spawnPane, autoNameSourceOf: () => undefined, persistedMessagingName: () => undefined,
+      spawnPane, isLocalWorkspace: () => true,
+      autoNameSourceOf: () => undefined, persistedMessagingName: () => undefined,
       savedRemoteTarget: () => undefined, savedSshTarget: () => undefined,
     }
     const javascript = ts.transpileModule(`${appFunction('spawnRestoredPane')}\nreturn spawnRestoredPane`, {
@@ -182,6 +225,17 @@ describe('restored pane routing', () => {
     const r = restoredSpawn({ routing: null })
     await r.run()
     expect(r.spawnPane.mock.calls[0][0].routing).toBeUndefined()
+  })
+
+  // 12-25: a pane that ran on a subscription came back on the API key the user
+  // chose for new panes after the app was restarted.
+  it.each([
+    ['its account', { profile_id: 'acct-a' }, 'acct-a'],
+    ['that none was recorded', {}, ''],
+  ])('a restored pane says it is reopened, with %s', async (_what, saved, from) => {
+    const r = restoredSpawn(saved)
+    await r.run()
+    expect(r.spawnPane.mock.calls[0][0].reopenedFrom).toBe(from)
   })
 
   it('puts routing on the restore placeholder and shows it in the placeholder header', () => {

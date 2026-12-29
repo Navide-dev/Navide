@@ -12,8 +12,9 @@ string that is POSTed. Only counts in fixed buckets, fixed ids and fixed
 codes leave: never a message, path, workspace, pane, account or host name.
 
 State lives in the global db kv: :data:`SETTINGS_KEY` (the switches and the
-random install id), :data:`STATE_KEY` (outbox, last sent, pending delete)
-and :data:`CRASH_KEY` (the crash queue).
+random install id), :data:`STATE_KEY` (outbox, last sent), :data:`CRASH_KEY`
+(the crash queue), :data:`DELETES_KEY` (the ids still to be deleted) and
+:data:`EVER_ON_KEY` (whether a switch was ever on).
 
 WS (main window only): ``telemetry.get``, ``telemetry.preview``
 ``{kind}``, ``telemetry.set`` ``{usage_enabled?, crash_enabled?,
@@ -42,12 +43,20 @@ from .ipc import make_error, make_response
 
 log = logging.getLogger(__name__)
 
+#: Whether the service that receives these exists yet. While False nothing here
+#: connects: no send, no retry and no delete request, whatever the switches say.
+#: A person's choices are still kept. Turning it on takes a new app version.
+SERVICE_READY = False
 BASE_URL = "https://server.navide.dev/telemetry/v1"
 USER_AGENT = "navide-telemetry/1"
 TIMEOUT_S = 15.0
 SETTINGS_KEY = "telemetry.settings"
 STATE_KEY = "telemetry.state"
 CRASH_KEY = "telemetry.crash_pending"
+#: Install ids whose delete request has not gone through yet, oldest first.
+DELETES_KEY = "telemetry.deletes"
+#: Set once a switch was on. Without it nothing here connects, a delete included.
+EVER_ON_KEY = "telemetry.ever_on"
 SCHEMA = 1
 TICK_S = 6 * 3600.0
 CRASH_DELAY_S = 60.0
@@ -286,6 +295,12 @@ def _rejected(status: int) -> bool:
 # ── the service ───────────────────────────────────────────────────────────
 
 
+def turned_on_unsent(key: str, value: Any) -> bool:
+    """Whether setting ``key`` to ``value`` turns a switch on while nothing is
+    sent yet: the card that asks the user says so."""
+    return not SERVICE_READY and value is True and key in ("telemetry.usage_enabled", "telemetry.crash_enabled")
+
+
 class Telemetry:
     def __init__(self, db: Database, *, transport_factory: Callable[[], Transport] = HttpTransport,
                  sources: Any = None, now: Callable[[], float] = time.time,
@@ -320,11 +335,33 @@ class Telemetry:
         raw = self._get(STATE_KEY, {})
         return {"outbox": raw.get("outbox"), "consent_outbox": raw.get("consent_outbox"),
                 "last_sent": raw.get("last_sent"), "sent_week": raw.get("sent_week"),
-                "delete_pending": raw.get("delete_pending")}
+                "delete_pending": raw.get("delete_pending"), "service_seen": raw.get("service_seen") is True}
 
     def _crash_queue(self) -> list[dict[str, Any]]:
         cutoff = (self._today() - timedelta(days=CRASH_MAX_AGE_DAYS)).isoformat()
         return [e for e in self._get(CRASH_KEY, []) if isinstance(e, dict) and str(e.get("day")) >= cutoff]
+
+    def _ever_on(self) -> bool:
+        """Whether a switch was ever on here. Up to 0.2.59 that was not written
+        down: one that is on, something sent, or the delete it left waiting
+        (its window offered that only then) tells."""
+        current, state = self.settings(), self.state()
+        return (self._get(EVER_ON_KEY, False) or current["usage_enabled"] or current["crash_enabled"]
+                or state["last_sent"] is not None or bool(state["delete_pending"]))
+
+    def _deletes(self) -> list[str]:
+        """The ids still to be deleted; none where no switch was ever on. Up to
+        0.2.59 there was room for one, in the state."""
+        if not self._ever_on():
+            return []
+        waiting = [self.state()["delete_pending"], *self._get(DELETES_KEY, [])]
+        return list(dict.fromkeys(i for i in waiting if isinstance(i, str) and i))
+
+    def _put_deletes(self, ids: list[str]) -> None:
+        self._put(EVER_ON_KEY, True)
+        self._put(DELETES_KEY, ids)
+        if self.state()["delete_pending"]:
+            self._put(STATE_KEY, {**self.state(), "delete_pending": None})
 
     def install_id(self) -> str:
         """The install id, made on first need."""
@@ -387,8 +424,9 @@ class Telemetry:
             "last_sent": {"kind": last["kind"], "at": last["at"]} if isinstance(last, dict) else None,
             # The day the next weekly summary can go: the Monday after its week.
             "next_usage_send_day": (next_week + timedelta(days=7)).isoformat()
-            if current["usage_enabled"] else None,
-            "delete_pending": bool(state["delete_pending"]),
+            if SERVICE_READY and current["usage_enabled"] else None,
+            "delete_pending": bool(self._deletes()),
+            "service_ready": SERVICE_READY,
             "pending_crash_count": len(self._pending_crashes()) if current["crash_enabled"] else 0,
         }
 
@@ -417,6 +455,8 @@ class Telemetry:
         for value in (usage_enabled, crash_enabled):
             if value is not None and not isinstance(value, bool):
                 raise ValueError("usage_enabled and crash_enabled must be true or false")
+        if usage_enabled or crash_enabled or self._ever_on():
+            self._put(EVER_ON_KEY, True)
         current = self.settings()
         if usage_enabled is not None:
             current["usage_enabled"] = usage_enabled
@@ -490,7 +530,7 @@ class Telemetry:
     async def send_usage(self) -> None:
         """Send the last completed week once; never an older one."""
         async with self._lock:
-            if not self.settings()["usage_enabled"]:
+            if not SERVICE_READY or not self.settings()["usage_enabled"]:
                 return
             week = self._week().isoformat()
             state = self.state()
@@ -512,7 +552,7 @@ class Telemetry:
 
     async def send_crashes(self) -> None:
         async with self._lock:
-            if not self.settings()["crash_enabled"]:
+            if not SERVICE_READY or not self.settings()["crash_enabled"]:
                 return
             queue = self._freeze_crashes()
             for entry in queue:
@@ -545,40 +585,54 @@ class Telemetry:
 
     async def delete_sent(self) -> bool:
         """Ask the server to delete what this install sent; a new id is used
-        from now on. Retried on the next start or tick until it succeeds."""
+        from now on. Retried on the next start or tick until it succeeds; before
+        the service exists the id waits for it. Nothing else is kept, and not
+        the id either where no switch was ever on: nothing was sent under it."""
         current = self.settings()
-        state = self.state()
         if current["install_id"]:
-            pending = current["install_id"]
-            current["install_id"] = None
-            self._put(SETTINGS_KEY, current)
-            self._put(CRASH_KEY, [])
-            self._put(STATE_KEY, {**state, "outbox": None, "consent_outbox": None, "last_sent": None,
-                                  "delete_pending": pending})
+            with self._db.transaction():
+                if self._ever_on():
+                    self._put_deletes([*self._deletes(), current["install_id"]])
+                self._put(SETTINGS_KEY, {**current, "install_id": None})
+                self._put(CRASH_KEY, [])
+                self._put(STATE_KEY, {**self.state(), "outbox": None, "consent_outbox": None, "last_sent": None})
         ok = await self.retry_delete()
         self._reconcile()
         return ok
 
     async def retry_delete(self) -> bool:
-        pending = self.state()["delete_pending"]
-        if not pending:
-            return True
-        try:
-            status = await self._client().delete(f"/installs/{pending}")
-        except Exception as err:  # noqa: BLE001 — retried later
-            log.info("telemetry delete failed: %s", err)
-            return False
-        if not (_ok(status) or status == 404):
-            return False
-        self._put(STATE_KEY, {**self.state(), "delete_pending": None})
-        return True
+        """Ask for every delete that waits, whatever the switches say. An id is
+        let go once the server says it is done or not there. True: none is left."""
+        for install_id in self._deletes() if SERVICE_READY else []:
+            try:
+                status = await self._client().delete(f"/installs/{install_id}")
+            except Exception as err:  # noqa: BLE001 — retried later
+                log.info("telemetry delete failed: %s", err)
+                break
+            if _ok(status) or status == 404:
+                with self._db.transaction():
+                    self._put_deletes([i for i in self._deletes() if i != install_id])
+        return not self._deletes()
 
     # ── schedule ──────────────────────────────────────────────────────
 
     def start(self) -> None:
+        if SERVICE_READY and not self.state()["service_seen"]:
+            self._start_afresh()
         self._reconcile()
         if self.settings()["crash_enabled"]:
             self._schedule_crash_send()
+
+    def _start_afresh(self) -> None:
+        """The first start with a service: what piled up before it existed is
+        dropped, so switches turned on back then send from the next full week.
+        The deletes asked for back then stay, and go out."""
+        current = self.settings()
+        state = {**self.state(), "service_seen": True}
+        if current["usage_enabled"] or current["crash_enabled"]:
+            state.update(outbox=None, consent_outbox=None, sent_week=self._week().isoformat())
+            self._put(CRASH_KEY, [])
+        self._put(STATE_KEY, state)
 
     async def stop(self) -> None:
         for task in (self._loop_task, self._crash_task):
@@ -587,8 +641,9 @@ class Telemetry:
         self._loop_task = self._crash_task = None
 
     def _reconcile(self) -> None:
-        """A 6 h loop while usage is on or a delete waits; none otherwise."""
-        wanted = self.settings()["usage_enabled"] or bool(self.state()["delete_pending"])
+        """A 6 h loop while usage is on or a delete waits; none otherwise, and
+        none before the service exists."""
+        wanted = SERVICE_READY and (self.settings()["usage_enabled"] or bool(self._deletes()))
         if wanted and self._loop_task is None:
             self._loop_task = asyncio.get_running_loop().create_task(self._loop())
         elif not wanted and self._loop_task is not None:
@@ -608,12 +663,14 @@ class Telemetry:
                 await self.tick()
             except Exception:  # noqa: BLE001 — the next tick tries again
                 log.exception("telemetry tick failed")
-            if not (self.settings()["usage_enabled"] or self.state()["delete_pending"]):
+            if not (self.settings()["usage_enabled"] or self._deletes()):
                 self._loop_task = None
                 return
             await asyncio.sleep(TICK_S)
 
     def _schedule_crash_send(self) -> None:
+        if not SERVICE_READY:
+            return
         if self._crash_task is not None and not self._crash_task.done():
             return
         try:

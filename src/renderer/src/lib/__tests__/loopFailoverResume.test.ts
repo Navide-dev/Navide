@@ -8,6 +8,7 @@ import {
   shouldResumeLoopAfterFailover,
   switchContinueText,
 } from '../loopFailoverResume'
+import zhTW from '../../i18n/locales/zh-TW.json'
 
 type Input = Parameters<typeof shouldResumeLoopAfterFailover>[0]
 
@@ -75,9 +76,13 @@ describe('lib/loopFailoverResume loopFailoverResumeStep', () => {
   })
 })
 
+/** The real sentences, filled in. */
+const t = (key: string, params: Record<string, unknown> = {}): string =>
+  (zhTW['cli-account'] as Record<string, string>)[key.replace('cli-account.', '')].replace(/\{(\w+)\}/g, (_all, name: string) => String(params[name]))
+
 describe('continuing a pane the quota interrupted, after a failover restart', () => {
   it('names where the message comes from and both accounts', () => {
-    const text = failoverContinueText('Account 12', 'Account 10')
+    const text = failoverContinueText('Account 12', 'Account 10', t)
     expect(text.startsWith('[Navide]')).toBe(true)
     expect(text).toContain('Account 12')
     expect(text).toContain('Account 10')
@@ -85,7 +90,7 @@ describe('continuing a pane the quota interrupted, after a failover restart', ()
   })
 
   it('after a switch that was not the failover, names the account the pane is on now', () => {
-    const text = switchContinueText('Account 10')
+    const text = switchContinueText('Account 10', t)
     expect(text.startsWith('[Navide]')).toBe(true)
     expect(text).toContain('Account 10')
     expect(text).toContain('已完成的步驟不要重做')
@@ -121,7 +126,7 @@ describe('account names typed into a conversation', () => {
     expect(promptSafeAccountName(named, 'claude', '__default__')).toBe('Default')
     expect(promptSafeAccountName(named, 'claude', null)).toBe('Default')
     const text = failoverContinueText(
-      promptSafeAccountName(named, 'claude', 'f166ae8f'), promptSafeAccountName(named, 'claude', '__default__'))
+      promptSafeAccountName(named, 'claude', 'f166ae8f'), promptSafeAccountName(named, 'claude', '__default__'), t)
     expect(text).not.toContain('@')
   })
 })

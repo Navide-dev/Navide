@@ -11,9 +11,17 @@ from __future__ import annotations
 import logging
 import re
 
+from . import secret_values
+
 _BOT_SEGMENT_RE = re.compile(r"/bot[^/\s\"']+/")
 REDACTED = "<redacted>"
 MIN_SECRET_LEN = 8
+
+#: Why a send failed, as this computer keeps it (the log, the error ledger, the
+#: error a window is given): masked while Guard is on (True) or always (False).
+#: Navide's own bot credentials are masked either way. False needs a line in the
+#: release notes: with Guard off, these still leave out keys and passwords.
+SEND_FAILURE_FOLLOWS_GUARD = True
 
 
 class SecretRedactFilter(logging.Filter):
@@ -152,6 +160,50 @@ def redact_secret_strict(text: str) -> str:
     when it looks like a key, and a long base64 run."""
     text = _SHORT_K.sub(_short_k, redact_text(text))
     return _BASE64_RUN.sub(_long_base64, text)
+
+
+def redact_outgoing(text: str) -> str:
+    """Text on its way to a chat platform: what redact_text masks, as it masks
+    it, and every value ``secret_values`` finds written out in ``text``. While
+    Guard is off only the registered secrets (Navide's own bot credentials)."""
+    return redact_always(text) if secret_values.on() else secret_values.mask(text, _registered())
+
+
+def redact_always(text: str) -> str:
+    """What redact_outgoing masks while Guard is on, whatever its switch says:
+    for the log and the windows, which are not a chat."""
+    return secret_values.mask(text, [
+        (_BOT_SEGMENT_RE, f"/bot{REDACTED}/"), *_registered(), (_PEM_BLOCK, REDACTED), (_QUOTED_SECRET, _quoted_secret),
+        (_KEY_HEADER, r"\1" + REDACTED), (_SECRET_QUERY, r"\1" + REDACTED)], always=True)
+
+
+def redact_failure(text: str) -> str:
+    """Why a send failed, or the file it was, as this computer keeps it."""
+    return redact_outgoing(text) if SEND_FAILURE_FOLLOWS_GUARD else redact_always(text)
+
+
+def mask_error(error: BaseException) -> None:
+    """Mask what a platform's refusal says, which may quote the message, and what
+    it was raised from, for the log and the error ledger (``redact_failure``).
+    ``refusal`` still has it as it came, for the chat."""
+    error.said = str(error)  # type: ignore[attr-defined]
+    seen: set[int] = set()
+    at: BaseException | None = error
+    while at is not None and id(at) not in seen:
+        seen.add(id(at))
+        at.args = tuple(redact_failure(arg) if isinstance(arg, str) else arg for arg in at.args)
+        if isinstance(said := getattr(at, "description", None), str):
+            at.description = redact_failure(said)  # type: ignore[attr-defined]
+        at = at.__cause__ or at.__context__
+
+
+def refusal(error: BaseException) -> str:
+    """Why a message was not sent, as a chat is told it: by Guard's switch."""
+    return redact_outgoing(getattr(error, "said", None) or str(error))
+
+
+def _registered() -> list[secret_values.Step]:
+    return [(re.compile(re.escape(secret)), REDACTED) for secret in _filter._secrets]
 
 
 _EMAIL_RE = re.compile(r"(?<![\w.%+-])([A-Za-z0-9])[A-Za-z0-9._%+-]*@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})")

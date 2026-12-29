@@ -383,7 +383,7 @@ export function setupVoiceInput(host: VoiceWiringHost) {
     voice.release(reason)
   }
 
-  registerCommand(HOLD_TO_TALK, (_args, e) => onHotkey(e))
+  registerCommand(HOLD_TO_TALK, (_args, e) => onHotkey(e instanceof KeyboardEvent ? e : undefined)) // a click has no key to hold
 
   // ── fn (🌐) key ─────────────────────────────────────────────────────────────
   // Subscribed only while voice input is on and hold-to-talk is bound to fn:

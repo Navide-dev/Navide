@@ -110,6 +110,15 @@ PULL_ROW_GUESS: dict[str, int] = {
 KEEP_LOCAL = "local"
 KEEP_REMOTE = "remote"
 
+#: Starts a conflict row's ``remote_kid`` when its remote half is there but did
+#: not open here; the key id it names, when it names one, follows. The half is
+#: stored as null like a delete, and this is what tells the two apart.
+_UNREAD = "?"
+#: The ``remote_kid`` of a conflict row whose remote half is a delete the server
+#: said it was. A null half without it was written by a build that kept both
+#: alike: it is read again (``_recheck_unread``) before it is taken for one.
+_GONE = "deleted"
+
 #: How one item's two halves stand in an inventory listing.
 STATE_IN_SYNC = "in-sync"
 STATE_LOCAL_ONLY = "local-only"
@@ -141,6 +150,10 @@ class SyncError(Exception):
     def __init__(self, message: str = "", *, code: str = "") -> None:
         super().__init__(message)
         self.code = code
+
+
+class KeptUnreadable(SyncError):
+    """What the other computers keep could not be read, so nothing was sent."""
 
 
 class StaleRound(SyncError):
@@ -886,6 +899,10 @@ class SyncStore:
                     # server). "Keep the cloud copy" would mean deleting the
                     # local one for nothing, so resolve refuses it.
                     "remoteAbsent": int(r[4]) == 0,
+                    # The other half did not open here. It is not a delete,
+                    # so "keep the cloud copy" has nothing to write in and
+                    # resolve refuses it.
+                    "remoteUnreadable": _unread(remote, int(r[4]), str(r[8] or "")),
                 }
             )
         return out
@@ -942,6 +959,30 @@ class SyncStore:
                 "remoteWire": str(r[9] or ""),
             }
         return None
+
+    def unread_conflicts(self, scope: str) -> list[tuple[str, int, str, str]]:
+        """``(item id, wire id, rev, key mark)`` of every clash whose remote
+        half was neither read nor confirmed to be a delete (``_unread``)."""
+        with self._db.transaction() as cur:
+            rows = cur.execute(
+                "SELECT item_id, remote_wire, remote_rev, remote_kid FROM sync_conflicts "
+                "WHERE scope = ? AND sealed = 0 AND remote_json = 'null' AND remote_rev > 0 AND remote_kid != ?",
+                (scope, _GONE),
+            ).fetchall()
+        return [(str(r[0]), str(r[1] or "") or str(r[0]), int(r[2]), str(r[3] or "")) for r in rows]
+
+    def settle_unread(
+        self, scope: str, item_id: str, *, was: tuple[int, str], remote: Any, remote_kid: str
+    ) -> None:
+        """Write down what the remote half of a clash turned out to be. Does
+        nothing when the row was answered or replaced since it was read."""
+        self._check_round()
+        with self._db.transaction() as cur:
+            cur.execute(
+                "UPDATE sync_conflicts SET remote_json = ?, remote_kid = ? "
+                "WHERE scope = ? AND item_id = ? AND remote_json = 'null' AND remote_rev = ? AND remote_kid = ?",
+                (canonical(remote), remote_kid, scope, item_id, *was),
+            )
 
     def conflict_ids(self, scope: str) -> set[str]:
         with self._db.transaction() as cur:
@@ -1182,7 +1223,7 @@ class SyncEngine:
         try:
             result = await self._round(scope)
         except Exception as err:
-            self._finish(scope, {"ok": False, "error": _why(err)})
+            self._finish(scope, {"ok": False, "error": _why(err), "nextSync": isinstance(err, KeptUnreadable)})
             raise
         return self._finish(scope, result)
 
@@ -1250,8 +1291,57 @@ class SyncEngine:
             # Nothing is pushed either: this machine's revs and the server's
             # disagree, and edits pushed from them would be guesses.
             return {"resetThrottled": True}
+        await self._recheck_unread(scope)
         pushed = await self._push(adapter)
         return {"pulled": pulled, "pushed": pushed}
+
+    async def _recheck_unread(self, scope: str) -> None:
+        """Read again the remote half of each clash that has none here and was
+        not confirmed to be a delete: once for a row an older build left, and
+        when the key it came under has arrived since. Only reads; a failure
+        leaves the row as it is for the next round."""
+        try:
+            for item_id, wire_id, rev, mark in await asyncio.to_thread(self._store.unread_conflicts, scope):
+                if mark and mark.removeprefix(_UNREAD) not in ((sync_keyring.ring() or {}).get("keys") or {}):
+                    continue
+                try:
+                    reply = _payload(await self._call("sync.pull", {"scope": scope, "since": rev - 1, "limit": 1}))
+                    # The row itself, unless it was written again since: then
+                    # another one answers, and what this clash met is gone.
+                    rows = [
+                        r for r in reply.get("items") or []
+                        if isinstance(r, dict) and r.get("itemId") == wire_id and _rev_of(r) == rev
+                    ]
+                    await self._hydrate(scope, rows)
+                except SyncError as err:  # this one was refused; the next may not be
+                    log.warning("could not read the clash of %s/%s again: %s", scope, item_id, _why(err))
+                    continue
+                await asyncio.to_thread(self._settle_unread, scope, item_id, (rev, mark), rows[0] if rows else {})
+        except Exception as err:  # noqa: BLE001 - asked again next round
+            log.warning("could not read a clash of %s again: %s", scope, _why(err))
+
+    def _settle_unread(self, scope: str, item_id: str, was: tuple[int, str], row: dict[str, Any]) -> None:
+        wire_id = str(row.get("itemId") or "")
+        body = str(row.get("body") or "")
+        remote: Any = None
+        if row and self._origin(row, scope=scope, item_id=wire_id) == _ORIGIN_FORGED:
+            # Dropped like a pulled one (``_apply_one``): it confirms nothing.
+            log.warning("not settling the clash of %s/%s on a record not signed as it says", scope, item_id)
+            self._note(scope, "refused", item_id)
+            mark = _UNREAD
+        elif row.get("deleted"):
+            mark = _GONE
+        else:
+            try:
+                remote = self._open_payload(scope, wire_id, body)
+                mark = _UNREAD if remote is None else _kid_of(body)
+            except Exception as err:  # noqa: BLE001 - still not a delete
+                log.info("the conflicting copy of %s/%s still does not open: %s", scope, item_id, _why(err))
+                # Named only while its key is missing: with the key here, reading
+                # it again would tell nothing more.
+                kid = sync_keyring.envelope_kid(body) or ""
+                mark = _UNREAD + ("" if kid in ((sync_keyring.ring() or {}).get("keys") or {}) else kid)
+        self._store.settle_unread(scope, item_id, was=was, remote=remote, remote_kid=mark)
 
     def _finish(self, scope: str, outcome: dict[str, Any]) -> dict[str, Any]:
         notes = self._notes.pop(scope, {})
@@ -1693,7 +1783,7 @@ class SyncEngine:
                 remote_rev=rev,
                 remote_device=device,
                 sealed=_sensitive(adapter),
-                remote_kid="" if deleted else _kid_of(body),
+                remote_kid=_GONE if deleted else _kid_of(body),
                 remote_wire=hashed_wire,
             )
             if hashed_wire:
@@ -1766,7 +1856,7 @@ class SyncEngine:
             return False
         return bool(
             row is not None and row.get("local") is None and row.get("remote") is None
-            and not row.get("remoteWire") and int(row.get("remoteRev") or 0) > 0
+            and not row["remoteKid"].startswith(_UNREAD) and not row.get("remoteWire") and int(row.get("remoteRev") or 0) > 0
         )
 
     # ── D3: hashed item ids on the way in ───────────────────────────────
@@ -2049,6 +2139,9 @@ class SyncEngine:
         withheld = set(_adapter_ids(adapter, "withheld"))
         for item_id in sorted(withheld):
             self._note(scope, "held", item_id)
+        # And those the user has to confirm first. Not listed as held: they
+        # wait here for the user, and Settings asks about them.
+        withheld |= _unconfirmed(adapter, snapshot, states)
         pending: list[tuple[str, Any, str]] = []  # (item_id, payload|None, hash)
 
         active_kid = sync_keyring.active_key_id() or ""
@@ -2101,9 +2194,17 @@ class SyncEngine:
             # a tombstone would sign every other device out. Those scopes
             # never delete by absence; the cloud copy outlives the local one.
             waiting = self._reset_deletes.get(scope, set())
+            # Unlike the lists above, one that cannot be read fails the round:
+            # a delete sent on a guess takes the keys on the user's other
+            # computers with it.
+            try:
+                kept = set(adapter.kept_elsewhere()) if hasattr(adapter, "kept_elsewhere") else set()
+            except Exception as err:
+                log.warning("%s could not read what other computers keep: %s", scope, _why(err))
+                raise KeptUnreadable("what the other computers keep could not be read") from err
             for item_id, state in states.items():
                 if item_id in snapshot or item_id in blocked or state.deleted or item_id in oversized \
-                        or item_id in withheld or not _pushes(adapter, item_id):
+                        or item_id in withheld or item_id in kept or not _pushes(adapter, item_id):
                     continue
                 if item_id in waiting and state.rev == 0:
                     # A delete carried across a reset whose row the re-read
@@ -2582,6 +2683,9 @@ class SyncEngine:
                 opened = False
                 log.warning("the conflicting copy of %s/%s did not open: %s", scope, item_id, _why(err))
         remote_rev = int(entry.get("rev") or 0)
+        remote_kid = _GONE if entry.get("deleted") else _kid_of(body)
+        if not opened:
+            remote_kid = _UNREAD + (sync_keyring.envelope_kid(body) or "")
         if opened and remote is not None and digest(remote) == local_hash:
             # The server refused our write because another device got there
             # first — with the same bytes. Adopt its rev; there is no question.
@@ -2604,7 +2708,7 @@ class SyncEngine:
             remote_rev=remote_rev,
             remote_device=str(entry.get("deviceId") or ""),
             sealed=sealed,
-            remote_kid="" if remote is None else _kid_of(body),
+            remote_kid=remote_kid,
             remote_wire=hashed_wire,
         )
 
@@ -2628,6 +2732,9 @@ class SyncEngine:
             ) from err
         if row is None:
             raise SyncError(f"no unresolved conflict for {scope}/{item_id}")
+        if keep == KEEP_REMOTE and _unread(row["remote"], row["remoteRev"], row["remoteKid"]):
+            # Writing it in would delete the local copy for one nobody read.
+            raise SyncError(f"the cloud copy of {scope}/{item_id} cannot be opened here; nothing was changed")
         state = self._store.state(scope, item_id)
         if state is not None and state.wire_id and state.legacy_rev > 0 and not row.get("remoteWire"):
             self._resolve_legacy_half(adapter, item_id, keep, row, state)
@@ -2896,6 +3003,10 @@ class SyncEngine:
         with _using(caps):
             wanted = _unique(item_ids)
             blocked_before = self._store.conflict_ids(scope)
+            # An item still to be confirmed reads as one to decide, too.
+            blocked_before |= await asyncio.to_thread(
+                lambda: _unconfirmed(adapter, adapter.snapshot(), self._store.states(scope))
+            )
             pending, built = await asyncio.to_thread(self._prepare_push, adapter)
             chosen_pending = [entry for entry in pending if entry[0] in wanted]
             chosen_built = [
@@ -3237,6 +3348,21 @@ def _adapter_ids(adapter: Any, name: str) -> list[str]:
     return [str(i) for i in ids if i] if isinstance(ids, (list, tuple, set)) else []
 
 
+def _unconfirmed(adapter: Any, snapshot: dict[str, Any], states: dict[str, ItemState]) -> set[str]:
+    """The items of *snapshot* the adapter wants the user to confirm before
+    they are sent (``McpScope.unconfirmed``), but for the ones the cloud holds
+    exactly as they are here: those only ever go up again to be sealed under a
+    new account key, and that must not wait. Unlike ``_adapter_ids`` an error
+    here does fail the round: not knowing must not read as "send it"."""
+    fn = getattr(adapter, "unconfirmed", None)
+    if fn is None:
+        return set()
+    return {
+        item_id for item_id in fn(snapshot)
+        if (state := states.get(item_id)) is None or state.deleted or state.synced_hash != digest(snapshot[item_id])
+    }
+
+
 def _merged(first: list[str], second: list[str]) -> list[str]:
     return first + [i for i in second if i not in first]
 
@@ -3261,6 +3387,13 @@ def _contiguous_cursor(cursor: int, accepted: Any) -> int:
             break
         cursor = rev
     return cursor
+
+
+def _unread(remote: Any, remote_rev: int, remote_kid: str) -> bool:
+    """Whether a conflict row's missing remote half is one that did not open
+    here, or that nobody confirmed to be a delete. (Rev 0 is neither: the
+    server holds no row, see ``remoteAbsent``.)"""
+    return remote is None and remote_rev > 0 and remote_kid != _GONE
 
 
 def _kid_of(body: str) -> str:

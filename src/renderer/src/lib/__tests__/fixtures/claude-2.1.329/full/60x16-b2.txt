@@ -1,0 +1,16 @@
+
+ ▐▛███▛█   Claude Code v2.1.329
+▝▜██████▀  Sonnet 5.5 · API Usage Billing
+ ▝▝   ▝▝   /private/tmp/demo
+
+
+
+
+
+                                     ctrl+g to edit in Vim
+─── ↑ 7 more ───────────────────────────────────────────────
+  block。只是「收到」或沒有新資訊就不要回信，純確認請改用
+  cli_send 的 kind="ack"（不會打擾對方）；已用 cli_send
+  送出的內容不要再用 MSG 區塊重述） 
+────────────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

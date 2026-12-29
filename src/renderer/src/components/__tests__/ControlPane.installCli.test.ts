@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
 import ControlPane from '../ControlPane.vue'
 import { createMockBackend } from '../../composables/__tests__/mockBackend'
+import { executeCommand, invokeCommand } from '@navide/plugin-ui/shared'
+import { recordDiagnostic } from '../../lib/uiDiagnostics'
+import { runWorkbenchButton } from '../../lib/workbench'
 
 function statusWith(missing: string[]): Record<string, unknown> {
   return {
@@ -87,6 +90,27 @@ describe('ControlPane — spawning a CLI that is not installed', () => {
 
     expect(wrapper.emitted('install-cli')).toBeUndefined()
     expect(wrapper.emitted('spawn')).toHaveLength(1)
+  })
+
+  it('the shortcut is the user\'s own press only with its event: an agent can run the command too', async () => {
+    const mounted = await mountPane([])
+    wrapper = mounted.wrapper
+    await invokeCommand('workbench.action.spawnAgent')
+    executeCommand('workbench.action.spawnAgent')
+    executeCommand('workbench.action.spawnAgent', undefined, new KeyboardEvent('keydown'))
+    await runWorkbenchButton({ id: 'b', label: 'Open', steps: [{ action: 'workbench.action.spawnAgent' }] }, new MouseEvent('click'))
+    await flushPromises()
+    expect(wrapper.emitted('spawn')?.map((sent) => sent[1])).toEqual([false, false, true, true])
+  })
+
+  it('tells an agent that ran the command why no pane opened, and says nothing to the user', async () => {
+    const mounted = await mountPane([])
+    wrapper = mounted.wrapper
+    const message = 'not opened: a new claude pane would run on an API key agents may not use'
+    const answer = invokeCommand('workbench.action.spawnAgent')
+    recordDiagnostic({ level: 'warn', code: 'spawn.key-closed', message }) // as App.vue's spawnPane does
+    expect(await answer).toEqual({ ok: false, error: expect.stringMatching(/^not opened: a new claude pane .*agents may not use\. No pane was opened, and no other account was used/), code: 'agents-not-allowed' })
+    expect(await invokeCommand('workbench.action.spawnAgent')).toEqual({ ok: true, result: undefined }) // an earlier one is not its own
   })
 
   it('asks the PATH-only quick pass, which never queues behind a full probe', async () => {

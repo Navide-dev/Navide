@@ -112,7 +112,7 @@ describe('every pipeline kickoff path asks whether the pane is parked', () => {
     const check = schedule.indexOf('if (paneParkedOnPrompt(pane.id))')
     expect(check).toBeGreaterThan(-1)
     expect(check).toBeLessThan(schedule.indexOf('if (pane.roleKey && !(await injectRole())) return'))
-    expect(schedule).toContain('parkedOnPrompt: () => roleParked || paneParkedOnPrompt(pane.id)')
+    expect(schedule).toContain('parkedOnPrompt: () => roleParked || paneHoldsTyping(pane.id)')
   })
 
   it('a parked slot neither retries nor takes an error edge: the run stops for a resume', () => {

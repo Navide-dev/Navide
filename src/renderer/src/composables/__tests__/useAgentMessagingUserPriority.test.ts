@@ -113,6 +113,40 @@ describe('useAgentMessaging — user lane', () => {
     expect(await drain()).toEqual(['agent-0', 'user-1', 'agent-1', 'agent-2'])
   })
 
+  it('sends what the user wrote into a menu that could charge, holds what another pane sent, and sends that in order after it', async () => {
+    let menu = true
+    const fromAgent: (boolean | undefined)[] = []
+    m.configureMessaging({
+      ...deps,
+      deliver: async (_paneId, text, _abort, _prefill, agent) => { delivered.push(text); fromAgent.push(agent); return true },
+      agentHoldKey: () => (menu ? 'paid-menu' : null),
+    })
+    m.registerPane('p1', 'claude', 'sender')
+    const other = (n: number): void => {
+      m.acceptRemoteMessage({ msgKey: `agent:${n}`, targetPaneId: 'p2', fromPaneId: 'p1', fromDisplay: 'sender', content: `agent-${n}` })
+    }
+    idlePanes.add('p2')
+    other(1)
+    other(2)
+    m.acceptRemoteMessage({ msgKey: 'chat:menu', targetPaneId: 'p2', fromDisplay: 'telegram:neil', content: '2', external: true, userInput: true })
+    for (let i = 0; i < 5; i++) { m.pump(); await flush() }
+    expect(delivered).toHaveLength(1)
+    expect(delivered[0]).toContain('telegram:neil')
+    expect(fromAgent).toEqual([undefined])
+    expect(holds.some(({ msgKey, hold }) => msgKey === 'agent:1' && hold?.key === 'paid-menu')).toBe(true)
+    expect(holds.some(({ msgKey, hold }) => msgKey === 'chat:menu' && hold?.key === 'paid-menu')).toBe(false)
+
+    // Six in a row, which lets an agent's message through: it still waits, and none of the user's does.
+    for (let n = 1; n <= 6; n++) user(n)
+    for (let i = 0; i < 12; i++) { m.pump(); await flush() }
+    expect(delivered.slice(1).map((t) => /(agent|user)-\d+/.exec(t)?.[0])).toEqual(['user-1', 'user-2', 'user-3', 'user-4', 'user-5', 'user-6'])
+
+    menu = false
+    for (let i = 0; i < 5; i++) { m.pump(); await flush() }
+    expect(delivered.slice(7).map((t) => /agent-\d+/.exec(t)?.[0])).toEqual(['agent-1', 'agent-2'])
+    expect(fromAgent.slice(7)).toEqual([true, true])
+  })
+
   it('lets one agent message in after five user messages in a row', async () => {
     agent(1)
     agent(2)
@@ -143,6 +177,31 @@ describe('useAgentMessaging — user lane', () => {
     m.registerPane('p3', 'claude', 'restored', '/w')
 
     expect(await drain('p3')).toEqual(['user-1', 'agent-1', 'agent-2'])
+  })
+
+  it('still holds what another pane sent, and not what the user wrote, after an App restart', async () => {
+    let menu = true
+    const fromAgent: (boolean | undefined)[] = []
+    m.configureMessaging({
+      ...deps,
+      deliver: async (_paneId, text, _abort, _prefill, agent) => { delivered.push(text); fromAgent.push(agent); return true },
+      agentHoldKey: () => (menu ? 'paid-menu' : null),
+    })
+    const row = (uid: string, sender: string, content: string, flags: string, sender_agent?: string): PersistedMessageRow => ({
+      uid, created_at: 1_000_000 - 60_000, status: 'queued', sender, recipient: 'restored', content,
+      recipient_workspace: '/w', correlation_id: `k:${uid}`, envelope_flags: flags, sender_agent,
+    })
+    m.hydrateLog([
+      row('o:1', 'HelperCTO', 'agent-1', 'routed', 'claude'),
+      row('o:2', 'HelperCTO', 'agent-2', 'routed', 'codex'),
+      row('o:3', 'telegram:neil', 'user-1', 'routed external'),
+    ])
+    m.registerPane('p3', 'claude', 'restored', '/w')
+
+    expect(await drain('p3')).toEqual(['user-1'])
+    menu = false
+    expect(await drain('p3')).toEqual(['user-1', 'agent-1', 'agent-2'])
+    expect(fromAgent).toEqual([undefined, true, true])
   })
 
   it('reports a user message moving up the queue, so the chat can be told', () => {

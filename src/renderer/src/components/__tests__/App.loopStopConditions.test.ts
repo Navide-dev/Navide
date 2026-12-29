@@ -14,7 +14,7 @@ import { loopBackoffMs, loopInjectFailures, LOOP_INJECT_FAIL_LIMIT } from '../..
 const appSource = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
 const source = parse(appSource).descriptor.scriptSetup!.content
 const ast = ts.createSourceFile('App.ts', source, ts.ScriptTarget.Latest, true)
-const NAMES = ['fireLoopContinue', 'stopLoopSpinning', 'armLoopTurn', 'onInterrupt', 'batchInterrupt', 'onEvolveAction']
+const NAMES = ['fireLoopContinue', 'injectUnlessDialog', 'stopLoopSpinning', 'armLoopTurn', 'onInterrupt', 'batchInterrupt', 'onEvolveAction']
 
 function appFunctions(scope: Record<string, unknown>) {
   const selected = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && NAMES.includes(node.name?.text ?? ''))
@@ -44,7 +44,9 @@ function harness() {
   const notify = vi.fn()
   const interrupt = vi.fn(async () => true)
   const persistPaneStopped = vi.fn()
+  const dialog = { shown: false }
   const scope = {
+    userDialogShown: () => dialog.shown,
     panes, loopLimitWatchers, loopGen,
     acquireInjectionSlot: acquire, releaseInjectionSlot: vi.fn(), injectPane: inject,
     withLoopDoneInstruction: (s: string) => s, loopResumeTextFor: () => '繼續',
@@ -57,7 +59,7 @@ function harness() {
     closePopover: vi.fn(), focusPaneFromNotification: vi.fn(), reclaimPaneFromMenu: vi.fn(), evolve: { openPanel: vi.fn() },
     acp: { owns: () => false }, // lib/acpHost.ts: no ACP pane here
   }
-  return { pane, watcher, loopLimitWatchers, loopGen, acquire, inject, notify, interrupt, persistPaneStopped, fns: appFunctions(scope) }
+  return { pane, watcher, loopLimitWatchers, loopGen, acquire, inject, notify, interrupt, persistPaneStopped, dialog, fns: appFunctions(scope) }
 }
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(10_000) })
@@ -139,6 +141,28 @@ describe('F6: three failed continues in a row stop the loop', () => {
     }
     expect(h.watcher.injectFailures).toBe(0)
     expect(h.pane.loopActive).toBe(true)
+  })
+})
+
+describe('a sign-in or payment dialog on the screen', () => {
+  it.each(['is up already', 'opens while the slot is awaited', 'opens before the Enter'])('takes no loop message when it %s, and the loop goes on once it is gone', async (when) => {
+    const h = harness()
+    const enter = vi.fn()
+    h.dialog.shown = when === 'is up already'
+    h.acquire.mockImplementationOnce(async () => { if (when.includes('slot')) h.dialog.shown = true })
+    h.inject.mockImplementation(async (...args: any[]) => {
+      if (when.includes('Enter') && h.inject.mock.calls.length === 1) h.dialog.shown = true
+      if (args[4]()) return false
+      enter()
+      return true
+    })
+    for (let i = 0; i < LOOP_INJECT_FAIL_LIMIT + 1; i++) await h.fns.fireLoopContinue('p1')
+    expect(enter).not.toHaveBeenCalled()
+    expect(h.watcher.injectFailures).toBe(0)
+    expect(h.pane.loopActive).toBe(true)
+    h.dialog.shown = false
+    await h.fns.fireLoopContinue('p1')
+    expect(enter).toHaveBeenCalledTimes(1)
   })
 })
 

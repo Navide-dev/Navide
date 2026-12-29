@@ -49,9 +49,41 @@ describe("a message's open waits for a starting slot", () => {
     expect(open).toMatch(/catch \(err\) \{\s*release\?\.\(\)\s*throw err/)
   })
 
+  // Not for the user's own open (byUser); the message waits on the placeholder.
+  it('does not open a second pane on a conversation another pane runs', () => {
+    const open = body('openPlaceholderForMessage')
+    const guard = open.indexOf("reason = !evenIfRunning && placeholderRunsElsewhere(paneId) ? 'session-open-elsewhere'")
+    expect(guard).toBeGreaterThan(open.indexOf('startingSlots.acquire()'))
+    expect(guard).toBeLessThan(open.indexOf('await realizeRestoredPane('))
+    const at = appSource.indexOf('function placeholderRunsElsewhere(')
+    const check = appSource.slice(at, appSource.indexOf('\n}\n', at))
+    expect(check).toContain('sessionRunningElsewhere(sessionHolders(), paneId, own.agentKey, own.sessionId, paneCliEnded)')
+  })
+
+  // A chat's message and cli_open_agent(pane_id) open it without `throttle`.
+  it('checks an open that is not throttled too', () => {
+    expect(handler('ui.pane.open')).toMatch(
+      /const reason = byUser !== true && evenIfRunning !== true && placeholderRunsElsewhere\(paneId\) \? 'session-open-elsewhere'\s*: await realizeRestoredPane\(/)
+  })
+
+  // As in 0.2.59: the user may open one conversation in two panes.
+  it('is not asked when the user opens the placeholder', () => {
+    expect(appSource.match(/placeholderRunsElsewhere\(/g)).toHaveLength(3) // itself, and the two opens above
+    expect(appSource).toContain('if (paneId && options.userInitiated) void realizeRestoredPane(paneId)')
+    expect(body('openPlaceholderForMessage')).toContain('evenIfRunning = byUser,')
+    expect(body('realizeRestoredPane')).not.toContain('sessionRunningElsewhere(')
+  })
+
+  // The dialog's answerers are the user's pick; cli_multi_ask's are an agent's.
+  it('is not asked for an answerer the user picked in Ask several', () => {
+    expect(body('dispatchAnswerRun')).toContain('openPlaceholderForMessage(paneId, false, false, sender === NOTICE_SENDER)')
+    expect(appSource).toContain('await dispatchAnswerRun(run, NOTICE_SENDER)')
+    expect(handler('ui.arena.dispatchAnswerRun')).toContain('dispatchAnswerRun(run, a.sender)')
+  })
+
   it('is what ui.pane.open runs for a throttled open', () => {
     const open = handler('ui.pane.open')
-    expect(open).toMatch(/if \(throttle === true\) \{\s*const woke = await openPlaceholderForMessage\(paneId, required, byUser === true\)/)
+    expect(open).toMatch(/if \(throttle === true\) \{\s*const woke = await openPlaceholderForMessage\(paneId, required, byUser === true, byUser === true \|\| evenIfRunning === true\)/)
   })
 })
 
@@ -59,13 +91,13 @@ describe('an Ask several answerer that was reclaimed', () => {
   const dispatch = body('dispatchAnswerRun')
 
   it('is opened through the same function', () => {
-    expect(dispatch).toContain('await openPlaceholderForMessage(paneId)')
+    expect(dispatch).toContain('await openPlaceholderForMessage(paneId, false, false, sender === NOTICE_SENDER)')
   })
 
   it('starts its time limit only once the open is decided', () => {
     // messageSettled reads the clock when called: called after the open, the wait
     // for a starting slot is not charged against the answerer.
-    const open = dispatch.indexOf('await openPlaceholderForMessage(paneId)')
+    const open = dispatch.indexOf('await openPlaceholderForMessage(paneId, false, false, sender === NOTICE_SENDER)')
     const settle = dispatch.indexOf('await messageSettled(msg.id, limitMs)')
     expect(open).toBeGreaterThan(0)
     expect(settle).toBeGreaterThan(open)
@@ -78,7 +110,7 @@ describe('an Ask several answerer that was reclaimed', () => {
 
   it('has its question queued before the open, so the open moves it along', () => {
     expect(dispatch.indexOf('messaging.sendMessage(sender, to, run.task')).toBeLessThan(
-      dispatch.indexOf('await openPlaceholderForMessage(paneId)'),
+      dispatch.indexOf('await openPlaceholderForMessage(paneId, false, false, sender === NOTICE_SENDER)'),
     )
   })
 })

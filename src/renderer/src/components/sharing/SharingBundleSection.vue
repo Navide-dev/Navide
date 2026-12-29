@@ -446,7 +446,9 @@ onMounted(load)
                 {{ t('settings.sharing.bundle.needs-credentials') }}
               </span>
             </span>
-            <span v-if="row.reason" class="sh-item-reason">{{ row.reason }}</span>
+            <span v-if="row.reason" class="sh-item-reason">{{
+              row.code === 'unreadable-here' ? t('settings.sharing.bundle.unreadable-here') : row.reason
+            }}</span>
             <span v-if="needsCredentials(row)" class="sh-item-reason">
               {{ t('settings.sharing.bundle.needs-credentials-hint', { fields: missingFields(row) }) }}
             </span>

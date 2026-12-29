@@ -215,7 +215,7 @@ def _add_workspaces(cur: sqlite3.Cursor) -> None:
 
 
 #: Tokens ``envelope_flags`` may hold; anything else is dropped on write.
-_ENVELOPE_FLAGS = ("routed", "external", "no-reply-route")
+_ENVELOPE_FLAGS = ("routed", "external", "no-reply-route", "opening")
 
 
 def _add_envelope_flags(cur: sqlite3.Cursor) -> None:
@@ -223,7 +223,8 @@ def _add_envelope_flags(cur: sqlite3.Cursor) -> None:
 
     Space-separated tokens from ``_ENVELOPE_FLAGS``: ``routed`` on every row the
     backend routed, plus ``external`` (fenced as outside content) and
-    ``no-reply-route`` (the sender has no inbox). A renderer that revives a
+    ``no-reply-route`` (the sender has no inbox), and ``opening`` on a pane's
+    first task that had to wait. A renderer that revives a
     row it left queued before an App restart rebuilds the same envelope from
     them. NULL on older rows, which the renderer then fences as external.
     """
@@ -404,6 +405,14 @@ def _safe_normalize(row: Any) -> dict[str, Any] | None:
         return None
 
 
+def _index_queued_rows(cur: sqlite3.Cursor) -> None:
+    """v10: every row still waiting, however old, without a table scan."""
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS agent_message_log_queued"
+        " ON agent_message_log (created_at, seq) WHERE status = 'queued'"
+    )
+
+
 class AgentMessageLog:
     """Thread-safe append-only message log backed only by the database."""
 
@@ -419,6 +428,7 @@ class AgentMessageLog:
         self._db.migrate(_COMPONENT, 7, _add_lookup_indexes)
         self._db.migrate(_COMPONENT, 8, _guard_rows_from_old_prune)
         self._db.migrate(_COMPONENT, 9, _add_envelope_flags)
+        self._db.migrate(_COMPONENT, 10, _index_queued_rows)
         self._seq = self._read_max_seq()
 
     def _read_max_seq(self) -> int:
@@ -507,8 +517,9 @@ class AgentMessageLog:
                         cur.execute(
                             "UPDATE agent_message_log SET"
                             f" {', '.join(f'{k} = ?' for k in fields)}"
-                            " WHERE uid = ?",
-                            (*fields.values(), uid),
+                            # A window that lost a row must not undo another's delivery.
+                            " WHERE uid = ? AND NOT (status = 'delivered' AND ?)",
+                            (*fields.values(), uid, "window-reloaded" in (fields.get("reason") or "")),
                         )
                         touched += cur.rowcount if cur.rowcount > 0 else 0
             except sqlite3.Error as err:
@@ -820,8 +831,56 @@ class AgentMessageLog:
             for row in found
         }
 
-    def tail(self, limit: int = MAX_ROWS) -> list[dict[str, Any]]:
+    def receipts(self, keys: list[str], since_ms: int = 0) -> dict[str, dict[str, Any]] | None:
+        """Each routed message as the window that took it logged it, by
+        routing key. A key no window has taken is absent; None means the log
+        could not be read. Only the taking window's row carries the ``routed``
+        flag; the sender's own row has the same key. ``since_ms`` is when the
+        message was sent: a window's own keys start over when it reloads."""
+        keys = sorted({str(k) for k in keys if k})[:MAX_ROWS]
+        with self._lock:
+            try:
+                with self._db.transaction() as cur:
+                    found = cur.execute(
+                        "SELECT correlation_id, status, created_at FROM agent_message_log"
+                        f" WHERE correlation_id IN ({', '.join('?' * len(keys))})"
+                        " AND created_at >= ? AND ' ' || envelope_flags || ' ' LIKE '% routed %'"
+                        " ORDER BY created_at ASC, seq ASC",
+                        (*keys, int(since_ms)),
+                    ).fetchall()
+            except sqlite3.Error as err:
+                log.warning("agent message log receipt read failed: %s", err)
+                return None
+        return {row["correlation_id"]: dict(row) for row in found}
+
+    def cancel_queued(self, correlation_id: str) -> bool:
+        """Withdraw a message no window holds, so no restart revives it.
+
+        False, and nothing changed, unless the log shows it still waiting for a
+        pane here: it may be on another machine (no row of a pane here), or on
+        its way in (``delivering``)."""
+        with self._lock:
+            try:
+                with self._db.transaction() as cur:
+                    cur.execute(
+                        "UPDATE agent_message_log SET status = 'cancelled'"
+                        " WHERE correlation_id = ? AND status = 'queued'"
+                        " AND EXISTS (SELECT 1 FROM agent_message_log WHERE correlation_id = ?"
+                        "  AND status = 'queued' AND recipient_workspace > '')"
+                        " AND NOT EXISTS (SELECT 1 FROM agent_message_log WHERE correlation_id = ?"
+                        "  AND status = 'delivering')",
+                        (correlation_id,) * 3,
+                    )
+                    return cur.rowcount > 0
+            except sqlite3.Error as err:
+                log.warning("agent message log cancel failed: %s", err)
+                return False
+
+    def tail(self, limit: int = MAX_ROWS, *, with_queued: bool = False) -> list[dict[str, Any]]:
         """The most recent rows, newest last — the renderer's array order.
+
+        ``with_queued`` adds the older rows still waiting for a known pane: a
+        restarted window must find them however many messages came after.
 
         Always a database read: this store exists to survive restarts, so a
         read must never report anything but what is actually persisted.
@@ -835,6 +894,14 @@ class AgentMessageLog:
                         " ORDER BY created_at DESC, seq DESC LIMIT ?",
                         (limit,),
                     ).fetchall()
+                    if with_queued:
+                        seen = {row["uid"] for row in found}
+                        found += [row for row in cur.execute(
+                            f"SELECT {', '.join(_COLUMNS)} FROM agent_message_log"
+                            " WHERE status = 'queued' AND recipient_workspace > ''"
+                            " ORDER BY created_at DESC, seq DESC LIMIT ?",
+                            (MAX_ROWS,),
+                        ).fetchall() if row["uid"] not in seen]
             except sqlite3.Error as err:
                 log.warning("agent message log read failed: %s", err)
                 return []

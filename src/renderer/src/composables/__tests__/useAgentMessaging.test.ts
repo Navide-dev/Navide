@@ -53,6 +53,17 @@ describe('useAgentMessaging', () => {
     m.configureMessaging(deps)
   })
 
+  it('says whether a text is still to be typed from the queue: as it was typed, or under Navide\'s name', () => {
+    m.registerPane('p1', 'claude', 'one')
+    m.registerPane('p2', 'claude', 'two')
+    idlePanes.clear()
+    m.sendMessage('one', 'two', 'the first task', { openingTask: 'the first task, as typed' })
+    m.sendMessage(NOTICE_SENDER, 'two', 'the handoff', { includeReplyHint: false })
+    const asked = (): boolean[] => ['the first task, as typed', 'the handoff', 'the first task', 'something else'].map((text) => m.stillQueued('p2', text))
+    expect(asked()).toEqual([true, true, false, false])
+    expect(m.stillQueued('p1', 'the handoff')).toBe(false)
+  })
+
   describe('name registry', () => {
     it('auto-assigns unique names per agentKey', () => {
       expect(m.registerPane('p1', 'claude')).toBe('claude-1')
@@ -668,6 +679,8 @@ describe('useAgentMessaging', () => {
         ...over,
       })
 
+      const HELD = encodeReason({ key: 'session-choice' })
+
       it('re-queues a row of this pane\'s workspace once the pane registers, and delivers it', async () => {
         const updates: PersistedMessageUpdate[][] = []
         m.configureMessaging({ ...deps, persistUpdate: (u) => { updates.push(u) } })
@@ -694,6 +707,165 @@ describe('useAgentMessaging', () => {
         m.pump()
         await flush()
         expect(delivered).toHaveLength(1)
+      })
+
+      it.each([true, false])('of a pane not opened, delivers it to the one on its conversation (registered first: %s)', async (first) => {
+        m.hydrateLog([queuedRow({ recipient: 'IDA指揮-2' }), queuedRow({ uid: 'oldboot:8', recipient: 'other' })])
+        if (first) m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        m.passOnRestored('/w/ida/', 'IDA指揮-2', 'IDA指揮')
+        m.passOnRestored('/w/elsewhere', 'other', 'IDA指揮')
+        if (!first) m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        expect(m.messages.value.map((x) => x.status)).toEqual(['queued', 'failed'])
+        m.pump()
+        await flush()
+        expect(delivered.map((d) => d.paneId)).toEqual(['p1'])
+      })
+
+      it('of a pane not opened, leaves it to a pane that has its name by now', () => {
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        m.passOnRestored('/w/ida', 'IDA指揮-2', 'IDA指揮')
+        m.registerPane('p2', 'claude', 'IDA指揮-2', '/w/ida')
+        m.hydrateLog([queuedRow({ recipient: 'IDA指揮-2' })])
+        expect([m.queuedCountFor('p1'), m.queuedCountFor('p2')]).toEqual([0, 1])
+      })
+
+      it.each(['IDA指揮', 'ida/IDA指揮'])('of a pane not opened, does not give it back to the one that sent it (as %s)', (sender) => {
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        m.passOnRestored('/w/ida', 'IDA指揮-2', 'IDA指揮')
+        m.hydrateLog([queuedRow({ recipient: 'IDA指揮-2', sender })])
+        expect(m.messages.value[0].status).toBe('failed')
+      })
+
+      it('of a pane not opened, reports it delivered under the key its sender looks it up by', async () => {
+        const ended: Array<[string, boolean]> = []
+        m.configureMessaging({ ...deps, reportDelivery: (msgKey, ok) => { ended.push([msgKey, ok]) } })
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        m.passOnRestored('/w/ida', 'IDA指揮-2', 'IDA指揮')
+        m.hydrateLog([queuedRow({ recipient: 'IDA指揮-2', correlation_id: 'px:mcp:abc', envelope_flags: 'routed' })])
+        m.pump()
+        await flush()
+        expect(ended).toEqual([['px:mcp:abc', true]])
+      })
+
+      it('takes back up to three days of rows, in order, for a pane the user has yet to pick a conversation for', async () => {
+        const HOUR = 3_600_000
+        const updates: PersistedMessageUpdate[] = []
+        m.configureMessaging({ ...deps, persistUpdate: (u) => { updates.push(...u) } })
+        const older = [
+          queuedRow({ uid: 'o:4d', content: 'four days old', created_at: 1_000_000 - 96 * HOUR, reason: HELD }),
+          queuedRow({ uid: 'o:2d', content: 'two days old', created_at: 1_000_000 - 48 * HOUR, reason: HELD }),
+          queuedRow({ uid: 'o:7h', content: 'seven hours old', created_at: 1_000_000 - 7 * HOUR, reason: HELD }),
+          // Left over by a pane that waited for nothing: given up on long ago.
+          queuedRow({ uid: 'o:8h', content: 'eight hours old', created_at: 1_000_000 - 8 * HOUR }),
+        ]
+        m.hydrateLog([queuedRow({ uid: 'o:1m', content: 'a minute old' })])
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        // Read a moment later, once the look for newer conversations is back.
+        m.hydrateLog(older)
+        expect(m.messages.value.map((x) => x.status)).toEqual(['failed', 'queued', 'queued', 'failed', 'queued'])
+        expect(m.messages.value[3].reason).toEqual({ key: 'window-reloaded' })
+        // The one left out stays in the list and says why, after another restart too.
+        expect(m.messages.value[0].reason).toEqual({ key: 'choice-expired' })
+        expect(updates).toContainEqual({ uid: 'o:4d', status: 'failed', reason: encodeReason({ key: 'choice-expired' }) })
+        for (let i = 0; i < 5; i++) { m.pump(); await flush() }
+        expect(delivered.map((d) => ['two days old', 'seven hours old', 'a minute old'].find((t) => d.text.includes(t))))
+          .toEqual(['two days old', 'seven hours old', 'a minute old'])
+      })
+
+      it('tells the sender once of one past three days, and does not give up on a younger one when the panes ran out of time', () => {
+        let now = 1_000_000
+        const ended: Array<[string, boolean, string | undefined]> = []
+        m.configureMessaging({
+          ...deps, now: () => now, ownsWorkspace: (path) => path === '/w/ida',
+          reportDelivery: (msgKey, ok, reason) => { ended.push([msgKey, ok, reason?.key]) },
+        })
+        const day = 24 * 3_600_000
+        // A pane of the workspace is back, but not theirs yet.
+        m.registerPane('p2', 'codex', 'IDA-child', '/w/ida')
+        m.hydrateLog([
+          queuedRow({ uid: 'o:4d', correlation_id: 'k:4d', envelope_flags: 'routed', created_at: now - 4 * day, reason: HELD }),
+          queuedRow({ uid: 'o:2d', correlation_id: 'k:2d', envelope_flags: 'routed', created_at: now - 2 * day, reason: HELD }),
+        ])
+        now += 11 * 60_000
+        m.pump()
+        m.pump()
+        expect(ended).toEqual([['k:4d', false, 'choice-expired']])
+        expect(m.messages.value.find((x) => x.uid === 'o:2d')?.reason).toEqual({ key: 'window-reloaded' })
+      })
+
+      it('finds them again for one pane long after the window opened, and keeps what it leaves out in a full list', () => {
+        let now = 1_000_000
+        m.configureMessaging({ ...deps, now: () => now })
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        const others = Array.from({ length: 500 }, (_, i): PersistedMessageRow =>
+          ({ uid: `x:${i}`, created_at: now - 1000, status: 'delivered', sender: 'a', recipient: 'b', content: 'x' }))
+        m.hydrateLog(others)
+        now += 3_600_000
+        const day = 24 * 3_600_000
+        m.hydrateLog([
+          queuedRow({ uid: 'o:4d', created_at: now - 4 * day, reason: HELD }), queuedRow({ uid: 'o:2d', created_at: now - 2 * day, reason: HELD }),
+        ])
+        const status = (uid: string): string | undefined => m.messages.value.find((x) => x.uid === uid)?.status
+        expect([status('o:4d'), status('o:2d')]).toEqual(['failed', 'queued'])
+        // Still there once the list, full, takes another.
+        m.registerPane('p3', 'claude', 'asker', '/w/ida')
+        m.sendMessage('asker', 'IDA指揮', 'one more')
+        expect(m.messages.value.find((x) => x.uid === 'o:4d')?.reason).toEqual({ key: 'choice-expired' })
+        m.hydrateLog([queuedRow({ uid: 'o:2d', created_at: now - 2 * day, reason: HELD })])
+        expect(m.queuedCountFor('p1')).toBe(2)
+      })
+
+      it('marks in the store what is held for the pick, all of the queue, until the pane takes messages again', async () => {
+        const updates: PersistedMessageUpdate[] = []
+        let hold: string | null = 'session-choice'
+        m.configureMessaging({ ...deps, isPaneIdle: () => hold === null, idleHoldKey: () => hold, persistUpdate: (u) => { updates.push(...u) } })
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        m.hydrateLog([queuedRow({ uid: 'o:a' }), queuedRow({ uid: 'o:b' })])
+        const marks = (): PersistedMessageUpdate[] => updates.filter((u) => u.reason !== undefined && u.status === undefined)
+        m.pump()
+        m.pump()
+        expect(marks()).toEqual([{ uid: 'o:a', reason: HELD }, { uid: 'o:b', reason: HELD }])
+        // Restarting to take the pick: still held for it.
+        hold = 'starting'
+        m.pump()
+        expect(marks()).toHaveLength(2)
+        hold = null
+        m.pump()
+        await flush()
+        expect(marks().slice(2)).toEqual([{ uid: 'o:a', reason: '' }, { uid: 'o:b', reason: '' }])
+      })
+
+      it('never sends again what went out, was sent again by hand, or was cleared from the list', async () => {
+        const updates: PersistedMessageUpdate[] = []
+        m.configureMessaging({ ...deps, persistUpdate: (u) => { updates.push(...u) } })
+        const old = 1_000_000 - 48 * 3_600_000
+        const stored = [
+          queuedRow({ uid: 'o:sent' }),
+          queuedRow({ uid: 'o:resent', content: 'resent', created_at: old }),
+          queuedRow({ uid: 'o:cleared', content: 'cleared', created_at: old }),
+        ]
+        const held = [
+          queuedRow({ uid: 'o:sent', reason: HELD }),
+          queuedRow({ uid: 'o:resent', content: 'resent', created_at: old, reason: HELD }),
+          queuedRow({ uid: 'o:cleared', content: 'cleared', created_at: old, reason: HELD }),
+        ]
+        m.hydrateLog(stored)
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        m.pump()
+        await flush()
+        m.retryMessage(m.messages.value.find((x) => x.uid === 'o:resent')!.id)
+        m.pump()
+        await flush()
+        expect(delivered).toHaveLength(2)
+        // After another restart it is not one that waits either.
+        expect(updates).toContainEqual({ uid: 'o:resent', status: 'failed', reason: encodeReason({ key: 'window-reloaded' }) })
+        m.clearMessageLog()
+
+        // The store, whose rows are written late, still has all three as held for the pick.
+        m.hydrateLog(held)
+        expect(m.queuedCountFor('p1')).toBe(0)
+        for (let i = 0; i < 3; i++) { m.pump(); await flush() }
+        expect(delivered).toHaveLength(2)
       })
 
       it('leaves a same-named pane of another workspace alone', () => {
@@ -761,6 +933,123 @@ describe('useAgentMessaging', () => {
         await flush()
         expect(delivered).toHaveLength(0)
         expect(m.messages.value[0].status).toBe('failed')
+      })
+
+      // What the backend goes by: a message this load never says it holds is on
+      // no queue, and its sender is told (settle_no_report).
+      it.each([
+        ['put back on the queue', {}, 'claude', 'IDA指揮', 0, ['px:mcp:ab12']],
+        ['for a plain terminal', {}, 'terminal', 'IDA指揮', 0, []],
+        ['for a pane renamed since', {}, 'claude', 'IDA-new', 0, []],
+        ['for a pane that registers too late', {}, 'claude', 'IDA指揮', 11 * 60_000, []],
+        ['older than six hours', { created_at: 1_000_000 - 7 * 3_600_000 }, 'claude', 'IDA指揮', 0, []],
+      ] as const)('says it holds a restored message only when it does: %s', (_case, over, agent, name, later, held) => {
+        let now = 1_000_000
+        const holds: string[] = []
+        m.configureMessaging({
+          ...deps, now: () => now, isPaneIdle: () => false, idleHoldKey: () => 'busy',
+          reportHold: (msgKey) => { holds.push(msgKey) },
+        })
+        m.hydrateLog([queuedRow({ correlation_id: 'px:mcp:ab12', envelope_flags: 'routed', ...over })])
+        now += later
+        m.registerPane('p1', agent, name, '/w/ida')
+        m.pump()
+        expect(holds).toEqual(held)
+      })
+
+      describe('while the pane of a restored message is not back yet', () => {
+        const MIN = 60_000
+        const routed = (over: Partial<PersistedMessageRow> = {}) =>
+          queuedRow({ correlation_id: 'px:mcp:ab12', envelope_flags: 'routed', ...over })
+        let now: number
+        let said: Array<[string[], number]>
+        beforeEach(() => {
+          now = 1_000_000
+          said = []
+          m.configureMessaging({ ...deps, now: () => now, reportRestored: (keys, forMs) => { said.push([keys, forMs]) } })
+        })
+
+        it('says it may still go in, and until when, on every connection', () => {
+          m.hydrateLog([routed()])
+          now += 4 * MIN
+          m.repeatHolds()
+          expect(said).toEqual([[['px:mcp:ab12'], 10 * MIN], [['px:mcp:ab12'], 6 * MIN]])
+        })
+
+        it('gives it as long as the panes get after an update', () => {
+          m.configureMessaging({
+            ...deps, now: () => now, reviveWindowMs: () => 60 * MIN,
+            reportRestored: (keys, forMs) => { said.push([keys, forMs]) },
+          })
+          m.hydrateLog([routed()])
+          expect(said).toEqual([[['px:mcp:ab12'], 60 * MIN]])
+        })
+
+        it('stops saying so once its pane can no longer take it', () => {
+          m.hydrateLog([routed()])
+          said = []
+          now += 11 * MIN
+          m.repeatHolds()
+          expect(said).toEqual([])
+        })
+
+        it('says nothing of one too old to go in, or known to this window alone', () => {
+          m.hydrateLog([
+            routed({ created_at: now - 7 * 60 * MIN }),
+            queuedRow({ uid: 'w0:local', correlation_id: undefined }),
+          ])
+          expect(said).toEqual([])
+        })
+
+        // The sender's window gave up on it meanwhile: that verdict is no delivery.
+        it('delivers it once when "no report" was broadcast before the pane was back', async () => {
+          const ended: Array<[string, boolean]> = []
+          m.configureMessaging({ ...deps, now: () => now, reportDelivery: (msgKey, ok) => { ended.push([msgKey, ok]) } })
+          m.hydrateLog([routed()])
+          const noReport = encodeReason({ key: 'no-report' })
+          m.resolveRemoteDelivery('px:mcp:ab12', false, noReport)
+          m.resolveRemoteDelivery('px:mcp:ab12', false, noReport)
+          now += 3 * MIN
+          m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+          for (let i = 0; i < 3; i++) { m.pump(); await flush() }
+          expect(delivered).toHaveLength(1)
+          expect(ended).toEqual([['px:mcp:ab12', true]])
+        })
+
+        it('delivers it once when the pane is back, and then no longer names it', async () => {
+          m.hydrateLog([routed()])
+          now += 3 * MIN
+          m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+          m.pump()
+          await flush()
+          expect(delivered).toHaveLength(1)
+          said = []
+          m.repeatHolds()
+          expect(said).toEqual([])
+        })
+      })
+
+      // A backend that restarted knows none of them any more.
+      it('says again what still waits, and nothing that went in', async () => {
+        const holds: Array<[string, string | undefined]> = []
+        let idle = true
+        m.configureMessaging({
+          ...deps, isPaneIdle: () => idle, idleHoldKey: () => 'busy',
+          reportHold: (msgKey, hold) => { holds.push([msgKey, hold?.key]) },
+        })
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        m.acceptRemoteMessage({ msgKey: 'gone-in', targetPaneId: 'p1', fromDisplay: 'a/b', content: 'x' })
+        m.pump()
+        await flush()
+        expect(delivered).toHaveLength(1)
+        idle = false
+        m.acceptRemoteMessage({ msgKey: 'waits', targetPaneId: 'p1', fromDisplay: 'a/b', content: 'y' })
+        m.pump()
+        holds.length = 0
+        m.pump()
+        expect(holds).toEqual([])
+        m.repeatHolds()
+        expect(holds).toEqual([['waits', 'busy']])
       })
 
       it('revives a row only once', async () => {

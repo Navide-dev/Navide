@@ -36,7 +36,7 @@ describe('a session that belongs to another account', () => {
     expect(sync).toContain('if (!copyOnAccountMismatch() || accountMismatchInFlight.has(pane.id)) return')
     expect(sync).toContain('if (!accountMismatchSelfAnswering(pane)) {')
     expect(sync).toContain('if (tried && Date.now() - tried.at < ACCOUNT_MISMATCH_RETRY_MS) return')
-    expect(sync).toContain('void resolvePaneAccountMismatch(pane.id)')
+    expect(sync).toContain('void resolvePaneAccountMismatch(pane.id, true)')
     // A prompt seen before the dialog starts no settle time after it.
     expect(sync.indexOf('resumePromptSince.delete(pane.id)')).toBeLessThan(sync.indexOf('if (!pane.accountMismatch) {'))
     const copy = settle.indexOf('if (copyOnAccountMismatch()) {')
@@ -124,7 +124,7 @@ describe('nothing is typed into the dialog', () => {
     expect(branch).toContain('evidence.accountDialog = true')
     expect(branch).toContain("if (evidence) evidence.submit = 'unconfirmed'\n      return true")
     // The extra Enter of a collapsed paste asks too.
-    expect(inject).toContain('if (accountDialogUp() || limitMenuUp() || await updatePromptInTheWay()) return false')
+    expect(inject).toContain('if (accountDialogUp() || limitMenuUp() || enterIsTheirs() || await updatePromptInTheWay()) return false')
   })
 
   it('holds a task typed into a resumed pane the same way', () => {
@@ -176,22 +176,22 @@ describe('nothing is typed into the usage-limit menu', () => {
   const deliveryGate = block('function deliveryHoldKey(', '\n}\n')
 
   it('holds messages while the pane is out of quota or the menu is up', () => {
-    expect(deliveryGate).toContain('quotaHoldsMessages({')
+    expect(deliveryGate).toContain('paidMenuOnScreen(')
     expect(deliveryGate).toContain("return 'quota'")
     // Only the message gate: the switch's own continue types past it.
     expect(gate).not.toContain('quotaHoldsMessages(')
   })
 
   it('writes neither the text nor an Enter while it is on screen', () => {
-    const check = inject.indexOf('if (limitMenuUp()) {')
+    const check = inject.indexOf('if (limitMenuUp() || typingIsTheirs()) {')
     expect(check).toBeGreaterThan(-1)
     expect(check).toBeLessThan(inject.indexOf('const ackPending = await sendChunks()'))
     // Again right before the write, after clearLeftoverPrompt.
     const send = inject.indexOf('const preBytes = cleanBytes()')
-    expect(inject.lastIndexOf('if (limitMenuUp()) {', send)).toBeGreaterThan(inject.lastIndexOf('await clearLeftoverPrompt({', send))
+    expect(inject.lastIndexOf('if (limitMenuUp() || typingIsTheirs()) {', send)).toBeGreaterThan(inject.lastIndexOf('await clearLeftoverPrompt({', send))
     // No Enter into it; after one Enter went out, the message is not typed again.
     const loop = inject.slice(inject.indexOf('for (let attempt = 1; attempt <= MAX_SUBMITS; attempt++) {'))
-    const menu = loop.indexOf('if (limitMenuUp()) {')
+    const menu = loop.indexOf('if (limitMenuUp() || enterIsTheirs()) {')
     expect(menu).toBeGreaterThan(-1)
     expect(menu).toBeLessThan(loop.indexOf("data: '\\r'"))
     const branch = loop.slice(menu, loop.indexOf('if (await updatePromptInTheWay()) return false'))

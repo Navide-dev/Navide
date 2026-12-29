@@ -104,6 +104,11 @@ class InboundMessage:
     # The channel_inbound rows this message stands for (several once debounced lines join);
     # set by the manager, deleted when the message is settled.
     inbound_ids: tuple[int, ...] = ()
+    # When this machine got the message (time.time()), beside the platform's own ``ts``;
+    # set by the manager, 0.0 until then.
+    received_at: float = 0.0
+    # When the chat was first told that it is kept for so many minutes (time.time()); 0.0: never.
+    kept_at: float = 0.0
 
     def location_key(self) -> str:
         return Location(self.platform, self.account, self.chat_id, self.thread_id).key()
@@ -204,14 +209,19 @@ class MediaTooLarge(Exception):
 class ChannelAuthError(Exception):
     """The credential was rejected (401/403/404-on-token). Stop retrying."""
 
+    unsure = False  # an earlier try of the same call may have gone out
+
 
 class ChannelSendError(Exception):
-    """A send failed. ``retryable`` is true only when the request provably did not go out.
-    ``retry_after``: seconds the platform asked to wait before the next try (a rate limit)."""
+    """A send failed. ``retryable`` is true only when the request provably did not go out,
+    ``refused`` only when the platform answered that it did not take it; with neither, the
+    message may be in the chat. ``retry_after``: seconds the platform asked to wait before the next try (a rate limit)."""
 
-    def __init__(self, message: str, *, retryable: bool = False, retry_after: float | None = None) -> None:
+    def __init__(self, message: str, *, retryable: bool = False, retry_after: float | None = None,
+                 refused: bool = False) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.refused = refused
         self.retry_after = retry_after
 
 

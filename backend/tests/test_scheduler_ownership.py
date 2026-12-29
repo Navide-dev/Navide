@@ -103,14 +103,14 @@ async def test_owner_and_updated_by_are_recorded(env) -> None:
     created = await by_agent(env)
     identity = {"kind": "pane", "pane_id": "a-1", "pane_name": "alpha", "workspace": env.ws}
     assert created["owner"] == identity
-    assert created["updated_by"] == identity and created["owner_gone"] is False
+    assert created["updated_by"] == {**identity, "at": created["updated_at"]} and created["owner_gone"] is False
     assert (await by_user(env))["owner"] == {"kind": "user"}
     # A window edit keeps the agent as owner but records who changed it.
     edited = (await env.service.upsert({"id": created["id"], "name": "renamed"}))["job"]
-    assert edited["owner"]["pane_id"] == "a-1" and edited["updated_by"] == {"kind": "user"}
+    assert edited["owner"]["pane_id"] == "a-1" and edited["updated_by"] == {"kind": "user", "at": edited["updated_at"]}
     await env.service.set_enabled(created["id"], False)
     stored = await env.service.store.get_job(created["id"])
-    assert stored["updated_by"] == {"kind": "user"} and stored["owner"]["kind"] == "pane"
+    assert stored["updated_by"] == {"kind": "user", "at": stored["updated_at"]} and stored["owner"]["kind"] == "pane"
 
 
 async def test_client_cannot_write_owner(env) -> None:

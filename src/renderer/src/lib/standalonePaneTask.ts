@@ -27,8 +27,14 @@ export interface StandaloneKickoffEvidence {
   injectFailed?: boolean
   /** The pane exited before its task could be typed. */
   paneGone?: boolean
+  /** A menu only the user answers came up: it was not submitted. */
+  limitMenu?: boolean
   /** Held on a launch prompt nobody answered: the task was not typed. */
   heldByPrompt?: boolean
+  /** Then, why, when it is no launch prompt (keepsTaskOut). */
+  heldWhy?: string
+  /** Then, the task waits in the pane's queue and goes in by itself. */
+  queued?: boolean
 }
 
 /** The kickoff reporter cli_open_agent waits on (spawnKickoff
@@ -60,6 +66,8 @@ export interface StandaloneTaskInjectionDeps {
    *  blocked-by-prompt and wait for it to be answered. False when the task
    *  must not be typed (unanswered, or the pane died). */
   holdForStartupPrompt: (paneId: string, report: StandaloneKickoffReport) => Promise<boolean>
+  /** Why the task must not be typed into the pane as it is now, or '' (App.vue's keepsTaskOut). */
+  keepsTaskOut: (paneId: string) => string
 }
 
 /**
@@ -129,6 +137,11 @@ export async function injectStandaloneTask(
     if (opts.evidence) opts.evidence.untyped = true
     return false
   }
+  const heldWhy = opts.prefill ? '' : deps.keepsTaskOut(paneId)
+  if (heldWhy) {
+    if (opts.evidence) Object.assign(opts.evidence, { heldByPrompt: true, heldWhy })
+    return false
+  }
   const injected = opts.prefill
     ? await deps.injectPane(paneId, task, logLabel, true, opts.evidence, true)
     : opts.evidence
@@ -148,9 +161,12 @@ export async function injectStandaloneTask(
 export function standaloneKickoffVerdict(
   evidence: StandaloneKickoffEvidence,
   opts: { task?: string; prefill?: boolean } = {},
-): { kickoff: KickoffVerdict; reason?: string } {
+): { kickoff: KickoffVerdict | 'blocked-by-prompt'; reason?: string } {
   if (opts.task === '') return { kickoff: 'sent', reason: 'no task — the pane was left as it was' }
   if (evidence.paneGone) return { kickoff: 'failed', reason: 'the pane exited before its task could be typed' }
+  if (evidence.heldByPrompt && evidence.queued) {
+    return { kickoff: 'blocked-by-prompt', reason: evidence.heldWhy || 'the pane is stopped on a launch prompt nobody answered' }
+  }
   if (evidence.heldByPrompt) {
     return {
       kickoff: 'failed',

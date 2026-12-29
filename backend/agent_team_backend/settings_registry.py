@@ -11,7 +11,8 @@ Tiers:
   changes it directly, and every change is recorded, shown in the main window
   and can be undone there with one click (settings_changes).
 * ``b`` — security, other panes, cost or outside services: an agent only files
-  a draft, and the user confirms it in the main window.
+  a draft, and the user confirms it in the main window. With Guard off it is
+  written at once, all but the few guard_off.asks names.
 * ``c`` — trust, pairing, keys and the permission bypass: no tool changes it,
   and no value is ever returned, only that the setting exists.
 
@@ -391,10 +392,12 @@ def _guard() -> Store:
         return await run_in_db_thread(lambda: runtime.store().master_enabled())
 
     async def write(value: Any) -> None:
+        from . import folder_start
         from .db_executor import run_in_db_thread
         from .guard import runtime
 
-        await run_in_db_thread(lambda: runtime.store().set_enabled(bool(value)))
+        await folder_start.switch_guard(
+            bool(value), lambda: run_in_db_thread(lambda: runtime.store().set_enabled(bool(value))))
 
     return Store(read=read, write=write)
 
@@ -466,6 +469,22 @@ def _guard_commands() -> Store:
     return Store(read=read, write=write)
 
 
+def _guard_switch(name: str) -> Store:
+    async def read() -> Any:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        return await run_in_db_thread(lambda: runtime.store().switch_enabled(name))
+
+    async def write(value: Any) -> None:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        await run_in_db_thread(lambda: runtime.store().set_switch(name, bool(value)))
+
+    return Store(read=read, write=write)
+
+
 # ── the registry ──────────────────────────────────────────────────────────
 
 
@@ -482,7 +501,8 @@ def _plugin_limit(name: str, title: str, default: Any, low: int, high: int, *,
         key=key, title=title, category="plugin-limits", tier="b", type="limit", default=default,
         description=f"{title}: a whole number {low}–{high}, \"unlimited\""
                     + (', or "auto" (sized from this machine\'s memory)' if auto else "")
-                    + ". Lowering it is applied at once; raising it needs the user's confirmation.",
+                    + ". Lowering it is applied at once; raising it needs the user's confirmation while guard.enabled is "
+                      "on, and is applied at once while it is off.",
         settings_path=_PLUGIN_LIMITS, store=_ui(key), low=low, high=high,
         words=("auto", "unlimited") if auto else ("unlimited",), unlimited=("unlimited",),
         safer="lower", unit=unit,
@@ -627,7 +647,11 @@ def _build() -> list[Spec]:
         Spec("agentTeam.resumeMenuAuto", "When a pane is woken automatically", "resume", "b", "enum", "ask",
              "What a pane woken by a message, a schedule or a chat does when Claude Code asks whether to "
              "resume from a summary or the full session: ask the user, or answer summary or full. Panes the "
-             "user opens always ask.", _BEHAVIOR, _ui("agentTeam.resumeMenuAuto"), enum=("ask", "summary", "full")),
+             "user opens and one pane the user moves to another account always ask. Panes moved in a bulk "
+             "account switch, or by Navide because the quota ran out, follow this too, and ask resumes them "
+             "from the summary; they ask the user when only the full session is left, unless this is full, "
+             "and always on Windows or with an API key.", _BEHAVIOR, _ui("agentTeam.resumeMenuAuto"),
+             enum=("ask", "summary", "full")),
         Spec("agentTeam.restoreScope", "Resume scope", "resume", "b", "enum", "single",
              "Which CLIs reopen when resume is always: single (one CLI), page (the current grid page), "
              "tab (the active tab), all, or auto (the ones running at last close).",
@@ -644,6 +668,11 @@ def _build() -> list[Spec]:
         Spec("agentTeam.paneRescue.auto", "Bring stopped panes back automatically", "resume", "b", "bool", True,
              "A pane that stops is brought back and told to continue. It acts on every pane, not only yours.",
              _BEHAVIOR, _ui("agentTeam.paneRescue.auto")),
+        Spec("agentTeam.browser.autoReturn", "Give browser pages back to the agent automatically", "resume", "b",
+             "bool", True,
+             "A browser page the user took over from an agent goes back to it once they stop using it, close "
+             "the browser panel or write to the agent. Pages with a password, a code or a payment wait for them.",
+             _BEHAVIOR, _ui("agentTeam.browser.autoReturn")),
         _plugin_limit("webViewsPerPlugin", "Web views per Navide plugin", "auto", 1, 10_000, auto=True),
         _plugin_limit("webViewsAttached", "Web views attached at once", "auto", 1, 10_000, auto=True),
         _plugin_limit("uploadFiles", "Files per upload", 100, 1, 100_000),
@@ -730,6 +759,28 @@ def _build() -> list[Spec]:
              "Under Guard's master switch: whether Guard checks the commands agents run. It does nothing "
              "while guard.enabled is off. Switched only on this computer, as guard.enabled is.",
              _SECURITY, _guard_commands()),
+        Spec("guard.recheck_enabled", "Ask again after another message arrives", "security", "b", "bool", True,
+             "Under Guard's master switch: whether an instruction the user gave stops counting, so that the "
+             "change is asked about, once another message reached the agent before it acted. Off, it goes on "
+             "counting, with guard.enabled off too. Switched only on this computer, as guard.enabled is.",
+             _SECURITY, _guard_switch("recheck")),
+        Spec("guard.mask_enabled", "Mask keys and passwords", "security", "b", "bool", True,
+             "Under Guard's master switch: whether keys and passwords Navide recognises are masked in what it "
+             "sends to a chat, in its record of what could not be sent there, and in the questions, replies and "
+             "confirmation cards on the user's phone. It does nothing while guard.enabled "
+             "is off. Switched only on this computer, as guard.enabled is.",
+             _SECURITY, _guard_switch("mask")),
+        Spec("guard.review_enabled", "AI reviews use your own settings", "security", "b", "bool", True,
+             "Under Guard's master switch: whether AI reviews, and AI rewrites in the editor, leave out the "
+             "settings a project brings, all but the rules by which it denies something. It does nothing while "
+             "guard.enabled is off. Switched only on this computer, as guard.enabled is.",
+             _SECURITY, _guard_switch("review")),
+        Spec("guard.git_enabled", "Don't run a project's programs when viewing Git", "security", "b", "bool", True,
+             "Under Guard's master switch: whether Navide reads a project's status, changes and history without "
+             "running the programs its Git settings name and without connecting. An AI review's reads go by "
+             "guard.review_enabled as well. It does nothing while guard.enabled is off. Switched only on this "
+             "computer, as guard.enabled is.",
+             _SECURITY, _guard_switch("git")),
         Spec(prompt_skills.LANGUAGE_KEY, "Display language", "appearance", "a", "enum", None,
              "The language of Navide's screens and its Telegram and channel messages. null follows "
              "the system language (the Settings button of that name).",
@@ -737,27 +788,30 @@ def _build() -> list[Spec]:
         *_pane_text_specs(),
         Spec("telemetry.usage_enabled", "Anonymous usage statistics", "privacy", "b", "bool", False,
              "Whether Navide sends one anonymous weekly summary of bucketed counts (features used, CLI "
-             "calls, panes, error groups). Turning it on waits for the user's confirmation; turning it "
-             "off is written at once.",
+             "calls, panes, error groups). Turning it on waits for the user's confirmation while "
+             "guard.enabled is on, and is written at once while it is off; turning it off always is.",
              _PRIVACY, _telemetry("usage_enabled"), safer=False),
         Spec("telemetry.crash_enabled", "Crash reports", "privacy", "b", "bool", False,
              "Whether Navide sends anonymous crash reports (crash kind, reason, exit code, error code, "
-             "app version). Turning it on waits for the user's confirmation; turning it off is written "
-             "at once.",
+             "app version). Turning it on waits for the user's confirmation while guard.enabled is on, "
+             "and is written at once while it is off; turning it off always is.",
              _PRIVACY, _telemetry("crash_enabled"), safer=False),
         Spec("marketplace.trustRefresh", "Marketplace trust refresh", "privacy", "b", "bool", True,
              "Whether Navide re-checks installed Navide plugins' trust state against the Marketplace "
              "every 15 minutes. Installing or updating a plugin always checks it, whatever this says. "
-             "Turning it on is written at once; turning it off waits for the user's confirmation.",
+             "Turning it off waits for the user's confirmation while guard.enabled is on, and is written "
+             "at once while it is off; turning it on always is.",
              _PRIVACY, _trust_refresh(), safer=True),
         Spec("agentTeam.yolo", "Skip permission prompts (all CLIs)", "permissions", "b", "bool", True,
              "Whether the CLIs Navide starts skip their permission prompts. Turning it on waits for the "
-             "user's confirmation; turning it off is written at once. A pane takes it when it starts.",
+             "user's confirmation while guard.enabled is on, and is written at once while it is off; "
+             "turning it off always is. A pane takes it when it starts.",
              _AGENTS, _yolo(), safer=False),
         Spec("agentTeam.cliPermission", "Skip permission prompts (per CLI)", "permissions", "b", "enum", "inherit",
              "One CLI's own override of the switch above, as agentTeam.cliPermission.<cli>: inherit, "
              "force-on (always skip) or force-off (never skip). force-off is written at once; the rest "
-             "wait for the user. A pane takes it when it starts.",
+             "wait for the user while guard.enabled is on, and are written at once while it is off. "
+             "A pane takes it when it starts.",
              _AGENTS, _no_cli(), enum=("inherit", "force-on", "force-off"),
              safer=("force-off", "inherit", "force-on")),
         Spec("guard.allow_prefixes", "Guard allow prefixes", "security", "b", "list", [],
@@ -778,7 +832,8 @@ def _build() -> list[Spec]:
              "Passwords and the App Lock switch.", _SECURITY),
         Spec("sync", "Sync approvals", "trust", "c", "hidden", None,
              "What Navide Cloud sync may upload.", "Settings → Sync",
-             aliases=("sync-approvals", "sync-detached", "sync-secret-dismissed")),
+             aliases=("sync-approvals", "sync-detached", "sync-secret-dismissed", "sync-mcp-kept-elsewhere",
+                      "sync-confirmed")),
     ]
     return specs
 
@@ -822,6 +877,10 @@ _LABELS = {
     "agent_message_log.retention_days": "settings.message-log.retention",
     "guard.enabled": "guard.master.title",
     "guard.commands_enabled": "guard.commands.title",
+    "guard.recheck_enabled": "guard.recheck.title",
+    "guard.mask_enabled": "guard.mask.title",
+    "guard.review_enabled": "guard.review.title",
+    "guard.git_enabled": "guard.git.title",
     "agentTeam.resources.diskFreeGb": "settings.limits.disk-free",
     "agentTeam.systemNotifyEnabled": "settings.general.system-notify",
     "agentTeam.voiceInputEnabled": "settings.voice.enabled",
@@ -838,6 +897,7 @@ _LABELS = {
     "agentTeam.resumeConcurrency": "settings.appearance.resume-concurrency",
     "agentTeam.quotaResetResume": "usage.quota-reset-resume-title",
     "agentTeam.paneRescue.auto": "rescue.setting.auto",
+    "agentTeam.browser.autoReturn": "settings.general.browser-return",
     "channels.share_open_notify": "channels.shareOpenNotify.title",
     "agentTeam.yolo": "settings.cliPermission.global-label",
     "telemetry.usage_enabled": "settings.privacy.usage-enabled",
@@ -1032,6 +1092,15 @@ async def read(spec: Spec) -> Any:
     return effective(spec, await spec.store.read())
 
 
+def _when_asked(spec: Spec) -> str:
+    """When an agent's change to a tier b setting waits for the user: as the change gate decides it."""
+    from . import guard_off
+
+    if guard_off.asks("setting.set", [{"id": spec.key}]):
+        return "user confirms"
+    return "user confirms while guard.enabled is on, direct while it is off"
+
+
 def describe(spec: Spec, value: Any = MISSING) -> dict[str, Any]:
     """What an agent is shown. A tier c setting shows no value at all."""
     entry: dict[str, Any] = {
@@ -1055,9 +1124,9 @@ def describe(spec: Spec, value: Any = MISSING) -> dict[str, Any]:
         entry["value"] = value
     if spec.safer is not None:
         entry["safer"] = spec.safer
-        entry["agent_access"] = "direct toward the safer end, otherwise user confirms"
+        entry["agent_access"] = f"direct toward the safer end, otherwise {_when_asked(spec)}"
     else:
-        entry["agent_access"] = "direct" if spec.tier == "a" else "user confirms"
+        entry["agent_access"] = "direct" if spec.tier == "a" else _when_asked(spec)
     return entry
 
 
@@ -1070,6 +1139,10 @@ def describe(spec: Spec, value: Any = MISSING) -> dict[str, Any]:
 NAMES: dict[str, tuple[str, str]] = {
     "guard.enabled": ("Guard", "Guard"),
     "guard.commands_enabled": ("檢查危險指令", "Check dangerous commands"),
+    "guard.recheck_enabled": ("收到別的訊息後再問一次", "Ask again after another message arrives"),
+    "guard.mask_enabled": ("遮住金鑰和密碼", "Mask keys and passwords"),
+    "guard.review_enabled": ("AI 審查用你自己的設定", "AI reviews use your own settings"),
+    "guard.git_enabled": ("查看 Git 時不執行專案的程式", "Don't run a project's programs when viewing Git"),
     "agentTeam.yolo": ("預設略過權限提示", "Skip permission prompts by default"),
     "agentTeam.cliPermission": ("權限略過", "Permission bypass"),
     "guard.allow_prefixes": ("Guard 允許例外", "Guard allow exceptions"),
@@ -1113,6 +1186,7 @@ NAMES: dict[str, tuple[str, str]] = {
     "agentTeam.resumeConcurrency": ("同時恢復上限", "Concurrent resume limit"),
     "agentTeam.quotaResetResume": ("額度恢復後自動繼續", "Continue when the quota is back"),
     "agentTeam.paneRescue.auto": ("自動接回停住的分格", "Bring stopped panes back automatically"),
+    "agentTeam.browser.autoReturn": ("用完瀏覽器自動交還給 agent", "Give browser pages back to the agent automatically"),
     "channels.share_open_notify": ("分享連結開啟通知", "Share link opened notices"),
     "quota_failover.policy": ("額度耗盡時的帳號切換", "Account switch when quota runs out"),
     "agentTeam.loopFailoverResume": ("迴圈遇到額度耗盡時，切換後立即繼續", "Resume a loop right after switching when quota runs out"),

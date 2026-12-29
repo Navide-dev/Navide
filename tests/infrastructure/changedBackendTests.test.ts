@@ -199,13 +199,6 @@ describe('changed backend test selection on this repository', () => {
 })
 
 describe('changed backend tests run isolated', () => {
-  const list = (path: string) => readFileSync(path, 'utf8').match(/NO_SANDBOX_FILES=\(\n([^)]*)\)/)?.[1].trim().split(/\s+/)
-
-  it('keeps the no-sandbox list equal to the release gate', () => {
-    expect(list('scripts/isolated-pytest.sh')).toEqual(list('scripts/release-backend-tests.sh'))
-    expect(list('scripts/isolated-pytest.sh')?.length).toBeGreaterThan(0)
-  })
-
   it('never runs pytest outside the isolated runner, and never syncs', () => {
     const runner = readFileSync('scripts/changed-backend-tests.mjs', 'utf8')
     expect(runner).toContain("'scripts/isolated-pytest.sh'")
@@ -217,5 +210,30 @@ describe('changed backend tests run isolated', () => {
     for (const guard of ['env -i', 'HOME="$SCRATCH/home"', 'PATH="$SCRATCH/bin:', '(deny process-exec (literal "/usr/bin/security"))']) {
       expect(isolated).toContain(guard)
     }
+  })
+
+  it('keeps both runners away from the user\'s own settings the same way', () => {
+    const part = (path: string, from: string) => {
+      const text = readFileSync(path, 'utf8')
+      return text.slice(text.indexOf(from), text.indexOf('\n}\n', text.indexOf(from)))
+    }
+    for (const from of ['write_sandbox() {', 'check_sandbox() {', 'boxed() {', 'isolated() {']) {
+      expect(part('scripts/isolated-pytest.sh', from)).toEqual(part('scripts/release-backend-tests.sh', from))
+      expect(part('scripts/isolated-pytest.sh', from).length).toBeGreaterThan(40)
+    }
+    expect(part('scripts/isolated-pytest.sh', 'isolated() {')).toContain('AGENT_TEAM_ISOLATED_HOME=1')
+  })
+
+  it.each(['scripts/isolated-pytest.sh', 'scripts/release-backend-tests.sh'])('puts every macOS pytest run of %s in the checked sandbox', (path) => {
+    const lines = readFileSync(path, 'utf8').split('\n').map((line) => line.trim()).filter((line) => !line.startsWith('#'))
+    const start = lines.indexOf('if [[ "$(uname)" == "Darwin" ]]; then')
+    const mac = lines.slice(start, lines.indexOf('else', start))
+    const steps = mac.filter((line) => /write_sandbox|check_sandbox|pytest /.test(line))
+    expect(steps.slice(0, 2)).toEqual(['write_sandbox "$SB"', 'check_sandbox'])
+    expect(steps.length).toBeGreaterThan(2)
+    for (const line of steps.slice(2)) expect(line).toMatch(/^boxed "\$UV" --project backend run --no-sync pytest /)
+    // Nothing else starts pytest: the other branch is for systems without sandbox-exec.
+    const runs = lines.filter((line) => line.includes('--no-sync pytest'))
+    expect(runs.filter((line) => !line.startsWith('isolated "$UV" ')).length).toBe(steps.length - 2)
   })
 })

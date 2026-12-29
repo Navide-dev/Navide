@@ -774,8 +774,10 @@ async def test_direct_replies_and_mirrored_messages_share_one_ordered_queue(env:
     env.m.mirror.post(loc, "mirror-3")
     await env.m._notice(env.tg, loc, "notice-4")
     assert await reply
+    await _until(lambda: len([w for t in env.tg.texts() for w in t.split("\n\n")]) >= 5)
     order = [w for t in env.tg.texts() for w in t.split("\n\n")]
-    assert order == ["mirror-1", "mirror-2", "direct-reply", "mirror-3", "notice-4"]
+    # What answers the chat goes first; each kind keeps its own order.
+    assert order == ["mirror-1", "mirror-2", "direct-reply", "notice-4", "mirror-3"]
 
 
 async def test_outbox_submit_returns_ids_raises_errors_and_keeps_draining() -> None:
@@ -825,7 +827,7 @@ async def test_a_prompt_past_the_cap_goes_whole_as_a_text_file(env: Env, monkeyp
 
     env.tg.send_file = send_file  # type: ignore[attr-defined]
     secret = "sk-" + "a" * 40
-    monkeypatch.setattr(redact, "redact_text", lambda text: text.replace(secret, "[redacted]"))
+    monkeypatch.setattr(redact, "redact_outgoing", lambda text: text.replace(secret, "[redacted]"))
     prompt = "z" * 20000 + secret + "end"
     env.m.mirror.on_local_prompt("pane-1", prompt)
     await _until(lambda: files)
@@ -892,13 +894,13 @@ async def test_a_huge_prompt_is_cut_before_it_is_redacted_off_the_event_loop(env
 
     env.tg.send_file = send_file  # type: ignore[attr-defined]
     calls: list[tuple[int, bool]] = []
-    real = redact.redact_text
+    real = redact.redact_outgoing
 
     def spy(text: str) -> str:
         calls.append((len(text), threading.current_thread() is threading.main_thread()))
         return real(text)
 
-    monkeypatch.setattr(redact, "redact_text", spy)
+    monkeypatch.setattr(redact, "redact_outgoing", spy)
     monkeypatch.setattr(mirror_mod, "PROMPT_FILE_MAX_BYTES", 30000)
     env.m.mirror.on_local_prompt("pane-1", "q" * 500_000)
     await _until(lambda: files)

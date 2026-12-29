@@ -434,6 +434,104 @@ async def test_a_restart_on_another_account_resumes_the_same_session(
     assert other["metadata"]["credential_source"] == "vault"
 
 
+@pytest.mark.parametrize("own_homes", [True, False])
+@pytest.mark.parametrize("active", ["A", "key"])
+@pytest.mark.parametrize("chosen", [None, "B", "key"])
+@pytest.mark.parametrize("pin", ["", "A", "B", "signed out", DEFAULT, "key"])
+async def test_a_key_is_looked_at_where_a_codex_pane_starts(
+    layout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, own_homes: bool, active: str, chosen: str | None, pin: str,
+) -> None:
+    from agent_team_backend.mcp_server import open_agent_account
+
+    vault, store, home = layout
+    a, b = _codex_accounts(vault, store, home)
+    if own_homes:
+        migration.migrate(vault, store, "codex")
+    key = str(ak.create("codex", "key", "sk-" + "proj-" + "fake" * 4)["id"])
+    ids = {"": "", "A": a, "B": b, "key": key, DEFAULT: DEFAULT,
+           "signed out": str(store.create(agent_key="codex", name="C")["id"])}
+    manager = _Manager(tmp_path, {})
+    monkeypatch.setattr(manager, "prepare", lambda home_id, auth_source=None: _made(tmp_path / "panes" / home_id))
+    monkeypatch.setattr(app, "codex_home_manager", manager)
+    monkeypatch.setattr(app, "attribution", _Attribution())
+    monkeypatch.setattr(app, "_register_workspace_and_backfill", lambda _ws: None)
+    monkeypatch.setattr(app, "_probe_agent_cli_for_spawn", lambda agent_key, _command=None: {
+        "agent_key": agent_key, "binary_path": f"/test/bin/{agent_key}", "version": "1.0.0", "duration_ms": 1,
+    })
+    session = app.Session(_Ws())  # type: ignore[arg-type]
+    session.terminals = _Terminals()  # type: ignore[assignment]
+    # A pane was opened on A before: a pane still on the account that was active
+    # last goes with the switch.
+    await _create(session, "pane-0", "codex", "", "home-0")
+    store.set_default("codex", ids[active])
+    if chosen:
+        store.set_pane_default("codex", ids[chosen])
+
+    before = account_homes._load(vault, "codex")
+    refused = open_agent_account.key_refusal("codex", ids[pin])
+    assert account_homes._load(vault, "codex") == before, "only looked"
+
+    # An agent's pane that names no account is named one off a key closed to agents.
+    sent = ids[pin] or open_agent_account.codex_pin_off_closed_key()
+    metadata = (await _create(session, "pane-1", "codex", sent, "home-1"))["metadata"]
+    on_key = metadata.get(ak.PANE_KEY_METADATA_KEY) == key or (not own_homes and active == "key")
+    assert (refused is not None) == (on_key or pin == "key"), "a key asked for by name is never opened either"
+    ak.update(key, {"allowAgents": True})
+    assert open_agent_account.key_refusal("codex", ids[pin]) is None
+
+
+def _made(folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+@pytest.mark.parametrize("own_homes", [True, False])
+@pytest.mark.parametrize("active", ["A", "key"])
+@pytest.mark.parametrize("pin", ["", "A", "B", "signed out", DEFAULT, "key"])
+async def test_a_key_is_looked_at_where_a_kimi_pane_starts(
+    layout, monkeypatch: pytest.MonkeyPatch, own_homes: bool, active: str, pin: str,
+) -> None:
+    from agent_team_backend.mcp_server import open_agent_account
+
+    vault, store, home = layout
+    a, b, c = (str(store.create(agent_key="kimi", name=n)["id"]) for n in "ABC")
+    vault.write_live("kimi", LiveCredentials(secret=_kimi_auth("a")))
+    vault.write_slot("kimi", b, LiveCredentials(secret=_kimi_auth("b")))
+    store.set_default("kimi", a)
+    key = str(ak.create("kimi", "key", "key" + "-" + "fake" * 4)["id"])
+    ids = {"": "", "A": a, "B": b, "signed out": c, DEFAULT: DEFAULT, "key": key}
+    monkeypatch.setattr(app, "attribution", _Attribution())
+    monkeypatch.setattr(app, "_register_workspace_and_backfill", lambda _ws: None)
+    monkeypatch.setattr(app, "_probe_agent_cli_for_spawn", lambda agent_key, _command=None: {
+        "agent_key": agent_key, "binary_path": f"/test/bin/{agent_key}", "version": "1.0.0", "duration_ms": 1,
+    })
+    session = app.Session(_Ws())  # type: ignore[arg-type]
+    session.terminals = _Terminals()  # type: ignore[assignment]
+    if own_homes:
+        migration.migrate(vault, store, "kimi")
+    if active == "key":
+        await app.handle_message(session, {
+            "id": "s", "type": "cli_profiles.set_default", "payload": {"agent_key": "kimi", "profile_id": key, "force": True}})
+        # With a home per account the switch is refused and nothing changes.
+        assert store.list()["defaults"]["kimi"] == (a if own_homes else key)
+
+    refused = open_agent_account.key_refusal("kimi", ids[pin])
+    await app.handle_message(session, {
+        "id": "p", "type": "terminal.create",
+        "payload": {"pane_id": "pane-1", "agent_key": "kimi", "command": "kimi", "cwd": "/ws",
+                    "metadata": {"workspace_path": "/ws", "profile_id": ids[pin]}},
+    })
+    (made,) = session.terminals.created  # type: ignore[attr-defined]
+    on_key = made["metadata"].get(ak.PANE_KEY_METADATA_KEY) == key
+    assert on_key == ("KIMI_MODEL_API_KEY" in (made.get("env") or {}))
+    if pin != "key":
+        assert not on_key, "a pane not put on a key never lands on one"
+    # A key named, or active with nothing named, is refused either way.
+    assert (refused is not None) == (pin == "key" or (not pin and active == "key" and not own_homes))
+    ak.update(key, {"allowAgents": True})
+    assert open_agent_account.key_refusal("kimi", ids[pin]) is None
+
+
 # ---- usage: read in memory from the account's own home -------------------
 
 def test_usage_reads_the_active_accounts_own_home(layout, monkeypatch: pytest.MonkeyPatch) -> None:

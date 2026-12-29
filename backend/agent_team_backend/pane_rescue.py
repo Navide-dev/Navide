@@ -50,6 +50,10 @@ def _clean(entry: dict[str, Any]) -> dict[str, Any]:
     # continue was tried, so a record never claims one either way.
     continued = entry.get("continued")
     row["continued"] = None if continued is None else bool(continued)
+    # The one newer conversation a pane waits for the user to take or leave.
+    choice = entry.get("newer_choice")
+    if isinstance(choice, dict) and choice.get("current") and choice.get("newer"):
+        row["newer_choice"] = {key: str(choice.get(key) or "")[:100] for key in ("current", "newer", "last_at")}
     return row
 
 
@@ -98,9 +102,11 @@ def recent(limit: int = 20, workspace_path: str = "") -> list[dict[str, Any]]:
 
 def notice_text(lang: str, row: dict[str, Any]) -> str:
     from .change_gate_text import clean
-    from .channels import quick_menu
+    from .channels import notice_text as chat_text, quick_menu
 
     pane = clean(row.get("name") or (row.get("pane_id") or "")[:8])
+    if "open-elsewhere" in row["needs_user"]:
+        return chat_text.text(lang, "open_failed_elsewhere", pane=pane)
     # Translated here, in the notice's own language: the window's
     # problems_text is in its UI language and is only the fallback.
     why = quick_menu.rescue_problems_text(lang, row["problems"]) or row.get("problems_text") or ""
@@ -109,7 +115,8 @@ def notice_text(lang: str, row: dict[str, Any]) -> str:
     if row["needs_user"]:
         return quick_menu.text(lang, "pane_rescue_needs_user", pane=pane, why=why)
     if not row["ok"]:
-        return quick_menu.text(lang, "pane_rescue_failed", pane=pane, why=why)
+        key = "pane_rescue_backed_off" if row["reason"] == "backed-off" else "pane_rescue_failed"
+        return quick_menu.text(lang, key, pane=pane, why=why)
     missed = quick_menu.text(lang, "pane_rescue_missed", count=row["missed_sent"]) if row["missed_sent"] else ""
     return quick_menu.text(lang, "pane_rescued", pane=pane, why=why, missed=missed)
 
@@ -173,13 +180,13 @@ async def _send_to_commander(pane_id: str, text: str) -> None:
     if not parent or agent_messaging.current(parent) is None:
         return
     answer = await mcp._send(mcp._Caller(kind="host"), "", text, pane_id=parent,
-                             taint_detail=f"rescue notice about pane {pane_id}")
+                             taint_detail=f"rescue notice about pane {pane_id}", notice=True)
     if not answer.get("ok", True):
         log.info("pane rescue: notice to %s not sent: %s", parent, answer.get("error") or answer)
 
 
 async def _send_to_chats(text: str, pane_id: str, workspace_path: str,
-                         buttons: list[tuple[str, str]] | None = None) -> None:
+                         buttons: list[tuple[str, str]] | None = None, kept_text: str = "") -> None:
     from . import agent_messaging, channels
 
     manager = channels.get_manager()
@@ -187,7 +194,25 @@ async def _send_to_chats(text: str, pane_id: str, workspace_path: str,
         return
     entry = agent_messaging.current(pane_id)
     await manager._notify_pane_chats(text, pane_id, workspace_path, entry.spawned_by if entry is not None else "",
-                                     buttons)
+                                     buttons, kept_text=kept_text)
+
+
+def _choice_card(lang: str, row: dict[str, Any], pane_id: str) -> dict[str, Any]:
+    """What the chats' notice adds for a pane that waits for the user's pick: when the newer
+    conversation was last written to, and the two answers. Nothing unless every chat the
+    notice goes to is one person's: only the user may pick."""
+    from . import agent_messaging, channels
+    from .change_gate_text import clean
+    from .channels import notice_actions
+
+    manager, workspace = channels.get_manager(), row.get("workspace_path") or ""
+    entry = agent_messaging.current(pane_id)
+    if "newer_choice" not in row or manager is None or not manager.pane_chats_are_one_person(
+            pane_id, workspace, entry.spawned_by if entry is not None else ""):
+        return {}
+    line, buttons = notice_actions.choice_card(lang, pane_id, workspace, clean(row.get("name") or pane_id[:8]), row["newer_choice"])
+    text = notice_text(lang, row)
+    return {"text": f"{text}\n{line}" if line else text, "buttons": buttons, "kept_text": text}
 
 
 async def _send_menu_to_chats(pane_id: str, workspace_path: str) -> None:
@@ -203,11 +228,13 @@ async def _send_menu_to_chats(pane_id: str, workspace_path: str) -> None:
 
 def notice_buttons(lang: str, row: dict[str, Any], pane_id: str) -> list[tuple[str, str]] | None:
     """A stopped pane the watch could not bring back, or a finished one: try again, or
-    reclaim it, from the chat. None for a pane that came back."""
+    reclaim it, from the chat. None for a pane that came back, or one that waits for the
+    user to pick its conversation, or to change over to it, or whose CLI never printed:
+    neither button does that."""
     from .change_gate_text import clean
     from .channels import notice_actions
 
-    if row["ok"] and not row["needs_user"] and not row["suggest_close"]:
+    if {"session-choice", "session-not-switched", "hung-busy"} & set(row["needs_user"]) or row["ok"] and not row["needs_user"] and not row["suggest_close"]:
         return None
     pane = clean(row.get("name") or pane_id[:8])
     return notice_actions.rescue_buttons(lang, pane_id, row.get("workspace_path") or "", pane,
@@ -225,9 +252,19 @@ RETELL_GAP_S = 30 * 60.0
 _last_told: dict[str, tuple[str, float]] = {}
 
 
+def address_name(pane_id: str, fallback: str) -> str:
+    """The name ``pane_id`` is messaged by. The window sends the title, which a second pane of
+    one conversation shares with the first: used as an address, it reaches the other pane."""
+    from . import agent_messaging
+
+    entry = agent_messaging.current(pane_id)
+    return entry.name if entry is not None and entry.name else fallback
+
+
 async def record(entry: dict[str, Any]) -> dict[str, Any]:
     """Keep one rescue; tell the commander and chats when the watch ran it."""
     row = _clean(entry)
+    row["name"] = address_name(row["new_pane_id"] or row["pane_id"] or "", row["name"] or "") or None
     try:
         _append(row)
     except OSError:
@@ -254,8 +291,9 @@ async def record(entry: dict[str, Any]) -> dict[str, Any]:
     lang = await _language()
     text = notice_text(lang, row)
     buttons = notice_buttons(lang, row, pane_id)
+    card = {"text": text, "buttons": buttons, **_choice_card(lang, row, pane_id)}
     for send in (_send_to_commander(pane_id, text),
-                 _send_to_chats(text, pane_id, row["workspace_path"] or "", buttons=buttons)):
+                 _send_to_chats(pane_id=pane_id, workspace_path=row["workspace_path"] or "", **card)):
         try:
             await send
         except Exception:  # noqa: BLE001 — a notice must never fail the record

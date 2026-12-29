@@ -20,6 +20,8 @@ const wire = vi.hoisted(() => ({
   panes: [] as Array<Record<string, unknown>>,
   diskOk: true,
   calls: [] as Array<{ type: string; payload?: Record<string, unknown> }>,
+  /** Answers for other requests, by type. */
+  answers: {} as Record<string, unknown>,
 }))
 
 function fakeBackend() {
@@ -33,6 +35,9 @@ function fakeBackend() {
     lastError: ref(''),
     send: vi.fn(async (type: string, sent?: Record<string, unknown>) => {
       wire.calls.push({ type, payload: sent })
+      if (type in wire.answers) {
+        return { id: 'r', type, ok: true, payload: await wire.answers[type], error: null, timestamp: '' }
+      }
       const payload =
         type === 'agent_msg.list'
           ? { panes: wire.panes }
@@ -111,6 +116,7 @@ beforeEach(() => {
   wire.status = 'connected'
   wire.diskOk = true
   wire.calls = []
+  wire.answers = {}
   wire.panes = [
     { pane_id: 'p1', name: 'Scan the code', workspace_label: 'Agent-Team', agent_key: 'claude', busy: false, offline: false },
     { pane_id: 'p2', name: 'Deploy notes', workspace_label: 'care-platform', agent_key: 'codex', busy: true, offline: false },
@@ -453,6 +459,116 @@ describe('ResourceManagerModal', () => {
     expect(wire.calls.filter((c) => c.type === 'storage.usage')).toHaveLength(1)
     expect(q('[data-part="disk"]')?.textContent).toContain('120 GB')
     expect(q('[data-part="storage"]')?.dataset.open).toBe('true')
+    w.unmount()
+  })
+
+  function paneTempWithOne() {
+    const row = {
+      id: 'paneTemp:1', kind: 'pane', name: 'redesign', status: 'closed', cleanable: true, bytes: GB, fileCount: 1,
+      folderCount: 1, lastUsedAt: 0, complete: true, paths: [],
+    }
+    return {
+      totalBytes: GB, pending: false, unsupported: false, unassigned: null,
+      projects: [{ path: '/p/site', name: 'site', missing: false, bytes: GB, fileCount: 1, rows: [row] }],
+    }
+  }
+  const outdated = (): string => i18n.global.t('resource.disk-free', { free: '—', total: '500 GB' })
+  async function cleanTheOne(): Promise<void> {
+    for (const sel of ['.su-group[data-group="paneTemp"] .su-check', '[data-act="clean-selected"]', '.su-confirm-ok']) {
+      document.querySelector<HTMLElement>(sel)?.click()
+      await flushPromises()
+    }
+  }
+
+  it('still says a cleanup of the panes runs after closing and reopening, then that free space is out of date', async () => {
+    wire.answers['storage.paneTemp'] = paneTempWithOne()
+    let finish: (result: unknown) => void = () => {}
+    wire.answers['storage.paneTempCleanup'] = new Promise((resolve) => { finish = resolve })
+    const { w } = await mountModal({ realTeleport: true })
+    const q = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)
+    q('[data-act="scan-disk"]')?.click()
+    await flushPromises()
+    await cleanTheOne()
+
+    await w.setProps({ open: false })
+    await w.setProps({ open: true })
+    expect(q('.su-group[data-group="paneTemp"] .su-group-size')?.textContent).toBe('Cleaning…')
+    expect(q<HTMLInputElement>('.su-group[data-group="paneTemp"] .su-check')?.disabled).toBe(true)
+    expect(q<HTMLButtonElement>('[data-act="clean-selected"]')?.disabled).toBe(true)
+    expect(q('[data-part="disk"]')?.textContent).toContain('120 GB')
+
+    finish({ totalFreedBytes: GB, results: [] })
+    await flushPromises()
+    expect(q('.su-group[data-group="paneTemp"] .su-result')?.textContent).toContain('Freed 1.0 GB.')
+    expect(wire.calls.filter((c) => c.type === 'storage.usage')).toHaveLength(1)
+    expect(q('[data-part="disk"]')?.textContent?.trim()).toBe(outdated())
+    expect(q('[data-metric="disk"] [data-part="value"]')?.textContent?.trim()).toBe('7.0 GB')
+
+    // A failed scan brings no newer figure.
+    wire.diskOk = false
+    q('[data-act="rescan"]')?.click()
+    await flushPromises()
+    expect(q('[data-part="disk"]')?.textContent?.trim()).toBe(outdated())
+    wire.diskOk = true
+    q('[data-act="rescan"]')?.click()
+    await flushPromises()
+    expect(q('[data-part="disk"]')?.textContent).toContain('120 GB')
+    w.unmount()
+  })
+
+  it.each([false, true])('keeps free space as it is when the cleanup of the panes was never sent (other groups too: %s)', async (both) => {
+    const item = { id: 'pipelineLogs', bytes: GB, fileCount: 1, paths: [], risk: 'caution', cleanable: true, handledBy: 'backend', note: null }
+    wire.answers['storage.usage'] = {
+      totalBytes: 7 * GB, disk: { totalBytes: 500 * GB, freeBytes: 120 * GB }, errors: [],
+      groups: [{ id: 'workspaces', rootPath: '/p', totalBytes: GB, items: [item] }],
+    }
+    wire.answers['storage.paneTemp'] = paneTempWithOne()
+    let answerOther: (result: unknown) => void = () => {}
+    wire.answers['storage.cleanup'] = new Promise((resolve) => { answerOther = resolve })
+    const { w } = await mountModal({ realTeleport: true })
+    const status = (w.props() as { backend: { status: { value: string } } }).backend.status
+    const q = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)
+    q('[data-act="scan-disk"]')?.click()
+    await flushPromises()
+    if (both) q('[data-item-id="pipelineLogs"] .su-check')?.click()
+    q('.su-group[data-group="paneTemp"] .su-check')?.click()
+    await flushPromises()
+    q('[data-act="clean-selected"]')?.click()
+    await flushPromises()
+    if (!both) status.value = 'disconnected'
+    q('.su-confirm-ok')?.click()
+    await flushPromises()
+    status.value = 'disconnected'
+    answerOther({ totalFreedBytes: 0, results: [] })
+    await flushPromises()
+    expect(q('.su-group[data-group="paneTemp"] .su-error')?.textContent).toContain('the backend is not connected')
+    expect(wire.calls.some((c) => c.type === 'storage.cleanup')).toBe(both)
+    expect(wire.calls.some((c) => c.type === 'storage.paneTempCleanup')).toBe(false)
+    expect(q('[data-part="disk"]')?.textContent).toContain('120 GB')
+    w.unmount()
+  })
+
+  it('takes free space as out of date after a failed cleanup of the panes, and from a scan begun before it ended', async () => {
+    wire.answers['storage.paneTemp'] = paneTempWithOne()
+    let fail: (error: Error) => void = () => {}
+    wire.answers['storage.paneTempCleanup'] = new Promise((_, reject) => { fail = reject })
+    const { w } = await mountModal({ realTeleport: true })
+    const q = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)
+    q('[data-act="scan-disk"]')?.click()
+    await flushPromises()
+    await cleanTheOne()
+
+    let answerScan: (report: unknown) => void = () => {}
+    wire.answers['storage.usage'] = new Promise((resolve) => { answerScan = resolve })
+    q('[data-act="rescan"]')?.click()
+    await flushPromises()
+    fail(new Error('timed out'))
+    await flushPromises()
+    expect(q('[data-part="disk"]')?.textContent?.trim()).toBe(outdated())
+    answerScan({ totalBytes: 7 * GB, disk: { totalBytes: 500 * GB, freeBytes: 121 * GB }, groups: [], errors: [] })
+    await flushPromises()
+    expect(q<HTMLButtonElement>('[data-act="rescan"]')?.disabled).toBe(false)
+    expect(q('[data-part="disk"]')?.textContent?.trim()).toBe(outdated())
     w.unmount()
   })
 

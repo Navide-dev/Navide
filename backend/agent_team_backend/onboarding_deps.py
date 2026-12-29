@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from . import osplat
-from .applog import app_data_dir
+from .applog import app_data_dir, cli_query_dir
 from .cli_vendors.base import Dep, PlatformInstall
 from .cli_vendors.registry import VENDORS
 from .db import DB_FILENAME, Database
@@ -392,6 +392,7 @@ def _npm_global_bin_dirs() -> list[str]:
             # page (cp950 on zh-TW), which fails on a non-ASCII user name.
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=_NPM_PREFIX_TIMEOUT_S,
+            cwd=cli_query_dir(),
         )
     except (subprocess.SubprocessError, OSError, ValueError):
         return []
@@ -518,6 +519,7 @@ def _is_that_tool(dep: Dep, binary_path: str) -> bool:
             capture_output=True,
             text=True,
             timeout=_IDENTITY_TIMEOUT_S,
+            cwd=cli_query_dir(),
         )
     except (OSError, subprocess.SubprocessError):
         return True
@@ -639,7 +641,7 @@ def detect_dep(dep: Dep, quick: bool = False) -> dict[str, Any]:
         try:
             proc = subprocess.run(
                 osplat.paths.launch_argv(binary_path, dep.check_cmd[1:]),
-                capture_output=True, text=True, timeout=8,
+                capture_output=True, text=True, timeout=8, cwd=cli_query_dir(),
             )
             duration_ms = max(0, round((time.monotonic() - started) * 1000))
             exit_code = proc.returncode
@@ -765,6 +767,7 @@ def _probe_alternate(dep: Dep, executable: str) -> dict[str, Any]:
             capture_output=True,
             text=True,
             timeout=3,
+            cwd=cli_query_dir(),
         )
         exit_code = proc.returncode
         output = (proc.stdout or "") + (proc.stderr or "")
@@ -1779,7 +1782,7 @@ def _npm_query(package: str) -> str:
     try:
         proc = subprocess.run(
             osplat.paths.launch_argv(npm, ["view", package, "version"]),
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, timeout=10, cwd=cli_query_dir(),
         )
     except (subprocess.SubprocessError, OSError):
         return ""

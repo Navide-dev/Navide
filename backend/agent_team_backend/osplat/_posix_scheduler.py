@@ -141,6 +141,7 @@ _INTERPRETERS = frozenset(
         "env", "nice", "nohup", "time", "sudo", "caffeinate",
     }
 )
+_INLINE_CODE_RE = re.compile(r"\w*sh (?:-[a-zA-Z]*c[a-zA-Z]*|--command)|python[23]? -[a-zA-Z]*c|php (?:-[a-zA-Z]*[rBRE]|--run)|(?:perl|ruby) -(?![mMIr])\w*[eE]|(?:node|bun) (?:-[a-zA-Z]*[ep]|--eval|--print)")
 
 
 def _entry_name(command: str) -> str:
@@ -153,18 +154,22 @@ def _entry_name(command: str) -> str:
     try:
         tokens = shlex.split(command)
     except ValueError:
-        tokens = command.split()
-    for token in tokens:
-        if token.startswith("-"):
+        tokens = re.split(r"""["'\\]""", command)[0].split()
+    runner = ""
+    for i, token in enumerate(tokens):
+        if _INLINE_CODE_RE.fullmatch(f"{runner} {token}"):
+            return _entry_name(re.sub(r"""^(?:\s*(?:cd|source|\.)\s+(?:"[^"]*"|'[^']*'|[^\s&|;"'])+\s*(?:&&|;))+""", "", "".join(tokens[i + 1 : i + 2]))) if runner.endswith("sh") else runner
+        if token.startswith("-") or _ENV_LINE_RE.match(token):
             continue
         base = os.path.basename(token)
         if base.endswith(".sh"):
             base = base[:-3]
+        runner = base.lower() if base.lower() in _INTERPRETERS else runner
         # "=" catches `env FOO=bar cmd` prefixes.
         if not base or "=" in base or base.lower() in _INTERPRETERS:
             continue
         return base
-    return command[:40]
+    return runner or "cron"
 
 
 def parse_crontab(text: str) -> tuple[list[dict], int]:
@@ -314,6 +319,14 @@ async def remove_crontab_entry(raw: str) -> None:
     index = _find_line_index(lines, raw)
     del lines[index]
     await _write_crontab(lines, original)
+
+
+async def restore_crontab_entry(raw: str) -> None:
+    """Put a deleted line back, at the end."""
+    original = await _read_crontab_lines()
+    if "\n" in raw or any(line.strip() == raw.strip() for line in original):
+        raise ExecutionsError("the crontab was modified by another program; please rescan")
+    await _write_crontab([*original, raw], original)
 
 
 # ─── LaunchAgents (macOS) ─────────────────────────────────────────────────────
@@ -628,6 +641,25 @@ async def remove_launch_agent(label: str) -> None:
         raise ExecutionsError(f"could not delete {path}: {err}") from err
 
 
+async def restore_launch_agent(content: str, path: str, loaded: bool) -> None:
+    """Write a deleted LaunchAgent's plist back, and load it if it was loaded."""
+    target = Path(path)
+    if target.suffix != ".plist" or os.path.realpath(target.parent) != os.path.realpath(_launch_agents_dir()):
+        raise ExecutionsError(f"refusing to write a plist outside {_launch_agents_dir()}: {path}")
+    def write() -> None:
+        # "x": never over a file that is there again, nor through a link.
+        with open(target, "x", encoding="utf-8") as handle:
+            handle.write(content)
+
+    try:
+        label = plistlib.loads(content.encode("utf-8")).get("Label") or target.stem
+        await asyncio.to_thread(write)
+    except (OSError, ValueError, AttributeError, plistlib.InvalidFileException) as err:
+        raise ExecutionsError(f"could not write {path}: {err}") from err
+    if loaded:
+        await set_launch_agent_enabled(label, True)
+
+
 # ─── the seam ─────────────────────────────────────────────────────────────────
 
 CRONTAB_UNSUPPORTED = {"supported": False, "entries": [], "unparsed": 0, "error": None}
@@ -662,6 +694,13 @@ class PosixScheduler:
             return
         self._require_launchd(kind)
         await remove_launch_agent(target)
+
+    async def restore(self, kind: str, content: str, path: str = "", loaded: bool = False) -> None:
+        if kind == "crontab":
+            await restore_crontab_entry(content)
+            return
+        self._require_launchd(kind)
+        await restore_launch_agent(content, path, loaded)
 
     def _require_launchd(self, kind: str) -> None:
         if kind != "launchagent":

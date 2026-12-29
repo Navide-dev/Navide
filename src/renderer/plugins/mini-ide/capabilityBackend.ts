@@ -20,6 +20,7 @@
 // host surface is `window.nav`.
 
 import { ref, type Ref } from 'vue'
+import { HELD_START_CODE } from '../../src/platform/terminal/ports/terminalDock'
 import type { AutoRestartInfo, BackendStatus, WsResponse } from '../../src/composables/useBackend'
 
 // ── window.nav (injected by src/preload/plugin-preload.ts) ───────────────────
@@ -213,12 +214,20 @@ function nowIso(): string {
 /** Adapt a broker CapabilityResponse into the `WsResponse` envelope pane code
  *  already consumes (reads `.ok` / `.payload` / `.error`). */
 function toWsResponse<T>(type: string, resp: CapabilityResponse): WsResponse<T> {
+  // Not in the shared CapabilityResponse shape above: a start waits for the user to allow its folder.
+  const held = (resp.error as { folderStart?: Record<string, unknown> } | undefined)?.folderStart
   return {
     id: resp.reqId,
     type,
     ok: resp.ok,
     payload: (resp.ok ? (resp.result as T) : null) ?? null,
-    error: resp.error ? { code: resp.error.code, message: resp.error.message ?? '' } : null,
+    error: resp.error
+      ? {
+          code: held ? HELD_START_CODE : resp.error.code,
+          message: resp.error.message ?? '',
+          ...(held ? { details: held } : {}),
+        }
+      : null,
     timestamp: nowIso(),
   }
 }

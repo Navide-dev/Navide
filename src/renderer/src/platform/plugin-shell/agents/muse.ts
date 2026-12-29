@@ -80,11 +80,11 @@ export const SPEC = {
   hint: 'generalist',
   // Quota failover, from muse 1.3.0's binary strings (vendor-owner source
   // read, not reproduced live): "usage limit reached" is its own error class,
-  // separate from "rate limited"; the goal state prints "usage limited" /
-  // "limited by budget" and the provider class is provider_tier_limit. The
-  // session-JSONL quota_hit record has no captured sample yet, so only the
-  // printed forms are declared.
+  // separate from "rate limited". The session-JSONL
+  // quota_hit record has no captured sample yet. Not declared: "limited by
+  // budget" (a limit set for one goal) and provider_tier_limit (what the plan
+  // covers), which do not mean the account ran out.
   quotaExhausted: {
-    pattern: /(usage limit reached|limited by budget|provider_tier_limit|quota_hit)/i,
+    pattern: /(usage limit reached|quota_hit)/i,
   },
 } as const satisfies AgentSpec

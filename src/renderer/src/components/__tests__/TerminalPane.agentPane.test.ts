@@ -10,12 +10,16 @@ import { createTerminalDockStub } from '../../ports/__tests__/terminalDock.stub'
 // with the `agent` prop: identity in the header, control panel on the right,
 // and none of the CLI-only chips. Without the prop nothing changes.
 
-const mockTerminal = vi.hoisted(() => ({ displayStatus: null as unknown as Ref<string> }))
+const mockTerminal = vi.hoisted(() => ({
+  displayStatus: null as unknown as Ref<string>,
+  startHeld: null as unknown as Ref<{ path: string; state: string } | null>,
+}))
 
 vi.mock('@navide/terminal', async (importOriginal) => {
   const { ref } = await import('vue')
   const actual = await importOriginal<typeof import('@navide/terminal')>()
   mockTerminal.displayStatus = ref('idle')
+  mockTerminal.startHeld = ref(null)
   return {
     ...actual,
     useTerminal: () => ({
@@ -27,7 +31,8 @@ vi.mock('@navide/terminal', async (importOriginal) => {
       stopIneffective: ref(false),
       awaitingKind: ref('permission'),
       sessionId: { value: '' },
-      isAltBuffer: ref(false)
+      isAltBuffer: ref(false),
+      startHeld: mockTerminal.startHeld
     })
   }
 })
@@ -76,6 +81,7 @@ describe('TerminalPane – agent pane', () => {
   afterEach(() => {
     wrapper.unmount()
     mockTerminal.displayStatus.value = 'idle'
+    mockTerminal.startHeld.value = null
   })
 
   it('draws the identity and the control panel', () => {
@@ -182,5 +188,19 @@ describe('TerminalPane – agent pane', () => {
     }
     wrapper = mountPane({}, { [agentConsoleKey as symbol]: fakeConsole })
     expect(wrapper.find('[data-testid="agent-next-schedule"]').exists()).toBe(true)
+  })
+
+  // After a no to the card about its folder (folder_start).
+  it.each([
+    ['a pane with a conversation goes back to it', { rebuildVisible: true, canRebuild: true }, true],
+    ['a new pane starts anew', { rebuildVisible: true, canRebuild: false }, false],
+    ['a pane that cannot resume starts anew', {}, false],
+  ])('started again after the folder was refused: %s', async (_name, props, resumes) => {
+    mockTerminal.startHeld.value = { path: '/w', state: 'declined' }
+    wrapper = mountPane({ agentKey: 'claude', ...props })
+    await wrapper.get('[data-testid="start-again"]').trigger('click')
+    expect(wrapper.emitted('restart')).toEqual([[resumes, true]])
+    expect(wrapper.emitted('rebuild')).toBeUndefined()
+    expect(wrapper.emitted('rebuild-clean')).toBeUndefined()
   })
 })

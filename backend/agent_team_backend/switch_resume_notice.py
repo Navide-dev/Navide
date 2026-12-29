@@ -28,10 +28,10 @@ def prompt_safe_account(label: str, profile_id: str) -> str:
 
 
 def opener_text(pane_name: str, account: str) -> str:
-    return (
-        f"[Navide] 分格「{pane_name}」先前因額度用完停住；帳號已切換到 {account}，"
-        "它已接回原本的對話並收到繼續的指示。"
-    )
+    from . import mobile_settings
+    from .channels import quick_menu
+
+    return quick_menu.text(mobile_settings.desktop_language(), "switch_resumed_opener", pane=pane_name, account=account)
 
 
 async def notify_opener(
@@ -53,7 +53,8 @@ async def notify_opener(
     if opener is None:
         return ""
     name = pane_name or entry.name or pane_id
-    answer = await mcp._send(mcp._Caller(kind="host"), "", opener_text(name, account), pane_id=opener.pane_id)
+    answer = await mcp._send(mcp._Caller(kind="host"), "", opener_text(name, account), pane_id=opener.pane_id,
+                             notice=True)
     if not answer.get("ok", True):
         log.info("switch resume notice to %s not sent: %s", opener.pane_id, answer.get("error") or answer)
         return ""

@@ -152,6 +152,13 @@ describe('AI terminal native resources', () => {
     expect(contents.paste).not.toHaveBeenCalled()
   })
 
+  it('names the terminal menu in the language it is given', async () => {
+    await executeAiTerminalResource(
+      'aiCli.showTerminalContextMenu', { selection: 'text' }, fakeContents(703).asWebContents, () => true, 'zh-TW',
+    )
+    expect(h.template?.map((item) => item.label)).toEqual(['複製', '貼上'])
+  })
+
   it('cleans selection by the exact WebContents id when that contents is destroyed', async () => {
     const first = fakeContents(704)
     const second = fakeContents(705)

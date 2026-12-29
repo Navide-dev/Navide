@@ -64,6 +64,30 @@ describe('pane continue registry (fix 1)', () => {
     expect(h.typed).toEqual([['c', 'to D']])
   })
 
+  it('is still sent, once, when the pane is rebuilt in the middle of sending it', async () => {
+    const reg = createPaneContinueRegistry()
+    const typed: string[] = []
+    const giveUp = vi.fn()
+    let endFirst = (_ok: boolean): void => {}
+    const deps = {
+      exists: () => true, limitLit: () => false, promptFree: () => true, giveUp,
+      send: (id: string) => {
+        if (id === 'p1') return new Promise<boolean>((done) => { endFirst = done })
+        typed.push(id)
+        return Promise.resolve(true)
+      },
+    }
+    reg.arm('p1', 'go on', 0)
+    const first = reg.tick(1, deps)
+    reg.rekey('p1', 'p2', 2)
+    endFirst(false)
+    await first
+    await reg.tick(3, deps)
+    await reg.tick(4, deps)
+    expect(typed).toEqual(['p2'])
+    expect(reg.has('p2')).toBe(false)
+  })
+
   it('gives up to the Continue button past the timeout, and forgets a pane that never came back', async () => {
     const h = harness()
     h.live.add('p1')
@@ -110,6 +134,19 @@ describe('switch restart coalescer (fix 2)', () => {
       // judged from the latest switch.
       { limited: ['b', 'c'], since: 20 },
     ])
+  })
+
+  it('keeps the user in a follow-up any one of its switches was theirs', async () => {
+    let release!: () => void
+    const seen: Array<boolean | undefined> = []
+    const co = createSwitchRestartCoalescer(async (_agent, req) => {
+      seen.push(req.byUser)
+      if (seen.length === 1) await new Promise<void>((r) => { release = r })
+    }, () => 0)
+    const rounds = [co.request('claude', new Map()), co.request('claude', new Map(), true), co.request('claude', new Map())]
+    release()
+    await Promise.all(rounds)
+    expect(seen).toEqual([false, true])
   })
 
   it('does not hold a request back when nothing is running', async () => {

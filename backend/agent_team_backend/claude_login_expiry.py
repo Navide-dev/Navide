@@ -76,7 +76,9 @@ def login_ends(vault: Any, store: Any) -> dict[str, tuple[str, float | None]]:
     found: dict[str, tuple[str, float | None]] = {}
     for slot_id, name in accounts:
         try:
-            secret = vault.read_claude_login(slot_id).secret
+            # strict: a Keychain read that failed is not a sign-out, which would
+            # clear the reminder and tell it again at the next look.
+            secret = vault.read_claude_login(slot_id, strict=True).secret
         except Exception as err:  # noqa: BLE001 — one account must not stop the rest
             log.warning("claude login end of %s unreadable: %s", slot_id, type(err).__name__)
             continue

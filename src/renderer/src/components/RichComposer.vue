@@ -1,14 +1,24 @@
 <script setup lang="ts">
-// The Formatted view's input box. Typing here is typing in the terminal: each
-// key goes to the CLI through paneInputKey as the bytes the terminal sends for
-// it, and the box keeps a local echo of the CLI's input line so the person
-// sees what they wrote (lib/richComposerKeys.ts). Nothing here has a way to
-// the CLI of its own.
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+// The Formatted view's input box. What is written here stays here until it is
+// sent: Enter or Send puts the whole of it in the CLI through the terminal's
+// paste and presses Enter. The box is `live` instead while the CLI's own line
+// holds the text — a command ("/"), a file ("@"), Tab's completion, a line
+// begun in the terminal, dictation, a dropped plan: then each key goes to the
+// CLI through paneInputKey as the bytes the terminal sends for it, and the box
+// is a local echo of that line (lib/richComposerKeys.ts). Nothing here has a
+// way to the CLI of its own.
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CLI_CONTEXT_MIME, PANE_ID_MIME } from '@navide/terminal'
+import { i18n, useNotify } from '@navide/plugin-ui/foundation'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { escapeDraggedPath, extractDropPaths, stabilizeDroppedPaths } from '../lib/drop'
+import { screenShowsLoginStep } from '../lib/claudeLoginStep'
+import { menuIsScrolled, readMenu } from '../lib/paneAnswerKeys'
 import { isPlanDrag } from '../lib/planDrag'
+import { richPaneState, UNSURE } from '../lib/richPaneState'
+import { unframeScreen } from '../lib/richLiveScreen'
+import { boxHolds, endsOnPaidMenu } from '../lib/terminalPaidMenu'
+import { waitsForDialog } from '../platform/terminal/lib/autoFocus'
 import { extractClipboardImage } from '../platform/terminal/lib/clipboardImage'
 import {
   caretMoveKeys,
@@ -19,6 +29,7 @@ import {
 } from '../lib/richComposerKeys'
 
 const bridge = inject(paneInputKey, null)
+const { toast } = useNotify()
 const text = ref('')
 const box = ref<HTMLTextAreaElement | null>(null)
 
@@ -48,14 +59,52 @@ let composeEndedAt = 0
  *  person's own typing for text arriving from elsewhere. */
 let lastLocalAt = 0
 let lastDraft = ''
+/** The CLI's line holds the box's text, key by key. Until the line is sent or
+ *  emptied. */
+let live = false
+/** The start of the held text already in the CLI's line: lines typed in one
+ *  by one that stopped part way. A send then types only the rest. */
+let inCli = ''
+/** A send is on its way: the paste is not yet acked, or its Enter not pressed. */
+let sending = false
 
 /** ms after a CLI-decided key before its input line is read back. */
 const RESYNC_DELAYS_MS = [120, 400]
 const DROP_RESYNC_DELAYS_MS = [300, 1000, 2500]
 const DRAFT_POLL_MS = 500
 const LOCAL_QUIET_MS = 1000
+/** Ctrl chords a text box edits with (macOS): with text held in the box they
+ *  are the box's. Every other one is the CLI's, as in Terminal. */
+const BOX_EDIT_CHORDS = new Set(['a', 'e', 'k', 'u', 'w', 'h', 'f', 'n', 'p', 'd'])
 
 const cpLen = (s: string): number => Array.from(s).length
+
+/** What waits in the box, kept by the pane: the view goes away with a switch to
+ *  Terminal, and with a restart of the pane. What the CLI's line holds is not. */
+function keepDraft(): void {
+  if (bridge) richPaneState.setDraft(bridge.paneId, live ? null : { text: text.value, inCli })
+}
+
+/** Whether a send is on its way; the pane is not restarted under it. */
+function setSending(on: boolean, lines = ''): void {
+  sending = on
+  if (bridge) richPaneState.setSending(bridge.paneId, on, lines)
+}
+
+/** What a send that did not go leaves for the person to send again, before
+ *  anything typed since. With the view gone, the next one shows it. */
+function giveBack(held: string, typed = ''): void {
+  if (!bridge) return
+  const since = gone ? richPaneState.draft(bridge.paneId)?.text : text.value
+  const all = since ? `${held}\n${since}` : held
+  if (gone) {
+    richPaneState.setDraft(bridge.paneId, { text: all, inCli: typed })
+    return
+  }
+  text.value = all
+  inCli = typed
+  keepDraft()
+}
 
 function send(keys: string): void {
   if (!keys || !bridge) return
@@ -103,9 +152,109 @@ function replaceLocal(str: string): void {
 
 /** The box set to what the CLI's line now holds, caret at its end. */
 function adopt(line: string): void {
+  inCli = ''
   text.value = line
   cliCaret = cpLen(line)
+  live = !!line
   setCaret(line.length)
+}
+
+/** Whether the CLI has a menu or a prompt up, which a key would answer. */
+function menuUp(typed = text.value): boolean {
+  if (!bridge) return false
+  if (bridge.displayStatus.value === 'awaiting' && bridge.awaitingKind?.value !== 'question') return true
+  return enterAnswers(bridge.readVisibleScreen(), typed)
+}
+
+/** Whether `held` goes in line by line: the CLI would take a paste's line
+ *  breaks for Enter. */
+function byLine(held: string): boolean {
+  return held.includes('\n') && bridge?.pastesLinesAsOne?.() === false
+}
+
+/** Text put in the CLI's line, unsent; false when nothing went in. */
+function putIn(held: string): boolean {
+  if (!bridge) return false
+  if (!byLine(held)) return bridge.insertText(held)
+  const lines = held.split('\n')
+  const first = lines.findIndex(Boolean)
+  // Asked with the first line that has text: a pane that takes no input now
+  // must not be given the newlines alone.
+  for (const [i, line] of lines.entries()) {
+    if (i > first && i > 0) bridge.typeNewline()
+    if (line && !bridge.insertText(line) && i === first) return false
+  }
+  return first >= 0
+}
+
+/** The text typed in one line at a time after what the CLI's line already
+ *  holds, each once the one before was written, with the CLI's newline chord
+ *  between them. Stops at the first line not written — or once the pane
+ *  closed, the view went away or a menu came up meanwhile — with nothing after
+ *  it sent; `typed` is what the CLI's line then holds. */
+async function linesWritten(rest: string, held: string): Promise<{ all: boolean; typed: string }> {
+  let typed = held
+  if (!bridge) return { all: false, typed }
+  for (const [i, line] of rest.split('\n').entries()) {
+    // A menu up now would take the next key: it is asked about before each.
+    if (gone || closed.value || (typed && menuUp(typed))) return { all: false, typed }
+    if (i > 0 && typed) {
+      bridge.typeNewline()
+      typed += '\n'
+    }
+    if (!line) continue
+    // The paste path's submit waits for the line's acks; its Enter is always
+    // declined, and being asked about it is how the acks are known.
+    const acked = await new Promise<boolean>((resolve) => {
+      let landed = false
+      const went = bridge.insertText(line, {
+        submit: true,
+        canSubmit: () => ((landed = true), false),
+        onSubmit: () => resolve(landed),
+      })
+      if (!went) resolve(false)
+    })
+    if (!acked) {
+      // Acks that came late are no proof it is not there: the CLI's line says.
+      const box = readBox()
+      const bare = (s: string): string => s.replace(/\s+/g, '')
+      if (box !== null && line.trim() && bare(box) === bare(typed + line)) typed += line
+      else if (box === null || !line.trim() || bare(box) !== bare(typed)) typed = UNSURE
+      return { all: false, typed }
+    }
+    typed += line
+  }
+  return { all: true, typed }
+}
+
+/** The box's text put in the CLI's line, so the next keys can go to it one by
+ *  one. Never under a menu: its keys would answer the menu. */
+function goLive(): boolean {
+  if (live) return true
+  // Part of the text already in the CLI's line: it is sent with Enter.
+  if (!bridge || sending || inCli || menuUp()) return false
+  if (text.value && !putIn(text.value)) return false
+  lastLocalAt = Date.now()
+  cliCaret = cpLen(text.value)
+  live = true
+  keepDraft()
+  return true
+}
+
+/** What the person is told when the box holds a key back: where to answer
+ *  what the CLI has up — the card, or Terminal for a sign-in code. */
+function sayHeld(screen: string): void {
+  const key = agentKey.value === 'claude' && screenShowsLoginStep(screen)
+    ? 'pane.rich.input.sign-in-in-terminal'
+    : screen.trim() ? 'pane.rich.input.answer-on-card' : 'paneMenu.why.reclaim-draft'
+  toast(i18n.global.t(key), { type: 'info' })
+}
+
+/** Held back with a word: a key that would go to a menu the CLI has up. */
+function heldByMenu(): boolean {
+  if (!menuUp()) return false
+  sayHeld(bridge?.readVisibleScreen() ?? '')
+  return true
 }
 
 function readBox(): string | null {
@@ -121,6 +270,7 @@ function resyncAfter(before: string | null, delays = RESYNC_DELAYS_MS): void {
   for (const ms of delays) {
     setTimeout(() => {
       const now = readBox()
+      if (!live && text.value) return
       if (now !== null && now !== before && now !== text.value) adopt(now)
     }, ms)
   }
@@ -134,6 +284,7 @@ function deleteLocal(from: number, to: number): void {
   chars.splice(start, end - start)
   text.value = chars.join('')
   cliCaret = start
+  if (!text.value) live = false
   setCaret(chars.slice(0, start).join('').length)
 }
 
@@ -144,6 +295,130 @@ function mirrorDelete(keys: string, at: number): void {
   else if (keys === '\x1b[3~') deleteLocal(at, at + 1)
   else if (keys === '\x15') deleteLocal(at - cpLen(before.slice(before.lastIndexOf('\n') + 1)), at)
   else if (keys === '\x17') deleteLocal(at - cpLen(before.match(/\s*\S+\s*$/)?.[0] ?? before.match(/\s+$/)?.[0] ?? ''), at)
+}
+
+/** Enter, from the key or the Send button. */
+function submit(): void {
+  if (!bridge || sending) return
+  const held = text.value
+  if (live || !held) {
+    send('\r')
+    adopt('')
+    return
+  }
+  if (byLine(held) || inCli) {
+    // Its start already in the CLI's line, from a send that stopped: only the
+    // rest is typed. Changed in the box since, the two no longer match.
+    const before = inCli
+    if (before && !held.startsWith(before)) {
+      toast(i18n.global.t('pane.rich.input.partly-sent'), { type: 'info' })
+      return
+    }
+    setSending(true, held)
+    adopt('')
+    void linesWritten(held.slice(before.length), before).then(({ all, typed }) => {
+      setSending(false)
+      lastLocalAt = Date.now()
+      if (all && typed && !menuUp(typed)) {
+        bridge.typeKeys('\r')
+        return
+      }
+      // Typed since, the box keeps it after the text, which stays the
+      // person's to send; what the CLI's line holds of it is not sent again.
+      if (all && !text.value && !gone) {
+        adopt(held)
+        return
+      }
+      giveBack(held, typed)
+    })
+    return
+  }
+  // The whole text as one paste, then Enter: a line break in it is not one.
+  setSending(true)
+  let landed = false
+  adopt('')
+  const went = bridge.insertText(held, {
+    submit: true,
+    // A menu that came up since: the Enter would answer it.
+    canSubmit: () => {
+      landed = true
+      return !menuUp(held)
+    },
+    onSubmit: (sent) => {
+      setSending(false)
+      lastLocalAt = Date.now()
+      if (sent) return
+      // Not sent, the text is the person's to send again: from the CLI's line
+      // if the paste got there, else from the box. With more typed since, the
+      // box keeps both.
+      const inLine = landed || boxHolds(bridge.readVisibleScreen(), held)
+      // With the view gone, what is in the CLI's line is the terminal's.
+      if (inLine && (gone || !text.value)) {
+        if (!gone) adopt(held)
+      } else giveBack(held)
+    },
+  })
+  if (!went) {
+    // Nothing went in: the text is still the box's.
+    setSending(false)
+    giveBack(held)
+    return
+  }
+  lastLocalAt = Date.now()
+}
+
+/** Whether the Send button's Enter could do something else than send the text:
+ *  pick a menu's row or answer a sign-in step. Unread, it could. */
+function enterIsNotSend(screen: string): boolean {
+  return !screen.trim() || enterAnswers(screen)
+}
+
+/** Whether Enter would answer what the screen shows: a paid menu, a menu's
+ *  row, a sign-in step. The Enter key with text in the box asks this too. */
+function enterAnswers(screen: string, typed = text.value): boolean {
+  return endsOnPaidMenu(screen, typed) || onMenuRow(screen, typed)
+    || (agentKey.value === 'claude' && screenShowsLoginStep(screen))
+}
+
+/** A numbered menu with the cursor on a row, which can be up while the status
+ *  still reads idle (/model). Not a list in a reply (no cursor), nor one the
+ *  user typed in the box. */
+function onMenuRow(screen: string, typed: string): boolean {
+  const lines = unframeScreen(screen).split('\n')
+  const { options, cursor } = readMenu(lines.join('\n'))
+  // Its first rows scrolled out of view, Claude Code's menu reads as no options.
+  if (agentKey.value === 'claude' && menuIsScrolled(screen, screen)) return true
+  if (options.length < 2 || cursor < 0 || boxHolds(screen, typed)) return false
+  // A reply under the rows, and no line of a menu's keys: a numbered message
+  // the user sent, in the conversation. A menu may mark a line under its rows
+  // too ("● High effort ←/→ to adjust"), and its keys are named there, in
+  // whatever words ("esc cancel", "↵ choose", "↓ 1 more"). A menu takes the
+  // input box's place, so its keys come before any rule: under a rule is the
+  // CLI's input box and its own footer ("shift+tab to cycle · ← for agents").
+  const from = lines.findLastIndex((line) => /^\s*(?:[❯›>]\s*)?\d+[.)]\s/.test(line)) + 1
+  const rule = screen.split('\n').findIndex((line, at) => at >= from && /^\s*[─━═]{3}/.test(line))
+  const under = lines.slice(from, rule < 0 ? undefined : rule)
+  const marked = (line: string): boolean => /^\s*[⏺●•]\s/.test(line)
+  // A reply names keys in its own words ("⏺ Done: blue → wide."): its lines,
+  // from the mark to the next empty line, are not read for a menu's keys.
+  // Nor is the line a working CLI writes over its input ("esc to interrupt").
+  let reply = false
+  const apart = under.filter((line) => !(reply = !!line.trim() && (reply || marked(line))) && !/\binterrupt\b/i.test(line))
+  return !under.some(marked) || apart.some((line) => /\b(?:enter|return|esc|tab)\b|[↑↓←→↵⇆]/i.test(line))
+}
+
+// Waiting on a question asked in the text of a reply, the answer is a message.
+const canSend = computed(() => !!bridge && !closed.value && !!text.value.trim()
+  && (bridge.displayStatus.value !== 'awaiting' || bridge.awaitingKind?.value === 'question'))
+function sendNow(): void {
+  if (!bridge || !canSend.value) return
+  const screen = bridge.readVisibleScreen()
+  if (enterIsNotSend(screen)) {
+    sayHeld(screen)
+    return
+  }
+  submit()
+  box.value?.focus()
 }
 
 function onKeydown(e: KeyboardEvent): void {
@@ -159,18 +434,32 @@ function onKeydown(e: KeyboardEvent): void {
     ctrlVPastes: /^win/i.test(navigator.platform || ''),
   })
   if (action.kind === 'native') return
+  if (!v) live = false
+  // Held text is the box's own: its deletes, ↑/↓ between its lines, and the
+  // line-edit chords (⌃A, ⌃E, ⌃K…) a text box has.
+  const holds = !live && !!v
+  // Its edit chords are the box's too; every other Ctrl chord (⌃C, ⌃O, ⌃R…)
+  // is the CLI's, as in Terminal, and the box keeps its text.
+  const edits = holds && e.ctrlKey && BOX_EDIT_CHORDS.has(e.key.toLowerCase())
+  if (holds && (action.kind === 'delete' || edits || (action.kind === 'forward' && ['ArrowUp', 'ArrowDown'].includes(e.key)))) return
   e.preventDefault()
   e.stopPropagation()
   switch (action.kind) {
     case 'submit':
       if (Date.now() - composeEndedAt < 50) return
-      send('\r')
-      adopt('')
+      if (text.value.trim() && menuUp()) {
+        sayHeld(bridge.readVisibleScreen())
+        return
+      }
+      submit()
       return
     case 'newline':
-      takeSelection()
-      bridge.typeNewline()
-      lastLocalAt = Date.now()
+      if (live) {
+        if (heldByMenu()) return
+        takeSelection()
+        bridge.typeNewline()
+        lastLocalAt = Date.now()
+      }
       replaceLocal('\n')
       return
     case 'delete': {
@@ -187,6 +476,13 @@ function onKeydown(e: KeyboardEvent): void {
       return
     }
     case 'forward': {
+      // Tab completes what the CLI's line holds: the text goes there first.
+      if (holds && e.key === 'Tab' && !e.shiftKey && !goLive()) return
+      if (!live && text.value) {
+        // Esc, ⇧Tab, a Ctrl chord not the box's: the CLI's, whatever it holds.
+        send(action.keys)
+        return
+      }
       moveCli(selection().s)
       const before = readBox()
       send(action.keys)
@@ -199,10 +495,16 @@ function onKeydown(e: KeyboardEvent): void {
 function onBeforeInput(e: InputEvent): void {
   if (composing || e.isComposing) return
   if (e.inputType === 'insertFromPaste' || e.inputType === 'insertCompositionText') return
-  // Every other edit is applied by hand, so the CLI gets the same one; one the
+  if (!text.value) live = false
+  // A command's "/", a shell line's "!" and a file's "@" are the CLI's to
+  // take, as typed.
+  const opens = e.inputType === 'insertText' && ((['/', '!'].includes(e.data ?? '') && !text.value) || e.data === '@')
+  if (!live && !(opens && bridge && !closed.value && goLive())) return
+  // Live, every edit is applied by hand, so the CLI gets the same one; one the
   // CLI has no key for (drop, undo, autocorrect) is not made at all.
   e.preventDefault()
   if (!bridge || closed.value) return
+  if (heldByMenu()) return
   if (e.inputType === 'insertText' && e.data) {
     takeSelection()
     send(e.data)
@@ -213,8 +515,14 @@ function onBeforeInput(e: InputEvent): void {
   }
 }
 
+/** Written in the box and not sent to the CLI. */
+function onInput(): void {
+  if (!live && bridge) richPaneState.noteWriting(bridge.paneId)
+}
+
 function onCompositionStart(): void {
   composing = true
+  if (!live) return
   // The composition replaces the selection: delete it in the CLI now.
   takeSelection()
   composeAt = cliCaret
@@ -223,19 +531,27 @@ function onCompositionStart(): void {
 function onCompositionEnd(e: CompositionEvent): void {
   composing = false
   composeEndedAt = Date.now()
-  if (e.data) {
-    send(e.data)
-    cliCaret = composeAt + cpLen(e.data)
+  if (!live || !e.data) return
+  if (heldByMenu()) {
+    // Not sent, so not kept: the box is the CLI's line.
+    const data = e.data
+    void nextTick(() => deleteLocal(composeAt, composeAt + cpLen(data)))
+    return
   }
+  send(e.data)
+  cliCaret = composeAt + cpLen(e.data)
 }
 
 /** Text that reaches the CLI through the terminal's paste path (⌘V,
  *  dropped paths, a saved screenshot's path), at the box's caret. */
 function pasteText(pasted: string): void {
   if (!bridge || closed.value || !pasted) return
-  takeSelection()
-  if (!bridge.insertText(pasted)) return
-  lastLocalAt = Date.now()
+  if (live) {
+    if (heldByMenu()) return
+    takeSelection()
+    if (!bridge.insertText(pasted)) return
+    lastLocalAt = Date.now()
+  }
   replaceLocal(pasted)
 }
 
@@ -263,6 +579,8 @@ function drop(e: DragEvent): void {
   if (!bridge || closed.value) return
   const types = e.dataTransfer?.types ?? []
   if (isPlanDrag(types) || types.includes(CLI_CONTEXT_MIME) || types.includes(PANE_ID_MIME)) {
+    // The terminal types it into the CLI's line: the box's text goes there first.
+    if (!goLive()) return
     moveCli(selection().s)
     const before = readBox()
     // App resolves a plan's path or a pane's output before typing it.
@@ -275,29 +593,85 @@ function drop(e: DragEvent): void {
   void stabilizeDroppedPaths(dropped).then((paths) => pasteText(paths.map(escapeDraggedPath).join(' ')))
 }
 
-defineExpose({ drop })
+defineExpose({ drop, canSend, sendNow })
 
 // Text that reaches the CLI's line from elsewhere while this view is open —
 // dictation types into the terminal — shows up here too.
 let poll: ReturnType<typeof setInterval> | undefined
+/** The view is gone: a send under way stops. */
+let gone = false
 function pollDraft(): void {
   if (!bridge) return
+  // Given back by a send of the view before this one.
+  if (!text.value && !sending && takeKept()) return
   const draft = bridge.draftText()
   if (draft === lastDraft) return
   lastDraft = draft
-  if (composing || Date.now() - lastLocalAt < LOCAL_QUIET_MS) return
-  adopt(seedDraft(agentKey.value, bridge.readVisibleScreen(), draft))
+  if (composing || sending || inCli || Date.now() - lastLocalAt < LOCAL_QUIET_MS) return
+  const line = seedDraft(agentKey.value, bridge.readVisibleScreen(), draft)
+  if (!live && text.value && line) {
+    // Dictated while the box held text: the held text follows it in the CLI's
+    // line, and the box shows that line.
+    const held = text.value
+    if (menuUp()) {
+      lastDraft = '' // Asked again once it is gone: sent now, the text would go after a line not shown.
+      return
+    }
+    if (!putIn(held)) return
+    lastLocalAt = Date.now()
+    adopt(line + held)
+    return
+  }
+  if (!live && text.value) return
+  adopt(line)
+}
+
+/** The text that was in the box when the view last went away. A line written in
+ *  the terminal since comes before it, as one dictated under a held text does. */
+function takeKept(): boolean {
+  const kept = bridge && !text.value && !live && !sending ? richPaneState.draft(bridge.paneId) : null
+  if (!kept) return false
+  text.value = kept.text
+  inCli = kept.inCli
+  setCaret(kept.text.length)
+  lastDraft = inCli ? bridge!.draftText() : ''
+  if (!inCli) pollDraft()
+  return true
+}
+
+function takeKeyboard(): void {
+  if (!waitsForDialog(takeKeyboard, box.value)) box.value?.focus()
 }
 
 onMounted(() => {
   if (!bridge) return
-  // The line the person was writing in the terminal carries over.
-  lastDraft = bridge.draftText()
-  adopt(seedDraft(agentKey.value, bridge.readVisibleScreen(), lastDraft))
+  if (!takeKept()) {
+    // The line the person was writing in the terminal carries over.
+    lastDraft = bridge.draftText()
+    adopt(seedDraft(agentKey.value, bridge.readVisibleScreen(), lastDraft))
+  }
   poll = setInterval(pollDraft, DRAFT_POLL_MS)
-  void nextTick(() => box.value?.focus())
+  if (bridge.takesKeyboard?.() !== false) void nextTick(takeKeyboard)
 })
-onBeforeUnmount(() => clearInterval(poll))
+// The box emptied while part of a text is in the CLI's line: the box follows
+// that line again, as it does whenever the CLI's line holds text.
+watch(text, (v) => {
+  keepDraft()
+  if (v || !inCli) return
+  inCli = ''
+  const line = readBox()
+  if (line) {
+    adopt(line)
+    return
+  }
+  // Not read now: the next poll takes the line, and the note says where it is.
+  lastDraft = '\0'
+  toast(i18n.global.t('pane.rich.input.partly-sent'), { type: 'info' })
+})
+onBeforeUnmount(() => {
+  gone = true
+  clearInterval(poll)
+})
 </script>
 
 <template>
@@ -315,6 +689,7 @@ onBeforeUnmount(() => clearInterval(poll))
       :placeholder="$t(placeholderKey)"
       @keydown="onKeydown"
       @beforeinput="onBeforeInput"
+      @input="onInput"
       @compositionstart="onCompositionStart"
       @compositionend="onCompositionEnd"
       @paste="onPaste"

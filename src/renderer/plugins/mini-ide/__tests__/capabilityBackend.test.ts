@@ -180,6 +180,17 @@ describe('useBackend shim send()', () => {
     expect(resp.error).toEqual({ code: 'CAP_DENIED', message: 'nope' })
   })
 
+  it('gives a start that waits for the user back as the backend said it', async () => {
+    const held = { path: '/w/new', state: 'waiting' }
+    callCapability.mockResolvedValue({
+      reqId: 'r3',
+      ok: false,
+      error: { code: 'BACKEND_ERROR', message: 'waiting', folderStart: held },
+    })
+    const resp = await useBackend().send('git.status', { workspace_path: '/w' })
+    expect(resp.error).toEqual({ code: 'FOLDER_NEEDS_CONFIRM', message: 'waiting', details: held })
+  })
+
   it('returns UNMAPPED_CAPABILITY without calling the broker for an unmapped type', async () => {
     const backend = useBackend()
     const resp = await backend.send('totally.unknown', {})

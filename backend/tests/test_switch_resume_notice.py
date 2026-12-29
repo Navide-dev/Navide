@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, switch_resume_notice
+from agent_team_backend import agent_messaging, mobile_settings, switch_resume_notice
 from agent_team_backend.mcp_server import server as mcp
 
 
@@ -63,3 +63,10 @@ def test_an_email_never_reaches_the_conversation() -> None:
     assert switch_resume_notice.prompt_safe_account("a@b.example", "071de940abc") == "Account 071de940"
     assert switch_resume_notice.prompt_safe_account("", "__default__") == "Default"
     assert switch_resume_notice.prompt_safe_account("Account 10", "x") == "Account 10"
+
+
+@pytest.mark.parametrize(("lang", "words"), [("zh-TW", "帳號已切換到"), ("en-US", "The account is now")])
+def test_the_opener_is_told_in_the_apps_language(monkeypatch, lang: str, words: str) -> None:
+    monkeypatch.setattr(mobile_settings, "desktop_language", lambda: lang)
+    text = switch_resume_notice.opener_text("release-prep", "Account 10")
+    assert words in text and "release-prep" in text and "Account 10" in text

@@ -10,18 +10,23 @@ const appSource = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'
 describe('openTarget on a sent message', () => {
   let m: ReturnType<typeof useAgentMessaging>
   let opened: string[]
+  let even: Array<boolean | undefined>
   let routed: Array<Record<string, unknown>>
 
   beforeEach(() => {
     _resetMessagingForTest()
     opened = []
+    even = []
     routed = []
     const deps: MessagingDeps = {
       now: () => 1_000_000,
       deliver: async () => true,
       // A placeholder is never idle: its queue waits for it to be opened.
       isPaneIdle: () => false,
-      openPlaceholder: (paneId) => opened.push(paneId),
+      openPlaceholder: (paneId, evenIfRunning) => {
+        opened.push(paneId)
+        even.push(evenIfRunning)
+      },
       routeRemote: async (args) => {
         routed.push(args)
         return { ok: true }
@@ -56,6 +61,20 @@ describe('openTarget on a sent message', () => {
     const again = m.retryMessage(first.id)
     expect(again?.status).toBe('queued')
     expect(opened).toEqual(['sleeper-id'])
+    expect(even).toEqual([true])
+  })
+
+  // As in 0.2.59: a person's Resend opens it also while another pane runs its conversation.
+  it('says a resend is the user\'s, here and in another window, and an MSG block is not', async () => {
+    m.sendMessage('sender', 'sleeper', 'report', { openTarget: true })
+    expect(even).toEqual([undefined])
+    const block = m.sendMessage('sender', 'beta/sleeper', 'report', { openTarget: true })
+    await new Promise((r) => setTimeout(r, 0))
+    m.cancelMessage(block.id)
+    if (block.status !== 'cancelled') block.status = 'failed'
+    m.retryMessage(block.id)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(routed.map((r) => r.evenIfRunning)).toEqual([undefined, true])
   })
 
   it('carries it to the window that holds a target in another workspace', async () => {
@@ -79,13 +98,14 @@ describe('who asks for it in App.vue', () => {
   })
 
   it('the window opens a placeholder through the shared message open, and only a placeholder', () => {
-    const at = appSource.indexOf('openPlaceholder: (paneId) => {')
+    const at = appSource.indexOf('openPlaceholder: (paneId, evenIfRunning) => {')
     const body = appSource.slice(at, at + 400)
     expect(body).toContain('?.realized !== false) return')
-    expect(body).toContain('openPlaceholderForMessage(paneId)')
+    expect(body).toContain('openPlaceholderForMessage(paneId, false, false, evenIfRunning)')
   })
 
   it('a routed MSG block tells the backend to open it', () => {
     expect(appSource).toContain('...(args.openTarget ? { open_target: true } : {}),')
+    expect(appSource).toContain('...(args.evenIfRunning ? { open_even_if_running: true } : {}),')
   })
 })

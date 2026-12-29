@@ -58,7 +58,9 @@ def wrap_command(command: Any, spec: VendorSpec, helper: list[str], *, env: dict
         f'if {kind}; then '
         f'if {prefix} --shell-check -- "{resolved}" {args}; then {cleanup}; exec {command[-1]}; '
         f'else _navide_credential_status=$?; {cleanup}; '
-        f'if [ "$_navide_credential_status" -eq 76 ]; then {command[-1]}; '
+        # exec, as above: it is a file here, and a shell that runs a file without a shebang in a
+        # forked child of itself can be ended by a signal before the file's first line.
+        f'if [ "$_navide_credential_status" -eq 76 ]; then exec {command[-1]}; '
         f'else exit "$_navide_credential_status"; fi; fi; '
         f'else {prefix} --probe && {{ {cleanup}; {command[-1]}; }}; fi'
     )

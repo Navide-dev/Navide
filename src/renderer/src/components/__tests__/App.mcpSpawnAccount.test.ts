@@ -44,6 +44,7 @@ function harness() {
   const deps = {
     panes, backend, spawnPane, sendQuiet,
     injectStandaloneTask: vi.fn(async () => true), kickoffRequestedPane: vi.fn(async () => true),
+    heldStarts: { queueTask: () => false }, startDeclined: () => false,
     runGroups: { value: [{ id: 'rg-active' }, { id: 'rg-parent' }] },
     runGroupsByWorkspace: { value: {} },
     currentWorkspace: { value: '/alpha' }, workspaceOrder: { value: ['/alpha'] },

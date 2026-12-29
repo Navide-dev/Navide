@@ -114,6 +114,18 @@ async def test_the_users_reply_confirms_it_as_the_panel_does(env) -> None:
     assert said.startswith("AI 已依你的回覆記進上線紀錄")
 
 
+async def test_the_card_the_window_shows_too_is_masked_while_guard_is_off(env, monkeypatch) -> None:
+    from agent_team_backend.channels import secret_values
+
+    monkeypatch.setattr(secret_values, "on", lambda: False)
+    key = _fake_key()[4:20]  # a value only the strict reading masks
+    found = env["book"].record_detection(env["wsp"], at=AT + 20, pane="api", vendor="claude", rule="deploy-script",
+                                         excerpt=f"./deploy.sh -k {key}", ok=True)
+    out = await ship_log_tools.ship_log_detection(found, "confirm", None, summary="修好登入")
+    card = change_gate_text.card_text(_pending(out, env, "ship_log.detection_confirm"), "zh-TW")
+    assert "./deploy.sh -k " in card and key not in card
+
+
 async def test_without_a_receipt_a_masked_card_asks_and_its_button_confirms(env) -> None:
     out = await ship_log_tools.ship_log_detection(env["found"], "confirm", None, summary="修好登入")
     request = _pending(out, env, "ship_log.detection_confirm")

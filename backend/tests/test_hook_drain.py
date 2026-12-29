@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -314,13 +315,41 @@ def test_a_reader_turn_end_long_after_a_block_is_believed(
     _stop(client)
     events.clear()
     hook_drain._blocked_at["pane-1"] = time.monotonic() - 20
-
-    payload = _run_activity(monkeypatch, events)
+    # No stamp to tell whose end it is; one from before the Stop is that turn's at any age.
+    event, attributed = _activity()
+    monkeypatch.setattr(app_module.attribution, "attribute", lambda _usage: attributed)
+    asyncio.run(app_module._on_log_activity(replace(event, timestamp="")))
+    payload = _last_activity(events)
 
     assert payload["superseded"] is False
     assert app_module._pane_activity["pane-1"]["event_type"] == "turn_complete"
     # Expired marks are dropped rather than re-tested for the life of the pane.
     assert "pane-1" not in hook_drain._blocked_at
+
+
+def test_a_stop_after_a_long_blocked_turn_is_dated_from_itself(
+    client: TestClient, events: list[dict], monkeypatch
+) -> None:
+    """The mark of the Stop before it has aged out; one without a stamp read while
+    this Stop asks its window is still not believed."""
+    event, _attributed = _activity()
+    _patch_attribution(monkeypatch)
+    during: list[str] = []
+
+    class ReadMeanwhile(FakeWindow):
+        async def send_json(self, data: dict[str, Any]) -> None:
+            if self.requests:
+                await app_module._on_log_activity(replace(event, timestamp=""))
+                during.append(app_module._pane_activity["pane-1"]["event_type"])
+            await super().send_json(data)
+
+    _register(ReadMeanwhile("envelope"))
+    _stop(client)
+    hook_drain._blocked_at["pane-1"] = time.monotonic() - 20
+    _stop(client)
+
+    assert during == ["agent_active"]
+    assert app_module._pane_activity["pane-1"]["event_type"] == "agent_active"
 
 
 def test_a_reader_turn_end_arriving_while_the_hook_waits_is_already_superseded(

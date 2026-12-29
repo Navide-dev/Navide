@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
 import AgentMessagesPanel from '../AgentMessagesPanel.vue'
+import { holdLocaleKey } from '../../lib/agentMessaging'
 import { leftoverStash } from '../../lib/leftoverStash'
 import {
   useAgentMessaging,
@@ -199,6 +200,11 @@ describe('AgentMessagesPanel', () => {
     ])
   })
 
+  it('has a sentence for a target on a dialog only the user can answer', async () => {
+    expect(i18n.global.te(holdLocaleKey('user-dialog'))).toBe(true)
+    expect(holdLocaleKey('typing')).toBe('msg.hold-typing')
+  })
+
   it('resends a failed message from the row and leaves the original alone', async () => {
     m.registerPane('p1', 'claude', 'alpha')
     m.sendMessage('alpha', 'beta', 'no such pane yet')
@@ -253,6 +259,94 @@ describe('AgentMessagesPanel', () => {
 
     release()
     await flushPromises()
+  })
+
+  it.each(['not-sent', 'unconfirmed'] as const)('lists a reply a switch kept back (%s) as failed, never as delivered, with no Resend', (state) => {
+    m.registerPane('p1', 'claude', 'alpha')
+    m.logKeptReply('p1', { to: 'beta', text: 'all done', state }, clock)
+    wrapper = mountPanel()
+
+    // One row only: alpha got no failure notice, and nothing waits for it.
+    expect(routes(wrapper)).toEqual(['alpha → beta'])
+    expect(m.queuedCountFor('p1')).toBe(0)
+    expect(wrapper.get('[data-st]').attributes('data-st')).toBe('failed')
+    expect(wrapper.get('[data-st]').text()).toBe(i18n.global.t('msg.status-failed'))
+    expect(wrapper.get('.msg-notice').text()).toBe(i18n.global.t('msg.notice-badge'))
+    expect(wrapper.get('.msg-reason').text()).toBe(i18n.global.t('msg.reason-delivery-failed'))
+    expect(wrapper.get('.msg-preview').text()).toBe('all done')
+    expect(wrapper.find('[data-act="retry"]').exists()).toBe(false)
+  })
+
+  it('lists a kept back reply although the same words went out in an earlier turn', () => {
+    m.registerPane('p1', 'claude', 'alpha')
+    m.registerPane('p2', 'claude', 'beta')
+    m.sendMessage('alpha', 'beta', 'got it')
+    clock += 60_000
+    const turnStartedAt = clock
+    clock += 5_000
+    m.logKeptReply('p1', { to: 'beta', text: 'got it', state: 'not-sent' }, turnStartedAt)
+    m.logKeptReply('p1', { to: 'beta', text: 'got it', state: 'not-sent' }, turnStartedAt) // once in this turn
+    expect(m.messages.value.map((row) => [row.content, row.status])).toEqual([['got it', 'queued'], ['got it', 'failed']])
+  })
+
+  it('does not list a kept back reply the log already has', () => {
+    m.registerPane('p1', 'claude', 'alpha')
+    m.registerPane('p2', 'claude', 'beta')
+    m.sendMessage('alpha', 'beta', 'all done')
+    m.logKeptReply('p1', { to: 'beta', text: 'all done', state: 'unconfirmed' }, clock)
+    m.logKeptReply('p1', { to: 'beta', text: 'something else', state: 'not-sent' }, clock)
+    m.logKeptReply('p1', { to: 'beta', text: 'something else', state: 'not-sent' }, clock)
+    expect(m.messages.value.map((row) => [row.content, row.status])).toEqual([['all done', 'queued'], ['something else', 'failed']])
+  })
+
+  it('never sends what a switch kept back by itself, not even to a pane that takes over', async () => {
+    const deliver = vi.fn(async () => true)
+    m.configureMessaging({ ...deps, deliver })
+    m.registerPane('p1', 'claude', 'alpha')
+    m.registerPane('p2', 'claude', 'gamma')
+    m.registerPane('p3', 'claude', 'successor')
+    idlePanes = new Set(['p1', 'p2', 'p3'])
+    m.logKeptReply('p1', { to: 'gamma', text: 'maybe', state: 'unconfirmed' }, clock)
+
+    expect(m.handOverFailed('gamma', 'p3')).toBe(0)
+    m.pump()
+    await flushPromises()
+    expect(deliver).not.toHaveBeenCalled()
+    expect(m.messages.value.map((row) => [row.to, row.status])).toEqual([['gamma', 'failed']])
+  })
+
+  it('withdraws what a switch kept back once that very message goes out after all', async () => {
+    m.registerPane('p1', 'claude', 'alpha')
+    m.logKeptReply('p1', { to: 'beta', text: 'done', state: 'not-sent' }, clock)
+    m.logKeptReply('p1', { to: 'gamma', text: 'done', state: 'unconfirmed' }, clock)
+    m.logKeptReply('p1', { to: 'delta', text: 'done', state: 'not-sent' }, clock)
+    wrapper = mountPanel()
+    const states = () => wrapper!.findAll('[data-st]').map((s) => s.attributes('data-st'))
+    const sent = [{ target: 'beta', content: 'done' }, { target: 'gamma', content: 'done' }, { target: 'delta', content: 'other' }]
+
+    // The same words, written later: not the message that was kept back.
+    m.withdrawKeptReplies('p1', sent, m.messages.value[2].createdAt + 1)
+    await wrapper.vm.$nextTick()
+    expect(states()).toEqual(['failed', 'failed', 'failed'])
+    m.withdrawKeptReplies('p1', sent, m.messages.value[0].createdAt)
+    await wrapper.vm.$nextTick()
+    expect(states()).toEqual(['failed', 'cancelled', 'cancelled'])
+    expect(wrapper.findAll('.msg-reason')).toHaveLength(1)
+    expect(wrapper.find('[data-act="retry"]').exists()).toBe(false)
+  })
+
+  it('withdraws one row for each message that goes out after all, the oldest first', () => {
+    m.registerPane('p1', 'claude', 'alpha')
+    const first = clock
+    m.logKeptReply('p1', { to: 'beta', text: 'got it', state: 'not-sent' }, first)
+    clock += 5_000
+    m.logKeptReply('p1', { to: 'beta', text: 'got it', state: 'not-sent' }, clock)
+    const states = (): string[] => m.messages.value.map((row) => row.status)
+    expect(states()).toEqual(['failed', 'failed'])
+    m.withdrawKeptReplies('p1', [{ target: 'beta', content: 'got it' }], first)
+    expect(states()).toEqual(['cancelled', 'failed'])
+    m.withdrawKeptReplies('p1', [{ target: 'beta', content: 'got it' }], first)
+    expect(states()).toEqual(['cancelled', 'cancelled'])
   })
 
   it('badges a delivery-failure notice and offers no Resend for it', async () => {

@@ -40,7 +40,7 @@ export function fakeBackend(answers: Record<string, unknown>): FakeBackend {
     async send<T>(type: string, payload: Record<string, unknown> = {}) {
       sent.push({ type, payload })
       const a = answers[type]
-      const value = typeof a === 'function' ? (a as (p: Record<string, unknown>) => unknown)(payload) : a
+      const value = await (typeof a === 'function' ? (a as (p: Record<string, unknown>) => unknown)(payload) : a)
       if (value instanceof Error) {
         return { id: '1', type, ok: false, payload: null, error: { code: (value as Error & { code?: string }).code ?? 'BAD_REQUEST', message: value.message }, timestamp: '' }
       }

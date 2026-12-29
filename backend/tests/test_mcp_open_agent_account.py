@@ -49,6 +49,9 @@ class _Vault:
     def claude_signed_in(self, slot_id: str) -> bool:
         return slot_id in self.signed_in
 
+    def account_home_single_login(self, _agent_key: str) -> bool:
+        return False  # the codex accounts share one login
+
     def __getattr__(self, name: str) -> Any:
         raise AssertionError(f"cli_open_agent touched credential_vault.{name}")
 
@@ -69,6 +72,9 @@ class _Store:
 
     def list(self) -> dict[str, Any]:
         return self.doc
+
+    def get(self, profile_id: str) -> dict[str, Any] | None:
+        return next((p for p in self.doc["profiles"] if p["id"] == profile_id), None)
 
     def get_default_profile(self, agent_key: str) -> dict[str, Any] | None:
         active = self.doc["defaults"].get(agent_key)

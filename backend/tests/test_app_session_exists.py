@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from agent_team_backend.app import _session_exists
@@ -26,6 +27,20 @@ def test_claude_session_exists_checks_workspace_transcript(
 
     assert _session_exists("claude", ws, session_id) is True
     assert _session_exists("claude", ws, "missing") is False
+
+
+def test_a_claude_session_with_a_skill_called_and_no_answer_yet_can_be_reopened(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """Reopened after an update it has its Continue button, which only a resumed pane has."""
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    transcript = tmp_path / ".claude" / "projects" / "-ws" / "sess-skill.jsonl"
+    transcript.parent.mkdir(parents=True)
+    called = {"type": "user", "message": {"role": "user", "content": "<command-name>/review</command-name>"}}
+    transcript.write_text(json.dumps(called) + "\n", encoding="utf-8")
+
+    assert _session_exists("claude", "/ws", "sess-skill") is True
 
 
 def test_claude_session_file_encodes_non_alphanumeric_chars(

@@ -32,13 +32,20 @@ function harness(options: { origin?: string | null; available?: boolean } = {}) 
   let answer: (request: HostConsentRequest) => Promise<boolean | null> = async () => true
   let entered: { resolve: (value: CredentialPromptSubmission | null) => void } | null = null
   let fillOutcome: WebFillOutcome = 'filled'
+  let breaks: 'no' | 'before' | 'typing' = 'no'
   const presence = vi.fn(async () => true)
   const closed = vi.fn()
   const service = new WebCredentialService({
     store,
     views: {
       credentialOrigin: () => (options.origin === undefined ? 'https://example.com' : options.origin),
-      fillSecret: async (_p, _v, _c, origin, secret) => { fills.push({ origin, secret }); return fillOutcome },
+      fillSecret: async (_p, _v, _c, origin, secret, onTyping) => {
+        if (breaks === 'before') throw new Error('broke')
+        onTyping?.()
+        if (breaks === 'typing') throw new Error('broke')
+        fills.push({ origin, secret })
+        return fillOutcome
+      },
     },
     prompt: () => {
       const done = new Promise<CredentialPromptSubmission | null>(resolve => { entered = { resolve } })
@@ -58,6 +65,7 @@ function harness(options: { origin?: string | null; available?: boolean } = {}) 
     enter: (value: CredentialPromptSubmission | null) => entered!.resolve(value),
     setAnswer: (fn: typeof answer) => { answer = fn },
     setFillOutcome: (value: WebFillOutcome) => { fillOutcome = value },
+    setBreaks: (value: typeof breaks) => { breaks = value },
     tick: (ms: number) => { clock += ms },
   }
 }
@@ -215,6 +223,55 @@ describe('fill: a saved sign-in, once the user approves', () => {
     h.presence.mockResolvedValueOnce(false)
     expect((await h.service.fill(h.context, record.handle)).status).toBe('unverified')
     expect(h.fills).toEqual([])
+  })
+
+  it.each(['normal', 'high'] as const)('says a %s sign-in is in only once it is', async (risk) => {
+    const h = harness()
+    const record = await h.store.save('https://example.com', { username: 'a', password: fakePassword() }, risk)
+    const told = vi.fn()
+    const fill = async (): Promise<string> => {
+      const { status } = await h.service.fill(h.context, record.handle)
+      void h.asks.at(-1)!.done?.then(told)
+      await settle()
+      return status
+    }
+    h.presence.mockResolvedValueOnce(false)
+    expect(await fill()).toBe('unverified')
+    h.setFillOutcome('no-field')
+    expect(await fill()).toBe('no-field')
+    expect(told).not.toHaveBeenCalled()
+    h.setFillOutcome('filled')
+    expect(await fill()).toBe('filled')
+    expect(told.mock.calls).toEqual([[true]])
+  })
+
+  it('says a sign-in is in although noting its use failed', async () => {
+    const h = harness()
+    const record = await saved(h)
+    vi.spyOn(h.store, 'markUsed').mockImplementation(() => { throw new Error('disk full') })
+    const told = vi.fn()
+    expect((await h.service.fill(h.context, record.handle)).status).toBe('filled')
+    void h.asks.at(-1)!.done?.then(told)
+    await settle()
+    expect(h.fills).toHaveLength(1)
+    expect(told.mock.calls).toEqual([[true]])
+  })
+
+  it('says a sign-in broke off only when typing had begun', async () => {
+    const h = harness()
+    const record = await saved(h)
+    const told = vi.fn()
+    const fill = async (): Promise<void> => {
+      await expect(h.service.fill(h.context, record.handle)).rejects.toThrow('broke')
+      void h.asks.at(-1)!.done?.then(told)
+      await settle()
+    }
+    h.setBreaks('before')
+    await fill()
+    expect(told).not.toHaveBeenCalled()
+    h.setBreaks('typing')
+    await fill()
+    expect(told.mock.calls).toEqual([[false]])
   })
 
   it('fills nothing when the user declines, does not answer, or cannot prove presence', async () => {

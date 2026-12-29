@@ -89,9 +89,9 @@ describe('a late tool result does not count as activity', () => {
     expect(idleGuardBlock()).toContain('!isToolResultHook(ev.detail)')
   })
 
-  it('does not re-arm the done notification either', () => {
+  it('does not re-arm the done notification either, nor does a late subagent notice', () => {
     expect(appSource).toContain(
-      'if (!isToolResultHook(ev.detail)) sysNotify.markActive(ev.pane_id)'
+      'if (!isToolResultHook(ev.detail) && !ev.late) sysNotify.markActive(ev.pane_id)'
     )
   })
 })

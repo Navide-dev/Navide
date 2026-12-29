@@ -79,7 +79,7 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
                 direct: change_gate.Apply,
                 via_area: Callable[[str, list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]],
                 reject_area: Callable[[str], Awaitable[bool | None]],
-                chat_ref: dict[str, Any] | None = None) -> Routed | None:
+                chat_ref: dict[str, Any] | None = None, window_only: bool = False) -> Routed | None:
     """Put one change through the gate. None: carry on as before.
 
     ``direct(items)`` carries the change out with no request of the area's
@@ -88,6 +88,7 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
     when it could not (another decider is carrying it out).
     ``chat_ref`` asks that chat (a card sent again). With neither, the
     gate's card goes to the user's own chat as any unasked change's does.
+    ``window_only``: the card is the main window's only (change_gate).
     """
     if change_gate.is_trust_kind(kind):
         return None
@@ -111,7 +112,8 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
         return None
 
     answer = await change_gate.run(actor, kind, summary, targets, workspace, user_instruction, apply,
-                                   window=False, on_reject=on_reject, chat_ref=chat_ref)
+                                   window=False, on_reject=on_reject, chat_ref=chat_ref,
+                                   window_only=window_only)
     if answer.get("status") != "pending_confirmation":
         routed.answer = answer
         return routed

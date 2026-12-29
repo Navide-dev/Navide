@@ -25,7 +25,7 @@ from typing import Any
 import httpx
 
 from . import pane_name_prompt
-from .http_ssl import default_ssl_context
+from .http_ssl import default_ssl_context, local_mounts
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +114,7 @@ async def generate_pane_name(
                 base_url=ollama_url.rstrip("/"),
                 timeout=_BUDGET_S,
                 verify=await default_ssl_context(),
+                mounts=local_mounts(ollama_url),
             ) as client:
                 resp = await client.post("/api/generate", json={
                     "model": model,

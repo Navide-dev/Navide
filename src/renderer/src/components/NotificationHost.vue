@@ -65,7 +65,7 @@ watch(dialog, async (d) => {
           :key="t.id"
           class="toast"
           :class="[t.type, t.variant, { titled: !!t.title }]"
-          @click="dismissToast(t.id)"
+          @click="t.onClose?.(); dismissToast(t.id)"
           @mouseenter="pauseToast(t.id)"
           @mouseleave="resumeToast(t.id)"
         >

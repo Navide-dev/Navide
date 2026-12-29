@@ -75,6 +75,57 @@ def test_the_logs_turn_end_carries_the_turns_earlier_msg_blocks(tmp_path: Path) 
     assert ends[1].turn_msgs == _EARLY_MSG
 
 
+def _stamped(second: int, line: str) -> str:
+    return json.dumps({**json.loads(line), "timestamp": f"2026-12-25T05:00:{second:02d}Z"}) + "\n"
+
+
+def _ends(path: Path) -> list:
+    return [e for e in ClaudeLogReader().parse_activity(path, set()) if e.event_type == "turn_complete"]
+
+
+def test_the_earlier_messages_are_also_told_apart_with_their_own_times(tmp_path: Path) -> None:
+    """Both halves of a turn end carry them; the joined text stays what it was."""
+    path = tmp_path / "s.jsonl"
+    second = _EARLY_MSG.replace("back online", "second")
+    path.write_text(
+        _stamped(1, _prompt("go"))
+        + _stamped(2, _line("tool_use", {"type": "text", "text": _EARLY_MSG}))
+        + _stamped(3, _line("tool_use", {"type": "text", "text": second}))
+        + _stamped(4, _line("end_turn", {"type": "thinking", "thinking": ""}))
+        + _stamped(5, _line("end_turn", {"type": "text", "text": "standing by"})),
+        encoding="utf-8",
+    )
+    items = [{"text": _EARLY_MSG, "timestamp": "2026-12-25T05:00:02Z"},
+             {"text": second, "timestamp": "2026-12-25T05:00:03Z"}]
+    ends = _ends(path)
+    assert [e.text for e in ends] == ["", "standing by"]
+    assert [e.turn_msg_items for e in ends] == [items, items]
+    assert [e.turn_msgs for e in ends] == [f"{_EARLY_MSG}\n\n{second}"] * 2
+
+
+def test_an_interrupted_turn_s_messages_go_nowhere(tmp_path: Path) -> None:
+    path = tmp_path / "s.jsonl"
+    path.write_text(
+        _prompt("go") + _line("tool_use", {"type": "text", "text": _EARLY_MSG})
+        + _prompt("[Request interrupted by user]") + _prompt("something else")
+        + _line("end_turn", {"type": "text", "text": "done"}),
+        encoding="utf-8",
+    )
+    assert [e.turn_msg_items for e in _ends(path)] == [[]]
+
+
+def test_a_message_handed_over_by_the_stop_hook_does_not_repeat_them(tmp_path: Path) -> None:
+    path = tmp_path / "s.jsonl"
+    path.write_text(
+        _prompt("go") + _line("tool_use", {"type": "text", "text": _EARLY_MSG})
+        + _line("end_turn", {"type": "text", "text": "one"})
+        + _prompt("<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\nmore")
+        + _line("end_turn", {"type": "text", "text": "two"}),
+        encoding="utf-8",
+    )
+    assert [[m["text"] for m in e.turn_msg_items] for e in _ends(path)] == [[_EARLY_MSG], []]
+
+
 def test_the_turns_earlier_msg_blocks_survive_a_read_between_polls(tmp_path: Path) -> None:
     path = tmp_path / "s.jsonl"
     _mid_turn_msg_transcript(path)

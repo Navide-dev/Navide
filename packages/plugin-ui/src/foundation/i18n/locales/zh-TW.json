@@ -116,6 +116,7 @@
     "stop-failed": "無法停止 AI CLI session",
     "interrupt-failed": "無法中斷 AI CLI session",
     "send-failed": "無法傳送輸入至 AI CLI session",
+    "left-in-box": "文字沒有送出，可能還在輸入框裡，請確認。",
     "resize-failed": "無法調整 AI CLI session 大小"
   },
   "confirm-close": {

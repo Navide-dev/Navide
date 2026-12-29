@@ -26,12 +26,14 @@ export interface GitAccountInput {
 /**
  * Renderer-side wrapper around the safeStorage-backed git-accounts store
  * exposed on `window.agentTeam.gitAccounts`. Provides reactive `accounts`,
- * `available` (safeStorage usable), `loading`, `error`, plus CRUD + workspace
+ * `available` (safeStorage usable), `weakEncryption` (tokens only obfuscated:
+ * a Linux session whose keyring is locked or missing), `loading`, `error`, plus CRUD + workspace
  * binding helpers. Mirrors the ref-returning composable style used elsewhere.
  */
 export function useGitAccounts() {
   const accounts = ref<GitAccountPublic[]>([])
   const available = ref(true)
+  const weakEncryption = ref(false)
   const loading = ref(false)
   const error = ref('')
 
@@ -51,6 +53,7 @@ export function useGitAccounts() {
     try {
       const avail = await g.isAvailable()
       available.value = avail.ok ? avail.available ?? false : false
+      weakEncryption.value = avail.ok && avail.available === true && avail.weakEncryption === true
       const resp = await g.list()
       if (!resp.ok) {
         error.value = resp.error ?? 'failed to list accounts'
@@ -171,6 +174,7 @@ export function useGitAccounts() {
   return {
     accounts,
     available,
+    weakEncryption,
     loading,
     error,
     refresh,

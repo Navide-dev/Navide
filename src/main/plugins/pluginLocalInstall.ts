@@ -150,12 +150,28 @@ const LOCAL_SOURCE_CONSENT_LINE: Record<string, string> = {
   'zh-TW': '來源與審核：本機檔案，未經 Navide 審核，未簽章',
   'en-US': 'Source and review: Local file, not reviewed by Navide, unsigned',
   'ja-JP': '提供元と審査：ローカルファイル。Navide の審査なし、署名なし',
+  'zh-CN': '来源与审核：本机文件，未经 Navide 审核，未签名',
+  'ko-KR': '출처 및 검토: 로컬 파일, Navide 검토 없음, 서명 없음',
+  'de-DE': 'Herkunft und Prüfung: Lokale Datei, nicht von Navide geprüft, nicht signiert',
+  'fr-FR': 'Origine et examen : Fichier local, non examiné par Navide, non signé',
+  'es-ES': 'Origen y revisión: Archivo local, no revisado por Navide, sin firmar',
+  'pt-BR': 'Origem e revisão: Arquivo local, não revisado pelo Navide, sem assinatura',
+  'ru-RU': 'Источник и проверка: Локальный файл, не проверен Navide, без подписи',
+  'vi-VN': 'Nguồn và xem xét: Tệp cục bộ, chưa được Navide xem xét, không có chữ ký',
 }
 
 const DEVELOPER_SOURCE_CONSENT_LINE: Record<string, string> = {
   'zh-TW': '來源與審核：本機資料夾，內容隨時可能變動，未經 Navide 審核',
   'en-US': 'Source and review: Local folder; its contents can change at any time, not reviewed by Navide',
   'ja-JP': '提供元と審査：ローカルフォルダー。内容はいつでも変わる可能性があります。Navide の審査なし',
+  'zh-CN': '来源与审核：本机文件夹，内容随时可能变动，未经 Navide 审核',
+  'ko-KR': '출처 및 검토: 로컬 폴더, 내용은 언제든 바뀔 수 있음, Navide 검토 없음',
+  'de-DE': 'Herkunft und Prüfung: Lokaler Ordner; sein Inhalt kann sich jederzeit ändern, nicht von Navide geprüft',
+  'fr-FR': 'Origine et examen : Dossier local ; son contenu peut changer à tout moment, non examiné par Navide',
+  'es-ES': 'Origen y revisión: Carpeta local; su contenido puede cambiar en cualquier momento, no revisada por Navide',
+  'pt-BR': 'Origem e revisão: Pasta local; o conteúdo dela pode mudar a qualquer momento, não revisada pelo Navide',
+  'ru-RU': 'Источник и проверка: Локальная папка; её содержимое может измениться в любой момент, не проверена Navide',
+  'vi-VN': 'Nguồn và xem xét: Thư mục cục bộ; nội dung có thể thay đổi bất cứ lúc nào, chưa được Navide xem xét',
 }
 
 export function localSourceConsentLine(source: PluginSource | undefined, locale: string): string {

@@ -498,7 +498,7 @@ class GroupChatBridge:
                     and self.replies.take(chat_id, sender))
         if not wanted(binding.verbosity, message, is_reply):
             return
-        self.m.mirror.post(binding.location(), format_message(self.m.chat_lang, message))
+        self.m.mirror.post(binding.location(), format_message(self.m.chat_lang, message), first=is_reply)
 
     # --- in: an allowed sender in the chat speaks as the user ---------------------------
 

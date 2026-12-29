@@ -12,8 +12,9 @@ Undo (``settings.revert`` from a main window, settings_reset with a change id
 from an agent) writes the value the change replaced. From a main window it is
 the user's own click; from an agent it is tiered like any other change.
 
-The audit keeps the newest ``AUDIT_KEEP`` rows. A tier c setting never
-reaches it, so it holds no secret.
+The audit keeps the newest ``AUDIT_KEEP`` rows, and both values of each as they
+were, to go back to: a rule the user wrote may read as a secret, so whatever
+shows a row masks it (change_log). A tier c setting never reaches it.
 """
 
 from __future__ import annotations
@@ -27,7 +28,9 @@ import time
 import uuid
 from typing import Any
 
+from . import change_gate, guard_off
 from . import settings_registry as reg
+from .guard.store import SWITCHES, switch_key
 from .ipc import make_error, make_event, make_response
 
 log = logging.getLogger(__name__)
@@ -39,11 +42,14 @@ CHANGED_EVENT = "settings.agent_changed"
 REQUEST_EVENT = "settings.agent_request.changed"
 FINAL = ("completed", "failed", "rejected", "expired")
 _COMPONENT = "settings_audit"
+#: The own switches of the protections under Guard, held to the same rules as
+#: Guard's own: in both lists below.
+GUARD_SWITCHES = tuple(map(switch_key, SWITCHES))
 #: The name gate_bridge links this registry's requests under.
 AREA = "settings"
 #: Tier b changes the user's instruction does not carry: they lower this
 #: machine's protection (Guard off), so only the main window decides them.
-MAIN_WINDOW_ONLY = ("guard.enabled",)
+MAIN_WINDOW_ONLY = ("guard.enabled", "guard.commands_enabled", *GUARD_SWITCHES)
 #: Actor kind of a paired phone (mobile_settings): decided like the user's own
 #: private chat, so its tier b changes are confirmed on a card on the phone and
 #: need no main window.
@@ -54,7 +60,7 @@ listeners: list[Any] = []
 #: Settings never switched from a chat, on or off: an instruction from any
 #: chat is refused, one the user typed into the pane on this computer applies
 #: at once, and with none the card is the main window's only.
-NEVER_FROM_A_CHAT = ("guard.enabled", "guard.commands_enabled")
+NEVER_FROM_A_CHAT = ("guard.enabled", "guard.commands_enabled", *GUARD_SWITCHES)
 GUARD_ONLY_HERE = ("Guard can only be switched on this computer: an instruction from a chat cannot "
                    "switch it. Ask the user to tell you in the pane here, or to switch it in Settings → Security.")
 
@@ -67,10 +73,10 @@ def _local_instruction(user_instruction: str, gate_actor: dict[str, Any] | None)
 
     if not user_instruction or gate_actor is None:
         return None
-    checked = user_commands.verify(user_instruction, str(gate_actor.get("pane_id") or ""))
+    checked = user_commands.verify(user_instruction, str(gate_actor.get("pane_id") or ""), strict=True, latest=True)
     if isinstance(checked, user_commands.Refusal):
         return None
-    return checked.source == user_commands.LOCAL and not checked.chat_ref
+    return (None if checked.outlasted else True) if checked.source == user_commands.LOCAL and not checked.chat_ref else False
 
 
 def _create_schema(cur: Any) -> None:
@@ -93,7 +99,7 @@ class SettingsAudit:
             status: str, request_id: str | None = None, reverts: str | None = None) -> dict[str, Any]:
         row = {
             "id": uuid.uuid4().hex[:12], "ts": time.time(), "key": key, "old": old, "new": new,
-            "tier": tier, "actor": dict(actor), "reason": reason[:500], "status": status,
+            "tier": tier, "actor": dict(actor), "reason": change_gate._hide(reason[:500]), "status": status,
             "request_id": request_id, "reverts": reverts, "reverted_by": None,
         }
         with self._db.transaction() as cur:
@@ -124,7 +130,7 @@ class SettingsAudit:
             args = (key,)
         sql += " ORDER BY ts DESC LIMIT ?"
         with self._db.transaction() as cur:
-            rows = cur.execute(sql, (*args, max(1, min(int(limit), 200)))).fetchall()
+            rows = cur.execute(sql, (*args, max(1, min(int(limit), AUDIT_KEEP)))).fetchall()
         return [_row(r) for r in rows]
 
 
@@ -239,14 +245,23 @@ async def wait(approval_id: str, wait_s: float) -> dict[str, Any] | None:
 # ── applying ──────────────────────────────────────────────────────────────
 
 
-def _label(spec: reg.Spec) -> dict[str, Any]:
+def label(spec: reg.Spec) -> dict[str, Any]:
     return {"key": spec.key, "title": spec.title, "label_key": spec.label_key, "settings_path": spec.settings_path}
+
+
+def _request_view(record: dict[str, Any]) -> dict[str, Any]:
+    """A request as the window's card reads it."""
+    from . import telemetry
+
+    spec = reg.lookup(record["key"])
+    return {**record, "setting": label(spec) if spec else None,
+            "not_sent_yet": telemetry.turned_on_unsent(record["key"], record["value"])}
 
 
 async def _announce_change(row: dict[str, Any], spec: reg.Spec) -> None:
     from . import app
 
-    await app.broadcast_main_windows(make_event(CHANGED_EVENT, {**row, "setting": _label(spec)}))
+    await app.broadcast_main_windows(make_event(CHANGED_EVENT, {**row, "setting": label(spec)}))
     await _notify(CHANGED_EVENT, row)
 
 
@@ -263,10 +278,7 @@ async def _notify(event: str, record: dict[str, Any]) -> None:
 async def _announce_request(record: dict[str, Any]) -> None:
     from . import app
 
-    spec = reg.lookup(record["key"])
-    await app.broadcast_main_windows(
-        make_event(REQUEST_EVENT, {**record, "setting": _label(spec) if spec else None})
-    )
+    await app.broadcast_main_windows(make_event(REQUEST_EVENT, _request_view(record)))
     await _notify(REQUEST_EVENT, record)
     if record["status"] in FINAL:
         from . import gate_bridge
@@ -306,6 +318,8 @@ async def _apply(spec: reg.Spec, old: Any, new: Any, *, tier: str, actor: dict[s
     from .db_executor import run_in_db_thread
 
     await _write(spec, new, base)
+    if actor.get("pane_id") and await guard_off.read_outside(actor):
+        actor = {**actor, "read_outside": True}  # said beside the change in the list of changes
     if written is not None:
         written["done"] = True
     row = await run_in_db_thread(
@@ -366,6 +380,8 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
         if routed is not None:
             await routed.abandon("no main window")
         return _refusal("no-main-window", "no Navide main window is open for the user to confirm this change")
+    from .change_gate import where_to_answer
+
     record = requests.file(key=spec.key, value=new, previous=old, reason=reason, requester=actor, reverts=reverts)
     if routed is not None:
         routed.link(record["approval_id"])
@@ -374,7 +390,8 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
             "approval_id": record["approval_id"], "expires_at": record["expires_at"],
             "note": (CARD_IN_CHAT_NOTE.format(where=routed.chat_place)
                      if routed is not None and routed.in_chat else CARD_IN_NAVIDE_NOTE)
-                    + " settings_request_status tells you whether it was confirmed or turned down."}
+                    + " settings_request_status tells you whether it was confirmed or turned down. "
+                    + where_to_answer(routed.gate_id if routed is not None else "")}
 
 
 #: What an agent is told about a tier b request: where its confirmation card
@@ -432,6 +449,7 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
           **({"disclose": True} if discloses(spec.key, new) else {})}],
         str(gate_actor.get("workspace") or ""), user_instruction, area=AREA,
         direct=direct, via_area=via_area, reject_area=reject_area,
+        window_only=spec.key in NEVER_FROM_A_CHAT,
     )
     assert routed is not None  # setting.set is no trust kind
     return routed
@@ -589,10 +607,7 @@ async def _main_only(session: Any, msg_id: str, msg_type: str) -> bool:
 async def ws_request_list(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
     if not await _main_only(session, msg_id, msg_type):
         return
-    items = []
-    for record in requests.pending():
-        spec = reg.lookup(record["key"])
-        items.append({**record, "setting": _label(spec) if spec else None})
+    items = [_request_view(record) for record in requests.pending()]
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "requests": items}))
 
 

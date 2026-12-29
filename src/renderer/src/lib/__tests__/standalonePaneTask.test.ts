@@ -20,6 +20,7 @@ function deps(overrides: Partial<StandaloneTaskInjectionDeps> = {}): StandaloneT
     injectPane: vi.fn(async () => true),
     onKill: vi.fn(async () => {}),
     holdForStartupPrompt: vi.fn(async () => true),
+    keepsTaskOut: vi.fn(() => ''),
     ...overrides,
   }
 }
@@ -262,6 +263,19 @@ describe('lib/standalonePaneTask launch prompts', () => {
     expect(report).toHaveBeenCalledWith('blocked-by-prompt', expect.any(String), { prompt: 'Trust this folder?' })
     expect(evidence.heldByPrompt).toBe(true)
     expect(standaloneKickoffVerdict(evidence, { task: 'do the thing' }).kickoff).toBe('failed')
+    // In the pane's queue it goes in by itself: neither in nor to be sent again.
+    const waits = standaloneKickoffVerdict({ ...evidence, queued: true }, { task: 'do the thing' })
+    expect(waits.kickoff).toBe('blocked-by-prompt')
+    expect(waits.reason).not.toMatch(/resend/)
+  })
+
+  it('leaves a box the task must not be typed into: nothing typed, pane kept', async () => {
+    const d = deps({ keepsTaskOut: vi.fn(() => 'a menu only the user answers is up') })
+    const evidence: StandaloneKickoffEvidence = {}
+    expect(await injectStandaloneTask('pane-1', 'do the thing', 'mcp-task', d, { evidence })).toBe(false)
+    expect(d.injectPane).not.toHaveBeenCalled()
+    expect(evidence.heldByPrompt).toBe(true)
+    expect(standaloneKickoffVerdict({ ...evidence, queued: true }, { task: 'do the thing' }).reason).toContain('a menu only the user answers is up')
   })
 
   it('rolls back a pane that died while it was held, as before', async () => {
@@ -276,6 +290,7 @@ describe('lib/standalonePaneTask launch prompts', () => {
     const app = readFileSync(resolve(__dirname, '../../App.vue'), 'utf8')
     const depsStart = app.indexOf('function standaloneTaskDeps(')
     const depsBody = app.slice(depsStart, app.indexOf('\n}', depsStart))
+    expect(depsBody).toContain('keepsTaskOut: (id) => keepsTaskOut(id)')
     expect(depsBody).toMatch(/holdForStartupPrompt: .*holdKickoffForStartupPrompt\(/s)
     const start = app.indexOf('async function handleMcpSpawnRequest(')
     const body = app.slice(start, app.indexOf('\nfunction describeSpawnRefusal(', start))

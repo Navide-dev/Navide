@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import app, quota_failover as qf, usage_service, ws_handlers
+from agent_team_backend import api_key_accounts, app, quota_failover as qf, usage_service, ws_handlers
 from agent_team_backend.db import Database
 from agent_team_backend.log_readers.attribution import Attribution
 from agent_team_backend.pane_account_history import PaneAccountHistory
@@ -65,6 +65,8 @@ class FakeTerminals:
 class FakeVault:
     """Mirrors the vault surface the authority touches. ``switch`` records
     calls and can be made to fail; slots hold a secret or None."""
+
+    _is_macos = False
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -191,6 +193,7 @@ class Harness:
         self.history = PaneAccountHistory(self.db)
         self.ledger = QuotaLedger(db=self.db, totals_provider=lambda *a, **k: {})
         self.service = qf.QuotaFailoverService(self.db, now=self.clock.now)
+        self.service._started_at -= 86400  # the clock stands still, and Navide has been open for a while
         self.events: list[dict[str, Any]] = []
         self.owners: dict[str, Any] = {}
         self.activity: dict[str, dict[str, Any]] = {}
@@ -211,6 +214,7 @@ class Harness:
         svc = usage_service.service
         monkeypatch.setattr(svc, "account_snapshots", {})
         monkeypatch.setattr(svc, "snapshots", {})
+        monkeypatch.setattr(svc, "unread", {})
         monkeypatch.setattr(svc, "_agent_epochs", {})
         monkeypatch.setattr(svc, "enabled", True)
         self.usage = svc
@@ -852,6 +856,230 @@ async def test_notify_policy_never_switches(h: Harness) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_turning_auto_on_after_the_account_ran_out_starts_the_run(h: Harness) -> None:
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert incident.state == "detected" and h.vault.switch_calls == []
+    await h.service.set_policy("auto")
+    assert h.vault.switch_calls == [("claude", "__default__", b, None)]
+    tx = h.service.transactions[incident.transaction_ids[0]]
+    assert tx.automatic and tx.swapped
+    # Saving the same policy again starts nothing more.
+    await h.service.set_policy("auto")
+    assert len(h.vault.switch_calls) == 1 and len(incident.transaction_ids) == 1
+
+
+@pytest.mark.asyncio
+async def test_turning_auto_on_with_every_account_spent_stops_the_run_and_says_so(h: Harness) -> None:
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__")
+    h.exhausted_reading("claude", "__default__")
+    h.exhausted_reading("claude", b)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert incident.state == "detected" and incident.reason is None
+    await h.service.set_policy("auto")
+    assert incident.state == "notify-stopped" and incident.reason == "no-candidate"
+    assert incident.stopped_at is not None
+    assert h.vault.switch_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_turning_auto_on_leaves_a_run_the_user_is_switching_by_hand(h: Harness) -> None:
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    tried: list[str] = []
+
+    async def record(run: qf.Incident) -> None:
+        tried.append(run.id)
+
+    h.service._try_automatic = record  # type: ignore[method-assign]
+    incident.state = "notify-stopped"
+    await h.service.set_policy("auto")
+    assert tried == []
+    await h.service.set_policy("notify")
+    incident.state, incident.auto_allowed = "detected", False
+    await h.service.set_policy("auto")
+    assert tried == []
+
+
+@pytest.mark.asyncio
+async def test_turning_auto_on_leaves_a_run_with_a_switch_in_flight(h: Harness) -> None:
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    # The user's own switch for the run, not through yet.
+    tx = await h.service.begin_switch({
+        "agent_key": "claude", "to_slot_id": b, "incident_id": incident.id,
+        "expected_current_slot_id": "__default__", "expected_epoch": 0, "idempotency_key": "by-hand",
+    })
+    tx = h.service.transactions[tx["id"] if isinstance(tx, dict) else tx.id]
+    assert tx.open and tx.id in incident.transaction_ids
+    incident.state = "detected"
+    tried: list[str] = []
+
+    async def record(run: qf.Incident) -> None:
+        tried.append(run.id)
+
+    h.service._try_automatic = record  # type: ignore[method-assign]
+    await h.service.set_policy("auto")
+    assert tried == []
+
+
+async def _ran_out_under_notify(h: Harness, **report: Any) -> tuple[qf.Incident, str]:
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1", **report))
+    assert incident.state == "detected" and h.vault.switch_calls == []
+    return incident, b
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_turning_auto_on_after_the_reset_has_passed_switches_nothing(h: Harness) -> None:
+    incident, _b = await _ran_out_under_notify(h)
+    h.clock.advance(3601)
+    await h.service.set_policy("auto")
+    assert h.vault.switch_calls == [] and incident.transaction_ids == []
+    assert not incident.open and (incident.state, incident.reason) == ("ready", "outgoing-recovered")
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_turning_auto_on_after_the_account_was_read_with_quota_switches_nothing(h: Harness) -> None:
+    incident, _b = await _ran_out_under_notify(h)
+    h.clock.advance(600)
+    h.headroom_reading("claude", "__default__")  # in the store; the run was not told of it
+    await h.service.set_policy("auto")
+    assert h.vault.switch_calls == [] and incident.transaction_ids == []
+    assert not incident.open and (incident.state, incident.reason) == ("ready", "outgoing-recovered")
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_turning_auto_on_long_after_a_run_with_no_reset_known_switches_nothing(h: Harness) -> None:
+    incident, b = await _ran_out_under_notify(h, resets_at=None)
+    assert incident.resets_at is None
+    h.clock.advance(qf.RAN_OUT_NO_RESET_S + 60)
+    h.headroom_reading("claude", b)
+    # The account's last reading is the one it ran out on: nothing says it still is.
+    assert h.service._slot_tier("claude", "__default__") != "exhausted"
+    await h.service.set_policy("auto")
+    assert h.vault.switch_calls == [] and incident.open and incident.state == "detected"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_turning_auto_on_while_the_run_is_already_being_tried_does_not_stop_it(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    ranked, held, asked = h.service.candidates, asyncio.Event(), []
+
+    async def slow(agent_key: str, *a: Any, **k: Any) -> Any:
+        asked.append(agent_key)
+        await held.wait()
+        return await ranked(agent_key, *a, **k)
+
+    monkeypatch.setattr(h.service, "candidates", slow)
+    opened = asyncio.ensure_future(h.service.report(h.report_payload("claude", "pane-1")))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert asked == ["claude"]  # the run's own try, waiting
+    await h.service.set_policy("notify")
+    turned_on = asyncio.ensure_future(h.service.set_policy("auto"))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    held.set()
+    incident, _ = await opened
+    await turned_on
+    await _settled_loop()
+    assert h.vault.switch_calls == [("claude", "__default__", b, None)], asked
+    assert incident.state != "notify-stopped" and incident.reason is None, (incident.state, incident.reason)
+
+
+async def _waiting_for_new_readings(h: Harness, monkeypatch: pytest.MonkeyPatch) -> tuple[qf.Incident, str]:
+    """A run under "auto" that has switched once, ran out again and asked for
+    the first account's reading: on "detected", its timer armed."""
+    monkeypatch.setattr(h.usage, "enabled", True, raising=False)
+    monkeypatch.setattr(h.usage, "request_refresh", lambda provider=None, slot_id=None: None, raising=False)
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    _reading_from_before(h, "__default__")
+    h.clock.advance(qf.AUTO_MIN_GAP_S + 60)
+    incident = await _runs_out(h, s, b, "pane-2")
+    assert incident.state == "detected" and f"reread:{incident.id}" in h.service._timers
+    assert len(h.vault.switch_calls) == 1
+    return incident, b
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_turning_auto_off_and_on_does_not_cut_the_wait_for_new_readings_short(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    incident, _b = await _waiting_for_new_readings(h, monkeypatch)
+    await h.service.set_policy("notify")
+    await h.service.set_policy("auto")
+    # Still waiting: nothing was decided on the old readings.
+    assert incident.state == "detected" and incident.rereading
+    assert f"reread:{incident.id}" in h.service._timers and len(h.vault.switch_calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_turning_auto_on_as_the_wait_for_new_readings_ends_switches_once(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    incident, b = await _waiting_for_new_readings(h, monkeypatch)
+    await h.service.set_policy("notify")
+    h.headroom_reading("claude", "__default__")
+    ranked, held, asked = h.service.candidates, asyncio.Event(), []
+
+    async def slow(agent_key: str, *a: Any, **k: Any) -> Any:
+        asked.append(agent_key)
+        await held.wait()
+        return await ranked(agent_key, *a, **k)
+
+    monkeypatch.setattr(h.service, "candidates", slow)
+    turned_on = asyncio.ensure_future(h.service.set_policy("auto"))
+    await asyncio.sleep(0)
+    timer = asyncio.ensure_future(h.service.tick(f"reread:{incident.id}"))
+    await asyncio.sleep(0)
+    held.set()
+    await asyncio.gather(turned_on, timer)
+    await _settled_loop()
+    assert h.vault.switch_calls[1:] == [("claude", b, "__default__", None)], asked
+    assert len(incident.transaction_ids) == 1
+
+
+@pytest.mark.asyncio
 async def test_client_cannot_authorise_automatic_without_the_persisted_policy(h: Harness) -> None:
     b = await _claude_two_accounts(h)
     with pytest.raises(qf.FailoverRefused) as err:
@@ -974,10 +1202,9 @@ async def test_auto_switch_keeps_the_ten_minute_gap(h: Harness) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("claude_hot")
-async def test_ping_pong_between_two_accounts_stops_and_notifies(h: Harness) -> None:
+async def test_a_run_goes_back_to_an_account_that_has_quota_again(h: Harness) -> None:
     # A → B automatically; B runs out after the gap has passed while A has
-    # recovered. Without a cap on the count, the chain is what stops the two
-    # accounts from bouncing: no switch back, the run stops and says so.
+    # recovered: back to A (12-25; until then a chained run always stopped).
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
     s = h.session()
@@ -993,16 +1220,372 @@ async def test_ping_pong_between_two_accounts_stops_and_notifies(h: Harness) -> 
     h.exhausted_reading("claude", b)
     chained, created = await h.service.report(h.report_payload("claude", "pane-2"))
     assert created and chained is not first
-    assert chained.state == "notify-stopped" and chained.reason == "chained-exhaustion"
-    assert chained.auto_allowed is False and chained.exhausted >= {"__default__", b} and chained.tried == {b}
-    assert len(h.vault.switch_calls) == 1
-    # The stopped run is announced to the user.
+    assert chained.exhausted >= {"__default__", b}
+    assert h.vault.switch_calls[1:] == [("claude", b, "__default__", None)]
+
+
+async def _three_claude_accounts(h: Harness) -> tuple[str, str, app.Session]:
+    """Default spent, B and C with quota; the automatic run moved to B."""
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    c = h.profile("claude", "C", secret=CLAUDE_SECRET)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    h.headroom_reading("claude", c, used=60)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    assert h.vault.switch_calls == [("claude", "__default__", b, None)]
+    return b, c, s
+
+
+async def _runs_out(h: Harness, s: app.Session, slot: str, pane: str) -> qf.Incident:
+    h.pane(s, f"t-{pane}", "claude", pane, pin=slot, auth_scope="claude")
+    h.exhausted_reading("claude", slot)
+    incident, _ = await h.service.report(h.report_payload("claude", pane))
+    return incident
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+@pytest.mark.parametrize("minutes", [3, 12, 300])
+async def test_the_next_account_running_out_too_moves_on_to_the_third(h: Harness, minutes: int) -> None:
+    b, c, s = await _three_claude_accounts(h)
+    h.clock.advance(minutes * 60)
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", c, used=60)
+    chained = await _runs_out(h, s, b, "pane-2")
+    if minutes * 60 < qf.AUTO_MIN_GAP_S:
+        # Held back by the spacing only: it goes on by itself when that has passed.
+        assert chained.reason == "auto_budget_exhausted" and len(h.vault.switch_calls) == 1
+        assert f"gap:{chained.id}" in h.service._timers
+        h.clock.advance(qf.AUTO_MIN_GAP_S - minutes * 60 + 1)
+        await h.service.tick(f"gap:{chained.id}")
+    assert h.vault.switch_calls[1:] == [("claude", b, c, None)]
+    assert h.store.list()["defaults"]["claude"] == c
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_switch_by_hand_during_the_spacing_is_kept(h: Harness) -> None:
+    b, c, s = await _three_claude_accounts(h)
+    h.clock.advance(180)
+    chained = await _runs_out(h, s, b, "pane-2")
+    h.store.set_default("claude", None)
+    await h.service.on_manual_switch("claude", "__default__")
+    h.clock.advance(qf.AUTO_MIN_GAP_S)
+    await h.service.tick(f"gap:{chained.id}")
+    assert len(h.vault.switch_calls) == 1 and h.store.list()["defaults"].get("claude") in (None, "__default__")
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_an_api_key_is_used_only_when_every_subscription_is_spent(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend import api_key_accounts
+
+    asked: list[str] = []
+
+    async def take_over(_service: Any, incident: qf.Incident) -> bool:
+        asked.append(incident.outgoing_slot_id)
+        return False
+
+    monkeypatch.setattr(api_key_accounts, "take_over", take_over)
+    b, c, s = await _three_claude_accounts(h)
+    h.clock.advance(qf.AUTO_MIN_GAP_S + 60)
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", c, used=60)
+    await _runs_out(h, s, b, "pane-2")
+    # C runs out while B, already switched to in this run, has quota again.
+    h.clock.advance(qf.AUTO_MIN_GAP_S + 60)
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    await _runs_out(h, s, c, "pane-3")
+    assert [call[2] for call in h.vault.switch_calls] == [b, c, b] and asked == []
+    # Every subscription spent: now, once, and the user hears that it stopped.
+    h.clock.advance(qf.AUTO_MIN_GAP_S + 60)
+    h.exhausted_reading("claude", "__default__")
+    h.exhausted_reading("claude", c, resets_in=1800)
     h.events.clear()
-    h.clock.advance(qf.STUCK_REMIND_S)
-    await h.service.tick(f"stuck:{chained.id}")
+    last = await _runs_out(h, s, b, "pane-4")
     await asyncio.sleep(0)
-    stuck = [e["payload"] for e in h.events_of("quota_failover.stuck")]
-    assert [(e["incidentId"], e["reason"]) for e in stuck] == [(chained.id, "chained-exhaustion")]
+    assert asked == [b] and len(h.vault.switch_calls) == 3
+    assert last.state == "notify-stopped" and last.reason == "no-candidate"
+    assert [e["payload"]["reason"] for e in h.events_of("quota_failover.stuck")] == ["no-candidate"]
+    # The first to reset takes it up again: C, though this run switched to it before.
+    assert f"reset:{last.id}:{c}" in h.service._timers
+
+
+def _reading_from_before(h: Harness, slot: str) -> None:
+    """The reads fail from here on: what is left still shows quota."""
+    h.headroom_reading("claude", slot, fetched_at=NOW - 60)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+@pytest.mark.parametrize("readings", ["old", "none"])
+async def test_two_spent_accounts_with_no_newer_reading_switch_once(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, readings: str,
+) -> None:
+    """Review of aa0626851: A and B both spent, both readings from before that.
+    The run went A -> B -> A -> B every ten minutes, and an API key with
+    automatic use on never got its turn."""
+    from agent_team_backend import api_key_accounts
+    asked: list[str] = []
+
+    async def take_over(_service: Any, incident: qf.Incident) -> bool:
+        asked.append(incident.outgoing_slot_id)
+        return False
+
+    monkeypatch.setattr(api_key_accounts, "take_over", take_over)
+
+    def reads_fail(slot: str) -> None:
+        if readings == "old":
+            _reading_from_before(h, slot)
+        else:
+            h.usage.account_snapshots["claude"].pop(slot, None)
+
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    reads_fail("__default__")
+    for i in range(5):  # 55 minutes: the reported reset is an hour away
+        h.clock.advance(qf.AUTO_MIN_GAP_S + 60)
+        current = h.store.list()["defaults"]["claude"] or "__default__"
+        last = await _runs_out(h, s, current, f"pane-b{i}")
+        if f"reread:{last.id}" in h.service._timers:  # new readings were asked for; none came
+            h.clock.advance(qf.REREAD_WAIT_S)
+            await h.service.tick(f"reread:{last.id}")
+        reads_fail(current)
+        await asyncio.sleep(0)
+    assert h.vault.switch_calls == [("claude", "__default__", b, None)]
+    assert asked and set(asked) == {b}
+    assert last.state == "notify-stopped" and last.reason == "no-candidate"
+    assert "no-candidate" in [e["payload"]["reason"] for e in h.events_of("quota_failover.stuck")]
+    ranked = {row["slotId"]: row["excluded"] for row in await h.service.candidates("claude")}
+    assert ranked["__default__"] == "exhausted"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_an_account_is_a_target_again_once_its_reported_reset_passed(h: Harness) -> None:
+    b, c, s = await _three_claude_accounts(h)
+    _reading_from_before(h, "__default__")
+    assert {r["slotId"]: r["excluded"] for r in await h.service.candidates("claude")}["__default__"] == "exhausted"
+    h.clock.advance(3601)
+    assert not h.service._spent_since("claude", "__default__")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind,free_after", [("session", 3600), (None, qf.RAN_OUT_NO_RESET_S)])
+async def test_a_report_without_a_reset_never_waits_for_the_weekly_one(
+    h: Harness, kind: str | None, free_after: float,
+) -> None:
+    b = await _claude_two_accounts(h)
+    h.headroom_reading("claude", b, fetched_at=NOW)  # five hours in 1 h, the week in 24 h
+    h.service._note_ran_out("claude", b, NOW + 1, None, kind)
+    h.clock.advance(free_after - 1)
+    assert h.service._spent_since("claude", b)
+    h.clock.advance(2)
+    assert not h.service._spent_since("claude", b)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("later", [None, NOW - 60])
+async def test_a_known_reset_is_kept_by_a_later_report_without_one(h: Harness, later: float | None) -> None:
+    b = await _claude_two_accounts(h)
+    h.service._note_ran_out("claude", b, NOW, NOW + 7200, "session")
+    h.service._note_ran_out("claude", b, NOW + 60, later, None)
+    assert h.service._ran_out_reset("claude", b) == (NOW + 60, NOW + 7200)
+
+
+@pytest.mark.asyncio
+async def test_an_account_not_known_to_be_back_comes_after_every_other(h: Harness) -> None:
+    """Codex: only the active account is ever read, so nothing but time frees one."""
+    b, c = h.profile("codex", "B"), h.profile("codex", "C")
+    h.service._note_ran_out("codex", b, NOW, None, None)
+
+    async def usable() -> list[str]:
+        return [r["slotId"] for r in await h.service.candidates("codex") if r["excluded"] is None]
+
+    assert await usable() == [c]
+    h.clock.advance(qf.RAN_OUT_NO_RESET_S)
+    assert await usable() == [c, b]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+@pytest.mark.parametrize("past_0259", [True, False])
+@pytest.mark.parametrize("answer", ["spent", "error", "none"])
+async def test_an_api_key_is_paid_for_only_when_every_account_is_known_to_be_spent(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, answer: str, past_0259: bool,
+) -> None:
+    """C reported running out; whether it still is, its reading has to say. It
+    cannot be read or never answers: nothing is paid and the user is told. The
+    run has switched accounts before: without ``KEY_USED_PAST_0259`` it stops
+    with no key whatever the answer, as in 0.2.59."""
+    from agent_team_backend import api_key_accounts
+
+    monkeypatch.setattr(api_key_accounts, "KEY_USED_PAST_0259", past_0259)
+    wait = qf.REREAD_BEFORE_KEY_S if past_0259 else qf.REREAD_WAIT_S
+    waits = _deadlines(h, monkeypatch)
+    monkeypatch.setattr(h.usage, "enabled", True, raising=False)
+    monkeypatch.setattr(h.usage, "request_refresh", lambda **_k: None, raising=False)
+    b, c, s = await _three_claude_accounts(h)
+    key = h.profile("claude", "Key", secret=None)
+    monkeypatch.setattr(api_key_accounts, "is_api_key", lambda p: (p or {}).get("id") == key)
+    monkeypatch.setattr(api_key_accounts, "key_to_take_over", lambda *_a: {"id": key, "name": "Key"})
+    monkeypatch.setattr(app, "broadcast_main_windows", app.broadcast)
+    _reading_from_before(h, "__default__")
+    h.clock.advance(qf.AUTO_MIN_GAP_S + 60)
+    h.service._note_ran_out("claude", c, h.clock.now(), None, None)
+    incident = await _runs_out(h, s, b, "pane-2")
+    assert set(incident.rereading) == {"__default__", c} and incident.state == "detected"
+    assert waits[f"reread:{incident.id}"] == h.clock.now() + wait
+    h.clock.advance(wait / 3)
+    h.exhausted_reading("claude", "__default__")
+    h.service.observe_usage("claude", "__default__", h.usage.account_snapshots["claude"]["__default__"])
+    await _settled_loop()
+    assert incident.state == "detected" and h.store.get_pane_default("claude") is None
+    h.events.clear()
+    if answer == "spent":
+        h.exhausted_reading("claude", c)
+        h.service.observe_usage("claude", c, h.usage.account_snapshots["claude"][c])
+    elif answer == "error":
+        h.service.observe_usage("claude", c, {**snap("claude", [], fetched_at=h.clock.now()), "status": "error"})
+    else:
+        h.clock.advance(wait)
+        await h.service.tick(f"reread:{incident.id}")
+    await _settled_loop()
+    assert incident.state == "notify-stopped" and len(h.vault.switch_calls) == 1
+    told = [e["payload"]["reason"] for e in h.events_of("quota_failover.stuck")]
+    if answer == "spent" and past_0259:
+        assert incident.reason == "api-key-takeover" and h.store.get_pane_default("claude") == key
+    else:
+        assert incident.reason == "no-candidate" and told == ["no-candidate"]
+        assert h.store.get_pane_default("claude") is None and h.events_of(api_key_accounts.TAKEOVER_EVENT) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_failed_read_does_not_end_the_wait_for_the_other_accounts(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of 301441d7f: both accounts are held by the ledger only (as after
+    a restart of the app). The first read failing ended the wait."""
+    from agent_team_backend import api_key_accounts
+    asked: list[str] = []
+
+    async def take_over(_service: Any, incident: qf.Incident) -> bool:
+        asked.append(incident.id)
+        return False
+
+    _deadlines(h, monkeypatch)
+    monkeypatch.setattr(api_key_accounts, "take_over", take_over)
+    monkeypatch.setattr(api_key_accounts, "key_to_take_over", lambda *_a: {"id": "key"})
+    monkeypatch.setattr(h.usage, "enabled", True, raising=False)
+    monkeypatch.setattr(h.usage, "request_refresh", lambda **_k: None, raising=False)
+    b, c, s = await _three_claude_accounts(h)
+    _reading_from_before(h, "__default__")
+    h.service._ran_out.clear()
+    monkeypatch.setattr(h.service, "_ledger_vetoes", lambda _agent, slots, _snaps=None: {"__default__", c} & set(slots))
+    h.clock.advance(qf.AUTO_MIN_GAP_S + 60)
+    incident = await _runs_out(h, s, b, "pane-2")
+    assert set(incident.rereading) == {"__default__", c}
+    failed = {**snap("claude", [], fetched_at=h.clock.now()), "status": "error"}
+    h.service.observe_usage("claude", "__default__", failed)
+    await _settled_loop()
+    assert incident.state == "detected" and set(incident.rereading) == {c} and asked == []
+    h.service.observe_usage("claude", c, failed)
+    await _settled_loop()
+    assert incident.state == "notify-stopped" and asked == [incident.id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+@pytest.mark.parametrize("known", [True, False])
+async def test_a_claude_key_among_the_accounts_is_never_switched_to_like_a_login(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, known: bool,
+) -> None:
+    """Claude's live login is never swapped for a key: take_over opens the
+    panes on it instead, and this one is not opened to that."""
+    from agent_team_backend import api_key_accounts
+    monkeypatch.setattr(h.usage, "enabled", False, raising=False)
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    key = h.profile("claude", "Key", secret=CLAUDE_SECRET)
+    monkeypatch.setattr(api_key_accounts, "is_api_key", lambda p: (p or {}).get("id") == key)
+    monkeypatch.setattr(api_key_accounts, "held_from_auto_switch", lambda _slot: False)
+    h.pane(h.session(), "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", key)
+    if known:
+        # Spent until its reset, also with the newest read failing.
+        h.exhausted_reading("claude", b)
+        h.usage.account_snapshots["claude"][b].update(stale=True, refreshStatus="error", error="no answer")
+    else:
+        h.service._note_ran_out("claude", b, h.clock.now(), None, None)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert incident.transaction_ids == [] and incident.reason == "no-candidate"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+@pytest.mark.parametrize("answer", ["has quota", "nothing"])
+async def test_old_readings_are_asked_for_once_before_the_run_stops(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, answer: str,
+) -> None:
+    refreshed: list[str] = []
+    monkeypatch.setattr(h.usage, "enabled", True, raising=False)
+    monkeypatch.setattr(h.usage, "request_refresh",
+                        # Without a slot: every switch reads the account in use.
+                        lambda provider=None, slot_id=None: slot_id and refreshed.append(slot_id), raising=False)
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    _reading_from_before(h, "__default__")
+    h.clock.advance(qf.AUTO_MIN_GAP_S + 60)
+    incident = await _runs_out(h, s, b, "pane-2")
+    assert refreshed == ["__default__"] and incident.state == "detected"
+    assert f"reread:{incident.id}" in h.service._timers and len(h.vault.switch_calls) == 1
+    if answer == "has quota":
+        h.clock.advance(20)
+        h.headroom_reading("claude", "__default__")
+        h.service.observe_usage("claude", "__default__", h.usage.account_snapshots["claude"]["__default__"])
+        await _settled_loop()
+        assert h.vault.switch_calls[1:] == [("claude", b, "__default__", None)]
+    else:
+        await h.service.tick(f"reread:{incident.id}")
+        assert incident.state == "notify-stopped" and incident.reason == "no-candidate"
+        assert refreshed == ["__default__"] and len(h.vault.switch_calls) == 1
+
+
+async def _settled_loop() -> None:
+    """Let the runs the service started on its own finish (thread hops too)."""
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+
+
+@pytest.mark.asyncio
+async def test_a_target_that_ran_out_while_the_panes_were_asked_gives_way_to_the_next(h: Harness) -> None:
+    incident, tx, b, _s = await _claude_restart_incident(h, panes=1)
+    c = h.profile("claude", "C", secret=CLAUDE_SECRET)
+    h.headroom_reading("claude", c, used=60)
+    h.exhausted_reading("claude", b)
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    await _settled_loop()
+    assert tx.state == "cancelled" and not tx.swapped and h.vault.switch_calls == []
+    following = h.service.transactions[incident.transaction_ids[-1]]
+    assert following is not tx and following.to_slot_id == c and following.state == "preparing"
 
 
 @pytest.mark.asyncio
@@ -1021,6 +1604,115 @@ async def test_swap_failure_stops_the_run_and_counts_nothing(h: Harness) -> None
     assert incident.state == "notify-stopped" and incident.reason == "swap-failed"
     assert h.service.budget("claude", "claude")["used"] == 0
     assert h.store.list()["defaults"]["claude"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+@pytest.mark.parametrize("failing", [1, 2])
+async def test_a_failed_switch_tries_the_next_account_each_once(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, failing: int,
+) -> None:
+    from agent_team_backend import api_key_accounts
+    paid: list[str] = []
+
+    async def take_over(_service: Any, incident: qf.Incident) -> bool:
+        paid.append(incident.id)
+        return True
+
+    monkeypatch.setattr(api_key_accounts, "take_over", take_over)
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    c = h.profile("claude", "C", secret=CLAUDE_SECRET)
+    real, tried = h.vault.switch, []
+
+    def switch(*args: Any, **kwargs: Any) -> Any:
+        tried.append(args[2])
+        if len(tried) <= failing:
+            raise RuntimeError("keychain write failed")
+        return real(*args, **kwargs)
+
+    h.vault.switch = switch  # type: ignore[method-assign]
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    h.headroom_reading("claude", c, used=60)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    await asyncio.sleep(0)
+    assert tried == [b, c] and paid == []
+    states = [h.service.transactions[t].state for t in incident.transaction_ids]
+    if failing == 1:
+        assert states == ["failed", "committed"] and h.store.list()["defaults"]["claude"] == c
+        assert h.service.budget("claude", "claude")["used"] == 1
+    else:
+        assert states == ["failed", "failed"] and h.store.list()["defaults"]["claude"] is None
+        assert incident.state == "notify-stopped" and incident.reason == "swap-failed"
+        told = [e["payload"] for e in h.events_of("quota_failover.stuck")]
+        assert [(e["reason"], e["targetSlotId"], e["currentSlotId"]) for e in told] == [("swap-failed", c, "__default__")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_failed_switch_never_goes_on_to_an_api_key_among_the_accounts(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Where a key is an account like the others (codex), it is a candidate itself."""
+    from agent_team_backend import api_key_accounts
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    key = h.profile("claude", "Key", secret=CLAUDE_SECRET)
+    monkeypatch.setattr(api_key_accounts, "is_api_key", lambda p: (p or {}).get("id") == key)
+    monkeypatch.setattr(api_key_accounts, "held_from_auto_switch", lambda _slot: False)
+    monkeypatch.setattr(api_key_accounts, "logins_first", lambda rows: sorted(rows, key=lambda r: r["slotId"] == key))
+    h.vault.fail_switch = True
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    h.headroom_reading("claude", key)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    assert [h.service.transactions[t].to_slot_id for t in incident.transaction_ids] == [b]
+    assert incident.state == "notify-stopped" and incident.reason == "swap-failed"
+
+
+@pytest.mark.asyncio
+async def test_a_target_that_ran_out_before_the_switch_is_switched_to_once_it_recovers(h: Harness) -> None:
+    incident, tx, b, _s = await _claude_restart_incident(h, panes=1)
+    h.exhausted_reading("claude", b)
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    assert incident.state == "notify-stopped" and incident.reason == "no-candidate"
+    h.clock.advance(60)
+    h.headroom_reading("claude", b)
+    h.service.observe_usage("claude", b, h.usage.account_snapshots["claude"][b])
+    await _settled_loop()
+    again = h.service.transactions[incident.transaction_ids[-1]]
+    assert again is not tx and again.to_slot_id == b and again.state == "preparing"
+    await h.service.ack(_ready(again.id, "pane-0", session_id="sess-0"))
+    assert again.swapped and h.store.list()["defaults"]["claude"] == b
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ended", ["cancelled", "automatic off"])
+async def test_a_run_ended_while_its_target_is_checked_does_not_go_on(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, ended: str,
+) -> None:
+    incident, tx, b, _s = await _claude_restart_incident(h, panes=1)
+    c = h.profile("claude", "C", secret=CLAUDE_SECRET)
+    h.headroom_reading("claude", c, used=60)
+    h.exhausted_reading("claude", b)
+    ranked = h.service.candidates
+
+    async def slow(agent_key: str) -> list[dict[str, Any]]:
+        rows = await ranked(agent_key)
+        if tx.open:
+            await (h.service.cancel(tx.id) if ended == "cancelled" else h.service.set_policy("notify"))
+        return rows
+
+    monkeypatch.setattr(h.service, "candidates", slow)
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    await _settled_loop()
+    assert incident.transaction_ids == [tx.id] and h.vault.switch_calls == []
+    assert incident.state == "notify-stopped" and not tx.swapped
 
 
 @pytest.mark.asyncio
@@ -1305,14 +1997,14 @@ def _ready(tx_id: str, pane_id: str, session_id: str = "sess-1") -> dict[str, An
 
 
 def _restarted_pane(h: Harness, owner: app.Session, tx: qf.Transaction,
-                    pane_id: str, term_id: str) -> None:
+                    pane_id: str, term_id: str, session_id: str = "") -> None:
     pane = tx.panes[pane_id]
     term = h.pane(owner, term_id, tx.agent_key, pane_id, auth_scope=tx.auth_scope,
                   workspace=pane["workspacePath"], credential_source="vault",
                   started=tx.committed_monotonic + 0.5)
     term.metadata.update(launch_profile_id=tx.to_slot_id, credential_epoch=tx.epoch_after)
     app.attribution.register_pane(pane_id, vendor=tx.agent_key, cwd=pane["workspacePath"],
-                                  explicit_session_id=pane["sessionId"], defer_baseline=True)
+                                  explicit_session_id=session_id or pane["sessionId"], defer_baseline=True)
 
 
 @pytest.mark.asyncio
@@ -1426,6 +2118,18 @@ async def _held_after_commit(h: Harness) -> tuple[qf.Incident, qf.Transaction, s
     return incident, tx, b, s
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("moved", ["api-key-takeover", "folder-login-takeover"])
+async def test_a_run_that_moved_its_panes_does_not_remind_that_none_was_switched(h: Harness, moved: str) -> None:
+    incident = await _stopped_claude_incident(h)
+    incident.reason, incident.resets_at = moved, None
+    for wait in (qf.STUCK_REMIND_S, qf.STUCK_REMIND_EVERY_S, qf.STUCK_EXPIRE_S):
+        h.clock.advance(wait)
+        await h.service.tick(f"stuck:{incident.id}")
+        await asyncio.sleep(0)
+    assert not incident.open and h.events_of("quota_failover.stuck") == []
+
+
 def _follow_of(h: Harness, tx: qf.Transaction, pane_id: str) -> qf.Transaction:
     return h.service.transactions[tx.deferred_panes[pane_id]["followTransactionId"]]
 
@@ -1460,7 +2164,7 @@ async def test_one_pane_on_a_permission_prompt_stays_behind_while_the_rest_switc
     # Nothing stopped: no stop log line, nobody named as blocking.
     messages = [r.getMessage() for r in caplog.records]
     assert not any("is not ready" in m or "stopped (" in m for m in messages)
-    assert any("waits on a prompt" in m and "pane-11" in m for m in messages)
+    assert any("is held (permission-pending)" in m and "pane-11" in m for m in messages)
     assert incident.blocked_pane is None
     # The 32 come back on B.
     for i in (j for j in range(33) if j != 11):
@@ -1482,6 +2186,230 @@ async def test_one_pane_on_a_permission_prompt_stays_behind_while_the_rest_switc
     assert h.service.budget("claude", "claude")["used"] == 1
     await asyncio.sleep(0)
     assert h.events_of("quota_failover.stuck") == []
+
+
+@pytest.mark.asyncio
+async def test_a_pane_not_caught_up_with_its_copied_session_stays_while_the_rest_switch(h: Harness) -> None:
+    """0.2.60: a restart would resume the conversation from before the copy, so
+    the pane stays on its account; it must not cancel the switch of the others."""
+    incident, tx, b, s = await _claude_restart_incident(h, panes=3)
+    await h.service.ack({**_prompt(tx.id, "pane-1"), "reason": "session-drifted"})
+    assert tx.state == "preparing"
+    for i in (0, 2):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    assert tx.state == "committed" and tx.swapped and h.store.list()["defaults"]["claude"] == b
+    commit = h.events_of("quota_failover.commit")[0]["payload"]
+    assert {p["paneId"] for p in commit["panes"]} == {"pane-0", "pane-2"}
+    assert set(tx.deferred_panes) == {"pane-1"} and incident.blocked_pane is None
+    # Still not caught up after the switch: it goes on waiting, nothing ends.
+    h.events.clear()
+    await h.service.ack({**_prompt(tx.id, "pane-1"), "reason": "session-drifted"})
+    assert not tx.deferred_panes["pane-1"].get("follow") and h.events_of("quota_failover.commit") == []
+    # The copy was found: it alone follows, on the copy's session.
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="the-copy"))
+    follow = _follow_of(h, tx, "pane-1")
+    assert follow.panes["pane-1"]["sessionId"] == "the-copy"
+    commits = [e["payload"] for e in h.events_of("quota_failover.commit")]
+    assert [([p["paneId"] for p in c["panes"]], c["toSlotId"]) for c in commits] == [(["pane-1"], b)]
+
+
+@pytest.mark.asyncio
+async def test_a_window_that_answers_for_too_few_of_33_panes_in_time_holds_back_the_others_only(h: Harness) -> None:
+    """What asking pane by pane, 2.5 s each, came to: 11 answers within the 30 s."""
+    _, tx, b, _ = await _claude_restart_incident(h, panes=33)
+    for i in range(11):
+        await h.service.ack({**_prompt(tx.id, f"pane-{i}"), "reason": "session-drifted"})
+    await h.service.tick(tx.id)
+    assert tx.swapped and h.store.list()["defaults"]["claude"] == b
+    why = [p["ackReason"] for p in tx.deferred_panes.values()]
+    assert (why.count("session-drifted"), why.count("no-answer")) == (11, 22)
+
+
+@pytest.mark.parametrize("reason", ["input-pending", "refused", "no-session", "not-resumable"])
+@pytest.mark.asyncio
+async def test_a_claude_pane_that_cannot_switch_stays_alone_and_follows_once_it_can(h: Harness, reason: str) -> None:
+    incident, tx, b, _ = await _claude_restart_incident(h, panes=3)
+    await h.service.ack({**_prompt(tx.id, "pane-1"), "reason": reason})
+    for i in (0, 2):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    assert tx.swapped and h.store.list()["defaults"]["claude"] == b and incident.blocked_pane is None
+    assert set(tx.deferred_panes) == {"pane-1"} and tx.deferred_panes["pane-1"]["ackReason"] == reason
+    # The same answer again is no news: it goes on waiting.
+    h.events.clear()
+    await h.service.ack({**_prompt(tx.id, "pane-1"), "reason": reason})
+    await asyncio.sleep(0)
+    assert not tx.deferred_panes["pane-1"].get("follow") and h.events_of("quota_failover.stuck") == []
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert _follow_of(h, tx, "pane-1").panes["pane-1"]["sessionId"] == "sess-1"
+
+
+@pytest.mark.parametrize(("lacks", "reason"), [("resume", "resume-data-missing"), ("idle", "idle-unverified")])
+@pytest.mark.asyncio
+async def test_a_claude_pane_ready_without_proof_stays_alone(
+        h: Harness, caplog: pytest.LogCaptureFixture, lacks: str, reason: str) -> None:
+    incident, tx, b, _ = await _claude_restart_incident(h, panes=3)
+    unproven = {k: v for k, v in _ready(tx.id, "pane-1", session_id="sess-1").items() if k != lacks}
+    await h.service.ack(unproven)
+    for i in (0, 2):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    assert tx.swapped and h.store.list()["defaults"]["claude"] == b and incident.blocked_pane is None
+    assert {p: v["ackReason"] for p, v in tx.deferred_panes.items()} == {"pane-1": reason}
+    # Once its wait runs out, the log names why it waits.
+    h.clock.advance(qf.DEFERRED_WAIT_S)
+    with caplog.at_level(logging.INFO, logger=qf.log.name):
+        await h.service.tick(f"deferred:{tx.id}:pane-1")
+    assert f"stopped (pane-{reason})" in caplog.text
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert _follow_of(h, tx, "pane-1").panes["pane-1"]["sessionId"] == "sess-1"
+
+
+@pytest.mark.asyncio
+async def test_a_switch_ahead_of_the_reading_goes_on_without_panes_that_do_not_answer(h: Harness) -> None:
+    """Such a run is over once it stops and nothing tries it again before the
+    reading says 100 %, so it must not stop because no window answered."""
+    incident, tx, b, _ = await _claude_restart_incident(h, panes=2)
+    incident.early = True
+    await h.service.tick(tx.id)
+    assert tx.swapped and h.store.list()["defaults"]["claude"] == b
+    assert [p["ackReason"] for p in tx.deferred_panes.values()] == ["no-answer", "no-answer"]
+
+
+@pytest.mark.asyncio
+async def test_a_switch_nobody_answered_in_time_is_tried_again_and_told_once(h: Harness) -> None:
+    """A CLI on one shared login; where a pane may stay behind the switch goes on without it."""
+    s = h.session()
+    incident, tx, b = await _codex_incident(h, panes=[(s, "t0", "pane-0"), (s, "t1", "pane-1")])
+    await h.service.tick(tx.id)
+    await asyncio.sleep(0)
+    assert [e["payload"]["reason"] for e in h.events_of("quota_failover.stuck")] == ["prepare-timeout"]
+    assert (tx.state, incident.state, incident.reason) == ("cancelled", "notify-stopped", "prepare-timeout")
+    shown = h.events_of("quota_failover.changed")[-1]["payload"]["incidents"]
+    assert [i["reason"] for i in shown if i["id"] == incident.id] == ["prepare-timeout"]
+    assert f"again:{tx.id}" in h.service._timers
+    since = incident.stopped_at
+    h.clock.advance(qf.PREPARE_AGAIN_S)
+    await h.service.tick(f"again:{tx.id}")
+    second = h.service.transactions[incident.transaction_ids[-1]]
+    assert second is not tx and second.state == "preparing" and second.to_slot_id == b
+    # Silent again: the reminder still counts from the first time.
+    await h.service.tick(second.id)
+    await asyncio.sleep(0)
+    assert incident.reason == "prepare-timeout" and incident.stopped_at == since
+    assert len(h.events_of("quota_failover.stuck")) == 1
+    h.clock.advance(2 * qf.PREPARE_AGAIN_S)
+    await h.service.tick(f"again:{second.id}")
+    third = h.service.transactions[incident.transaction_ids[-1]]
+    for i in range(2):
+        await h.service.ack(_ready(third.id, f"pane-{i}", session_id=f"sess-{i}"))
+    assert third.swapped and len(h.vault.switch_calls) == 1
+    assert h.service.budget("codex", "codex")["used"] == 1
+
+
+@pytest.mark.parametrize("meanwhile", ["automatic switching turned off", "switched by hand"])
+@pytest.mark.asyncio
+async def test_a_switch_nobody_answered_is_not_tried_again_against_the_user(h: Harness, meanwhile: str) -> None:
+    s = h.session()
+    incident, tx, b = await _codex_incident(h, panes=[(s, "t0", "pane-0"), (s, "t1", "pane-1")])
+    await h.service.tick(tx.id)
+    if meanwhile == "switched by hand":
+        h.store.set_default("codex", b)
+        await h.service.on_manual_switch("codex", b)
+    else:
+        await h.service.set_policy("notify")
+    await h.service.tick(f"again:{tx.id}")
+    assert incident.transaction_ids == [tx.id] and h.events_of("quota_failover.commit") == []
+
+
+@pytest.mark.parametrize("drifted", [20, 33])
+@pytest.mark.asyncio
+async def test_however_many_of_33_panes_nobody_answers_for_the_switch_goes_on(h: Harness, drifted: int) -> None:
+    incident, tx, b, _ = await _claude_restart_incident(h, panes=33)
+    for i in range(33):
+        await h.service.ack({**_prompt(tx.id, f"pane-{i}"), "reason": "session-drifted"} if i < drifted
+                            else _ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    assert tx.swapped and h.store.list()["defaults"]["claude"] == b
+    assert set(tx.deferred_panes) == {f"pane-{i}" for i in range(drifted)} and incident.blocked_pane is None
+    # Answered for in the end: it follows.
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="the-copy"))
+    assert _follow_of(h, tx, "pane-0").panes["pane-0"]["sessionId"] == "the-copy"
+
+
+@pytest.mark.asyncio
+async def test_a_switch_the_user_asked_for_leaves_only_the_pane_not_caught_up(h: Harness) -> None:
+    """The others switch at once; it follows by itself later, whatever the
+    automatic switching policy says (this was not an automatic switch)."""
+    await h.service.set_policy("notify")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    for i in range(2):
+        h.pane(s, f"t{i}", "claude", f"pane-{i}", pin="__default__", auth_scope="claude")
+    h.headroom_reading("claude", b)
+    tx = await h.service.begin_switch({
+        "agent_key": "claude", "to_slot_id": b, "expected_current_slot_id": "__default__",
+        "expected_epoch": 0, "idempotency_key": "m", "automatic": False,
+    })
+    await h.service.ack({**_prompt(tx.id, "pane-1"), "reason": "session-drifted"})
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    assert tx.state == "committed" and tx.swapped and set(tx.deferred_panes) == {"pane-1"}
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="the-copy"))
+    assert _follow_of(h, tx, "pane-1").panes["pane-1"]["sessionId"] == "the-copy"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["busy", "background-work"])
+async def test_a_switch_the_user_asked_for_waits_for_a_pane_at_work(h: Harness, reason: str) -> None:
+    tx = await _asked_by_the_user(h)
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    await h.service.ack({**_prompt(tx.id, "pane-1"), "reason": reason})
+    assert tx.state == "waiting-safe" and not tx.swapped and tx.deferred_panes == {}
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert tx.swapped and set(tx.panes) == {"pane-0", "pane-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_switch_the_user_asked_for_takes_a_pane_nothing_was_said_in(h: Harness) -> None:
+    tx = await _asked_by_the_user(h)
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    await h.service.ack(_fresh(tx.id, "pane-1"))
+    assert tx.swapped and tx.panes["pane-1"]["fresh"] is True and tx.deferred_panes == {}
+
+
+@pytest.mark.asyncio
+async def test_a_switch_the_user_asked_for_leaves_only_the_pane_not_known_to_resume(h: Harness) -> None:
+    tx = await _asked_by_the_user(h)
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    await h.service.ack({**_prompt(tx.id, "pane-1"), "reason": "resume-unknown"})
+    assert tx.swapped and set(tx.deferred_panes) == {"pane-1"}
+
+
+@pytest.mark.parametrize("automatic", [True, False])
+@pytest.mark.asyncio
+async def test_a_pane_still_to_take_its_handoff_holds_up_no_other_and_follows(h: Harness, automatic: bool) -> None:
+    """It answers "not known yet" every two seconds until the handoff is in: only then does it move."""
+    tx = (await _claude_restart_incident(h, panes=2))[1] if automatic else await _asked_by_the_user(h)
+    to = tx.to_slot_id
+    await h.service.ack({**_prompt(tx.id, "pane-1"), "reason": "resume-unknown"})
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    assert tx.swapped and set(tx.panes) == {"pane-0"} and h.store.list()["defaults"]["claude"] == to
+    for reason in ["resume-unknown"] * 3 + ["busy"]:  # the handoff goes in, and its turn runs
+        await h.service.ack({**_prompt(tx.id, "pane-1"), "reason": reason})
+        assert not tx.deferred_panes["pane-1"].get("follow")
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    follow = _follow_of(h, tx, "pane-1")
+    assert follow.to_slot_id == to and follow.panes["pane-1"]["sessionId"] == "sess-1"
+
+
+async def _asked_by_the_user(h: Harness) -> qf.Transaction:
+    """Two claude panes, a switch the user pressed for."""
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    for i in range(2):
+        h.pane(s, f"t{i}", "claude", f"pane-{i}", pin="__default__", auth_scope="claude")
+    h.headroom_reading("claude", b)
+    return await h.service.begin_switch({
+        "agent_key": "claude", "to_slot_id": b, "expected_current_slot_id": "__default__",
+        "expected_epoch": 0, "idempotency_key": "m", "automatic": False,
+    })
 
 
 @pytest.mark.asyncio
@@ -1587,7 +2515,7 @@ async def test_a_held_pane_follows_alone_once_answered_without_a_second_swap(h: 
 async def test_a_held_pane_still_waiting_changes_nothing(h: Harness) -> None:
     incident, tx, _b, _s = await _held_after_commit(h)
     h.events.clear()
-    for reason in ("permission-pending", "busy", "input-pending"):
+    for reason in ("permission-pending", "busy", "input-pending", "background-work"):
         await h.service.ack({"transaction_id": tx.id, "pane_id": "pane-1", "ready": False, "reason": reason})
     assert "follow" not in tx.deferred_panes["pane-1"] and incident.transaction_ids == [tx.id]
     assert h.events == []
@@ -1607,6 +2535,152 @@ async def test_a_held_pane_follows_the_account_the_pool_is_on_now(h: Harness) ->
     assert (follow.from_slot_id, follow.to_slot_id) == ("__default__", c)
     assert follow.epoch_after == h.service.epoch("claude") != tx.epoch_after
     assert h.service.budget("claude", "claude")["used"] == 1
+
+
+def _takeovers(h: Harness) -> list[tuple[str, list[str], bool, bool]]:
+    moves = [e["payload"] for e in h.events_of(api_key_accounts.TAKEOVER_EVENT)]
+    return [(m["profileId"], m["paneIds"], m["paid"], m["follow"]) for m in moves]
+
+
+async def _held_while_the_user_takes_a_key(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> tuple[qf.Transaction, str, str]:
+    """pane-1 waits on a prompt on the spent Default; the user makes a claude
+    API key the active account by hand."""
+    _incident, tx, b, _s = await _held_after_commit(h)
+    key = str(h.store.create_api_key(
+        agent_key="claude", name="key", last4="0000", monthly_reminder_usd=None)["id"])
+    h.store.update_api_key(key, {"autoSwitch": True})
+    monkeypatch.setattr(api_key_accounts, "login_policy_blocks", lambda agent_key: False)
+
+    async def record(event: dict[str, Any]) -> None:
+        h.events.append(event)
+
+    monkeypatch.setattr(app, "broadcast_main_windows", record)
+    h.store.set_default("claude", key)
+    await h.service.on_manual_switch("claude", key)
+    h.clock.advance(qf.AUTO_MIN_GAP_S + 1)
+    h.exhausted_reading("claude", "__default__")
+    h.events.clear()
+    return tx, b, key
+
+
+@pytest.mark.asyncio
+async def test_a_held_pane_follows_to_the_users_key_only_once_every_login_is_out(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tx, b, key = await _held_while_the_user_takes_a_key(h, monkeypatch)
+    del h.usage.account_snapshots["claude"][b]
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert "follow" not in tx.deferred_panes["pane-1"], "not known: it keeps its account and is asked again"
+    assert _takeovers(h) == []
+
+    h.exhausted_reading("claude", b)
+    h.clock.advance(qf.LOOK_AGAIN_S)
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert _takeovers(h) == [(key, ["pane-1"], True, True)], "and it is told as charged"
+    assert tx.deferred_panes["pane-1"]["follow"] == "current"
+
+
+@pytest.mark.asyncio
+async def test_a_limit_told_ahead_of_the_reading_leaves_a_held_pane_where_it_was(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The steps of the test above, with pane-1 at its limit before each."""
+    tx, b, key = await _held_while_the_user_takes_a_key(h, monkeypatch)
+    del h.usage.account_snapshots["claude"][b]
+
+    async def told_ahead() -> None:
+        now, before = h.clock.now(), (set(h.service.incidents), set(h.service._timers), len(h.events))
+        app._record_pane_activity("pane-1", "turn_complete", LIMIT_TEXT, detail="api_error",
+                                  source="log", event_wall=now)
+        with pytest.raises(qf.FailoverRefused) as refused:
+            await h.service.report(h.report_payload(
+                "claude", "pane-1", source="cli-text", text=LIMIT_TEXT, idempotency_key=f"ahead:{now}",
+                errored_at=iso(now)), _slot_id="__default__")
+        assert refused.value.code == "READING_FIRST"
+        assert (set(h.service.incidents), set(h.service._timers), len(h.events)) == before
+
+    await told_ahead()
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert "follow" not in tx.deferred_panes["pane-1"] and _takeovers(h) == []
+
+    h.exhausted_reading("claude", b)
+    h.clock.advance(qf.LOOK_AGAIN_S)
+    await told_ahead()
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert _takeovers(h) == [(key, ["pane-1"], True, True)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unread", [False, True])
+async def test_a_held_pane_that_waits_does_not_read_the_logins_at_every_question(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, unread: bool,
+) -> None:
+    """Its window asks every two seconds. The logins are read once a minute; one
+    that cannot be read, every ten minutes after the first three."""
+    tx, b, _key = await _held_while_the_user_takes_a_key(h, monkeypatch)
+    del h.usage.account_snapshots["claude"][b]
+    start, looks, candidates = h.clock.now(), [], h.service.candidates
+
+    async def counted(agent_key: str) -> list[dict[str, Any]]:
+        looks.append(round(h.clock.now() - start))
+        return await candidates(agent_key)
+
+    if unread:
+        monkeypatch.setattr(h.vault, "claude_signed_in", lambda slot: slot != b)
+        monkeypatch.setattr(h.vault, "claude_login_unreadable", lambda slot: slot == b, raising=False)
+    monkeypatch.setattr(h.service, "candidates", counted)
+    for _ in range(80):
+        h.exhausted_reading("claude", "__default__")
+        await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+        h.clock.advance(10)
+    assert "follow" not in tx.deferred_panes["pane-1"]
+    assert looks == ([0, 60, 120, 180, 780] if unread else list(range(0, 800, 60)))
+
+
+@pytest.mark.asyncio
+async def test_a_held_pane_does_not_go_to_the_users_key_when_the_accounts_cannot_be_read(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tx, b, key = await _held_while_the_user_takes_a_key(h, monkeypatch)
+    h.exhausted_reading("claude", b)
+    read = h.service.candidates
+
+    async def broken(agent_key: str) -> list[dict[str, Any]]:
+        raise RuntimeError("keychain")
+
+    monkeypatch.setattr(h.service, "candidates", broken)
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert "follow" not in tx.deferred_panes["pane-1"] and _takeovers(h) == []
+
+    monkeypatch.setattr(h.service, "candidates", read)
+    h.clock.advance(qf.LOOK_AGAIN_S)
+    h.exhausted_reading("claude", "__default__")
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert _takeovers(h) == [(key, ["pane-1"], True, True)]
+
+
+@pytest.mark.asyncio
+async def test_a_held_pane_goes_to_a_login_with_quota_before_the_users_key(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tx, b, key = await _held_while_the_user_takes_a_key(h, monkeypatch)
+    h.headroom_reading("claude", b)
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert _takeovers(h) == [(b, ["pane-1"], False, False)]
+    assert h.store.list()["defaults"]["claude"] == key
+
+
+@pytest.mark.asyncio
+async def test_a_held_pane_whose_account_has_quota_again_stays_on_it(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tx, _b, _key = await _held_while_the_user_takes_a_key(h, monkeypatch)
+    h.headroom_reading("claude", "__default__")
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert tx.deferred_panes["pane-1"]["follow"] == "current"
+    assert _takeovers(h) == []
 
 
 @pytest.mark.asyncio
@@ -1639,6 +2713,390 @@ async def test_a_held_pane_that_cannot_be_moved_is_told_as_a_failed_switch(h: Ha
     assert held["follow"] == "stayed" and held["followReason"] == "pane-not-resumable"
     told = [e["payload"] for e in h.events_of("quota_failover.stuck")]
     assert [(e["final"], e["heldPane"]["paneId"], e["heldPane"]["end"]) for e in told] == [(True, "pane-1", "failed")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["input-pending", "background-work"])
+async def test_a_pane_with_typed_text_or_background_work_stays_behind_and_follows(h: Harness, reason: str) -> None:
+    """A draft or background work holds back its
+    own pane only, is never forced, and the pane follows once it is gone."""
+    incident, tx, b, _s = await _claude_restart_incident(h, panes=3)
+    await h.service.ack({"transaction_id": tx.id, "pane_id": "pane-1", "ready": False, "reason": reason})
+    for i in (0, 2):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    assert tx.state == "committed" and h.store.list()["defaults"]["claude"] == b
+    commit = h.events_of("quota_failover.commit")[0]["payload"]
+    assert {p["paneId"] for p in commit["panes"]} == {"pane-0", "pane-2"}
+    # The reminder's words are for a prompt; the pane's own mark tells of this.
+    h.events.clear()
+    h.clock.advance(qf.DEFERRED_WAIT_S)
+    await h.service.tick(f"deferred:{tx.id}:pane-1")
+    await asyncio.sleep(0)
+    assert h.events_of("quota_failover.stuck") == [] and "follow" not in tx.deferred_panes["pane-1"]
+    h.headroom_reading("claude", b)
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    follow = _follow_of(h, tx, "pane-1")
+    assert (follow.to_slot_id, set(follow.panes)) == (b, {"pane-1"}) and incident.blocked_pane is None
+
+
+@pytest.mark.asyncio
+async def test_a_pane_not_free_at_its_restart_waits_again_in_the_switch_and_in_its_follow_up(h: Harness) -> None:
+    """It was ready when asked; at its turn it holds typed text. Nothing was
+    closed: it waits, the run is not reported as failed, and it follows later,
+    also when the same happens at the follow-up's restart."""
+    incident, tx, b, s = await _claude_restart_incident(h, panes=2)
+    for i in (0, 1):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    held = {"pane_id": "pane-1", "outcome": "held", "reason": "input-pending"}
+    await h.service.settle({"transaction_id": tx.id, **held})
+    assert tx.state == "committed" and incident.state == "settling" and set(tx.panes) == {"pane-0"}
+    h.headroom_reading("claude", b)
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    first = _follow_of(h, tx, "pane-1")
+    await h.service.settle({"transaction_id": first.id, **held})
+    assert first.closed_at is not None and "follow" not in first.deferred_panes["pane-1"]
+    await h.service.ack(_ready(first.id, "pane-1", session_id="sess-1"))
+    second = _follow_of(h, first, "pane-1")
+    assert second.to_slot_id == b and set(second.panes) == {"pane-1"}
+    _restarted_pane(h, s, second, "pane-1", "t1-new")
+    await h.service.settle({"transaction_id": second.id, "pane_id": "pane-1", "outcome": "resumed",
+                            "session_id": "sess-1", "term_id": "t1-new"})
+    assert second.panes["pane-1"]["settle"] == "resumed" and incident.reason != "resume-failed"
+
+
+@pytest.mark.asyncio
+async def test_every_pane_held_moves_the_default_and_closes_nothing(h: Harness) -> None:
+    _incident, tx, b, _s = await _claude_restart_incident(h, panes=3)
+    for i, reason in enumerate(("permission-pending", "input-pending", "background-work")):
+        await h.service.ack({"transaction_id": tx.id, "pane_id": f"pane-{i}", "ready": False, "reason": reason})
+    assert tx.state == "committed" and h.store.list()["defaults"]["claude"] == b and tx.panes == {}
+    assert [e["payload"]["panes"] for e in h.events_of("quota_failover.commit")] == [[]]
+    h.headroom_reading("claude", b)
+    for i in range(3):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+        assert set(_follow_of(h, tx, f"pane-{i}").panes) == {f"pane-{i}"}
+
+
+@pytest.mark.asyncio
+async def test_33_panes_in_six_states_over_two_windows_each_five_seconds(h: Harness) -> None:
+    """Idle, working, asking, typed text, background work, on the limit menu
+    (ready), in two windows, one done before the other; each restart takes 5 s."""
+    incident, tx, b, s = await _claude_restart_incident(h, panes=33)
+    other = h.session()
+    for i in range(20, 33):
+        h.owners[f"t{i}"] = other
+        other.terminals.registry[f"t{i}"] = s.terminals.registry.pop(f"t{i}")  # type: ignore[attr-defined]
+    states = [None, "busy", "permission-pending", "input-pending", "background-work", None]
+    for i in range(33):
+        reason = states[i % 6]
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}") if reason is None else
+                            {"transaction_id": tx.id, "pane_id": f"pane-{i}", "ready": False, "reason": reason})
+    assert tx.state == "committed"  # the working ones held nobody back
+    movers = [i for i in range(33) if i % 6 in (0, 5)]
+    assert set(tx.panes) == {f"pane-{i}" for i in movers} and len(tx.deferred_panes) == 33 - len(movers)
+    for i in movers:
+        h.clock.advance(5)
+        assert tx.closed_at is None and incident.open
+        owner = other if i >= 20 else s
+        _restarted_pane(h, owner, tx, f"pane-{i}", f"t{i}-new")
+        await h.service.settle({"transaction_id": tx.id, "pane_id": f"pane-{i}", "outcome": "resumed",
+                                "session_id": f"sess-{i}", "term_id": f"t{i}-new"})
+    assert all(p["settle"] == "resumed" for p in tx.panes.values())
+    assert all("follow" not in p for p in tx.deferred_panes.values())
+    for i in range(1, 33, 6):  # the turns end: each follows on its own
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+        assert _follow_of(h, tx, f"pane-{i}").to_slot_id == b
+
+
+@pytest.mark.asyncio
+async def test_a_pane_that_starts_working_right_before_the_switch_stays_behind_alone(h: Harness) -> None:
+    incident, tx, b, _s = await _claude_restart_incident(h, panes=3)
+    for i in (0, 1):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    h.activity["pane-1"] = {"event_type": "agent_active", "text": "", "ts_monotonic": 1.0}
+    await h.service.ack(_ready(tx.id, "pane-2", session_id="sess-2"))
+    assert tx.state == "committed" and h.store.list()["defaults"]["claude"] == b
+    assert set(tx.panes) == {"pane-0", "pane-2"} and tx.deferred_panes["pane-1"]["ackReason"] == "busy"
+    commit = h.events_of("quota_failover.commit")[0]["payload"]
+    assert {p["paneId"] for p in commit["panes"]} == {"pane-0", "pane-2"}
+    h.activity["pane-1"] = {"event_type": "turn_complete", "text": "", "ts_monotonic": 2.0}
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert _follow_of(h, tx, "pane-1").to_slot_id == b
+
+
+@pytest.mark.asyncio
+async def test_a_window_that_does_not_answer_holds_back_only_its_own_panes(h: Harness) -> None:
+    incident, tx, b, _s = await _claude_restart_incident(h, panes=2)
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    assert tx.state == "preparing"
+    await h.service.tick(tx.id)  # 30 s without a word about pane-1
+    assert tx.state == "committed" and set(tx.panes) == {"pane-0"}
+    assert tx.deferred_panes["pane-1"]["ackReason"] == "no-answer"
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))  # it answers late
+    assert _follow_of(h, tx, "pane-1").to_slot_id == b
+
+
+@pytest.mark.asyncio
+async def test_a_window_that_is_gone_or_takes_no_message_does_not_keep_the_others(h: Harness) -> None:
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    gone, stuck, fine = h.session(), h.session(), h.session()
+    for i, s in enumerate((gone, stuck, fine)):
+        h.pane(s, f"t{i}", "claude", f"pane-{i}", pin="__default__", auth_scope="claude", workspace=f"/ws-pane-{i}")
+    gone.dead = True
+    blocked = asyncio.Event()
+
+    async def never(_payload: dict[str, Any]) -> None:
+        await blocked.wait()
+
+    stuck.send_json = never  # type: ignore[method-assign]
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    reporting = asyncio.ensure_future(h.service.report(h.report_payload("claude", "pane-2")))
+    await _settled_loop()
+    tx = next(iter(h.service.transactions.values()))
+    assert set(tx.deferred_panes) == {"pane-0"} and tx.id in h.service._timers
+    assert [m["type"] for m in fine.websocket.sent].count("quota_failover.prepare") == 1  # type: ignore[attr-defined]
+    await h.service.ack(_ready(tx.id, "pane-2", session_id="sess-2"))
+    await h.service.tick(tx.id)
+    assert tx.state == "committed" and set(tx.panes) == {"pane-2"}
+    assert set(tx.deferred_panes) == {"pane-0", "pane-1"}
+    blocked.set()
+    await reporting
+
+
+@pytest.mark.asyncio
+async def test_every_pane_working_the_account_moves_and_each_follows_after_its_turn(h: Harness) -> None:
+    incident, tx, b, _s = await _claude_restart_incident(h, panes=2)
+    for i in range(2):
+        await h.service.ack({"transaction_id": tx.id, "pane_id": f"pane-{i}", "ready": False, "reason": "busy"})
+    assert tx.swapped and tx.panes == {} and h.store.list()["defaults"]["claude"] == b
+    for i in range(2):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+        assert _follow_of(h, tx, f"pane-{i}").to_slot_id == b
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", ["busy", None])
+async def test_another_cli_cancelled_on_its_wait_is_told_about_at_once(h: Harness, answer: str | None) -> None:
+    s = h.session()
+    incident, tx, _b = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    if answer:
+        await h.service.ack({"transaction_id": tx.id, "pane_id": "pane-1", "ready": False, "reason": answer})
+    await h.service.tick(tx.id)
+    await asyncio.sleep(0)
+    reason = "wait-timeout" if answer else "prepare-timeout"
+    assert incident.reason == reason and h.vault.switch_calls == []
+    assert [(e["payload"]["reason"], e["payload"]["stoppedForSec"]) for e in h.events_of("quota_failover.stuck")] == [(reason, 0)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["no-session", "not-resumable", "refused"])
+async def test_a_pane_that_cannot_come_back_does_not_stop_the_others(h: Harness, reason: str) -> None:
+    incident, tx, b, _s = await _claude_restart_incident(h, panes=2)
+    answer = {"transaction_id": tx.id, "pane_id": "pane-1", "ready": False, "reason": reason}
+    await h.service.ack(answer)
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    assert tx.state == "committed" and h.store.list()["defaults"]["claude"] == b
+    # Asked again after the switch, the same answer is no news: it goes on waiting.
+    h.events.clear()
+    await h.service.ack(answer)
+    await asyncio.sleep(0)
+    assert h.events_of("quota_failover.stuck") == [] and not tx.deferred_panes["pane-1"].get("follow")
+    # For another reason it stays, and the user is told which pane.
+    await h.service.ack({**answer, "reason": "unsupported"})
+    await asyncio.sleep(0)
+    told = [e["payload"] for e in h.events_of("quota_failover.stuck")]
+    assert [(e["final"], e["heldPane"]["paneId"], e["heldPane"]["end"]) for e in told] == [(True, "pane-1", "failed")]
+
+
+def _fresh(tx_id: str, pane_id: str) -> dict[str, Any]:
+    return {"transaction_id": tx_id, "pane_id": pane_id, "ready": True, "idle": "turn-boundary",
+            "resume": {"resumable": False, "fresh": True, "session_id": ""}}
+
+
+def _restarted_fresh(h: Harness, s: app.Session, tx: qf.Transaction, pane_id: str, term_id: str) -> None:
+    term = h.pane(s, term_id, "claude", pane_id, auth_scope=tx.auth_scope, credential_source="vault",
+                  workspace=tx.panes[pane_id]["workspacePath"], started=tx.committed_monotonic + 0.5)
+    term.metadata.update(launch_profile_id=tx.to_slot_id, credential_epoch=tx.epoch_after)
+
+
+def _settled(tx: qf.Transaction, pane_id: str, term_id: str, session_id: str | None = None) -> dict[str, Any]:
+    return {"transaction_id": tx.id, "pane_id": pane_id, "outcome": "resumed", "new_pane_id": pane_id,
+            "term_id": term_id, "session_id": session_id}
+
+
+@pytest.mark.asyncio
+async def test_a_pane_nothing_was_said_in_moves_with_the_others_as_a_new_conversation(h: Harness) -> None:
+    _incident, tx, b, s = await _claude_restart_incident(h, panes=3)
+    await h.service.ack(_fresh(tx.id, "pane-1"))
+    for i in (0, 2):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    assert tx.state == "committed" and h.store.list()["defaults"]["claude"] == b and not tx.deferred_panes
+    told = {p["paneId"]: p.get("fresh") for p in h.events_of("quota_failover.commit")[0]["payload"]["panes"]}
+    assert told == {"pane-0": None, "pane-1": True, "pane-2": None}
+    _restarted_fresh(h, s, tx, "pane-1", "t1-new")
+    await h.service.settle(_settled(tx, "pane-1", "t1-new"), owner=s)
+    assert tx.panes["pane-1"]["settle"] == "resumed"
+    # One that was to resume still has to name its conversation.
+    _restarted_fresh(h, s, tx, "pane-0", "t0-new")
+    tx.panes["pane-0"]["sessionId"] = ""
+    with pytest.raises(qf.FailoverRefused) as err:
+        await h.service.settle(_settled(tx, "pane-0", "t0-new"), owner=s)
+    assert err.value.code == "BAD_RESTART_PROOF"
+
+
+@pytest.mark.asyncio
+async def test_a_new_conversation_cannot_claim_one_of_another_pane(h: Harness) -> None:
+    _incident, tx, _b, s = await _claude_restart_incident(h, panes=2)
+    await h.service.ack(_fresh(tx.id, "pane-1"))
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    _restarted_pane(h, s, tx, "pane-0", "t0-new")
+    _restarted_fresh(h, s, tx, "pane-1", "t1-new")
+    with pytest.raises(qf.FailoverRefused) as err:
+        await h.service.settle(_settled(tx, "pane-1", "t1-new", "sess-0"), owner=s)
+    assert err.value.code == "BAD_RESTART_PROOF"
+
+
+@pytest.mark.asyncio
+async def test_the_last_answer_says_whether_a_pane_is_new(h: Harness) -> None:
+    _incident, tx, _b, _s = await _claude_restart_incident(h, panes=2)
+    await h.service.ack(_fresh(tx.id, "pane-1"))
+    assert tx.panes["pane-1"]["fresh"] is True
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert "fresh" not in tx.panes["pane-1"] and tx.panes["pane-1"]["sessionId"] == "sess-1"
+
+
+@pytest.mark.asyncio
+async def test_a_held_pane_that_turns_out_new_follows_as_a_new_conversation(h: Harness) -> None:
+    _incident, tx, b, _s = await _held_after_commit(h)
+    await h.service.ack(_fresh(tx.id, "pane-1"))
+    follow = _follow_of(h, tx, "pane-1")
+    assert follow.to_slot_id == b and follow.panes["pane-1"]["fresh"] is True
+    assert h.events_of("quota_failover.commit")[-1]["payload"]["panes"][0]["fresh"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_cli_on_one_shared_login_takes_no_new_conversation(h: Harness) -> None:
+    s = h.session()
+    incident, tx, _b = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    await h.service.ack(_fresh(tx.id, "pane-1"))
+    assert tx.state == "cancelled" and tx.reason == "pane-no-session" and incident.state == "notify-stopped"
+
+
+async def _b_runs_out_while_pane_1_waits(h: Harness) -> tuple[qf.Transaction, qf.Incident, str, app.Session]:
+    """The switch to B went through without pane-1 (on a prompt, still on the
+    Default). B runs out 3 minutes later: that run waits for the spacing."""
+    _incident, tx, b, s = await _held_after_commit(h)
+    c = h.profile("claude", "C", secret=CLAUDE_SECRET)
+    h.clock.advance(180)
+    h.headroom_reading("claude", c)
+    h.exhausted_reading("claude", b)
+    s.terminals.registry["t0"].closed = True  # type: ignore[attr-defined]
+    h.pane(s, "t0-new", "claude", "pane-0", pin=b, auth_scope="claude", workspace="/ws-pane-0")
+    run, _ = await h.service.report(h.report_payload("claude", "pane-0", idempotency_key="r:b"))
+    assert run.outgoing_slot_id == b and run.open and run.reason == "auto_budget_exhausted"
+    return tx, run, c, s
+
+
+@pytest.mark.asyncio
+async def test_a_run_waiting_for_the_spacing_goes_on_after_a_backend_restart(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run itself is only in memory; the spacing is not. The next report
+    opens it again, it waits out the rest and then takes the third account."""
+    _tx, _run, c, _s = await _b_runs_out_while_pane_1_waits(h)
+    before = len(h.vault.switch_calls)
+    service = _restart(h, monkeypatch)
+    again, created = await service.report(h.report_payload("claude", "pane-0", idempotency_key="r:again"))
+    assert created and again.reason == "auto_budget_exhausted" and f"gap:{again.id}" in service._timers
+    assert again.transaction_ids == []
+    h.clock.advance(qf.AUTO_MIN_GAP_S)
+    h.headroom_reading("claude", c)
+    await service.tick(f"gap:{again.id}")
+    tx = service.transactions[again.transaction_ids[-1]]
+    assert tx.to_slot_id == c and tx.state == "preparing" and len(h.vault.switch_calls) == before
+
+
+@pytest.mark.asyncio
+async def test_the_next_account_runs_out_while_the_panes_still_restart_on_it(h: Harness) -> None:
+    """A -> B with one pane back and one still restarting, B already spent:
+    the run goes on to C, and both panes are asked there."""
+    _incident, tx, b, s = await _claude_restart_incident(h, panes=2)
+    c = h.profile("claude", "C", secret=CLAUDE_SECRET)
+    for i in range(2):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    assert tx.state == "committed"
+    s.terminals.registry["t0"].closed = True  # type: ignore[attr-defined]
+    _restarted_pane(h, s, tx, "pane-0", "t0-new")
+    h.history.pin("pane-0", b, ts=h.clock.now())
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-0", "outcome": "resumed",
+                            "session_id": "sess-0", "term_id": "t0-new"})
+    h.clock.advance(20)
+    h.exhausted_reading("claude", b)
+    h.headroom_reading("claude", c)
+    run, _ = await h.service.report(h.report_payload("claude", "pane-0", idempotency_key="r:b"))
+    assert run.open and run.outgoing_slot_id == b and run.reason == "auto_budget_exhausted"
+    s.terminals.registry["t1"].closed = True  # type: ignore[attr-defined]
+    _restarted_pane(h, s, tx, "pane-1", "t1-new")
+    h.history.pin("pane-1", b, ts=h.clock.now())
+    h.clock.advance(qf.AUTO_MIN_GAP_S)
+    h.headroom_reading("claude", c)
+    await h.service.tick(f"gap:{run.id}")
+    second = h.service.transactions[run.transaction_ids[-1]]
+    assert second.to_slot_id == c and set(second.panes) == {"pane-0", "pane-1"}
+
+
+@pytest.mark.asyncio
+async def test_codex_with_a_home_per_account_leaves_a_busy_pane_behind_like_claude(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(h.vault, "account_home_single_login", lambda agent: agent == "codex", raising=False)
+    monkeypatch.setattr(h.vault, "account_home_signed_in", lambda _agent, _slot: True, raising=False)
+    monkeypatch.setattr(h.vault, "adopt_real_login", lambda _agent, _slot: None, raising=False)
+    monkeypatch.setattr(h.vault, "point_real_login", lambda _agent, _slot, api_key: None, raising=False)
+    s = h.session()
+    _incident, tx, b = await _codex_incident(h, panes=[(s, "t0", "pane-0"), (s, "t1", "pane-1")])
+    await h.service.ack({"transaction_id": tx.id, "pane_id": "pane-1", "ready": False, "reason": "busy"})
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    assert tx.state == "committed" and set(tx.panes) == {"pane-0"} and set(tx.deferred_panes) == {"pane-1"}
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert _follow_of(h, tx, "pane-1").to_slot_id == b
+
+
+@pytest.mark.asyncio
+async def test_a_late_report_from_the_account_left_behind_does_not_end_the_current_run(h: Harness) -> None:
+    _tx, run, _c, _s = await _b_runs_out_while_pane_1_waits(h)
+    h.exhausted_reading("claude", "__default__")
+    late, created = await h.service.report(h.report_payload("claude", "pane-1", idempotency_key="r:late"))
+    assert late is run and not created and run.open and run.reason == "auto_budget_exhausted"
+    assert "pane-1" in run.panes
+
+
+@pytest.mark.asyncio
+async def test_a_pane_held_through_two_switches_moves_once_to_the_last_account(h: Harness) -> None:
+    tx, run, c, _s = await _b_runs_out_while_pane_1_waits(h)
+    # Free while the pool still sits on the spent B: it is not moved there.
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert "follow" not in tx.deferred_panes["pane-1"]
+    h.clock.advance(qf.AUTO_MIN_GAP_S)
+    h.headroom_reading("claude", c)
+    await h.service.tick(f"gap:{run.id}")
+    second = h.service.transactions[run.transaction_ids[-1]]
+    assert second.to_slot_id == c and set(second.panes) == {"pane-0", "pane-1"}
+    # A new question: this switch leaves it behind as well, and the first wait ends quietly.
+    await h.service.ack(_prompt(second.id, "pane-1"))
+    h.events.clear()
+    await h.service.ack(_ready(second.id, "pane-0", session_id="sess-0"))
+    assert second.state == "committed" and tx.deferred_panes["pane-1"]["follow"] == "closed"
+    assert second.deferred_panes["pane-1"]["heldFrom"] == "__default__"
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    h.headroom_reading("claude", c)
+    await h.service.ack(_ready(second.id, "pane-1", session_id="sess-1"))
+    await asyncio.sleep(0)
+    moves = [e["payload"] for e in h.events_of("quota_failover.commit") if e["payload"].get("followsTransactionId")]
+    assert [(m["followsTransactionId"], m["toSlotId"]) for m in moves] == [(second.id, c)]
+    assert h.events_of("quota_failover.stuck") == []
 
 
 @pytest.mark.asyncio
@@ -1726,8 +3184,8 @@ async def test_a_prompt_still_stops_a_vendor_with_one_shared_credential(h: Harne
 
 
 @pytest.mark.asyncio
-async def test_a_prompt_still_stops_a_manual_switch(h: Harness) -> None:
-    """Manual switches are unchanged: the user asked for all panes at once."""
+async def test_a_prompt_holds_only_its_own_pane_on_a_switch_the_user_asked_for(h: Harness) -> None:
+    """It stopped the whole switch until Navide指揮 decided that no one pane may (12-26)."""
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
     s = h.session()
@@ -1738,8 +3196,15 @@ async def test_a_prompt_still_stops_a_manual_switch(h: Harness) -> None:
         "expected_epoch": 0, "idempotency_key": "m", "automatic": False,
     })
     await h.service.ack(_prompt(tx.id, "pane-1"))
-    assert tx.state == "cancelled" and tx.reason == "pane-permission-pending"
-    assert tx.deferred_panes == {}
+    await h.service.ack(_ready(tx.id, "pane-0", session_id="sess-0"))
+    assert tx.swapped and h.store.list()["defaults"]["claude"] == b
+    assert set(tx.deferred_panes) == {"pane-1"} and set(tx.panes) == {"pane-0"}
+    # Still on its prompt: nothing. Answered, it follows, whatever the policy is by then.
+    await h.service.ack(_prompt(tx.id, "pane-1"))
+    assert not tx.deferred_panes["pane-1"].get("follow")
+    await h.service.set_policy("off")
+    await h.service.ack(_ready(tx.id, "pane-1", session_id="sess-1"))
+    assert _follow_of(h, tx, "pane-1").panes["pane-1"]["sessionId"] == "sess-1"
 
 
 @pytest.mark.asyncio
@@ -2103,6 +3568,17 @@ async def _stopped_claude_incident(h: Harness, *, resets_in: float = 7 * 86400) 
     return incident
 
 
+def test_how_a_held_panes_wait_ended() -> None:
+    assert {r: qf._held_end(r) for r in (
+        "pane-permission-pending", "pane-input-pending", "pane-background-work", "pane-busy", "pane-no-answer",
+        "pane-resume-unknown", "no-candidate", "pane-refused",
+    )} == {
+        "pane-permission-pending": "unanswered", "pane-input-pending": "unanswered", "pane-background-work": "background",
+        "pane-busy": "busy", "pane-no-answer": "busy", "pane-resume-unknown": "busy",
+        "no-candidate": "no-account", "pane-refused": "failed",
+    }
+
+
 @pytest.mark.asyncio
 async def test_a_stopped_incident_reminds_then_expires(h: Harness) -> None:
     incident = await _stopped_claude_incident(h)
@@ -2196,7 +3672,7 @@ async def test_a_chained_run_rearms_when_the_account_it_left_recovers(h: Harness
     h.pane(s, "t2", "claude", "pane-2", pin=b, auth_scope="claude")
     h.exhausted_reading("claude", b)
     chained, _ = await h.service.report(h.report_payload("claude", "pane-2"))
-    assert chained.reason == "chained-exhaustion" and chained.open
+    assert chained.reason == "no-candidate" and chained.open
     # The first account's window resets; past the swap spacing it reads fresh.
     h.clock.advance(qf.AUTO_MIN_GAP_S + 60)
     h.headroom_reading("claude", "__default__")
@@ -2244,6 +3720,35 @@ async def test_a_stopped_incident_expires_when_its_window_resets_first(h: Harnes
     await h.service.tick(f"stuck:{incident.id}")
     await asyncio.sleep(0)
     assert not incident.open and incident.reason == "stuck-expired"
+    # With the quota back the panes carry on: nobody is told to switch.
+    assert h.events_of("quota_failover.stuck") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other,said", [
+    ("spent", (True, iso(NOW + 1800))), ("spent, reset unknown", (True, None)), ("signed out", (False, None)), ("none", (False, None)),
+])
+async def test_a_stop_says_whether_every_account_ran_out_and_when_the_first_is_back(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, other: str, said: tuple[bool, str | None],
+) -> None:
+    monkeypatch.setattr(h.usage, "enabled", False, raising=False)
+    await h.service.set_policy("auto")
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__")
+    if other != "none":
+        b = await _claude_two_accounts(h)
+        h.exhausted_reading("claude", b, resets_in=1800)
+        if other == "signed out":
+            h.vault.slot_secrets[("claude", b)] = None
+        elif other == "spent, reset unknown":
+            h.usage.account_snapshots["claude"].pop(b)
+            h.service._note_ran_out("claude", b, NOW, None, None)
+    h.exhausted_reading("claude", "__default__")
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    await asyncio.sleep(0)
+    assert incident.reason == "no-candidate"
+    told = [e["payload"] for e in h.events_of("quota_failover.stuck")]
+    assert [(e["allSpent"], e["backAt"]) for e in told] == [said]
 
 
 @pytest.mark.asyncio
@@ -2496,13 +4001,13 @@ async def test_target_exhausted_after_the_switch_stops_the_run(h: Harness) -> No
     h.service.observe_usage("claude", b, snap("claude", [window("session", 100, 3600, now=h.clock.now())], fetched_at=h.clock.now()))
     assert incident.state == "notify-stopped" and incident.reason == "target-exhausted"
     # The new account also running out is the same run, not a fresh one: the
-    # report on B chains, the tried set carries over and nothing switches back.
+    # report on B chains and, with no account left, stops.
     h.pane(s, "t2", "claude", "pane-2", pin=b, auth_scope="claude")
     h.exhausted_reading("claude", b)
     chained, created = await h.service.report(h.report_payload("claude", "pane-2"))
     assert created and chained is not incident
-    assert chained.state == "notify-stopped" and chained.reason == "chained-exhaustion"
-    assert chained.exhausted >= {"__default__", b} and chained.tried == {b} and chained.auto_allowed is False
+    assert chained.state == "notify-stopped" and chained.reason == "no-candidate"
+    assert chained.exhausted >= {"__default__", b}
     assert len(h.vault.switch_calls) == 1
 
 
@@ -2538,7 +4043,7 @@ async def test_a_repainted_limit_on_an_account_with_quota_does_not_chain(h: Harn
     h.exhausted_reading("claude", b)
     chained, _ = await h.service.report(h.report_payload(
         "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, idempotency_key="r:real"))
-    assert chained.trusted and chained.reason == "chained-exhaustion"
+    assert chained.trusted and chained.reason == "no-candidate"
 
 
 async def _ws_call(msg_type: str, **payload: Any) -> dict[str, Any]:
@@ -2644,7 +4149,70 @@ async def test_a_repaint_right_after_a_switch_does_not_chain_without_a_reading(h
     h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S)
     chained, _ = await h.service.report(h.report_payload(
         "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, idempotency_key="r:real"))
-    assert chained.trusted and chained.reason == "chained-exhaustion"
+    assert chained.trusted and chained.reason == "no-candidate"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+@pytest.mark.parametrize("errored", [60, -60, None])
+async def test_a_limit_told_ahead_of_the_reading_leaves_an_open_run_alone(h: Harness, errored: int | None) -> None:
+    """``errored``: when the limit ended a turn, seconds after the reading that
+    shows 96 %; None: a repaint. No other login has quota (more in
+    test_paid_key_states)."""
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S + 120)
+    h.headroom_reading("claude", b, used=96)
+    read_at = h.clock.now()
+    h.pane(s, "t2", "claude", "pane-2", pin=b, auth_scope="claude")
+    h.clock.advance(65)
+    before = {i.id: i.to_dict() for i in h.service.incidents.values()}
+    over = {} if errored is None else {"errored_at": iso(read_at + errored)}
+    report = h.service.report(h.report_payload(
+        "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, idempotency_key="r:said", **over))
+    if errored is None:
+        said, _ = await report
+        assert (said.trusted, said.reason) == (False, "cli-text-usage-has-headroom")
+        return
+    with pytest.raises(qf.FailoverRefused) as refused:
+        await report
+    assert refused.value.code == "READING_FIRST"
+    assert {i.id: i.to_dict() for i in h.service.incidents.values()} == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_fifteen_resumed_panes_repainting_the_limit_open_no_run(h: Harness) -> None:
+    """12-26 04:29:36: a manual switch resumed the panes, and fifteen of them
+    repainted the old account's limit 15 to 26 s after they came back, before
+    the new account had a reading. The switch's own grace rejects each one,
+    also one that says it ended a turn."""
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.usage.account_snapshots.get("claude", {}).pop(b, None)
+    h.store.set_default("claude", b)
+    await h.service.on_manual_switch("claude", b)
+    h.clock.advance(15)
+    for n in range(15):
+        h.pane(s, f"t{n}", "claude", f"pane-{n}", pin=b, auth_scope="claude")
+        over = {"errored_at": iso(h.clock.now())} if n == 14 else {}
+        report = h.service.report(h.report_payload(
+            "claude", f"pane-{n}", source="cli-text", text=LIMIT_TEXT, idempotency_key=f"r:{n}", **over))
+        if over:
+            with pytest.raises(qf.FailoverRefused):
+                await report
+            continue
+        stray, _ = await report
+        assert stray.trusted is False and stray.reason == "cli-text-switch-grace"
+        h.clock.advance(0.75)
+    assert h.vault.switch_calls == []
+    assert not any(i.trusted for i in h.service.incidents.values())
 
 
 @pytest.mark.asyncio
@@ -2664,6 +4232,62 @@ async def test_settle_timeout_reports_switched_but_unconfirmed(h: Harness) -> No
     h.clock.advance(5)
     h.service.observe_usage("claude", b, snap("claude", [window("session", 12, 3600, now=h.clock.now())], fetched_at=h.clock.now()))
     assert len(h.vault.switch_calls) == 1
+
+
+def _deadlines(h: Harness, monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
+    """The service's timers on the test clock: key -> when it is due."""
+    due: dict[str, float] = {}
+    monkeypatch.setattr(h.service, "_arm_timer", lambda key, delay: due.__setitem__(key, h.clock.now() + delay))
+    monkeypatch.setattr(h.service, "_disarm_timer", lambda key: due.pop(key, None))
+    return due
+
+
+@pytest.mark.asyncio
+async def test_a_switch_is_not_closed_while_its_panes_still_come_back(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """12-25: the window restarts its panes one after another, the switch was
+    closed 120 s after its commit whatever was left, and a closed switch
+    refuses the restarts still to come: 33 panes at 5 s each lost the last ten
+    (their old CLI was already ended)."""
+    due = _deadlines(h, monkeypatch)
+    incident, tx, _b, s = await _claude_restart_incident(h, panes=33)
+    for i in range(33):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    key = f"settle:{tx.id}"
+    assert tx.state == "committed" and key in due
+    for i in range(33):
+        h.clock.advance(5)
+        if key in due and h.clock.now() >= due[key]:
+            due.pop(key)
+            await h.service.tick(key)
+        assert tx.closed_at is None and incident.state == "settling", f"closed before pane-{i} came back"
+        _restarted_pane(h, s, tx, f"pane-{i}", f"t{i}-new")
+        await h.service.settle({"transaction_id": tx.id, "pane_id": f"pane-{i}", "outcome": "resumed",
+                                "session_id": f"sess-{i}", "term_id": f"t{i}-new"})
+    assert all(p["settle"] == "resumed" for p in tx.panes.values())
+    # All back and no evidence: the deadline still stands, from the last one.
+    assert due[key] == h.clock.now() + qf.SETTLE_TIMEOUT_S
+
+
+@pytest.mark.asyncio
+async def test_a_switch_whose_restarts_stopped_coming_still_closes(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    due = _deadlines(h, monkeypatch)
+    incident, tx, _b, s = await _claude_restart_incident(h, panes=2)
+    for i in range(2):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    h.clock.advance(100)
+    _restarted_pane(h, s, tx, "pane-0", "t0-new")
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-0", "outcome": "resumed",
+                            "session_id": "sess-0", "term_id": "t0-new"})
+    key = f"settle:{tx.id}"
+    assert due[key] == h.clock.now() + qf.SETTLE_TIMEOUT_S
+    h.clock.advance(qf.SETTLE_TIMEOUT_S)
+    await h.service.tick(key)
+    assert incident.state == "notify-stopped" and incident.reason == "quota-unconfirmed"
+    assert tx.closed_at is not None
 
 
 @pytest.mark.asyncio
@@ -2693,6 +4317,48 @@ async def test_turn_complete_evidence_requires_membership_lineage_and_resume(h: 
                             "session_id": "sess-2", "term_id": "t2-new"})
     await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "turn-complete", "term_id": "t1-new"})
     assert incident.state == "ready" and incident.reason == "turn-complete"
+
+
+def _recorded(monkeypatch: pytest.MonkeyPatch, *panes: dict[str, str]) -> None:
+    project = SimpleNamespace(panes=[SimpleNamespace(**p) for p in panes])
+    monkeypatch.setattr(app.project_store, "peek", lambda ws: project if ws == "/ws-pane-1" else None)
+
+
+@pytest.mark.asyncio
+async def test_a_pane_moved_on_to_its_newer_conversation_as_it_restarted_settles(
+        h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    s = h.session()
+    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    await h.service.ack(_ready(tx.id, "pane-1", "sess-old"))
+    _restarted_pane(h, s, tx, "pane-1", "t1-new", "sess-new")
+    _recorded(monkeypatch, {"pane_id": "pane-1", "session_id": "sess-new", "moved_from": "sess-old"})
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "resumed",
+                            "session_id": "sess-new", "term_id": "t1-new"})
+    assert (tx.panes["pane-1"]["settle"], tx.panes["pane-1"]["newSessionId"]) == ("resumed", "sess-new")
+    h.activity["pane-1"] = {"event_type": "turn_complete", "text": "", "ts_monotonic": tx.committed_monotonic + 1}
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "turn-complete", "term_id": "t1-new"})
+    assert (incident.state, incident.reason) == ("ready", "turn-complete")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("record", [
+    None,
+    {"pane_id": "pane-1", "session_id": "sess-new", "moved_from": ""},
+    {"pane_id": "pane-1", "session_id": "sess-new", "moved_from": "sess-other"},
+    {"pane_id": "pane-1", "session_id": "sess-old", "moved_from": "sess-old"},
+    {"pane_id": "pane-2", "session_id": "sess-new", "moved_from": "sess-old"},
+])
+async def test_a_restart_on_any_other_conversation_is_still_refused(
+        h: Harness, monkeypatch: pytest.MonkeyPatch, record: dict[str, str] | None) -> None:
+    s = h.session()
+    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    await h.service.ack(_ready(tx.id, "pane-1", "sess-old"))
+    _restarted_pane(h, s, tx, "pane-1", "t1-new", "sess-new")
+    _recorded(monkeypatch, *([record] if record else []))
+    with pytest.raises(qf.FailoverRefused, match="differs from prepare"):
+        await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "resumed",
+                                "session_id": "sess-new", "term_id": "t1-new"})
+    assert not tx.panes["pane-1"].get("settle") and incident.state == "settling"
 
 
 @pytest.mark.asyncio
@@ -2800,6 +4466,178 @@ async def test_a_failed_resume_marks_the_transaction_partial_and_stops(h: Harnes
 
 
 @pytest.mark.asyncio
+async def test_a_pane_whose_conversation_another_pane_runs_does_not_stop_the_run(h: Harness) -> None:
+    s = h.session()
+    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "failed",
+                            "reason": "open-elsewhere"})
+    assert tx.state == "committed" and incident.state == "settling"
+    assert tx.panes["pane-1"]["settle"] == "resumed"
+    assert tx.panes["pane-1"]["settleReason"] == "open-elsewhere"
+
+
+@pytest.mark.asyncio
+async def test_a_pane_the_users_own_switch_restarted_first_does_not_stop_the_run(h: Harness) -> None:
+    s = h.session()
+    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "failed",
+                            "reason": "restarted-elsewhere"})
+    assert tx.state == "committed" and incident.state == "settling"
+    assert tx.panes["pane-1"]["settle"] == "resumed"
+    assert tx.panes["pane-1"]["settleReason"] == "restarted-elsewhere"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_resume_left_open_for_its_retry_ends_when_a_later_switch_goes_through(h: Harness) -> None:
+    s = h.session()
+    incident, tx, b = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "failed",
+                            "reason": "spawn-failed"})
+    assert tx.state == "partial" and tx.closed_at is None and not incident.open
+    h.clock.advance(qf.AUTO_MIN_GAP_S + 1)
+    # The account it switched to runs out as well, and the pool moves on.
+    c = h.profile("codex", "C")
+    h.pane(s, "t2", "codex", "pane-2", pin=b, auth_scope="codex", workspace="/ws-pane-2")
+    h.exhausted_reading("codex", b)
+    h.headroom_reading("codex", c)
+    later, _ = await h.service.report(h.report_payload("codex", "pane-2"))
+    second = h.service.transactions[later.transaction_ids[0]]
+    assert second is not tx and second.to_slot_id == c
+    for pane_id in list(second.panes):
+        await h.service.ack(_ready(second.id, pane_id, f"sess-{pane_id}"))
+    assert second.swapped and second.closed_at is None
+    assert tx.closed_at == h.clock.now() and tx.state == "partial"
+
+
+@pytest.mark.asyncio
+async def test_the_pane_the_users_own_switch_put_in_place_settles_as_the_restart(h: Harness) -> None:
+    """The window reports the pane that replaced the listed one: a PTY this
+    switch never claimed, started after it on the account it switched to."""
+    s = h.session()
+    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    pane = tx.panes["pane-1"]
+    term = h.pane(s, "t-user", tx.agent_key, "pane-user", auth_scope=tx.auth_scope, workspace=pane["workspacePath"],
+                  credential_source="vault", started=tx.committed_monotonic + 0.5)
+    term.metadata.update(launch_profile_id=tx.to_slot_id, credential_epoch=tx.epoch_after)
+    app.attribution.register_pane("pane-user", vendor=tx.agent_key, cwd=pane["workspacePath"],
+                                  explicit_session_id=pane["sessionId"], defer_baseline=True)
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "resumed",
+                            "new_pane_id": "pane-user", "term_id": "t-user", "session_id": pane["sessionId"]})
+    assert tx.state == "committed" and incident.state == "settling"
+    assert (pane["settle"], pane["newPaneId"], pane["newTermId"]) == ("resumed", "pane-user", "t-user")
+
+
+@pytest.mark.asyncio
+async def test_the_pane_the_users_own_switch_opened_before_the_swap_is_refused_and_then_said_as_restarted_elsewhere(
+        h: Harness) -> None:
+    """It is not a restart this switch can vouch for. The window then says the
+    pane was restarted elsewhere, which does not stop the run."""
+    s = h.session()
+    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    pane = tx.panes["pane-1"]
+    report = {"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "resumed",
+              "new_pane_id": "pane-user", "term_id": "t-user", "session_id": pane["sessionId"]}
+    term = h.pane(s, "t-user", tx.agent_key, "pane-user", auth_scope=tx.auth_scope, workspace=pane["workspacePath"],
+                  credential_source="vault", started=tx.committed_monotonic - 0.5)
+    term.metadata.update(launch_profile_id=tx.to_slot_id, credential_epoch=tx.epoch_after)
+    with pytest.raises(qf.FailoverRefused) as err:
+        await h.service.settle(report)
+    assert (err.value.code, err.value.details) == ("BAD_RESTART_PROOF", {"reason": "started-before-commit"})
+    assert pane["settle"] is None
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "failed",
+                            "reason": "restarted-elsewhere"})
+    assert pane["settle"] == "resumed" and tx.state == "committed" and incident.state == "settling"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("started", [-0.5, 0.5])
+async def test_the_pane_the_users_own_switch_opened_on_another_account_stays_refused(h: Harness, started: float) -> None:
+    """Whenever it was opened: nothing in the refusal lets a window take it as a restart elsewhere."""
+    s = h.session()
+    _incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    pane = tx.panes["pane-1"]
+    term = h.pane(s, "t-user", tx.agent_key, "pane-user", auth_scope=tx.auth_scope, workspace=pane["workspacePath"],
+                  credential_source="vault", started=tx.committed_monotonic + started)
+    term.metadata.update(launch_profile_id=tx.from_slot_id, credential_epoch=tx.epoch_after)
+    app.attribution.register_pane("pane-user", vendor=tx.agent_key, cwd=pane["workspacePath"],
+                                  explicit_session_id=pane["sessionId"], defer_baseline=True)
+    with pytest.raises(qf.FailoverRefused) as err:
+        await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "resumed",
+                                "new_pane_id": "pane-user", "term_id": "t-user", "session_id": pane["sessionId"]})
+    assert (err.value.code, err.value.details) == ("BAD_RESTART_PROOF", {})
+    assert pane["settle"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_run_whose_every_pane_the_users_switch_replaced_closes_on_a_turn_of_one(h: Harness) -> None:
+    """12-28: every pane was back and the run still closed as unconfirmed."""
+    s = h.session()
+    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1"), (s, "t2", "pane-2")])
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    await h.service.ack(_ready(tx.id, "pane-2", "sess-2"))
+    for old_id, new_id, term_id in (("pane-1", "user-1", "tu-1"), ("pane-2", "user-2", "tu-2")):
+        pane = tx.panes[old_id]
+        term = h.pane(s, term_id, tx.agent_key, new_id, auth_scope=tx.auth_scope, workspace=pane["workspacePath"],
+                      credential_source="vault", started=tx.committed_monotonic + 0.5)
+        term.metadata.update(launch_profile_id=tx.to_slot_id, credential_epoch=tx.epoch_after)
+        app.attribution.register_pane(new_id, vendor=tx.agent_key, cwd=pane["workspacePath"],
+                                      explicit_session_id=pane["sessionId"], defer_baseline=True)
+        await h.service.settle({"transaction_id": tx.id, "pane_id": old_id, "outcome": "resumed",
+                                "new_pane_id": new_id, "term_id": term_id, "session_id": pane["sessionId"]})
+    assert incident.state == "settling" and h.service._restarts_settled(tx)
+    h.activity["user-1"] = {"event_type": "turn_complete", "text": "", "ts_monotonic": tx.committed_monotonic + 1}
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "turn-complete", "term_id": "tu-1"})
+    assert incident.state == "ready" and incident.reason == "turn-complete"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_resume_left_open_for_its_retry_ends_when_the_user_switches(h: Harness) -> None:
+    s = h.session()
+    incident, tx, b = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "failed",
+                            "reason": "spawn-failed"})
+    assert tx.state == "partial" and tx.closed_at is None and not incident.open
+    h.clock.advance(5)
+    h.store.set_default("codex", None)
+    await h.service.on_manual_switch("codex", None)
+    assert tx.state == "partial" and tx.reason == "resume-failed"
+    assert tx.closed_at == h.clock.now()
+    assert tx.id not in {t["id"] for t in h.service.state()["transactions"]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason, state, incident_state", [
+    ("open-elsewhere", "committed", "settling"),
+    ("spawn-failed", "partial", "notify-stopped"),
+])
+async def test_the_other_panes_finish_the_switch_beside_a_pane_not_brought_back(
+    h: Harness, reason: str, state: str, incident_state: str,
+) -> None:
+    """Only a pane whose conversation another pane runs leaves the run going; a
+    restart that really failed still stops it."""
+    incident, tx, b, s = await _claude_restart_incident(h, panes=2)
+    for i in range(2):
+        await h.service.ack(_ready(tx.id, f"pane-{i}", session_id=f"sess-{i}"))
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "failed", "reason": reason})
+    _restarted_pane(h, s, tx, "pane-0", "t0-new")
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-0", "outcome": "resumed",
+                            "session_id": "sess-0", "term_id": "t0-new"})
+    assert tx.panes["pane-0"]["settle"] == "resumed"
+    assert (tx.state, incident.state) == (state, incident_state)
+    h.clock.advance(5)
+    h.headroom_reading("claude", b)
+    h.service.observe_usage("claude", b, h.usage.account_snapshots["claude"][b])
+    assert (incident.state == "ready") == (reason == "open-elsewhere")
+
+
+@pytest.mark.asyncio
 async def test_outgoing_recovery_closes_a_notify_only_incident(h: Harness) -> None:
     s = h.session()
     h.pane(s, "t1", "codex", "pane-1", pin="__default__")
@@ -2812,6 +4650,163 @@ async def test_outgoing_recovery_closes_a_notify_only_incident(h: Harness) -> No
     assert incident.state == "detected"
     h.service.observe_usage("codex", "__default__", snap("codex", [window("session", 3, 3600, now=h.clock.now())], fetched_at=h.clock.now()))
     assert incident.state == "ready" and incident.reason == "outgoing-recovered"
+
+
+# ── the spent account comes back while the switch waits for its panes ────────
+
+def _model(used: float) -> dict[str, Any]:
+    return {**window("weekly-model", used, 86400), "label": "Model A"}
+
+
+def _read_outgoing(h: Harness, *windows: dict[str, Any]) -> None:
+    """The usage poll reads the Default account again, a little later."""
+    h.clock.advance(60)
+    reading = snap("claude", list(windows), fetched_at=h.clock.now())
+    h.usage.account_snapshots["claude"]["__default__"] = reading
+    h.service.observe_usage("claude", "__default__", reading)
+
+
+async def _claude_waiting(h: Harness) -> tuple[qf.Incident, qf.Transaction, str]:
+    """The Default account's session ran out; pane-1 has not answered, so the
+    switch waits. pane-2 is working: it stays behind and holds nobody back."""
+    incident, tx, b, _ = await _claude_restart_incident(h, panes=3)
+    await h.service.ack(_ready(tx.id, "pane-0"))
+    await h.service.ack({"transaction_id": tx.id, "pane_id": "pane-2", "ready": False, "reason": "busy"})
+    assert set(tx.deferred_panes) == {"pane-2"}
+    assert tx.state == "preparing" and incident.state == "waiting-safe"
+    return incident, tx, b
+
+
+async def _claude_waiting_on_a_model(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, *before: dict[str, Any],
+) -> tuple[qf.Incident, qf.Transaction, str]:
+    """One model ran out: the pane's text says so, the account reads ``before``."""
+    monkeypatch.setattr(qf, "quota_text_patterns", lambda key: [__import__("re").compile("made-up notice")])
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    for n in range(2):
+        h.pane(s, f"t{n}", "claude", f"pane-{n}", pin="__default__", auth_scope="claude")
+    h.usage.account_snapshots["claude"] = {"__default__": snap("claude", list(before))}
+    h.headroom_reading("claude", b)
+    incident, _ = await h.service.report(h.report_payload(
+        "claude", "pane-0", source="cli-text", text="made-up notice", window_kind=None, resets_at=None))
+    assert incident.trusted
+    tx = h.service.transactions[incident.transaction_ids[0]]
+    await h.service.ack({"transaction_id": tx.id, "pane_id": "pane-1", "ready": False, "reason": "busy"})
+    assert set(tx.deferred_panes) == {"pane-1"}  # working: it stays behind, pane-0 has not answered
+    assert tx.state == "preparing" and incident.state == "waiting-safe"
+    return incident, tx, b
+
+
+def _default_of(h: Harness) -> str:
+    return h.store.list()["defaults"].get("claude") or "__default__"
+
+
+async def test_an_account_back_while_the_switch_waits_calls_it_off(h: Harness) -> None:
+    incident, tx, _ = await _claude_waiting(h)
+    _read_outgoing(h, window("session", 1, 18000), window("weekly", 37, 86400))
+    assert incident.state == "ready" and incident.reason == "outgoing-recovered" and not incident.open
+    assert tx.state == "cancelled" and not tx.swapped
+    # The pane that was awaited turns free too late to start the switch.
+    with pytest.raises(qf.FailoverRefused):
+        await h.service.ack(_ready(tx.id, "pane-1"))
+    assert _default_of(h) == "__default__" and h.events_of("quota_failover.commit") == []
+    assert h.service.budget("claude", "claude")["used"] == 0
+
+
+@pytest.mark.parametrize("used", [1, 95])
+async def test_a_codex_switch_waiting_for_a_working_pane_is_called_off_too(h: Harness, used: float) -> None:
+    """Codex panes share one login, so there the switch does wait for the turn to end."""
+    incident, tx, b = await _codex_incident(h, panes=[(h.session(), "t1", "pane-1")])
+    await h.service.ack({"transaction_id": tx.id, "pane_id": "pane-1", "ready": False, "reason": "busy"})
+    assert tx.state == "waiting-safe" and incident.state == "waiting-safe"
+    h.clock.advance(60)
+    reading = snap("codex", [window("session", used, 3600, now=h.clock.now())], fetched_at=h.clock.now())
+    h.usage.account_snapshots["codex"]["__default__"] = reading
+    h.service.observe_usage("codex", "__default__", reading)
+    if used < 90:
+        assert incident.reason == "outgoing-recovered" and tx.state == "cancelled" and h.vault.switch_calls == []
+        return
+    assert tx.open and incident.state == "waiting-safe"
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    assert tx.state == "committed" and len(h.vault.switch_calls) == 1
+
+
+@pytest.mark.parametrize("session", [100, 99, 95])
+async def test_an_account_still_spent_is_switched_away_from(h: Harness, session: int) -> None:
+    incident, tx, b = await _claude_waiting(h)
+    _read_outgoing(h, window("session", session, 3600), window("weekly", 37, 86400))
+    assert tx.open and incident.state == "waiting-safe"
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    assert tx.state == "committed" and _default_of(h) == b
+
+
+@pytest.mark.parametrize("after", [
+    pytest.param([_model(100)], id="spent"),
+    pytest.param([_model(99)], id="one-percent-short"),
+    pytest.param([_model(95)], id="five-percent-short"),
+    pytest.param([], id="not-read"),
+])
+async def test_a_spent_model_is_not_back_because_the_account_has_quota(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, after: list[dict[str, Any]],
+) -> None:
+    rest = [window("session", 20, 3600), window("weekly", 86, 86400)]
+    incident, tx, b = await _claude_waiting_on_a_model(h, monkeypatch, *rest, _model(99))
+    _read_outgoing(h, *rest, *after)
+    assert tx.open and incident.state == "waiting-safe"
+    await h.service.ack(_ready(tx.id, "pane-0"))
+    assert tx.state == "committed" and _default_of(h) == b
+
+
+async def test_a_model_that_is_back_calls_the_switch_off(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    incident, tx, _ = await _claude_waiting_on_a_model(
+        h, monkeypatch, window("session", 20, 3600), window("weekly", 86, 86400), _model(99))
+    _read_outgoing(h, window("session", 21, 3600), window("weekly", 37, 86400), _model(1))
+    assert incident.reason == "outgoing-recovered" and tx.state == "cancelled"
+    assert _default_of(h) == "__default__"
+
+
+async def test_no_window_read_near_its_limit_leaves_the_switch_alone(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing says which one ran out, so nothing says it is back."""
+    rest = [window("session", 20, 3600), window("weekly", 50, 86400)]
+    incident, tx, _ = await _claude_waiting_on_a_model(h, monkeypatch, *rest)
+    _read_outgoing(h, *rest)
+    assert tx.open and incident.state == "waiting-safe"
+
+
+async def test_a_switch_the_user_asked_for_is_not_called_off(h: Harness) -> None:
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t0", "claude", "pane-0", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-0"))
+    tx = await h.service.begin_switch({
+        "agent_key": "claude", "to_slot_id": b, "expected_current_slot_id": "__default__",
+        "expected_epoch": 0, "idempotency_key": "button", "automatic": False, "incident_id": incident.id,
+    })
+    assert incident.state == "waiting-safe" and not tx.automatic
+    _read_outgoing(h, window("session", 1, 18000), window("weekly", 37, 86400))
+    assert tx.open and incident.state == "waiting-safe"
+    await h.service.ack(_ready(tx.id, "pane-0"))
+    assert tx.state == "committed" and _default_of(h) == b
+
+
+async def test_a_commit_that_has_begun_is_not_interrupted(h: Harness) -> None:
+    incident, tx, b = await _claude_waiting(h)
+    lock = h.vault.switch_lock("claude")
+    await lock.acquire()
+    last = asyncio.create_task(h.service.ack(_ready(tx.id, "pane-1")))
+    while incident.state != "switching":
+        await asyncio.sleep(0)
+    _read_outgoing(h, window("session", 1, 18000), window("weekly", 37, 86400))
+    assert tx.open and incident.state == "switching"
+    lock.release()
+    await last
+    assert tx.state == "committed" and _default_of(h) == b
 
 
 @pytest.mark.asyncio

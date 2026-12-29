@@ -20,6 +20,7 @@ function resumeHarness(record?: Record<string, unknown>, live?: Record<string, u
   const deps = {
     normalizeResumeSessionId, buildResumeCommand, sendQuiet, spawnPane,
     canResumeSession: async () => true,
+    findNewerSessions: async () => {},
     agentSpecs: AGENT_SPECS,
     skipFlagFor: () => '',
     savedHistoryFile: async () => '',
@@ -88,6 +89,24 @@ describe('closed history resume model and effort', () => {
     expect(sendQuiet).toHaveBeenCalledWith('manual_pane.spawn', expect.objectContaining({
       model: 'original-model', effort: 'high',
     }))
+  })
+
+  // An old conversation is no new pane: the key chosen for those is not used for it.
+  it.each([
+    ['the account it ran on', { pane_id: 'old-pane', profile_id: 'acct-a' }, 'acct-a'],
+    ['the key it ran on', { pane_id: 'old-pane', profile_id: 'key-1' }, 'key-1'],
+    ['no account, when none is recorded', undefined, ''],
+  ])('says that it is reopened, with %s', async (_what, record, from) => {
+    const { resume, spawnPane, sendQuiet } = resumeHarness(record, { id: 'new-pane', reopenedUnpressed: true })
+    expect(await resume(payload)).toBe(true)
+    expect(spawnPane).toHaveBeenCalledWith(expect.objectContaining({ reopenedFrom: from, reopenReason: 'history-resume' }))
+    expect(sendQuiet).toHaveBeenCalledWith('manual_pane.spawn', expect.objectContaining({ reopened_unpressed: true }))
+  })
+
+  it('says so for an id typed in by hand too', async () => {
+    const { resume, spawnPane } = resumeHarness()
+    await resume({ ...payload, historyPaneId: undefined })
+    expect(spawnPane).toHaveBeenCalledWith(expect.objectContaining({ reopenedFrom: '', reopenReason: 'history-resume' }))
   })
 
   it('uses the durable history entry after the pane record has been pruned', async () => {

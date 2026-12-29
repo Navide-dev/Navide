@@ -16,7 +16,7 @@
  *
  * | rule | prompt | answered only when | why |
  * |---|---|---|---|
- * | `workspace-trust.own-workspace` | A CLI's workspace trust dialog at launch (Claude Code "Accessing workspace: <dir> … Yes, I trust this folder", Codex "Trust this folder?", "Do you trust the contents of this directory?"), answered on its trust option: Claude Code's is selected by reading where the cursor is and moving it there first (2.1.329 draws "No, exit" first with the cursor on it), never answered when the cursor cannot be read; any other vendor's with Enter on its default (trust) option | the dialog names `<dir>` and it is exactly the pane's own workspace (`workspace`), the folder the user opened; not a parent, not a folder inside it | The user opened that workspace in Navide and asked for a pane in it; any other folder, or a dialog that names none, is theirs to judge. Vendors with a trust watcher of their own (`startupTrust`, Grok) are left to it. |
+ * | `workspace-trust.own-workspace` | A CLI's workspace trust dialog at launch (Claude Code "Accessing workspace: <dir> … Yes, I trust this folder", Codex "Trust this folder?", "Do you trust the contents of this directory?"), answered on its trust option: Claude Code's is selected by reading where the cursor is and moving it there first (2.1.329 draws "No, exit" first with the cursor on it), never answered when the cursor cannot be read; Antigravity's ("Accessing workspace: <dir> … Do you trust the contents of this project?") with Enter only while the cursor is read on "Yes, I trust this folder", never moved; any other vendor's with Enter on its default (trust) option | the dialog names `<dir>` and it is exactly the pane's own workspace (`workspace`), the folder the user opened; not a parent, not a folder inside it | The user opened that workspace in Navide and asked for a pane in it; any other folder, or a dialog that names none, is theirs to judge. Vendors with a trust watcher of their own (`startupTrust`, Grok) are left to it. |
  * | `claude.add-dir.navide-skills-view` | Claude Code's "Adding a new directory: <dir> … This session hasn't worked here before" (No, exit / Yes, add it) | `<dir>` is one of the directories Navide itself handed this pane with `--add-dir` (the spawn reports them as `navide_dirs`) AND it is Navide's managed-skills view (`…/runtime/skills-views/claude`) | Navide built that folder out of the skills the user enabled for Claude and added it to the pane itself; "Yes, add it" holds for this session only and writes nothing. It is the folder the convenience feature claude.skills-trust pre-trusts; this covers a spawn where that record could not be written (lock held, feature off). |
  *
  * Apart from these, Enter goes only to an informational launch screen that
@@ -56,6 +56,11 @@ export interface StartupPrompt {
   /** A trust dialog whose menu order is not fixed (Claude Code): it is
    *  answered only by reading the cursor and moving it, never by Enter alone. */
   readCursor?: boolean
+  /** Enter only while the cursor is on the trust option; it is never moved. */
+  fixedCursor?: boolean
+  /** The rows between an Antigravity trust dialog's title and its question,
+   *  title drawn as spaces: they have to be the folder, whole. '' for none. */
+  folderRows?: string
   /** The rendered screen a workspace trust dialog was read off, row breaks
    *  kept, and the pane's width then (0 when not known): the folder it names
    *  is read off the rows exactly (namesFolder, claudeTrustNamesFolder). */
@@ -85,7 +90,7 @@ const noSpace = (path: string): string => path.replace(/\s+/g, '').replace(/\\/g
 const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const loose = (phrase: string): string => [...phrase.replace(/ /g, '')].map(escapeRe).join(' ?')
 const squash = (text: string): string => text.replace(/\s+/g, '')
-const FOOTER = loose('Enter to confirm · Esc to cancel')
+const FOOTER = loose('Enter to confirm · Esc to cancel').replace(/E/g, '[Ee]')
 
 // Claude Code 2.1.329's dialog (verified against the installed binary and a
 // live render). The body between the question and the menu differs with the
@@ -225,6 +230,36 @@ export function namesFolder(screen: string, folder: string, cols = 0): boolean {
   return false
 }
 
+const CLAUDE_TRUST_TITLE_ROW = /^\s*Accessing workspace:\s*$/
+
+/** Claude Code's trust dialog at the bottom of `screen`, from its title row on;
+ *  '' without the dialog or its title. The first such row: a folder can be named
+ *  like the title, and what is above that name must not be left out. */
+export function claudeTrustDialog(screen: string): string {
+  if (readStartupPrompt('claude', screen)?.kind !== 'workspace-trust') return ''
+  const rows = screen.split('\n')
+  const title = rows.findIndex((row) => CLAUDE_TRUST_TITLE_ROW.test(row))
+  return title < 0 ? '' : rows.slice(title).join('\n')
+}
+
+const CLAUDE_TRUST_BODY = new RegExp(loose('Quick safety check'), 'g')
+const CLAUDE_TRUST_FOLDER = new RegExp(`^${loose('Accessing workspace:')} ?(?!${loose('Quick safety check')})\\S`)
+
+/** Whether a folder's name can draw rows of its own on the dialog, or a rule
+ *  across it: what shows is then no proof of which folder it is. */
+export const drawsRows = (folder: string): boolean => /[\p{Cc}─-╿]/u.test(folder)
+
+/** Whether `shown`, the lines a person away from the computer is shown, is all
+ *  of the trust dialog on `screen`, a folder under its title. Not when the title
+ *  or the body's first words are on `screen` twice: an earlier dialog's folder
+ *  may be the one that shows. */
+export function claudeTrustShowsFolder(shown: string, screen: string): boolean {
+  const dialog = claudeTrustDialog(screen)
+  return dialog !== '' && squash(dialog) === squash(shown)
+    && [CLAUDE_TRUST_TITLE, CLAUDE_TRUST_BODY].every((words) => [...collapse(screen).matchAll(words)].length === 1)
+    && CLAUDE_TRUST_FOLDER.test(readStartupPrompt('claude', shown)?.prompt ?? '')
+}
+
 /** Whether Claude Code's trust dialog on `screen` names exactly `folder`. The
  *  dialog draws its folder as a block of rows of its own, a blank row above
  *  (under the "Accessing workspace:" title) and below (over the body's "Quick
@@ -325,6 +360,68 @@ function trustMenuAtBottom(agentKey: string, text: string): boolean {
   return asked >= 0 && asked >= menu.index - TRUST_QUESTION_REACH
 }
 
+// Antigravity's trust dialog: an unnumbered menu whose cursor is ">".
+const AGY_TITLE = /^\s*Accessing workspace:/i
+const AGY_QUESTION = /^\s*Do you trust the contents/i
+const AGY_OPTION = /^\s*([>❯›]?)\s*(?:\d\.\s*)?(Yes, I trust this folder|No, exit)$/
+const AGY_HINT = /^\s*(?:[↑↓]|enter\b|esc\b|press\b|use\b)[^>❯›⏺⎿●]*$/i
+// Its model, at the right end of the last row: "auto · Gemini Neon · high".
+const AGY_STATUS = /^\s+[^·>❯›⏺⎿●]+(?: · [^·>❯›⏺⎿●]+)+$/
+/** What that row never says: then it is not the model's, and the dialog not one Navide knows. */
+const AGY_NOT_STATUS = /\b(?:pay|paid|purchas|buy|upgrad|quota|limit|credit|billing|subscri|charge|trial)|[$€£¥]|付款|付費|付费|購買|购买|升級|升级|額度|额度|訂閱|订阅/i
+const AGY_DIALOG_ROWS = 16
+
+/** Antigravity's folder trust dialog at the bottom of `screen`, or null:
+ *  its two options in either order, a key hint at most after them and the
+ *  model's row under that, the question above and the title above that. Read
+ *  row by row; a row a narrow pane broke is not read, and the dialog is then
+ *  not one Navide knows. */
+function readAntigravityTrust(screen: string, cols: number): StartupPrompt | null {
+  const rows = screenRows(screen).trimEnd().split('\n')
+  let last = rows.length - 1
+  if (AGY_STATUS.test(rows[last]) && !AGY_NOT_STATUS.test(rows[last])) {
+    const hint = rows.findLastIndex((row, i) => i < last && !!row)
+    if (AGY_HINT.test(rows[hint] ?? '')) last = hint
+  }
+  while (last > 0 && (!rows[last] || AGY_HINT.test(rows[last]))) last--
+  const menu = [AGY_OPTION.exec(rows[last - 1] ?? ''), AGY_OPTION.exec(rows[last])]
+  if (!menu[0] || !menu[1] || menu[0][2] === menu[1][2]) return null
+  const above = (re: RegExp, from: number): number => {
+    for (let i = from; i >= 0 && i > last - AGY_DIALOG_ROWS; i--) if (re.test(rows[i])) return i
+    return -1
+  }
+  const question = above(AGY_QUESTION, last - 2)
+  if (question < 0) return null
+  const title = above(AGY_TITLE, question - 1)
+  const folder = title < 0 ? [] : rows.slice(title, question)
+  if (folder.length) folder[0] = folder[0].replace(AGY_TITLE, (read) => ' '.repeat(read.length)).trimEnd()
+  while (folder.length && !folder[0]) folder.shift()
+  while (folder.length && !folder[folder.length - 1]) folder.pop()
+  const marked = menu.filter((row) => row![1])
+  return {
+    kind: 'workspace-trust',
+    folder: '',
+    prompt: collapse(rows.slice(title < 0 ? question : title).join('\n')),
+    options: menu.map((row) => row![2]),
+    cursorOn: marked.length === 1 ? marked[0]![2] : '',
+    readCursor: true,
+    fixedCursor: true,
+    folderRows: folder.join('\n'),
+    screen,
+    cols,
+  }
+}
+
+/** Whether `rows` (folderRows) are exactly `folder`: nothing before or after
+ *  it, broken only where the terminal or the dialog wraps a path. */
+function folderRowsName(rows: string, folder: string, cols = 0): boolean {
+  const target = absolute(folder)
+  if (!target || !rows) return false
+  const sep = /^[A-Za-z]:/.test(target) ? '[\\\\/]' : '/'
+  if (new RegExp(`^ *(?:${pathSpellings(target)})(?:${sep})?$`).test(rows) && wrapsOnly(rows, 0, rows.length, cols)) return true
+  return inkBlockNames(rows.split('\n'), target)
+}
+
 /** The known startup prompt live on this pane's screen, or null. */
 export function readStartupPrompt(agentKey: string, screen: string, cols = 0): StartupPrompt | null {
   const text = collapse(screen)
@@ -334,6 +431,8 @@ export function readStartupPrompt(agentKey: string, screen: string, cols = 0): S
   if (mismatch) {
     return { kind: 'claude.session-other-account', folder: '', prompt: text, options: mismatch.options, cursorOn: mismatch.cursorOn }
   }
+  const agy = agentKey === 'antigravity' ? readAntigravityTrust(screen, cols) : null
+  if (agy) return agy
   const m = agentKey === 'claude' ? CLAUDE_ADD_DIR.exec(text) : null
   if (!m) {
     if (!WORKSPACE_TRUST.some((re) => re.test(text))) return null
@@ -401,9 +500,11 @@ export function decideStartupPrompt(
     // Its own boilerplate speaks of permissions, so the SENSITIVE words are
     // not a reason here; the folder is.
     const workspace = ctx.workspace ?? ''
-    const names = prompt.readCursor
-      ? claudeTrustNamesFolder(prompt.screen ?? '', workspace, prompt.cols)
-      : namesFolder(prompt.screen ?? prompt.prompt, workspace, prompt.cols)
+    const names = prompt.folderRows !== undefined
+      ? folderRowsName(prompt.folderRows, workspace, prompt.cols)
+      : prompt.readCursor
+        ? claudeTrustNamesFolder(prompt.screen ?? '', workspace, prompt.cols)
+        : namesFolder(prompt.screen ?? prompt.prompt, workspace, prompt.cols)
     if (!workspace || !names) {
       return {
         action: 'block',
@@ -416,6 +517,9 @@ export function decideStartupPrompt(
     // a menu without the trust option, nothing is pressed.
     if (prompt.readCursor && (!prompt.cursorOn || !prompt.options.includes(CLAUDE_TRUST_YES))) {
       return { action: 'block', why: 'the cursor on the trust dialog\'s menu could not be read' }
+    }
+    if (prompt.fixedCursor && prompt.cursorOn !== CLAUDE_TRUST_YES) {
+      return { action: 'block', why: 'the cursor is not on the trust option' }
     }
     return {
       action: 'auto',
@@ -459,6 +563,8 @@ export interface AnswerStartupPromptDeps {
   /** Claude's dialog ignores keys for a moment after it appears and after the
    *  last key, so each key waits this long. */
   settleMs: number
+  /** Asked before a workspace trust dialog is answered; false leaves it to a person. */
+  mayTrust?: () => Promise<boolean>
 }
 
 /** Select `decision.choose` on `prompt` and confirm it, re-reading the screen
@@ -477,11 +583,17 @@ export async function answerStartupPrompt(
   // Gone before any key: it was answered already, by whoever got there first.
   if (now === null) return true
   if (!same(now)) return false
+  if (prompt.kind === 'workspace-trust' && deps.mayTrust) {
+    if (!(await deps.mayTrust())) return false
+    now = readStartupPrompt(agentKey, deps.readScreen())
+    if (now === null) return true
+    if (!same(now)) return false
+  }
   // A trust dialog with a fixed default (trust) is answered with Enter alone;
   // one whose cursor has to be read (Claude Code) is moved like any menu.
   if (prompt.kind === 'workspace-trust' && !choose) now = { ...now, cursorOn: choose }
   for (let moves = 0; now.cursorOn !== choose; moves++) {
-    if (moves >= now.options.length || !now.cursorOn) return false
+    if (now.fixedCursor || moves >= now.options.length || !now.cursorOn) return false
     if (!(await deps.send(DOWN))) return false
     await deps.sleep(deps.settleMs)
     now = readStartupPrompt(agentKey, deps.readScreen())
@@ -519,6 +631,7 @@ export interface StartupPromptWatchDeps {
   sleep: (ms: number) => Promise<void>
   now: () => number
   settleMs: number
+  mayTrust?: () => Promise<boolean>
   timeoutMs: number
   /** The pane's width in columns: a wrapped folder is read only with it. */
   cols?: () => number

@@ -106,6 +106,15 @@ export function runTerminalDockContract(createHarness: () => TerminalDockContrac
       ])
     })
 
+    it('says when a person asked for the start', async () => {
+      const harness = createHarness()
+      await harness.port.create({ ...createRequest(), userInitiated: true }, 22)
+      expect(harness.sent[0].payload.user_initiated).toBe(true)
+      expect(harness.sent[0].payload).not.toHaveProperty('opened_by_hand') // which is more than that
+      await harness.port.create({ ...createRequest(), openedByHand: true }, 22)
+      expect(harness.sent[1].payload.opened_by_hand).toBe(true)
+    })
+
     it('sends quota lineage as top-level claims without using replacement-kill semantics', async () => {
       const harness = createHarness()
       await harness.port.create({ ...createRequest(), replacesTerminalId: null, quotaTransactionId: 'tx-1', quotaOriginalPaneId: 'original-pane' }, 22)

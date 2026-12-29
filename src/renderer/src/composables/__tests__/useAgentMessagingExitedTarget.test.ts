@@ -7,7 +7,8 @@ import {
   type MessageReason,
   type MessagingDeps,
 } from '../useAgentMessaging'
-import { MSG_NOTICE_PREFIX } from '../../lib/agentMessaging'
+import { MSG_NOTICE_PREFIX, holdToEnglish } from '../../lib/agentMessaging'
+import enUS from '../../i18n/locales/en-US.json'
 
 /**
  * A pane whose CLI has ended but which stays on screen (exited) used to keep
@@ -58,6 +59,19 @@ describe('useAgentMessaging — target pane whose CLI has exited', () => {
     expect(notices()).toHaveLength(1)
     expect(notices()[0].to).toBe('sender')
     expect(notices()[0].content).toContain(MSG_NOTICE_PREFIX)
+  })
+
+  it('says the user refused the folder, in words of its own for the agent, and not to try again', () => {
+    m.configureMessaging({ ...deps, startDeclined: (id: string) => id === 'p2' })
+    exited.add('p2')
+    const msg = m.sendMessage('sender', 'target', 'please review')
+    m.pump()
+    expect(msg.reason).toEqual({ key: 'folder-start-declined' })
+    const said = notices()[0].content
+    expect(said).toContain('folder-start-declined:')
+    expect(said).toContain('Do not open a pane there')
+    expect(said).not.toContain(enUS.msg['reason-folder-start-declined'])
+    expect(holdToEnglish('folder-ask')).toBe('Waiting for the user to allow its folder')
   })
 
   it('fails a message sent after the CLI exited on the next tick', () => {

@@ -40,8 +40,10 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import osplat
+from .api_key_accounts import KEY_HOMES_DIR, _last_written
 from .applog import app_data_dir
-from .credential_vault import LOGIN_HOME_DIRNAME
+from .cli_vendors.registry import vendor as _cli_vendor_spec
+from .credential_vault import DEFAULT_SLOT_ID, LOGIN_HOME_DIRNAME
 from .db import DB_FILENAME, MIGRATED_SUFFIX
 from .history_store import HISTORY_FILE
 from .plan_history import HISTORY_DIR_NAME as PLAN_HISTORY_DIR_NAME
@@ -648,6 +650,30 @@ def _read_recent_registry(
     return _read_kv_object(app_data_root(), RECENT_KV_KEY, RECENT_FILE, errors)
 
 
+LINK_TARGET_MISSING = (
+    "The link target is missing, so these items are kept for now. Reconnect it, then scan again."
+)
+
+
+def _kv_objects(
+    data_dir: Path, kv_key: str, legacy_name: str, errors: list[dict[str, str]]
+) -> tuple[list[dict[str, Any]], bool]:
+    """``(documents, readable)``: the stored one and, next to a database, what
+    an older Navide has written to its own file since. A link to records that
+    are not there now is unreadable, not a workspace without any."""
+    db_path = data_dir / DB_FILENAME
+    for path in (data_dir, db_path):
+        if path.is_symlink() and not path.exists():
+            missing = {"path": str(path), "message": LINK_TARGET_MISSING}
+            if missing not in errors:  # asked once per kind of record
+                errors.append(missing)
+            return [], False
+    found = [_read_kv_object(data_dir, kv_key, legacy_name, errors)]
+    if db_path.exists():
+        found.append(_read_json_object(data_dir / legacy_name, errors))
+    return [doc for doc, _ in found if doc is not None], all(ok for _, ok in found)
+
+
 def _workspace_codex_home_ids(
     data_dir: Path, errors: list[dict[str, str]]
 ) -> tuple[set[str], bool]:
@@ -668,9 +694,9 @@ def _workspace_codex_home_ids(
     ids: set[str] = set()
     readable = True
 
-    project, ok = _read_kv_object(data_dir, PROJECT_KV_KEY, PROJECT_FILE, errors)
+    projects, ok = _kv_objects(data_dir, PROJECT_KV_KEY, PROJECT_FILE, errors)
     readable = readable and ok
-    if project is not None:
+    for project in projects:
         for key in ("panes", "manual_panes"):
             records = project.get(key)
             if not isinstance(records, list):
@@ -683,11 +709,11 @@ def _workspace_codex_home_ids(
                     if isinstance(value, str) and value:
                         ids.add(value)
 
-    history, ok = _read_kv_object(
+    histories, ok = _kv_objects(
         data_dir, SPAWN_HISTORY_KV_KEY, SPAWN_HISTORY_FILE, errors
     )
     readable = readable and ok
-    if history is not None:
+    for history in histories:
         entries = history.get("entries")
         if isinstance(entries, list):
             for entry in entries:
@@ -871,6 +897,74 @@ def _referenced_codex_home_ids(
     return ids, established
 
 
+def _login_home_holds_conversations(agent_key: str, login_home: Path) -> bool:
+    """A sign-in pane someone went on talking in: not a cache any more, whether
+    the sign-in finished or not."""
+    spec = _cli_vendor_spec(agent_key)
+    try:
+        return spec is not None and any(
+            _last_written(login_home.joinpath(*parts)) is not None for parts in spec.login_home_conversations
+        )
+    except OSError:
+        return True  # cannot be told, so not offered as safe
+
+
+def _sign_in_running(agent_key: str, slot_id: str) -> bool:
+    """Whether a sign-in pane is running in the account's sign-in folder."""
+    from .ws_handlers import _running_login_terminals
+
+    return bool(_running_login_terminals(agent_key, slot_id))
+
+
+def _sign_in_written(spec: Any, login_home: Path) -> bool:
+    """Whether the sign-in in ``login_home`` got as far as a login, which the
+    credential vault still has to take from there."""
+    try:
+        document = login_home.joinpath(*spec.login_home_secret_file).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
+    switch = spec.account_switch
+    if switch is None or not switch.scopes:
+        return True
+    return any(switch.extract(document, scope) is not None for scope in switch.scopes)
+
+
+def _set_aside_unfinished_sign_ins(root: Path) -> list[str]:
+    """Rename the sign-in folder of each sign-in that was given up but holds
+    conversations. An account counts as signing in for as long as the folder
+    has its name, and cleaning used to end that by deleting it. It stays in the
+    account's own folder and goes when the account is deleted, so Default, which
+    never is, keeps its folder. Returns what could not be renamed."""
+    problems: list[str] = []
+    for agent_dir in _iter_dirs(root, []):
+        spec = _cli_vendor_spec(agent_dir.name)
+        if spec is None or spec.login_home_secret_file is None:
+            continue
+        for slot in _iter_dirs(agent_dir, []):
+            home = slot / LOGIN_HOME_DIRNAME
+            if slot.name == DEFAULT_SLOT_ID or _is_archived_slot(slot.name) or home.is_symlink():
+                continue
+            if _sign_in_running(agent_dir.name, slot.name):
+                continue
+            if not _login_home_holds_conversations(agent_dir.name, home):
+                continue
+            try:
+                if _sign_in_written(spec, home):
+                    continue
+            except (OSError, ValueError):
+                continue  # cannot be told, so left for the vault
+            name = f"{LOGIN_HOME_DIRNAME}-conversations-{datetime.now():%Y%m%d-%H%M%S}"
+            target, n = slot / name, 1
+            while os.path.lexists(target):
+                n += 1
+                target = slot / f"{name}-{n}"
+            try:
+                home.rename(target)
+            except OSError as err:
+                problems.append(f"{home}: {err}")
+    return problems
+
+
 def _cli_homes_group(workspace_paths: list[str], errors: list[dict[str, str]]) -> _Group:
     root = profiles_root()
     panes = codex_panes_root()
@@ -888,10 +982,12 @@ def _cli_homes_group(workspace_paths: list[str], errors: list[dict[str, str]]) -
             # and ``home/shell-snapshots`` to the shared ``~/.claude`` dirs, so
             # they weigh zero bytes here and unlinking one frees nothing while
             # breaking the profile the provisioner set up.
-            candidates = [
-                *(home / name for name in PROFILE_CACHE_HOME_ENTRIES),
-                slot / LOGIN_HOME_DIRNAME,
-            ]
+            candidates = [home / name for name in PROFILE_CACHE_HOME_ENTRIES]
+            if not (
+                _sign_in_running(agent_dir.name, slot.name)
+                or _login_home_holds_conversations(agent_dir.name, slot / LOGIN_HOME_DIRNAME)
+            ):
+                candidates.append(slot / LOGIN_HOME_DIRNAME)
             caches.extend(p for p in candidates if not p.is_symlink())
             transcripts = home / PROFILE_HISTORY_HOME_ENTRY
             if not transcripts.is_symlink():
@@ -999,6 +1095,11 @@ def _cli_homes_group(workspace_paths: list[str], errors: list[dict[str, str]]) -
         p for p in _top_level_entries(shims, errors) if p.is_symlink() or not p.is_dir()
     ]
     for agent_dir in _iter_dirs(shims, errors):
+        if agent_dir.name == KEY_HOMES_DIR:
+            # One level deeper again, and cleared when Navide next starts, all
+            # but conversations: see ``api_key_accounts.sweep_key_homes``.
+            shim_kept.append(agent_dir)
+            continue
         agent_orphans, agent_kept = _classify_pane_homes(
             agent_dir, referenced, established, grace_cutoff, errors
         )
@@ -1061,6 +1162,71 @@ def _cli_homes_group(workspace_paths: list[str], errors: list[dict[str, str]]) -
 # ── workspace group ─────────────────────────────────────────────────────────
 
 
+def _shared_with_another(
+    data_dirs: list[Path], name: str, errors: list[dict[str, str]]
+) -> set[Path]:
+    """The data dirs whose ``name`` dir is one another of them writes to too.
+
+    A project can have only its ``manual`` or ``runs`` linked into another's
+    and a database of its own, so neither project's records name everything
+    that lies there. A dir one level down can be the linked one. A dir that
+    cannot be followed counts as shared.
+    """
+    shared: set[Path] = set()
+    places: list[tuple[Path, tuple[int, int], set[tuple[int, int]], set[tuple[int, int]]]] = []
+    for data_dir in data_dirs:
+        paths = [data_dir / name]
+        own: set[tuple[int, int]] = set()
+        above: set[tuple[int, int]] = set()
+        try:
+            with os.scandir(paths[0]) as it:
+                paths += [Path(e.path) for e in it if e.is_symlink()]
+        except FileNotFoundError:
+            continue
+        except OSError as err:
+            _record_error(errors, paths[0], err)
+            shared.add(data_dir)
+        for path in paths:
+            try:
+                real = path.resolve(strict=True)
+                own.add(_identity(real))
+                above.update(map(_identity, real.parents))
+            except FileNotFoundError:
+                continue
+            except (OSError, RuntimeError) as err:
+                # The others still say whom this project shares with.
+                errors.append({"path": str(path), "message": str(err)})
+                shared.add(data_dir)
+        try:
+            this = _identity(data_dir)
+        except OSError as err:
+            _record_error(errors, data_dir, err)
+            shared.add(data_dir)
+            continue
+        for other, that, theirs, above_theirs in places:
+            # One project listed under two spellings does not share with itself.
+            if this != that and (own & theirs or own & above_theirs or theirs & above):
+                shared.update((data_dir, other))
+        places.append((data_dir, this, own, above))
+    return shared
+
+
+def _identity(path: Path) -> tuple[int, int]:
+    st = path.stat()
+    return st.st_dev, st.st_ino
+
+
+def _records_incomplete(data_dir: Path, legacy_name: str) -> bool:
+    """Whether what can be read here is known not to be all there is: the
+    database is a link to one that is not there now, or a retired JSON store
+    lies next to it again. An older Navide wrote that one, and it is only
+    folded in when the project is next opened."""
+    db_path = data_dir / DB_FILENAME
+    if not db_path.exists():
+        return db_path.is_symlink()
+    return (data_dir / legacy_name).exists()
+
+
 def _referenced_manual_logs(
     workspace_path: str, errors: list[dict[str, str]]
 ) -> tuple[set[str], bool]:
@@ -1076,7 +1242,7 @@ def _referenced_manual_logs(
     orphans are cleanable from the one-click safe sweep.
     """
     entries, readable = read_stored_entries_checked(workspace_path)
-    if not readable:
+    if not readable or _records_incomplete(Path(workspace_path) / PROJECT_DIR_NAME, SPAWN_HISTORY_FILE):
         errors.append({
             "path": str(Path(workspace_path) / PROJECT_DIR_NAME / SPAWN_HISTORY_FILE),
             "message": "spawn history unreadable; manual logs kept",
@@ -1150,7 +1316,7 @@ def _removable_run_dirs(
     tell which run is live, so no run is offered.
     """
     project, readable = _read_kv_object(data_dir, PROJECT_KV_KEY, PROJECT_FILE, errors)
-    if not readable:
+    if not readable or _records_incomplete(data_dir, PROJECT_FILE):
         return []
     active = str((project or {}).get("log_file_name") or "")
     # e.g. "runs/<run>/pipeline.log" — the run is its parent.
@@ -1164,11 +1330,13 @@ def _removable_run_dirs(
 
 
 def _manual_log_buckets(
-    workspace_path: str, data_dir: Path, stale_days: int, errors: list[dict[str, str]]
+    workspace_path: str, data_dir: Path, stale_days: int, errors: list[dict[str, str]], shared: bool
 ) -> tuple[list[Path], list[Path], list[Path]]:
-    """Split ``manual/**`` files into (orphan, stale, recent)."""
+    """Split ``manual/**`` files into (orphan, stale, recent). ``shared``:
+    another project writes there too, so its history does not name them all."""
     manual = data_dir / MANUAL_LOGS_DIRNAME
     referenced, referenced_known = _referenced_manual_logs(workspace_path, errors)
+    referenced_known = referenced_known and not shared
     live_names, live_paths = _live_log_targets()
     now = time.time()
     cutoff = datetime.now(timezone.utc) - timedelta(days=stale_days)
@@ -1239,14 +1407,19 @@ def _workspaces_group(
     pipeline_history: list[Path] = []
     pipeline_logs: list[Path] = []
     plan_history: list[Path] = []
+    shared_logs = _shared_with_another(data_dirs, MANUAL_LOGS_DIRNAME, errors)
+    shared_runs = _shared_with_another(data_dirs, RUNS_SUBDIR, errors)
     for workspace_path, data_dir in scanned:
-        o, s, r = _manual_log_buckets(workspace_path, data_dir, stale_days, errors)
+        o, s, r = _manual_log_buckets(
+            workspace_path, data_dir, stale_days, errors, data_dir in shared_logs
+        )
         orphan.extend(o)
         stale.extend(s)
         recent.extend(r)
         pipeline_history.append(data_dir / HISTORY_FILE)
         pipeline_logs.append(data_dir / PIPELINE_LOG_FILE)
-        pipeline_logs.extend(_removable_run_dirs(data_dir, errors))
+        if data_dir not in shared_runs:
+            pipeline_logs.extend(_removable_run_dirs(data_dir, errors))
         plan_history.append(data_dir / PLANS_DIRNAME / PLAN_HISTORY_DIR_NAME)
 
     # Each workspace guards against its own .agent-team dir, so multi-workspace
@@ -1410,6 +1583,9 @@ def _clean_item(item: _Item) -> dict[str, Any]:
             except StorageGuardError as err:
                 problems.append(str(err))
                 continue
+        if item.id == "cliProfileCaches" and path.name == LOGIN_HOME_DIRNAME:
+            if _sign_in_running(path.parent.parent.name, path.parent.name):
+                continue  # opened since the scan
         try:
             if item.truncate:
                 size, count = _truncate_guarded(path, root)
@@ -1460,6 +1636,11 @@ def cleanup(
             )
             continue
         result = _clean_item(item)
+        if item_id == "cliProfileCaches":
+            kept = _set_aside_unfinished_sign_ins(item.root)
+            if kept:
+                result["ok"] = False
+                result["error"] = "; ".join(filter(None, [result["error"], *kept]))
         total += result["freedBytes"]
         results.append(result)
     return {"totalFreedBytes": total, "results": results}

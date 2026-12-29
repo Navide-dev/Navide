@@ -123,6 +123,9 @@ async def cli_rebuild_pane(
     session, same pane id) or "original-account" (reopened on the account it
     started on, new pane id).
 
+    A pane that shares its running CLI with another pane is not rebuilt (reason
+    "shared-terminal"): that would end the other's CLI. Close one of the two first.
+
     A rebuild gives the pane a new id; `new_pane_id` is it. Its name and
     address stay. `resumed_session_id` is the conversation it resumed.
 

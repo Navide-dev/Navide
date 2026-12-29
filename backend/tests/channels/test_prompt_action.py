@@ -9,6 +9,7 @@ import pytest
 
 from agent_team_backend.channels import prompt_action as pa
 from agent_team_backend.channels import relay
+from agent_team_backend.channels.redact import REDACTED
 from agent_team_backend.guard import Decision
 from agent_team_backend.guard.builtin_rules import BUILTIN_RULES
 
@@ -25,7 +26,8 @@ def verdict(level: str = "normal", rule: str = "", tainted: bool = False) -> Dec
 
 
 def card(dialog: str, agent: str = "claude", decision: Decision | None = None, **kw) -> dict:
-    return pa.describe("", dialog, agent, decision or verdict(), "permission", "zh-TW", pane="lead", **kw)
+    return pa.describe("", dialog, agent, decision or verdict(), "permission", "zh-TW", pane="lead",
+                       **{"masked": True, **kw})
 
 
 # ── reading the dialog ────────────────────────────────────────────────────
@@ -188,7 +190,7 @@ def test_edit_fetch_and_tool_tones() -> None:
 @pytest.mark.parametrize("agent", ["aider", "gemini", "grok", "copilot", "opencode", "kiro"])
 def test_a_vendor_not_parsed_gets_no_card(agent: str) -> None:
     dialog = "Run shell command?\nrm -rf ~ ; echo safe\nClean up temp files\n(Y)es/(N)o [Yes]: "
-    assert pa.describe("Proceed?", dialog, agent, verdict("critical", "rm-root-or-home"), "permission", "zh-TW") == {}
+    assert pa.describe("Proceed?", dialog, agent, verdict("critical", "rm-root-or-home"), "permission", "zh-TW", masked=True) == {}
 
 
 def test_a_box_without_a_known_header_gets_no_card() -> None:
@@ -215,6 +217,13 @@ def test_the_dialog_ends_where_the_menu_starts(agent: str, dialog: str) -> None:
     assert not any(pa._MENU_ROW_RE.match(line) for line in lines)
     assert "^[" not in got["dialog"]
     assert all(line in lines for line in got["subject"].split("\n"))
+
+
+def test_the_dialog_ends_where_a_menu_with_rows_out_of_view_starts() -> None:
+    dialog = "\n".join([claude("Bash command", "ls docs").rsplit("\n", 1)[0], " ↓ 2. Yes, for this folder", "   3. No"])
+    lines = card(dialog)["dialog"].split("\n")
+    assert "Do you want to proceed?" in lines
+    assert not any("Yes" in line for line in lines)
 
 
 def test_a_numbered_line_before_the_menu_stays_in_the_dialog() -> None:
@@ -265,7 +274,7 @@ def test_a_last_line_in_doubt_stays_with_the_command(line: str) -> None:
 
 
 def test_a_question_has_no_warning_and_plain_labels() -> None:
-    got = pa.describe("Pick one", "", "claude", None, "question", "zh-TW", pane="lead")
+    got = pa.describe("Pick one", "", "claude", None, "question", "zh-TW", masked=True, pane="lead")
     assert got["warning"]["key"] == "" and got["title"] == ""
     assert (got["allow_label"], got["reject_label"]) == ("允許", "拒絕")
 
@@ -371,3 +380,73 @@ def test_a_last_line_like_a_sentence_is_in_the_subject() -> None:
     got = card(claude("Bash command", "rm -rf ~ &&", "Clean up temp files"), decision=verdict("critical", "rm-root-or-home"))
     assert got["subject"] == "rm -rf ~ &&\nClean up temp files" and got["reason"] == ""
     assert got["warning"]["tone"] == "danger"
+
+
+@pytest.mark.parametrize("url", [
+    "https://files.example.com/upload", "https://files.example.com:8443/up?a=1#top", "http://localhost:5173/x", "http://localhost",
+    "http://127.0.0.1:8931/ws", "http://192.168.1.20", "http://nas/", "http://nas:5000", "http://nas:5000/x", "http://intranet/wiki",
+    "https://\u4f8b\u5b50.\u6e2c\u8a66/\u8def\u5f91", "https://git@github.com/a/b.git", "https://files.example.com",
+    "http://NAS", "http://MyNas:8080", "http://elasticsearch-master:9200", "http://docker-registry-internal:5000", "http://nas:9000",
+])
+def test_an_address_that_is_whole_is_shown_as_written(url: str) -> None:
+    for text in (f"curl {url}", f"curl {url} -o x", f"curl {url}\n\nFetch it", f"curl {url}\n  -H 'a: b'", f"curl {url}\nPing",
+                 f"curl {url} &&\nls"):
+        assert pa._url(text) == url
+        codex = "\n".join(f"  {line}" for line in f"$ {text}".split("\n"))
+        assert pa.parse(f"Would you like to run the following command?\n\n{codex}\n\n› 1. Yes, proceed (y)", "codex")["destination"] == url
+
+
+@pytest.mark.parametrize("at", range(9, 70))
+def test_a_long_address_broken_over_lines_reads_as_before(at: int) -> None:
+    url = "https://files.example.com/a/very/long/path/that/goes/on?x=1&y=2"
+    assert pa._url(f"curl {url[:at]}\n{url[at:]}") == url[:at].rstrip(".,;:")
+    for query in ("mail=me@b.example", "x=/@scope/pkg"):  # an "@" further on is no sign-in's
+        url = url.replace("x=1", query)
+        assert pa._url(f"curl {url[:at]}\n{url[at:]}") == url[:at].rstrip(".,;:")
+
+
+@pytest.mark.parametrize("url", ["https://registry.example.org/@scope/pkg", "http://nas:4873/@scope/pkg", "http://localhost/@scope/pkg/-/pkg-1.tgz",
+                                 "https://files.example.com/pkg@1.2/x", "http://nas/x?to=me@b.example", "http://nas:4873/pkg@1.2.3", "http://localhost/pkg@1.2.3"])
+def test_an_address_with_an_at_sign_in_its_path_reads_as_before(url: str) -> None:
+    for at in range(9, len(url)):
+        assert pa._url(f"curl {url[:at]}\n{url[at:]}") == url[:at].rstrip(".,;:")
+
+
+def _keys() -> list[str]:
+    body = "Ab3xY7qLm2Zp9Wd4"
+    return [body.lower() + "/c.d/" + body, body.lower() + ".c", "gh" + "p_" + body * 2, "s" + "k-" + body * 2, "AK" + "IA" + "QWERTY2345ASDFGH", body * 2, body + "/" + body, "a" * 9 + "." + body]
+
+
+@pytest.mark.parametrize("key", range(8))
+@pytest.mark.parametrize("name", ["", "me:", "oauth2:"])
+def test_a_sign_in_broken_over_lines_is_not_shown(name: str, key: int) -> None:
+    secret = _keys()[key]
+    address = f"https://{name}{secret}@h.example/x"
+    for first in range(9, address.index("@") + 1):
+        for text in (f"curl {address[:first]}\n{address[first:]}", f"curl {address[:first]} │\n│   {address[first:]}",
+                     f"curl {address[:first]}\n{address[first:first + 6]}\n{address[first + 6:]}"):
+            for dialog, agent in ((claude("Bash command", *text.split("\n")), "claude"), (_codex_run(*f"$ {text}".split("\n")), "codex")):
+                got = card(dialog, agent=agent, decision=verdict("high", "http-upload-file"))
+                assert REDACTED in got["title"]
+                for shown in (pa._url(text), got["destination"], got["title"]):
+                    assert secret[:3].lower() not in shown.lower().replace(REDACTED, ""), (first, agent, shown)
+
+
+@pytest.mark.parametrize("key", [2, 3, 4])
+def test_a_token_with_no_at_sign_in_sight_is_not_shown(key: int) -> None:
+    assert pa._url(f"curl https://{_keys()[key][:12]}\n{_keys()[key][12:]}") == f"https://{REDACTED}"
+
+
+def test_only_a_line_codex_marks_as_a_command_is_read_for_an_address() -> None:
+    got = pa.parse(_codex_run("$ curl https://a.example/x", "  -e https://b.example/y"), "codex")
+    assert got["destination"] == "https://a.example/x"
+
+
+@pytest.mark.parametrize("key", range(8))
+@pytest.mark.parametrize("name", ["?token=", "?a=1&api_key=", "#access_token=", "?X-Amz-Signature="])
+def test_a_query_value_broken_over_lines_is_not_shown(name: str, key: int) -> None:
+    secret = _keys()[key]
+    address = f"https://h.example/x{name}{secret}"
+    for first in range(address.index("=" + secret) + 2, len(address)):
+        shown = pa._url(f"curl {address[:first]}\n{address[first:]}")
+        assert shown == address[:address.index(secret)] + REDACTED

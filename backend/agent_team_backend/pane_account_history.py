@@ -203,6 +203,19 @@ class PaneAccountHistory:
                 )
             panes.add(pane_id)
 
+    def unbind_session(self, session_id: str, pane_id: str) -> None:
+        """``pane_id`` never ran ``session_id``: it was only guessed to."""
+        with self._lock:
+            panes = self._panes_by_session.get(session_id)
+            if not panes or pane_id not in panes:
+                return
+            with self._db.transaction() as cur:
+                cur.execute(
+                    "DELETE FROM pane_session_binding WHERE session_id = ? AND pane_id = ?",
+                    (session_id, pane_id),
+                )
+            panes.discard(pane_id)
+
     def _close_locked(self, interval: _Interval, until: float) -> None:
         until = max(until, interval.since)
         with self._db.transaction() as cur:
@@ -247,6 +260,28 @@ class PaneAccountHistory:
                 if iv is not None and (best is None or iv.since > best.since):
                     best = iv
             return best.profile_id if best is not None else UNKNOWN_PROFILE_ID
+
+    def profile_among(self, pane_ids: set[str], ts: float | None) -> str:
+        """The account one pane ran on at ``ts``, asked by every id it went by
+        (a pane rebuilt or restored gets a new one): of the ids that answer, the
+        most recent pin wins, as in profile_for_session (an interval a quit left
+        open covers every later moment). "unknown" when none does."""
+        if ts is None:
+            return UNKNOWN_PROFILE_ID
+        when = float(ts)
+        with self._lock:
+            covering = [iv for pane in pane_ids if pane and (iv := self._covering_locked(pane, when)) is not None]
+            # A pin just after the moment (PIN_LEAD_TOLERANCE_S) answers only when
+            # no id was pinned by then: a pane rebuilt on another account pins its
+            # new id right as the old one's last calls are still being written.
+            started = [iv for iv in covering if iv.since <= when] or covering
+            best = max(started, key=lambda iv: iv.since, default=None)
+            return best.profile_id if best is not None else UNKNOWN_PROFILE_ID
+
+    def session_bindings(self) -> dict[str, set[str]]:
+        """session id -> every pane it was ever bound to (a copy)."""
+        with self._lock:
+            return {session: set(panes) for session, panes in self._panes_by_session.items()}
 
     def _covering_locked(self, pane_id: str, when: float) -> _Interval | None:
         intervals = self._by_pane.get(pane_id)

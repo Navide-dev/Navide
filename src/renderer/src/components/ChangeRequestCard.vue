@@ -1,13 +1,16 @@
 <script setup lang="ts">
-// One change an agent asked to make, waiting for the user: on top of the
-// asking pane ('pane') or in the bell's popover ('bell'). The words are the
+// One change an agent asked to make, waiting for the user: in the bell's
+// popover ('bell'), or on top of the asking pane ('pane') while its CLI has
+// not started. The words are the
 // chat card's own (the backend sends them); only the buttons, the list toggle
 // and the age come from here.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   CHANGE_FAILURE_REASONS,
+  ON_PANE_KINDS,
   cardFor,
+  shownPaneName,
   type ChangeRequestActions,
   type ChangeRequestEntry,
 } from '../composables/useChangeRequests'
@@ -33,7 +36,15 @@ const errorText = computed(() => {
 
 const now = ref(Date.now())
 let tick: ReturnType<typeof setInterval> | null = null
+const root = ref<HTMLElement | null>(null)
+const rejectButton = ref<HTMLButtonElement | null>(null)
 onMounted(() => {
+  // A start in a new folder: a key pressed without reading the card starts
+  // nothing. Focus the user has elsewhere stays there.
+  if (props.variant === 'pane' && props.entry.request.kind === 'folder.start') {
+    const at = document.activeElement
+    if (!at || at === document.body || root.value?.closest('[data-pane-id]')?.contains(at)) rejectButton.value?.focus()
+  }
   if (props.variant === 'bell') tick = setInterval(() => (now.value = Date.now()), 30_000)
 })
 onUnmounted(() => {
@@ -74,21 +85,20 @@ const approveLabel = computed(() => {
   if (template) return template.split('{n}').join(String(count.value))
   return t('change-card.approve-count', { n: count.value })
 })
-/** A pane name as it may be shown: no control, format or bidi characters, no
- *  line breaks, spacing collapsed, at most NAME_MAX characters. */
-const NAME_MAX = 40
-function shownName(name: string, max = NAME_MAX): string {
-  const clean = name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').split(/\s+/).filter(Boolean).join(' ')
-  const chars = [...clean]
-  return chars.length > max ? chars.slice(0, max).join('') + '…' : clean
-}
 /** The longest "Requested by …" line shown. */
 const REQUESTED_BY_MAX = 80
-/** Who asked, in the bell (on its pane the pane says it): the card's own words, else the pane's name. */
+/** The pane that asked, when this window has it to go to from that line. */
+const askingPane = computed(() => props.actions.askingPane(props.entry.request))
+/** Who asked, in the bell (on its pane the pane says it): the card's own words
+ *  ('' when it names no one), else the request's pane name; a folder's start,
+ *  whose card names no one, else this window's name for the pane. */
 const requestedBy = computed(() => {
   if (props.variant !== 'bell') return ''
-  if (typeof card.value.requested_by === 'string') return shownName(card.value.requested_by, REQUESTED_BY_MAX)
-  const name = shownName(props.entry.request.requester?.pane_name ?? '')
+  const own = card.value.requested_by
+  const start = ON_PANE_KINDS.has(props.entry.request.kind)
+  if (typeof own === 'string' && (own || !start)) return own ? shownPaneName(own, REQUESTED_BY_MAX) : ''
+  const given = props.entry.request.requester?.pane_name
+  const name = shownPaneName(given || (start && askingPane.value ? props.actions.paneName(askingPane.value) : ''))
   return name ? t('change-card.requested-by', { pane: name }) : ''
 })
 const rejectLabel = computed(() => card.value.reject_label || t('change-card.reject'))
@@ -103,6 +113,7 @@ function startsGroup(index: number): string {
 
 <template>
   <div
+    ref="root"
     class="cr-card"
     :class="`cr-${variant}`"
     role="group"
@@ -115,7 +126,15 @@ function startsGroup(index: number): string {
     <div class="cr-head">
       <span v-if="variant === 'bell'" class="cr-dot" />
       <div class="cr-text">
-        <div v-if="requestedBy" class="cr-who" data-testid="change-request-requested-by">{{ requestedBy }}</div>
+        <button
+          v-if="requestedBy && askingPane"
+          type="button"
+          class="cr-who cr-who-go"
+          data-act="show-pane"
+          data-testid="change-request-requested-by"
+          @click="actions.showPane(askingPane)"
+        >{{ requestedBy }}</button>
+        <div v-else-if="requestedBy" class="cr-who" data-testid="change-request-requested-by">{{ requestedBy }}</div>
         <div v-for="(line, i) in card.lead ?? []" :key="`lead-${i}`" class="cr-line">{{ line }}</div>
         <div class="cr-title">{{ card.title }}</div>
         <div v-for="(line, i) in textLines" :key="i" class="cr-line">{{ line }}</div>
@@ -168,7 +187,7 @@ function startsGroup(index: number): string {
         :disabled="locked || count === 0"
         @click="actions.decide(id, true)"
       >{{ approveLabel }}</button>
-      <button type="button" class="cr-btn" data-act="reject" :disabled="locked" @click="actions.decide(id, false)">
+      <button ref="rejectButton" type="button" class="cr-btn" data-act="reject" :disabled="locked" @click="actions.decide(id, false)">
         {{ rejectLabel }}
       </button>
       <span class="cr-links">
@@ -231,6 +250,18 @@ function startsGroup(index: number): string {
   font-size: var(--font-3xs);
   font-weight: 600;
 }
+.cr-who-go {
+  display: block;
+  background: none;
+  border: 0;
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cr-who-go:hover {
+  text-decoration: underline;
+}
 .cr-line {
   color: var(--text-secondary);
 }
@@ -285,6 +316,18 @@ function startsGroup(index: number): string {
 .cr-actions .cr-btn {
   flex: 1 1 0;
   min-width: 0;
+}
+/* On its pane the card can be taller than the room it has there, which
+   scrolls (TerminalPane's .pane-change-requests): its buttons stay at the
+   bottom of what shows, over what scrolls behind them. The margins give back
+   the gap and padding the band covers. */
+.cr-pane .cr-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: -6px -10px -8px;
+  padding: 6px 10px 8px;
+  background: color-mix(in srgb, var(--attention-fg) 10%, var(--bg-elevated));
 }
 .cr-links {
   flex: none;

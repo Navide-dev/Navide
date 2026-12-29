@@ -11,6 +11,7 @@ one.
 import asyncio
 import logging
 import os
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -194,9 +195,10 @@ async def test_a_resize_drain_does_not_masquerade_as_an_echo(caplog):
 
 
 @pytest.mark.asyncio
-async def test_long_reader_suspension_is_reported(caplog):
+async def test_long_reader_suspension_is_reported(caplog, monkeypatch):
     """Nothing is read from the PTY while the WS drains, so a long drain is
     the backpressure that eventually blocks the CLI's own writes."""
+    monkeypatch.setattr("agent_team_backend.terminals._READER_SUSPEND_LOG_EVERY_S", 0.05)
     hold = (_READER_SUSPEND_WARN_MS + 60) / 1000
 
     async def slow_emit(_event):
@@ -211,8 +213,61 @@ async def test_long_reader_suspension_is_reported(caplog):
         svc._out_buffers["t-held"] = [b"payload"]
         with caplog.at_level(logging.WARNING):
             svc._flush_output(session)
-            await asyncio.sleep(hold + 0.05)
-        assert "pty reader suspended" in caplog.text
+            lines = await _until(caplog, 1)
+        assert "times=1 panes=1" in lines[0] and "session=t-held" in lines[0]
+    finally:
+        _detach(svc, r)
+        os.close(r)
+        os.close(w)
+
+
+def _suspended(caplog) -> list[str]:
+    return [m for m in (r.getMessage() for r in caplog.records) if "pty reader suspended" in m]
+
+
+async def _until(caplog, lines: int) -> list[str]:
+    for _ in range(500):
+        if len(_suspended(caplog)) >= lines:
+            break
+        await asyncio.sleep(0.01)
+    return _suspended(caplog)
+
+
+@pytest.mark.asyncio
+async def test_the_suspensions_of_every_pane_share_one_line(caplog, monkeypatch):
+    monkeypatch.setattr("agent_team_backend.terminals._READER_SUSPEND_LOG_EVERY_S", 1.0)
+    svc = TerminalService(_emit)
+    busy, other = _make_session("t-busy", -1), _make_session("t-other", -1)
+    with caplog.at_level(logging.WARNING):
+        for session, held in ((busy, 150), (other, 900), (busy, 200)):
+            svc._note_suspension(session, held)
+        assert _suspended(caplog) == []  # not even the first is written on its own
+        assert await _until(caplog, 1) == [
+            "pty reader suspended times=3 panes=2 longest=900ms session=t-other agent=claude"]
+        svc._note_suspension(busy, 400)  # a new span, counted from zero
+        assert (await _until(caplog, 2))[1:] == [
+            "pty reader suspended times=1 panes=1 longest=400ms session=t-busy agent=claude"]
+
+
+@pytest.mark.asyncio
+async def test_a_suspension_line_never_carries_the_output(caplog, monkeypatch):
+    monkeypatch.setattr("agent_team_backend.terminals._READER_SUSPEND_WARN_MS", 0)
+    monkeypatch.setattr("agent_team_backend.terminals._READER_SUSPEND_LOG_EVERY_S", 1.0)
+    svc = TerminalService(_emit)
+    r, w = os.pipe()
+    _nonblocking(r)
+    session = _make_session("t-words", r)
+    svc._sessions["t-words"] = session
+    try:
+        with caplog.at_level(logging.DEBUG):
+            for _ in range(3):
+                svc._out_buffers["t-words"] = [b"what the pane said"]
+                svc._flush_output(session)
+                while "t-words" in svc._drain_tasks:
+                    await asyncio.sleep(0)
+            lines = await _until(caplog, 1)
+        assert re.fullmatch(r"pty reader suspended times=3 panes=1 longest=\d+ms session=t-words agent=claude", lines[0])
+        assert "what the pane said" not in caplog.text
     finally:
         _detach(svc, r)
         os.close(r)
@@ -231,6 +286,7 @@ async def test_fast_drain_is_silent(caplog):
         with caplog.at_level(logging.WARNING):
             svc._flush_output(session)
             await asyncio.sleep(0.02)
+        assert svc._suspensions == []  # none to log when the span ends
         assert "pty reader suspended" not in caplog.text
     finally:
         _detach(svc, r)

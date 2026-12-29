@@ -10,7 +10,7 @@
 // Given a command, it is a running step taken over: only that command's rows,
 // the keyboard taken at once, the CLI's hint keys as buttons, and given back
 // when focus leaves it.
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import {
   cardColumn,
@@ -22,11 +22,12 @@ import {
   type CardRow,
 } from '../lib/richLiveScreen'
 import { stripKeyAction } from '../lib/liveScreenKeys'
+import { waitsForDialog } from '../platform/terminal/lib/autoFocus'
 import { extractClipboardImage } from '../platform/terminal/lib/clipboardImage'
 import RichLinkText from './RichLinkText.vue'
 
 const props = withDefaults(defineProps<{ command?: string }>(), { command: '' })
-const emit = defineEmits<{ release: [] }>()
+const emit = defineEmits<{ release: []; drawn: []; keyboard: [card: HTMLElement] }>()
 const bridge = inject(paneInputKey, null)
 const agentKey = computed(() => bridge?.agentKey.value ?? '')
 const rows = shallowRef<CardRow[]>([])
@@ -48,6 +49,7 @@ function read(): void {
   cursor.value = bridge.cursorCell?.() ?? null
 }
 const cursor = shallowRef<{ row: number; col: number } | null>(null)
+watch(rows, () => emit('drawn'), { flush: 'post' })
 function runsOf(row: CardRow) {
   const at = cursor.value
   return props.command && at && at.row === row.screenRow ? cursorRuns(row, at.col) : row.runs
@@ -66,6 +68,7 @@ const COMPOSER_INPUT = '[data-testid="rich-composer-input"]'
  *  Never from another pane or another part of the window. */
 function takeKeyboard(): void {
   const el = root.value
+  if (waitsForDialog(takeKeyboard, el)) return
   const pane = el?.closest('.rich-view')?.parentElement
   const active = document.activeElement as HTMLElement | null
   if (!el || !pane) return
@@ -76,6 +79,7 @@ function takeKeyboard(): void {
     return
   }
   el.focus({ preventScroll: true })
+  emit('keyboard', el)
 }
 
 let unsubscribe: (() => void) | null = null

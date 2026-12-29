@@ -49,7 +49,7 @@ function titleFor(button: WorkbenchButton, fromProject: boolean): string {
   return `${source} — ${button.steps.map((step) => actionName(step.action)).join(' → ')}`
 }
 
-async function run(button: WorkbenchButton): Promise<void> {
+async function run(button: WorkbenchButton, press: Event): Promise<void> {
   if (isDestructiveButton(button)) {
     const actions = button.steps.map((step) => actionName(step.action)).join(' → ')
     const ok = await notify.confirm(t('actionBar.confirm-message', { actions }), {
@@ -59,7 +59,7 @@ async function run(button: WorkbenchButton): Promise<void> {
     })
     if (!ok) return
   }
-  const failure = await runWorkbenchButton(button)
+  const failure = await runWorkbenchButton(button, press)
   if (failure) {
     notify.toast(t('actionBar.step-failed', { name: button.label, step: failure.failedAt + 1 }), { type: 'error' })
   }
@@ -75,7 +75,7 @@ async function run(button: WorkbenchButton): Promise<void> {
       class="action-bar-btn"
       :disabled="!isAvailable(button)"
       :title="titleFor(button, fromProject)"
-      @click="run(button)"
+      @click="run(button, $event)"
     >
       <span v-if="fromProject" class="action-bar-mark" aria-hidden="true">▣</span>
       <span v-else-if="pluginOf(button)" class="action-bar-mark" aria-hidden="true">◇</span>

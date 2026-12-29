@@ -18,6 +18,8 @@ const LOCALES = localesIn(localeDirs[0])
 
 // Keys that are meant to be plurals (called with a count).
 const PLURAL_KEYS = [
+  'resource.storage.pane-temp.panes',
+  'resource.storage.pane-temp.folders',
   'progressIsland.job.rebuildDone',
   'progressIsland.job.rebuildFailed',
   'pane.rich.steps.summary.total',

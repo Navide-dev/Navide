@@ -2,10 +2,11 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// ACP is reachable from one entry point only: the ＋ menu's ACP row, shown
+// ACP is reachable from one entry point: the ＋ menu's ACP row, shown
 // while Settings → CLI Agents → ACP (experimental) is on (off by default),
-// which reaches App.vue's onAcpSpawn. Every other pane takes the TUI path
-// exactly as on main. Wiring up another (a spawn form option, an MCP
+// which reaches App.vue's onAcpSpawn. A pane opened there and switched to
+// another CLI goes back, or is switched back, through spawnAcpBack. Every other pane takes the TUI
+// path exactly as on main. Wiring up another (a spawn form option, an MCP
 // argument) edits this test with it.
 
 const SRC = resolve(process.cwd(), 'src')
@@ -20,7 +21,7 @@ function sources(dir: string): string[] {
 }
 
 describe('ACP entry points', () => {
-  it('only App.vue onAcpSpawn asks for an ACP pane', () => {
+  it('only App.vue onAcpSpawn, and the way back of a pane it opened, ask for an ACP pane', () => {
     const askers = sources(SRC).filter((file) => {
       const text = readFileSync(file, 'utf8')
       return ASKS_FOR_ACP.some((pattern) => pattern.test(text))
@@ -28,9 +29,16 @@ describe('ACP entry points', () => {
     expect(askers.map((file) => relative(process.cwd(), file).split(sep).join('/'))).toEqual(['src/renderer/src/App.vue'])
     const app = readFileSync(join(SRC, 'renderer/src/App.vue'), 'utf8')
     const hits = app.split('\n').filter((line) => ASKS_FOR_ACP.some((pattern) => pattern.test(line)))
-    expect(hits).toEqual(["    display: 'acp',"])
-    const fn = app.slice(app.indexOf('async function onAcpSpawn('), app.indexOf('async function onManualSpawn('))
+    expect(hits).toEqual(["    display: 'acp',", "    display: 'acp',"])
+    const fn = app.slice(app.indexOf('async function onAcpSpawn('), app.indexOf('/** An ACP pane that was switched'))
     expect(fn).toContain("display: 'acp',")
+    const back = app.slice(app.indexOf('function spawnAcpBack('), app.indexOf('async function onManualSpawn('))
+    expect(back).toContain("display: 'acp',")
+    expect(app.match(/spawnAcpBack\(/g)).toHaveLength(2)
+    expect(app).toContain('acpId === undefined ? spawnPane(spawn) : spawnAcpBack(spawn, acpId)')
+    expect(app.match(/spawnOn\((.*), \{$/gm)).toHaveLength(2)
+    expect(app).toContain("spawnOn(opts.acp ? '' : opts.resume?.acpSession, {")
+    expect(app).toContain('spawnOn(cameFrom.acpSession, {')
   })
 
   it('the ＋ menu offers ACP only while the switch is on', () => {

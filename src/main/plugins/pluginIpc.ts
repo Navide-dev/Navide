@@ -2747,7 +2747,7 @@ export function registerPluginIpc(
       disclosureSignature: versionRow.disclosure_signature,
       scan: versionRow.scan,
       provenance: 'official-registry',
-    }, args.testplace ? testplaceInstallerDeps(args.namespace, args.name, versionRow.version, versionRow.target) : undefined, marketplace.trust)
+    }, args.testplace ? testplaceInstallerDeps(args.namespace, args.name, versionRow.version, versionRow.target) : undefined, { ...marketplace.trust, guardOn: guardMaster.on() })
     assertEngineCompatible(result.id, result.version, result.manifest, appVersion)
     // The `registry` facts are unsigned Registry information (contract 3.4).
     return { ...result, registryFacts: jsonObjectOrNull(versionRow.registry) }

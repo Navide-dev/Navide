@@ -88,12 +88,14 @@ def _save(vault: Any, agent_key: str, state: dict[str, Any]) -> None:
         log.warning("cannot record the %s pane accounts: %s", agent_key, err)
 
 
-def spawn_slot(vault: Any, store: Any, agent_key: str, pin: object, pane_key: str) -> tuple[str, bool]:
+def spawn_slot(
+    vault: Any, store: Any, agent_key: str, pin: object, pane_key: str, *, record_it: bool = True,
+) -> tuple[str, bool]:
     """``(slot, fixed)`` for a regular pane about to spawn. ``pin`` is the
     account the window sent, ``pane_key`` what identifies the pane across
     restarts ("" when nothing does yet). An API key account is never a pin
     here (the pane's key goes in by itself); the active account may be one,
-    and is then the answer for a following pane."""
+    and is then the answer for a following pane. ``record_it`` False only looks."""
     from .api_key_accounts import is_api_key
 
     doc = store.list()
@@ -129,12 +131,37 @@ def spawn_slot(vault: Any, store: Any, agent_key: str, pin: object, pane_key: st
     if slot != default and not signed_in(vault, agent_key, slot):
         slot = default
     fixed = slot != default
+    if not record_it:
+        return slot, fixed
     if pane_key:
         state["panes"].pop(pane_key, None)
         state["panes"][pane_key] = {"slot": slot, "fixed": fixed}
     _save(vault, agent_key, state)
     return slot, fixed
 
+
+
+def follows_onto(vault: Any, agent_key: str, pane_key: str, slot: str) -> bool:
+    """Whether the pane last ran on ``slot`` because that was the active account.
+    Read before ``spawn_slot``, which writes down where it goes now. Blocking."""
+    record = _load(vault, agent_key)["panes"].get(pane_key) if pane_key else None
+    return isinstance(record, dict) and record.get("slot") == slot and not record.get("fixed")
+
+
+def unfix(vault: Any, agent_key: str, pane_key: str) -> None:
+    """The pane follows the active account from its next start on. Blocking."""
+    state = _load(vault, agent_key)
+    if pane_key and state["panes"].pop(pane_key, None) is not None:
+        _save(vault, agent_key, state)
+
+
+def record_own_key(vault: Any, agent_key: str, pane_key: str, slot: str) -> None:
+    """The pane runs on the API key account ``slot`` by itself. Blocking."""
+    if pane_key:
+        state = _load(vault, agent_key)
+        state["panes"].pop(pane_key, None)
+        state["panes"][pane_key] = {"slot": slot, "fixed": True}
+        _save(vault, agent_key, state)
 
 
 def point_real_home(vault: Any, store: Any, agent_key: str, to_slot: str, from_slot: str) -> None:

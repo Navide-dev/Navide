@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from .applog import app_data_dir
 from .osplat import secret_files
@@ -89,6 +89,14 @@ class MCPSettingsConflictError(MCPSettingsError):
             f"MCP settings changed on disk (expected revision {expected_revision}, "
             f"found {actual_revision})"
         )
+
+
+def validation_message(err: ValidationError) -> str:
+    """The validation message without the input it quotes, which can be a key."""
+    return "; ".join(
+        f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+        for item in err.errors(include_input=False, include_url=False, include_context=False)
+    )
 
 
 def default_mcp_servers() -> list[dict[str, Any]]:
@@ -429,7 +437,8 @@ class MCPSettingsStore:
         except Exception as err:
             if isinstance(err, MCPSettingsError):
                 raise
-            raise MCPSettingsError(f"invalid MCP settings: {err}") from err
+            reason = validation_message(err) if isinstance(err, ValidationError) else err
+            raise MCPSettingsError(f"invalid MCP settings: {reason}") from err
         if migrated:
             self._write_document(document, expected_revision=revision)
         return document

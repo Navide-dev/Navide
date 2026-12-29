@@ -84,6 +84,16 @@ def restore_user_temp_env(
     return out
 
 
+def users_temp_dirs() -> list[str]:
+    """The temp dirs the user's system names, whichever this process uses."""
+    try:
+        original = json.loads(os.environ.get(ORIGINAL_TEMP_ENV_VAR) or "null")
+    except ValueError:
+        return []
+    values = [original.get(key) for key in _TEMP_ENV_KEYS] if isinstance(original, dict) else []
+    return [value for value in values if isinstance(value, str) and value]
+
+
 def packaged_bin_dir() -> str:
     """``<resources>/bin`` of a frozen build, where the app's sidecars live.
 

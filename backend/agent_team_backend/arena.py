@@ -51,7 +51,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from . import resource_limits
+from . import cli_stdin_prompt, git_read_settings, resource_limits
 from .host_shell import run_allowlisted_text
 from .ipc import make_response
 from .path_guard import FsError
@@ -151,12 +151,19 @@ def _empty_hooks_dir() -> str:
     return _hooks_dir
 
 
-async def _git(args: list[str], cwd: str, timeout: float = _GIT_TIMEOUT) -> tuple[int, str, str]:
+async def _git(
+    args: list[str], cwd: str, timeout: float = _GIT_TIMEOUT, *, read: bool = False,
+    not_looked: list[str] | None = None, env: dict[str, str] | None = None, text: str | None = None,
+) -> tuple[int, str, str]:
     """git with the repo's own hook and helper commands switched off.
 
     Every arena call runs in a tree a model has just been working in, so the
     config and hooks it reaches may have been written by that model: no
-    fsmonitor, no hooks, no external diff or textconv, no pager."""
+    fsmonitor, no hooks, no external diff or textconv, no pager.
+
+    *read* is for what the arena shows by itself: there the filters such a
+    config names do not run either. What the user starts keeps them, since a
+    commit without its filter would store something else."""
     hardened = [
         "git",
         "-c", "core.fsmonitor=false",
@@ -171,8 +178,19 @@ async def _git(args: list[str], cwd: str, timeout: float = _GIT_TIMEOUT) -> tupl
         args = ["diff", "--no-ext-diff", "--no-textconv", *args[1:]]
     elif len(args) > 2 and args[0] == "-c" and args[2] == "diff":
         args = [*args[:3], "--no-ext-diff", "--no-textconv", *args[3:]]
-    rc, out, err = await run_allowlisted_text([*hardened, *args], cwd, timeout=timeout)
+    argv = [*hardened, *args]
+    if read:
+        try:
+            argv, env = await git_read_settings.for_reading(argv, cwd, run_allowlisted_text, not_looked=not_looked)
+        except git_read_settings.SettingsUnreadable as exc:
+            return 128, "", str(exc)
+    rc, out, err = await run_allowlisted_text(argv, cwd, timeout=timeout, env=env, input_text=text)
     return rc, out, err
+
+
+async def _git_commit(message: str, cwd: str) -> tuple[int, str, str]:
+    (_, *args), env = await git_read_settings.for_committing(["git", "commit", "-F", "-"], cwd, run_allowlisted_text)
+    return await _git(args, cwd, env=env, text=message)
 
 
 async def _git_ok(args: list[str], cwd: str) -> str:
@@ -478,7 +496,7 @@ async def start_run(
     base_sha = (await _git_ok(["rev-parse", "--verify", f"{base.strip() or 'HEAD'}^{{commit}}"], ws)).strip()
     _, branch_out, _ = await _git(["symbolic-ref", "--quiet", "--short", "HEAD"], ws)
     base_branch = branch_out.strip()
-    _, dirty_out, _ = await _git(["status", "--porcelain", "--untracked-files=no"], ws)
+    unread, dirty_out, _ = await _git(["status", "--porcelain", "--untracked-files=no"], ws, read=True)
 
     run_id = secrets.token_hex(2)
     while _record_path(ws, run_id).exists():
@@ -520,7 +538,7 @@ async def start_run(
             for c in made
         ],
         "merge": None,
-        "dirty_base": bool(dirty_out.strip()),
+        "dirty_base": bool(unread or dirty_out.strip()),
     }
     save_run(run)
     return run
@@ -692,16 +710,21 @@ def _update_candidate(workspace: str, run_id: str, cid: str, fields: dict[str, A
 
 # ── status / compare ─────────────────────────────────────────────────────────
 
-async def _changed_files(run: dict[str, Any], cand: dict[str, Any], patterns: tuple[str, ...]) -> list[dict[str, Any]]:
+async def _changed_files(
+    run: dict[str, Any], cand: dict[str, Any], patterns: tuple[str, ...], not_looked: list[str],
+    unread: list[str] | None = None,
+) -> list[dict[str, Any]]:
     """Every file the candidate's worktree differs from the base on:
-    committed, uncommitted and untracked alike."""
+    committed, uncommitted and untracked alike. *not_looked* takes the
+    repositories inside it that were not looked into, *unread* the candidate
+    when git could not list all of it."""
     base_sha = run["base_sha"]
     wt = _worktree(run, cand["worktree"])
     if wt is None:
         return []
     files: dict[str, dict[str, Any]] = {}
-    _, numstat, _ = await _git(["-c", "core.quotepath=off", "diff", "--numstat", "-z", base_sha], wt)
-    _, names, _ = await _git(["-c", "core.quotepath=off", "diff", "--name-status", "-z", base_sha], wt)
+    failed, numstat, _ = await _git(["-c", "core.quotepath=off", "diff", "--numstat", "-z", base_sha], wt, read=True)
+    _, names, _ = await _git(["-c", "core.quotepath=off", "diff", "--name-status", "-z", base_sha], wt, read=True, not_looked=not_looked)
     status_of: dict[str, str] = {}
     parts = names.split("\0")
     i = 0
@@ -733,7 +756,9 @@ async def _changed_files(run: dict[str, Any], cand: dict[str, Any], patterns: tu
         deleted = int(cols[1]) if cols[1].isdigit() else 0
         files[path] = {"path": path, "added": added, "deleted": deleted,
                        "status": status_of.get(path, "M"), "binary": cols[0] == "-"}
-    _, untracked, _ = await _git(["-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard", "-z"], wt)
+    rc, untracked, _ = await _git(["-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard", "-z"], wt, read=True)
+    if (failed or rc) and unread is not None:
+        unread.append(cand["id"])
     for path in filter(None, untracked.split("\0")):
         added = await asyncio.to_thread(_count_lines, os.path.join(wt, path))
         files[path] = {"path": path, "added": added, "deleted": 0, "status": "A", "binary": False}
@@ -858,11 +883,13 @@ async def run_status(workspace: str, run_id: str, cost_ledger: Any) -> dict[str,
     budget = float(run.get("budget_usd") or 0)
     rows = []
     for cand in run["candidates"]:
-        files = await _changed_files(run, cand, patterns)
+        not_looked: list[str] = []
+        files = await _changed_files(run, cand, patterns, not_looked)
         spend = await asyncio.to_thread(_spend, cost_ledger, cand["worktree"])
         rows.append({
             "id": cand["id"],
             "files": len(files),
+            **({"not_looked": not_looked} if not_looked else {}),
             "added": sum(f["added"] for f in files),
             "deleted": sum(f["deleted"] for f in files),
             "protected": [f["path"] for f in files if f["protected"]],
@@ -877,8 +904,10 @@ async def compare(workspace: str, run_id: str) -> dict[str, Any]:
     run = _code_run(load_run(workspace, run_id))
     patterns = protected_patterns(run["workspace"])
     per: dict[str, list[dict[str, Any]]] = {}
+    not_looked: dict[str, list[str]] = {}
+    unread: list[str] = []
     for cand in run["candidates"]:
-        per[cand["id"]] = await _changed_files(run, cand, patterns)
+        per[cand["id"]] = await _changed_files(run, cand, patterns, not_looked.setdefault(cand["id"], []), unread)
     paths = sorted({f["path"] for files in per.values() for f in files})
     table = []
     for path in paths:
@@ -888,7 +917,11 @@ async def compare(workspace: str, run_id: str) -> dict[str, Any]:
             if hit:
                 row["by"][cid] = {k: hit[k] for k in ("added", "deleted", "status", "binary")}
         table.append(row)
-    return {"run": run, "files": table}
+    not_looked = {cid: names for cid, names in not_looked.items() if names}
+    return {
+        "run": run, "files": table,
+        **({"not_looked": not_looked} if not_looked else {}), **({"unread": unread} if unread else {}),
+    }
 
 
 async def file_diff(workspace: str, run_id: str, cid: str, path: str) -> dict[str, Any]:
@@ -899,11 +932,11 @@ async def file_diff(workspace: str, run_id: str, cid: str, path: str) -> dict[st
         return {"diff": "", "truncated": False}
     if not path or path.startswith("-") or ".." in Path(path).parts or os.path.isabs(path):
         raise ArenaError("invalid path")
-    rc, out, _ = await _git(["-c", "core.quotepath=off", "diff", run["base_sha"], "--", path], wt)
+    rc, out, _ = await _git(["-c", "core.quotepath=off", "diff", run["base_sha"], "--", path], wt, read=True)
     full = os.path.join(wt, path)
     if not out.strip() and os.path.lexists(full) and stat.S_ISREG(os.lstat(full).st_mode):
         # Untracked: diff it against nothing.
-        rc, out, _ = await _git(["diff", "--no-index", "--", os.devnull, path], wt)
+        rc, out, _ = await _git(["diff", "--no-index", "--", os.devnull, path], wt, read=True)
     truncated = len(out) > _DIFF_CAP
     return {"diff": out[:_DIFF_CAP], "truncated": truncated}
 
@@ -912,11 +945,18 @@ async def file_diff(workspace: str, run_id: str, cid: str, path: str) -> dict[st
 
 async def _commit_worktree(wt: str, message: str) -> None:
     """Commit whatever the candidate left uncommitted, so its branch holds it."""
-    _, dirty, _ = await _git(["status", "--porcelain"], wt)
+    rc, dirty, err = await _git(["status", "--porcelain"], wt, read=True)
+    if rc != 0:
+        raise ArenaError(err.strip() or "git status failed")
     if not dirty.strip():
         return
-    await _git_ok(["add", "-A"], wt)
-    await _git_ok(["commit", "-m", message], wt)
+    args, refused = await git_read_settings.for_adding(["add", "-A"], wt, run_allowlisted_text)
+    if refused:
+        raise ArenaError(refused)
+    await _git_ok(args, wt)
+    rc, out, err = await _git_commit(message, wt)
+    if rc != 0:
+        raise ArenaError((err or out).strip() or "git commit failed")
 
 
 async def merge_preview(workspace: str, run_id: str) -> dict[str, Any]:
@@ -925,18 +965,22 @@ async def merge_preview(workspace: str, run_id: str) -> dict[str, Any]:
     run = _code_run(load_run(workspace, run_id))
     ws = run["workspace"]
     _, branch_out, _ = await _git(["symbolic-ref", "--quiet", "--short", "HEAD"], ws)
-    _, dirty, _ = await _git(["status", "--porcelain", "--untracked-files=no"], ws)
-    _, ahead, _ = await _git(["log", "--oneline", f"{run['base_sha']}..HEAD"], ws)
+    not_looked: list[str] = []
+    rc, dirty, err = await _git(["status", "--porcelain", "--untracked-files=no"], ws, read=True, not_looked=not_looked)
+    if rc != 0:
+        raise ArenaError(err.strip() or "git status failed")
+    _, ahead, _ = await _git(["log", "--oneline", f"{run['base_sha']}..HEAD"], ws, read=True)
     return {
         "branch": branch_out.strip(),
         "expected_branch": run.get("base_branch", ""),
         "dirty": bool(dirty.strip()),
+        **({"not_looked": not_looked} if not_looked else {}),
         "new_commits": [line for line in ahead.splitlines() if line.strip()][:50],
     }
 
 
 async def _conflict_files(ws: str) -> list[str]:
-    _, out, _ = await _git(["-c", "core.quotepath=off", "diff", "--name-only", "--diff-filter=U"], ws)
+    _, out, _ = await _git(["-c", "core.quotepath=off", "diff", "--name-only", "--diff-filter=U"], ws, read=True)
     return [p for p in out.splitlines() if p.strip()]
 
 
@@ -996,9 +1040,11 @@ async def merge(
         if mode == "squash":
             rc, out, err = await _git(["merge", "--squash", chosen["branch"]], ws)
             if rc == 0:
-                rc, out, err = await _git(["commit", "-m", body], ws)
+                rc, out, err = await _git_commit(body, ws)
         else:
-            rc, out, err = await _git(["merge", "--no-ff", "-m", body, chosen["branch"]], ws)
+            # git merge does not read a message from standard input.
+            with cli_stdin_prompt.private_file(".txt", body) as name:
+                rc, out, err = await _git(["merge", "--no-ff", "-F", name, chosen["branch"]], ws)
         if rc != 0:
             conflicts = await _conflict_files(ws)
             result.update(ok=False, conflict_files=conflicts, error=(err or out).strip())

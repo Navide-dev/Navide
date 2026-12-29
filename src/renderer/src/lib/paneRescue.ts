@@ -12,11 +12,17 @@
 
 import { fenceExternalContent } from './agentMessaging'
 import { matchAwaitingInput } from './cliAwaitingInput'
+import { BARE_LIMIT_RE } from './cliUsageLimit'
 import { liveWorkHold, type ReclaimProbe } from './idleReclaim'
 import { PANE_STUCK_AFTER_MS } from './paneStuck'
 import { paneProblems, remediesFor, type PaneCheckInput, type PaneProblem, type PaneRemedy } from './paneRecoveryCheck'
+import { EXHAUSTED_USED_PCT, windowRemaining } from './quotaFailover'
+import { readingIsCurrent, type UsageSnapshot } from '../composables/useUsage'
 
-export type RescueProblem = PaneProblem | 'update-prompt' | 'trust-folder' | 'hung-busy' | 'quota' | 'resume-menu'
+export type RescueProblem = PaneProblem | 'update-prompt' | 'trust-folder' | 'hung-busy' | 'quota' | 'resume-menu' | 'open-elsewhere' | SessionWait
+
+/** What messages wait for: the user's pick, or the pane to change over to it. */
+export type SessionWait = 'session-choice' | 'session-not-switched'
 
 export type RescueRemedy = PaneRemedy | 'skip-update' | 'accept-trust'
 
@@ -32,12 +38,20 @@ export interface RescueInput extends PaneCheckInput {
   /** Claude Code's resume-from-summary menu is up and waits for an answer
    *  (screenShowsResumeMenu). Only the user picks an option. */
   resumeMenu?: boolean
+  /** A newer conversation went on without the pane, and the pane is not on the user's pick. */
+  sessionWait?: SessionWait
   /** lib/paneStuck: when a turn in flight went quiet, else null. */
   hungSince: number | null
+  /** Its CLI was started, printed nothing, and repaints did not help. */
+  silentStart?: boolean
   /** Work still runs under the pane — a command, a build, a dev server the
    *  user started after the CLI ended — or its process tree could not be read
    *  (lib/idleReclaim liveWorkHold). Navide does not restart over it. */
   liveWork: boolean
+  /** Another pane runs the same conversation: Navide and agents do not reopen it. */
+  openElsewhere?: boolean
+  /** The user asks (the health panel, a chat's button): theirs to run it in two panes. */
+  byUser?: boolean
   /** Its last turn reported the work finished and nothing waits on it. */
   taskDone: boolean
   /** How long the head of its message queue has waited, counted from no
@@ -65,6 +79,8 @@ export interface RescueDiagnosis {
   suggestClose: boolean
   /** A restart was held back because work still runs under the pane. */
   held: boolean
+  /** Told even with the automatic rescue switched off: nothing else says it. */
+  tellAlways?: boolean
 }
 
 const WAITING: ReadonlySet<RescueProblem> = new Set(['still-starting', 'quota'])
@@ -73,6 +89,15 @@ export function diagnosePane(input: RescueInput): RescueDiagnosis {
   const none: RescueDiagnosis = { problems: [], remedies: [], needsUser: [], waiting: [], suggestClose: false, held: false }
   if (!input.realized) return none
   const base = paneProblems(input)
+  // Not coming up on its own any more. Told, never restarted: what the CLI is
+  // doing is unknown, and rebuilding it is the user's call.
+  if (input.silentStart && base.includes('still-starting')) {
+    // Which conversation it goes on with comes first: messages wait for that answer.
+    if (input.sessionWait === 'session-choice' && input.queued > 0) {
+      return { ...none, problems: ['session-choice'], needsUser: ['session-choice'], tellAlways: true }
+    }
+    return { ...none, problems: ['hung-busy'], needsUser: ['hung-busy'], tellAlways: true }
+  }
   const problems: RescueProblem[] = [...base]
   let remedies: RescueRemedy[] = remediesFor(base)
   const settling: RescueProblem[] = []
@@ -91,7 +116,7 @@ export function diagnosePane(input: RescueInput): RescueDiagnosis {
       if (input.updatePrompt === 'known') remedies.push('skip-update')
       else needsUser.push('update-prompt')
     }
-    // A pane on the dialog reads idle; one that is running is working, and
+    // A pane on the dialog reads idle or awaiting; one that is running is working, and
     // the words on its screen are its output.
     if (input.trustPrompt !== 'none' && input.status !== 'running') {
       problems.push('trust-folder')
@@ -102,6 +127,13 @@ export function diagnosePane(input: RescueInput): RescueDiagnosis {
     if (input.resumeMenu) {
       problems.push('resume-menu')
       needsUser.push('resume-menu')
+    }
+    // Only once something waits for the answer: until then its badge says it.
+    // A busy pane changes over by itself when its turn ends, as the user was told.
+    const taking = input.sessionWait === 'session-not-switched' && input.status === 'running'
+    if (input.sessionWait && input.queued > 0 && !taking) {
+      problems.push(input.sessionWait)
+      needsUser.push(input.sessionWait)
     }
     // A turn quiet this long may be a long command that prints nothing (a
     // queued test run, a build, a release script): only an empty process
@@ -124,7 +156,19 @@ export function diagnosePane(input: RescueInput): RescueDiagnosis {
   if (base.includes('exited') && input.taskDone && input.queued === 0 && !input.liveWork) {
     return { problems, remedies: [], needsUser: [], waiting, suggestClose: true, held: false }
   }
+  if (input.openElsewhere && remedies.includes('reopen')) {
+    problems.push('open-elsewhere')
+    if (!input.byUser) {
+      remedies = remedies.filter((r) => r !== 'reopen')
+      needsUser.push('open-elsewhere')
+    }
+  }
   return { problems, remedies, needsUser, waiting, suggestClose: false, held }
+}
+
+/** The problems the window has words for. */
+export function namedProblems(problems: readonly RescueProblem[]): RescueProblem[] {
+  return problems.filter((p) => p !== 'open-elsewhere')
 }
 
 /** A message that was meant for a stopped pane and did not go in. */
@@ -222,6 +266,27 @@ export function screenShowsCliExited(tail: string): boolean {
  *  conversation). 12-12 qa-bloomtap: a pane parked on one was reported healthy. */
 export function screenShowsResumeMenu(screen: string): boolean {
   return /\d\. Resume from summary\b.{0,300}?\d\. Resume full session as-is|Resume this conversation\?.{0,600}?\d\. Start a new conversation/.test(screen.replace(/\s+/g, ' ')) && matchAwaitingInput('claude', screen)
+}
+
+/** Non-empty bottom lines read for a limit notice: it stands just above the
+ *  input box, or heads the limit menu. */
+const QUOTA_STOP_LINES = 16
+/** Windows a CLI stops on: the account's and one model's. A spare pool at zero
+ *  (on-demand, credits) stops nothing by itself. */
+const QUOTA_STOP_KINDS = /^(?:session|weekly|monthly)$|-model$/
+
+/** An idle pane stopped on its limit notice: the words near the bottom of the
+ *  screen AND its account's current reading with a window at the line, one
+ *  model's included (the pane's quota flag speaks for the whole account only).
+ *  Either alone is not enough: the words can be quoted. */
+export function quotaStopOnScreen(screen: string, reading: UsageSnapshot | undefined, now: number): boolean {
+  const bottom = screen.split('\n').filter((line) => line.trim() !== '').slice(-QUOTA_STOP_LINES).join(' ').replace(/\s+/g, ' ')
+  if (!BARE_LIMIT_RE.test(bottom) || !readingIsCurrent(reading)) return false
+  return reading!.windows.some((w) => {
+    if (!QUOTA_STOP_KINDS.test(w.kind) || w.expired || (w.resetsAt && Date.parse(w.resetsAt) <= now)) return false
+    const left = windowRemaining(w)
+    return left !== null && left <= 100 - EXHAUSTED_USED_PCT
+  })
 }
 
 /** The last turn on screen ended in a report back (the bare-line protocol's

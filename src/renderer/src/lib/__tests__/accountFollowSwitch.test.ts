@@ -213,6 +213,24 @@ describe('runFollowSwitchBatch', () => {
     expect(failures).toEqual([{ id: 'run', reason: 'busy' }])
   })
 
+  it('waits once for all of them: 30 minutes together, and a pane that is free goes meanwhile', async () => {
+    const busy = new Set(['x', 'y', 'z'])
+    const moved: Array<[string, number]> = []
+    let now = 0
+    const failures = await runFollowSwitchBatch(['x', 'y', 'z'], {
+      resolve: (id) => id,
+      isBusy: (id) => busy.has(id),
+      rebuild: async (id) => { moved.push([id, now]); return undefined },
+      sleep: async (ms) => {
+        now += ms
+        if (now === 60_000) busy.delete('z')
+      },
+    })
+    expect(moved).toEqual([['z', 60_000]])
+    expect(failures).toEqual([{ id: 'x', reason: 'busy' }, { id: 'y', reason: 'busy' }])
+    expect(now).toBe(30 * 60_000)
+  })
+
   it('waits again when a pane turned busy at the last moment, and collects failures', async () => {
     let calls = 0
     const failures = await runFollowSwitchBatch(['p', 'q'], {

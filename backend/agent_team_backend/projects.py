@@ -143,9 +143,23 @@ class PaneRecord:
     report_pending: bool = False    # that report is still outstanding — persisted so a pane resumed after a restart still reports when its turn ends
     report_cross: bool = False      # report_to is a parent in ANOTHER project (cli_open_agent with workspace_path); set only by that spawn, never inferred from the name
     remote: dict[str, Any] = field(default_factory=dict)  # remote container target {host, container, network} (remote_devcontainer.parse_remote), or an SSH Remote spec {kind: "ssh", ...} (remote_ssh.record_spec); {} = a local pane, which is every record written before this field existed
+    limit_ended_at: float = 0.0     # when (epoch ms) the turn its CLI last logged was ended by a usage limit, with no turn ended normally since; 0 = none, which is every record written before this field existed
+    interrupted_at: float = 0.0     # when (epoch ms) the user interrupted its turn, with nothing done in it since; 0 = none, as above
     last_live_launch: str = ""      # launch id (launch_id.py) the pane's CLI last spawned in; cleared by an idle reclaim. "" = no live CLI known, which is every record written before this field existed. Read by the 'auto' resume scope.
+    copied_from: str = ""           # Claude session id this pane left when its conversation was copied to another login (the copy goes on under a new id). Holds only while it still equals session_id: the pane has not caught up with the copy, so nothing may resume it quietly. "" = never copied, or caught up (omitted from to_dict)
+    copied_at: str = ""             # ISO8601 UTC of that copy
+    kept_over: dict[str, list[str]] = field(default_factory=dict)  # Claude session -> the newer ones the user chose not to go on in while the pane was on it; never offered again for that session. {} = none (omitted from to_dict)
+    moved_from: str = ""            # Claude session the user moved this pane from to another one, to go back to; "" = never (omitted from to_dict)
+    chosen_session: str = ""        # Claude session the user chose while the pane was running on moved_from: it goes there when it is next opened. Holds only while moved_from still equals session_id (omitted from to_dict otherwise)
+    started_over: str = ""          # Claude session /clear began in this pane, with nothing said in it since: it has no transcript, and none is missing. Holds only while it still equals session_id (omitted from to_dict otherwise)
+    session_before: dict[str, Any] = field(default_factory=dict)  # {taken, session_id, auto_name, auto_name_source, heard}: the Claude session this pane was only guessed to be on, and what the record said before; heard: hooks of the pane do arrive. {taken, released[, own, renamed]} once another pane had it, until a window has put that back in its pane too; own: the pane was found on a session of its own since; renamed: its automatic name was not the one before. {} = none (omitted from to_dict)
     succeeded_by: str = ""          # pane_id of the pane that took this closed pane over (pane_succession); "" = closed with no successor, or still live. A wake follows it instead of reopening this record's session.
     routing: dict[str, Any] | None = None  # cli_open_agent(category=...)'s pick (taskRouting.ts TaskRouting), for the pane's header badge; None = not opened by a category, which is every record written before this field existed (omitted from to_dict)
+
+    @property
+    def next_session(self) -> str:
+        """``chosen_session`` while the pane has yet to be moved to it."""
+        return self.chosen_session if self.moved_from == self.session_id else ""
 
 
 @dataclass
@@ -326,6 +340,16 @@ class Project:
                 del pane["routing"]
             if not pane["succeeded_by"]:
                 del pane["succeeded_by"]
+            for key in ("kept_over", "moved_from", "session_before"):
+                if not pane[key]:
+                    del pane[key]
+            if not pane["chosen_session"] or pane.get("moved_from") != pane["session_id"]:
+                del pane["chosen_session"]
+            if not pane["started_over"] or pane["started_over"] != pane["session_id"]:
+                del pane["started_over"]
+            # Spent once the pane is on any other session.
+            if not pane["copied_from"] or pane["copied_from"] != pane["session_id"]:
+                del pane["copied_from"], pane["copied_at"]
         return d
 
     @classmethod
@@ -411,6 +435,14 @@ class ProjectStore:
         # arbitrates opens and closes within one App lifetime, and forgetting
         # it degrades to the safe side (keep the carried-over name).
         self._stub_name_intent: set[str] = set()
+        #: workspace -> the sessions its copied panes have not moved on from, with the
+        #: time of the copy, as last read or saved. Only says where to look.
+        self.copied_sessions: dict[str, dict[str, str]] = {}
+
+    def _note_copied(self, project: Project) -> None:
+        self.copied_sessions[project.workspace_path] = {
+            p.copied_from: p.copied_at for p in project.panes
+            if p.copied_from and p.copied_from == p.session_id and p.spawn_status != "removed"}
 
     def project_dir(self, workspace_path: str) -> Path:
         return Path(workspace_path) / PROJECT_DIR_NAME
@@ -537,6 +569,8 @@ class ProjectStore:
         try:
             project = Project.from_dict(data)
             project.workspace_path = ws
+            if ws not in self.copied_sessions:
+                self._note_copied(project)
             return project
         except Exception as err:  # noqa: BLE001
             log.warning("project document for %s is corrupt during peek (%s)", ws, err)
@@ -627,6 +661,7 @@ class ProjectStore:
             # Import first so a later first-read import cannot clobber this save.
             self._import_legacy(project.workspace_path)
             db.kv_set(_KV_KEY, project.to_dict(), now=int(time.time()))
+            self._note_copied(project)
             return pf
 
     def append_event(
@@ -1095,6 +1130,13 @@ class ProjectStore:
             if pane is None:
                 pane = PaneRecord(pane_id=pane_id, origin=origin or "manual")
                 project.panes.append(pane)
+            if previous_pane_id and agent and pane.agent and pane.agent != agent:
+                # Another CLI in this pane's place: the conversation, account
+                # and model on the record are the old one's. Before the stub is
+                # folded in, which may carry the new CLI's session already.
+                pane.session_id = pane.session_home_id = pane.profile_id = pane.model = pane.effort = ""
+                pane.copied_from = pane.copied_at = pane.moved_from = pane.chosen_session = ""
+                pane.kept_over, pane.session_before = {}, {}
             self._adopt_pending_stub(project, pane, pane_id)
             # pane_id is regenerated on every restart and re-linked via
             # previous_pane_id. Any child still pointing spawned_by at this
@@ -1386,6 +1428,92 @@ class ProjectStore:
             self.save(project)
         return project, True
 
+    def restore_pane_auto_name(
+        self, workspace_path: str, *, pane_id: str, auto_name: str, source: str,
+    ) -> Project | None:
+        """Put back the auto-generated name (or none) a pane had before it was named
+        after another pane's conversation. custom_name is the user's: untouched.
+        None when the pane has no record."""
+        with self._save_lock:
+            project = self.peek(workspace_path)
+            pane = next((p for p in project.panes if p.pane_id == pane_id), None) if project else None
+            if project is None or pane is None:
+                return None
+            pane.auto_name, pane.auto_name_source = auto_name, source if auto_name else ""
+            for entry in project.ui_spawn_history or []:
+                if isinstance(entry, dict) and entry.get("paneId") == pane_id:
+                    entry.pop("autoName", None)
+                    if auto_name:
+                        entry["autoName"] = auto_name
+            self.save(project)
+        return project
+
+    def note_session_before(self, workspace_path: str, *, pane_id: str, session_id: str, heard: bool = False) -> None:
+        """The pane is guessed to be on ``session_id``: keep what its record says now."""
+        with self._save_lock:
+            project = self.peek(workspace_path)
+            pane = next((p for p in project.panes if p.pane_id == pane_id), None) if project else None
+            if project is None or pane is None or session_id in (pane.session_id, pane.session_before.get("taken")):
+                return
+            pane.session_before = {"taken": session_id, "session_id": pane.session_id,
+                                   "auto_name": pane.auto_name, "auto_name_source": pane.auto_name_source,
+                                   "heard": heard}
+            self.save(project)
+
+    def settle_started_over(self, workspace_path: str, *, session_id: str) -> None:
+        """Something was said in the session /clear began: it is one like any other."""
+        with self._save_lock:
+            project = self.peek(workspace_path)
+            panes = [p for p in project.panes if p.started_over == session_id] if project else []
+            for pane in panes:
+                pane.started_over = ""
+            if project is not None and panes:
+                self.save(project)
+
+    def settle_session_before(self, workspace_path: str, *, pane_ids: set[str], session_id: str, released: bool) -> None:
+        """Drop what was kept: the guess was right, or a window has put it back."""
+        with self._save_lock:
+            project = self.peek(workspace_path)
+            pane = next((p for p in project.panes if p.pane_id in pane_ids), None) if project else None
+            if project is None or pane is None or pane.session_before.get("taken") != session_id \
+                    or bool(pane.session_before.get("released")) != released:
+                return
+            pane.session_before = {}
+            self.save(project)
+
+    def release_guessed_session(
+        self, workspace_path: str, *, session_id: str, holder: str, pane_id: str = "",
+    ) -> tuple[Project | None, list[PaneRecord]]:
+        """``session_id`` is ``holder``'s: put back what the record of each open pane
+        guessed to be on it said before. ``pane_id``: one known to have been."""
+        with self._save_lock:
+            project = self.peek(workspace_path)
+            changed: list[PaneRecord] = []
+            for pane in project.panes if project else []:
+                kept = pane.session_before
+                guessed = kept.get("taken") == session_id and not kept.get("released")
+                if pane.pane_id == holder or pane.spawn_status == "removed" or not (
+                        guessed or (pane.pane_id == pane_id and pane.session_id == session_id)):
+                    continue
+                if pane.session_id == session_id:
+                    pane.session_id = str(kept.get("session_id") or "") if guessed else ""
+                renamed = guessed and pane.auto_name != str(kept.get("auto_name") or "")
+                if guessed:
+                    pane.auto_name = str(kept.get("auto_name") or "")
+                    pane.auto_name_source = str(kept.get("auto_name_source") or "")
+                pane.session_before = {"taken": session_id, "released": True, "own": bool(kept.get("own")),
+                                       "renamed": renamed}
+                for entry in project.ui_spawn_history or []:
+                    if isinstance(entry, dict) and entry.get("paneId") == pane.pane_id:
+                        for key, value in (("sessionId", pane.session_id), ("autoName", pane.auto_name)):
+                            entry.pop(key, None)
+                            if value:
+                                entry[key] = value
+                changed.append(pane)
+            if changed:
+                self.save(project)
+        return project, changed
+
     def rename_history_entry(
         self,
         workspace_path: str,
@@ -1449,9 +1577,10 @@ class ProjectStore:
         return project
 
     def record_detected_session(
-        self, workspace_path: str, *, pane_id: str, session_id: str,
+        self, workspace_path: str, *, pane_id: str, session_id: str, started_over: bool = False,
     ) -> Project:
-        """Persist log discovery even when no renderer receives the event."""
+        """Persist log discovery even when no renderer receives the event.
+        ``started_over``: /clear began it."""
         with self._save_lock:
             project = self.load_or_create(workspace_path)
             pane = next((p for p in project.panes if p.pane_id == pane_id), None)
@@ -1460,6 +1589,9 @@ class ProjectStore:
                 pane = PaneRecord(pane_id=pane_id, origin="manual")
                 project.panes.append(pane)
             pane.session_id = session_id
+            pane.started_over = session_id if started_over else ""
+            kept = pane.session_before
+            pane.session_before = {**kept, "own": True} if kept and kept.get("taken") != session_id else {}
             for entry in project.ui_spawn_history or []:
                 if entry.get("paneId") == pane_id:
                     entry["sessionId"] = session_id
@@ -1496,6 +1628,40 @@ class ProjectStore:
             pane.session_id = session_id
             self.save(project)
         return project
+
+    def set_pane_copied_from(self, workspace_path: str, *, pane_id: str, session_id: str, at: str = "") -> bool:
+        """Record that the pane's conversation was copied away from ``session_id``;
+        said again, only a later ``at`` replaces the time (it was copied once more).
+        False when the pane is not on that session."""
+        with self._save_lock:
+            project = self.load_or_create(workspace_path)
+            pane = next((p for p in project.panes if p.pane_id == pane_id), None)
+            if pane is None or not session_id or pane.session_id != session_id:
+                return False
+            if pane.copied_from != session_id or at > pane.copied_at:
+                pane.copied_from, pane.copied_at = session_id, at or _now_iso()
+                self.save(project)
+        return True
+
+    def choose_pane_session(self, workspace_path: str, *, pane_id: str, session_id: str, over: list[str],
+                            now: bool = False) -> bool:
+        """Remember that the user wants this pane on ``session_id`` rather than on
+        ``over`` or the one it is on now. Moving it there is the caller's, unless
+        ``now``: then it is on it at once, with nothing kept for its next start."""
+        with self._save_lock:
+            project = self.load_or_create(workspace_path)
+            pane = next((p for p in project.panes if p.pane_id == pane_id), None)
+            if pane is None or not pane.session_id:
+                return False
+            pane.chosen_session = ""
+            if pane.session_id != session_id:
+                pane.moved_from, pane.chosen_session, over = pane.session_id, session_id, [*over, pane.session_id]
+            pane.kept_over[session_id] = sorted({*pane.kept_over.get(session_id, ()), *over} - {session_id})
+            pane.copied_from = pane.copied_at = ""
+            if now:
+                pane.session_id, pane.chosen_session = session_id, ""
+            self.save(project)
+        return True
 
     def reconnect_pane_session(
         self,
@@ -1716,6 +1882,8 @@ class ProjectStore:
         report_pending: bool | None = None,
         last_live_launch: str | None = None,
         report_cross: bool | None = None,
+        limit_ended_at: float | None = None,
+        interrupted_at: float | None = None,
     ) -> Project:
         """Persist what a pane was doing and the report it owes its parent.
 
@@ -1745,6 +1913,12 @@ class ProjectStore:
             # An idle reclaim sends "" (its CLI is gone); spawns stamp it themselves.
             if last_live_launch is not None and pane.last_live_launch != last_live_launch:
                 pane.last_live_launch = last_live_launch
+                changed = True
+            if limit_ended_at is not None and pane.limit_ended_at != limit_ended_at:
+                pane.limit_ended_at = limit_ended_at
+                changed = True
+            if interrupted_at is not None and pane.interrupted_at != interrupted_at:
+                pane.interrupted_at = interrupted_at
                 changed = True
             if changed:
                 self.save(project)

@@ -542,6 +542,7 @@ async def _harvest_login_home_locked(vault, agent_key: str, profile_id: str) -> 
                 ) or profile_id
             except Exception as err:  # noqa: BLE001 — both profiles stay usable
                 log.warning("de-duplicating the %s login failed: %s", agent_key, err)
+        service.unread[(agent_key, slot_id)] = True
         if _active_profile_id(agent_key) == slot_id:
             # The convenience feature credentials.auto-repair (D7): announced,
             # skipped when off, and never over an account the user signed
@@ -755,6 +756,20 @@ async def sweep_pending_login_homes() -> None:
             pass
 
 
+async def collect_sign_in(agent_key: str, profile_id: str) -> None:
+    """A sign-in pane is gone: take over the login it wrote now, however long
+    it was open. Raises when that fails."""
+    vault = _get_credential_vault()
+    if vault is None or not await vault_to_thread(_login_pending, vault, agent_key, profile_id):
+        return
+    if await _harvest_login_home_locked(vault, agent_key, profile_id):
+        from .ws_handlers import _broadcast_profiles_changed
+
+        await _broadcast_profiles_changed("login-harvest", **_harvested([(agent_key, profile_id)]))
+    elif _login_against_live_store(vault, agent_key):
+        await _discard_pending_login_locked(vault, agent_key, profile_id)
+
+
 def start_login_watch(agent_key: str, profile_id: str) -> None:
     """Begin the harvest watch for one profile's login home (idempotent while
     a watch for the same profile is still running)."""
@@ -818,20 +833,36 @@ def start_account_dir_login_watch(profile_id: str) -> None:
     )
 
 
+def _claude_login_end(vault, profile_id: str) -> float | None:
+    """When the account's login ends for good: a renewal leaves it, a new
+    sign-in moves it. Raises when the login cannot be read. Blocking."""
+    from .credential_vault import claude_login_ends_at
+
+    return claude_login_ends_at(vault.read_claude_login(profile_id, strict=True).secret)
+
+
 async def _account_dir_login_watch(profile_id: str) -> None:
     """Poll until the account dir holds a login, then broadcast the same
     ``login-harvest`` event an isolated login sends, so the window that
     opened the sign-in closes its pane and confirms the identity. Nothing is
-    read from or copied out of the dir: Claude Code owns that credential."""
+    copied out of the dir: Claude Code owns that credential. An account that
+    could sign in before the pane did anything is done only when its login ends
+    at another time or names another account; not knowing leaves the pane to
+    the user."""
     deadline = time.monotonic() + LOGIN_WATCH_TIMEOUT_SEC
+    before: tuple | None = None
+    wait, moved = 0.0, False
     while time.monotonic() < deadline:
-        await asyncio.sleep(LOGIN_WATCH_INTERVAL_SEC)
+        await asyncio.sleep(wait)
+        wait = LOGIN_WATCH_INTERVAL_SEC
         vault = _get_credential_vault()
         if vault is None:
             continue
+        end = None
         try:
             if callable(getattr(vault, "claude_signed_in", None)):
                 # The account's one login: ~/.claude for its owner.
+                end = await vault_to_thread(_claude_login_end, vault, profile_id)
                 signed_in = await vault_to_thread(vault.claude_signed_in, profile_id)
                 identity = await vault_to_thread(vault.claude_login_identity, profile_id)
             else:
@@ -839,9 +870,16 @@ async def _account_dir_login_watch(profile_id: str) -> None:
                 identity = await vault_to_thread(vault.account_dir_identity, profile_id)
         except Exception:  # noqa: BLE001 — retry on the next tick
             continue
+        marks = (end, (identity or {}).get("accountUuid"))
+        if before is None:
+            before = marks if signed_in else ()
         # The Keychain item can appear a moment before Claude Code records
         # the account; wait for both so the confirmation can name it.
         if not signed_in or identity is None:
+            continue
+        if before and not moved:
+            # Once it moved, one more round: the account may be recorded last.
+            moved = any(old and new and old != new for old, new in zip(before, marks))
             continue
         try:
             from .ws_handlers import _broadcast_profiles_changed
@@ -958,6 +996,9 @@ class UsageService:
         self.snapshots: dict[str, dict] = {}
         self.account_snapshots: dict[str, dict[str, dict]] = {}
         self._last_good: dict[str, dict[str, dict]] = {}
+        # (provider, slot) not read since the start (False) or since a sign-in
+        # to the account (True): what is shown may be of another login.
+        self.unread: dict[tuple[str, str], bool] = {}
         self._active_claude_slot = "__default__"
         # Bumped by every announced account switch. A poll cycle reads who is
         # active once, near its start, and then spends tens of seconds in the
@@ -1042,6 +1083,7 @@ class UsageService:
                     and isinstance(snap.get("fetchedAt"), str)
                 ):
                     valid[slot_id] = self._cache_safe_snapshot(snap, provider)
+                    self.unread[(provider, slot_id)] = False
             if valid:
                 self._last_good[provider] = valid
                 self.account_snapshots[provider] = {
@@ -1175,6 +1217,7 @@ class UsageService:
         if fresh.get("status") == "ok":
             good = self._cache_safe_snapshot(fresh)
             self._last_good.setdefault("claude", {})[slot_id] = good
+            self.unread.pop(("claude", slot_id), None)
             account[slot_id] = {**copy.deepcopy(good), "stale": False,
                                 "lastSuccessAt": good["fetchedAt"]}
             return True
@@ -1288,6 +1331,17 @@ class UsageService:
         else:
             self._blocked_until.pop(provider, None)
         self._wake.set()
+
+    def drop_reads(self, agent_key: str, slot_id: str) -> None:
+        """A sign-in to the account is over: a reading under way may be of the
+        login before it, so none is kept, and a new one is asked for."""
+        self.unread[(agent_key, slot_id)] = True
+        if agent_key == "claude":
+            self._switch_epoch += 1
+            self._cancel_claude_reads()
+        else:
+            self._agent_epochs[agent_key] = self._agent_epochs.get(agent_key, 0) + 1
+        self.request_refresh(agent_key, slot_id)
 
     async def announce_claude_switch(
         self, slot_id: str | None, *, reading: bool = True
@@ -1680,7 +1734,8 @@ class UsageService:
                 # `request_refresh` clears this, which is what makes the
                 # badge's own refresh button feel immediate.
                 cooldown = CLAUDE_CLI_READ_INTERVAL
-            if cooldown:
+            # One dropped below is read again at once, unless the server said wait.
+            if cooldown and (retry_after or self._switch_epoch == switch_epoch):
                 self._blocked_until[("claude", slot_id)] = time.monotonic() + cooldown
             if self._switch_epoch != switch_epoch:
                 # The account changed while this read was running. The CLI
@@ -1750,6 +1805,7 @@ class UsageService:
             account = self.account_snapshots.setdefault(provider, {})
             account[active_slot] = {**copy.deepcopy(snap), "stale": False}
             if snap.get("status") == "ok":
+                self.unread.pop((provider, active_slot), None)
                 account[active_slot]["lastSuccessAt"] = snap.get("fetchedAt")
                 # Saved like Claude's, so a parked account still shows its
                 # last figures and reset times after Navide restarts.

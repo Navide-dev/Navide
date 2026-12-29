@@ -359,6 +359,10 @@ unrelated hooks or repair failing MCP servers.
   with **three-tier detection** (SQLite polling / websocket) in
   `antigravity.py`. If the marker is never detected the pane sticks on the
   "detecting session" overlay — this remains the known weak spot.
+- Folder trust at launch (0.2.60): an unnumbered menu under
+  `Accessing workspace:`. Navide accepts it for the pane's own workspace, and
+  only with the cursor already on Yes (no arrow is sent); any other folder is
+  the user's. From a sample of the screen, **not verified on a signed-in pane**.
 
 ### Gemini CLI — removed 2026-07-05 (obsolete)
 

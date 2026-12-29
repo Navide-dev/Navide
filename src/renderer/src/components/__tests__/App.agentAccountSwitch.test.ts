@@ -5,12 +5,13 @@ import { parse } from 'vue/compiler-sfc'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
-import { runAgentAccountSwitch, switchRequester } from '../../lib/agentAccountSwitch'
+import { chatPress, runAgentAccountSwitch, switchRequester } from '../../lib/agentAccountSwitch'
 import { runAgentPaneAccountSwitch } from '../../lib/agentPaneAccountSwitch'
 import { createAccountSwitchQueue } from '../../lib/accountSwitchQueue'
 import { createCliAccountSwitchHandler, type SetDefaultResult } from '../../composables/useCliProfiles'
 import { revealInvisibleText } from '../../../../shared/pluginAgentTools'
 import { restartPaneForAccountSwitch, switchMovesPane } from '../../lib/accountSwitchRestart'
+import { createSwitchPendingPanes } from '../../lib/switchPendingPanes'
 
 // Plan agent-0-2-42_3f728e: App.vue's ui.accounts.switch (MCP
 // cli_account_switch, the Telegram account button) is the user's own click
@@ -18,12 +19,24 @@ import { restartPaneForAccountSwitch, switchMovesPane } from '../../lib/accountS
 // window's state and IO replaced, around the REAL switch handler
 // (createCliAccountSwitchHandler) the user's click goes through, so the
 // switch path is the same one and a dialog anywhere on it fails here.
+// What a followed pane waits for is App.switchFollow.behavior's; nothing here has any.
+const nothingToKeep = {
+  newerLeftBehind: async () => false,
+  userDialogShown: () => false, paneHasBackgroundTasks: () => false, switchQuestionOpen: () => false, switchNeedsUser: () => false,
+  switchHoldsDraft: () => false, writingInBox: () => false, switchMayForce: () => false, paneIsDead: () => false, limitMenuShown: () => false,
+  paneTurnActiveAt: new Map(), switchQuietTurn: () => false, paneLastActiveAt: new Map(),
+  // Nor is anything taken along: an agent's switch waits as any other here.
+  switchStaysPut: () => false, switchMovesNow: () => false, leftByTwin: () => false,
+}
+type Rebuild = (id: string, opts: any) => Promise<string | undefined>
+const plainRebuild = (scope: Record<string, unknown>): Rebuild => (id, opts) => (scope.rebuildPaneViaResume as Rebuild)(id, opts)
+
 const source = parse(readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')).descriptor.scriptSetup!.content
 const ast = ts.createSourceFile('App.ts', source, ts.ScriptTarget.Latest, true)
 const NAMES = [
   'switchToastContext', 'toastAccountSwitch', 'onQueuedAccountSwitchSettled', 'accountSwitchBusy',
   'accountSwitchBusyPaneCount', 'agentAccountSwitch', 'agentPaneAccountSwitch', 'moveAgentPaneAccount',
-  'restartAgentPanes',
+  'restartAgentPanes', 'followPaneBusy', 'unfixAgentPaneAccount',
 ]
 const js = NAMES.map((name) => {
   const decl = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name)
@@ -33,7 +46,7 @@ const js = NAMES.map((name) => {
   }).outputText
 }).join('\n')
 
-type Status = 'running' | 'idle'
+type Status = 'running' | 'idle' | 'awaiting'
 
 function harness(opts: { panesRunning?: boolean } = {}) {
   const profiles: Record<string, { agentKey: string; name: string }> = {
@@ -50,6 +63,7 @@ function harness(opts: { panesRunning?: boolean } = {}) {
   })
   const confirm = vi.fn(async () => true)
   const status: Record<string, Status> = { w1: 'idle', pa: 'running' }
+  const hold: Record<string, string> = {}
   // Panes of OTHER windows the backend's registry reports at work.
   const otherWindowBusy: string[] = []
   const cliProfilesApi = {
@@ -64,7 +78,7 @@ function harness(opts: { panesRunning?: boolean } = {}) {
     startLogin: vi.fn(),
   })
   const queue = createAccountSwitchQueue({ setTimer: () => 0, clearTimer: () => undefined })
-  const rebuildPaneViaResume = vi.fn(async (paneId: string, o: { suppressBusyToast?: boolean }) => {
+  const rebuildPaneViaResume = vi.fn(async (paneId: string, o: { suppressBusyToast?: boolean }): Promise<string | undefined> => {
     if (status[paneId] === 'running') {
       // The single-pane rebuild asks before stopping a working pane unless told not to.
       if (o.suppressBusyToast) return 'busy'
@@ -88,6 +102,8 @@ function harness(opts: { panesRunning?: boolean } = {}) {
     paneBusyForRebuild: (display?: string) => (display === 'running' ? 'running' : false),
     paneNeedsAccountRestart: (p: { agentKey: string }, agentKey: string) => p.agentKey === agentKey,
     paneAccountFixed: () => true,
+    messagingHoldKey: (id: string) => hold[id] ?? null,
+    tellPanesOffLogin: vi.fn(),
     followDirSignedIn: () => true,
     FOLLOW_SWITCH_AGENT: 'claude',
     switchMovesPane,
@@ -111,15 +127,22 @@ function harness(opts: { panesRunning?: boolean } = {}) {
     paneResumeSessionId: () => 'sess',
     pipelineLog: vi.fn(),
     schedulePaneRecoveryCheck: vi.fn(),
+    switchPending: createSwitchPendingPanes({ log: () => {}, attention: () => {} }),
+    logSwitchPane: () => {},
+    ...nothingToKeep,
+    switchPaneWaits: (id: string) => status[id] === 'running',
     noteAccountSwitchStart: vi.fn(),
     notifyRestore: { toast: vi.fn(), confirm },
     i18n: { global: { t: (key: string, params?: Record<string, unknown>) => `${key} ${JSON.stringify(params ?? {})}` } },
   }
+  Object.assign(scope, { switchPanesWaiting: () => [], chatPress, rebuildCarrying: plainRebuild(scope),
+    // What a move waits for is App.switchFollow.behavior's; here, that it waits.
+    agentMoveWaits: (id: string) => ['running', 'awaiting'].includes(status[id]) || !!hold[id] })
   const fns = new Function(...Object.keys(scope), `${js}\nreturn { agentAccountSwitch, agentPaneAccountSwitch, restartAgentPanes }`)(
     ...Object.values(scope),
   ) as Record<'agentAccountSwitch' | 'agentPaneAccountSwitch', (args: Record<string, unknown>, callerPaneId: string) => Promise<Record<string, unknown>>>
     & { restartAgentPanes: (agentKey: string, opts?: { unattended?: boolean }) => Promise<void> }
-  return { scope, status, otherWindowBusy, queue, confirm, setDefault, cliAccountSwitch, ...fns }
+  return { scope, status, hold, otherWindowBusy, queue, confirm, setDefault, cliAccountSwitch, ...fns }
 }
 
 const args = (over: Record<string, unknown> = {}) => ({
@@ -220,8 +243,41 @@ describe('App.vue ui.accounts.switch: the user\'s switch without the questions',
     h.status.pa = 'idle'
     await h.queue.tick()
     expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('pa', expect.objectContaining({ profileId: 'c-1', suppressBusyToast: true }))
+    // An agent named this pane: not passed over for a newer conversation.
+    expect(h.scope.rebuildPaneViaResume.mock.calls[0][1]).not.toHaveProperty('automatic')
     expect(h.confirm).not.toHaveBeenCalled()
     expect(h.scope.backend.send).toHaveBeenCalledWith('account_switch.settled', expect.objectContaining({ request_id: '9', status: 'switched-pane' }))
+  })
+
+  // One pane, moved or made to follow, by an agent or from a chat's /account.
+  it.each([
+    ['an agent moves it', 'mcp', false, 'awaiting', undefined],
+    ['an agent moves it', 'mcp', false, 'idle', 'typing'],
+    ['a chat moves it', 'telegram', false, 'awaiting', undefined],
+    ['a chat makes it follow', 'telegram', true, 'awaiting', undefined],
+    ['a chat makes it follow', 'telegram', true, 'idle', 'typing'],
+  ] as const)('%s (%s, follow %s): a pane %s, hold %s, is reopened only once it is free', async (_who, source, follow, status, hold) => {
+    const h = harness()
+    h.status.pa = status
+    if (hold) h.hold.pa = hold
+    const paneArgs = { agentKey: 'claude', profileId: 'c-1', paneId: 'pa', follow, reason: '', requestId: '9', requester: { source, name: 'x' } }
+    expect(await h.agentPaneAccountSwitch(paneArgs, '')).toMatchObject({ status: 'queued' })
+    await h.queue.tick()
+    expect(h.scope.rebuildPaneViaResume).not.toHaveBeenCalled()
+    h.status.pa = 'idle'
+    delete h.hold.pa
+    await h.queue.tick()
+    expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('pa', expect.objectContaining({ profileId: follow ? '' : 'c-1', suppressBusyToast: true }))
+    expect(h.confirm).not.toHaveBeenCalled()
+  })
+
+  it('a pane whose reopen fails stays fixed', async () => {
+    const h = harness()
+    h.status.pa = 'idle'
+    h.scope.rebuildPaneViaResume.mockResolvedValueOnce('spawn-failed')
+    const paneArgs = { agentKey: 'claude', profileId: 'c-1', paneId: 'pa', follow: true, requestId: '9', requester: { source: 'telegram', name: 'x' } }
+    expect(await h.agentPaneAccountSwitch(paneArgs, '')).toMatchObject({ status: 'refused', code: 'spawn-failed' })
+    expect(h.scope.accountFollow.remove).toHaveBeenCalledWith('pa')
   })
 
   it('names a chat requester in the toast and reveals invisible characters', async () => {
@@ -277,7 +333,7 @@ describe('App.vue ui.accounts.switch: the user\'s switch without the questions',
     h.status.w1 = 'idle'
     await h.queue.tick()
     // Once idle it is never forced; onReplaced only learns the replacement.
-    expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', { suppressBusyToast: true, onReplaced: expect.any(Function) })
+    expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', { suppressBusyToast: true, automatic: true, reopenReason: 'account-switch', switchCause: 'switch', onReplaced: expect.any(Function) })
     expect(h.confirm).not.toHaveBeenCalled()
   })
 
@@ -289,10 +345,11 @@ describe('App.vue ui.accounts.switch: the user\'s switch without the questions',
     expect(h.queue.has('restart:w1')).toBe(true)
     const idle = harness()
     await idle.restartAgentPanes('codex')
-    // An idle pane: for a vendor other than claude, forced, no scrollback carry
-    // and no continue offer; onReplaced only learns the replacement's id (0.2.51).
+    // An idle pane: for a vendor other than claude, no scrollback carry and no
+    // continue offer; onReplaced only learns the replacement's id (0.2.51). Not
+    // forced: text typed into it is kept.
     expect(idle.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', {
-      suppressBusyToast: true, forceWhenRunning: true, onReplaced: expect.any(Function),
+      suppressBusyToast: true, automatic: true, reopenReason: 'account-switch', switchCause: 'switch', onReplaced: expect.any(Function),
     })
   })
 })

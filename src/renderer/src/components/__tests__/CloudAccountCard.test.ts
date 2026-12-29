@@ -49,4 +49,13 @@ describe('CloudAccountCard', () => {
     expect(card.find('[data-testid="cloud-account-card"]').attributes('data-state')).toBe('reauth')
     expect(card.find('[data-testid="cloud-account-state"]').text()).toBe(i18n.global.t('identity.status.needs-login'))
   })
+
+  it('not read yet is reading, never signed out', async () => {
+    const card = await mountWith(null, null)
+    const reading = i18n.global.t('settings.p2p.loading')
+    expect(card.find('[data-testid="cloud-account-card"]').attributes('data-state')).toBe('loading')
+    expect(card.find('[data-testid="cloud-account-state"]').text()).toBe(reading)
+    expect(card.findAll('.cac-value').map((value) => value.text())).toEqual([reading, reading, reading, reading])
+    expect(card.text()).not.toContain(i18n.global.t('settings.cloud.account.sign-in'))
+  })
 })

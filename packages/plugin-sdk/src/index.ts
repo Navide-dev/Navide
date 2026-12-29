@@ -59,6 +59,10 @@ export interface PluginContext {
   readonly startupDeadlineMs: number
   readonly capabilities: {
     invoke<M extends PublicMethod>(method: M, params: Params<M>): Promise<Result<M>>
+    /** Called first thing in a click or key handler that starts an AI terminal
+     *  after slower work: that press then counts for one `aiCli.startSession`
+     *  within a minute. Returns what lets go of it. */
+    holdUserGesture?(method: 'aiCli.startSession'): () => void
   }
   readonly events: {
     subscribe<E extends PublicEvent>(
@@ -160,6 +164,8 @@ interface RuntimeCapabilityBridge {
     method: string,
     args?: unknown,
   ): Promise<RuntimeCapabilityResponse>
+  /** Not there in Navide 0.2.59 and older. */
+  holdUserGesture?(address: string): () => void
   on(type: string, listener: (payload: unknown) => void): () => void
 }
 
@@ -920,6 +926,9 @@ export function createPluginCapabilityClient(): Pick<PluginContext, 'capabilitie
           )
         }
         return response.result as Result<M>
+      },
+      holdUserGesture(method: 'aiCli.startSession'): () => void {
+        return runtimeCapabilityBridge().holdUserGesture?.(method) ?? (() => undefined)
       },
     }),
     events: Object.freeze({

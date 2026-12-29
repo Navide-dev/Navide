@@ -37,6 +37,7 @@ import {
   assertOfficialPublisher,
   isOfficialPluginId,
   resolveOfficialPublisherKey,
+  sensitiveNeedsConfirmation,
   sha256Hex,
   PluginVerifyError,
   TRUST_SIGNED,
@@ -139,6 +140,8 @@ export interface InstallerTrustConfig {
   now?: Date
   /** Host-derived exact target used for Registry artifact compatibility. */
   expectedTarget?: string
+  /** Guard's master switch; on when left out. */
+  guardOn?: boolean
 }
 
 const DEFAULT_INSTALLER_TRUST: InstallerTrustConfig = {
@@ -168,8 +171,9 @@ export interface PreparedInstall {
   sensitive: string[]
   /** True when the verified package contains a declared backend executable. */
   containsBackendExecutable: boolean
-  /** True when the plugin declares a sensitive capability or contains native
-   *  backend code and the UI must obtain confirmation before commit. */
+  /** True when the plugin declares a sensitive capability (see
+   *  sensitiveNeedsConfirmation) or contains native backend code and the UI
+   *  must obtain confirmation before commit. */
   requiresConfirmation: boolean
   /** True only for a `navide.` package that passed the Host-authorized
    *  Official Registry gate (or the legacy v1 publisher pin). Drives trusted
@@ -412,6 +416,7 @@ export async function prepareInstall(
     publicKey: v2 ? null : req.publicKey,
     claimedTrustTier: req.claimedTrustTier,
     requires: manifestCapabilities(manifest),
+    legacy: !v2,
   })
   let trustTier = packageVerification.trustTier
   let registryEvidence: PreparedInstall['registryEvidence']
@@ -544,7 +549,7 @@ export async function prepareInstall(
     sensitive: packageVerification.sensitive,
     containsBackendExecutable: backendEntry !== undefined,
     requiresConfirmation:
-      packageVerification.sensitive.length > 0 || backendEntry !== undefined,
+      sensitiveNeedsConfirmation(packageVerification.sensitive, trust.guardOn !== false) || backendEntry !== undefined,
     official,
     digest: packageVerification.digest,
     signature: v2 ? req.registrySignature ?? null : req.signature ?? null,

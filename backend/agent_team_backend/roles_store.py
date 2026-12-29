@@ -203,6 +203,14 @@ class RolesStore:
             return seed
 
     def replace_all(self, roles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        clean = self.checked(roles)
+        with self._lock:
+            self._write(clean)
+        return clean
+
+    def checked(self, roles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """*roles* as ``replace_all`` would write them, writing nothing.
+        ValueError when it would refuse them."""
         if not roles:
             raise ValueError("roles cannot be empty")
         clean: list[dict[str, Any]] = []
@@ -233,8 +241,6 @@ class RolesStore:
                 "created_at": str(entry.get("created_at") or now),
                 "updated_at": now,
             })
-        with self._lock:
-            self._write(clean)
         return clean
 
     def _validate_key(self, key: str) -> None:

@@ -116,6 +116,7 @@
     "stop-failed": "AI CLI セッションを停止できません",
     "interrupt-failed": "AI CLI セッションを中断できません",
     "send-failed": "AI CLI セッションに入力を送信できません",
+    "left-in-box": "テキストは送信されていません。まだ入力欄に残っている可能性があります。確認してください。",
     "resize-failed": "AI CLI セッションのサイズを変更できません"
   },
   "confirm-close": {

@@ -254,7 +254,8 @@ describe('useOnboarding', () => {
     const r = await pending
     expect(r?.ok).toBe(false)
     expect(r?.cancelled).toBe(true)
-    expect(result.installErrors.value.claude.message).toBe('Cancelled')
+    // The user stopped it: not a failure for the card to report.
+    expect(result.installErrors.value.claude).toBeUndefined()
     scope.stop()
   })
 
@@ -328,6 +329,121 @@ describe('useOnboarding', () => {
     scope.stop()
   })
 
+  /** Hold the reply to terminal.kill until the returned function is called. */
+  function holdKillReply(mock: Mock): () => void {
+    let answer: () => void = () => {}
+    const held = new Promise<void>((resolve) => { answer = resolve })
+    const send = mock.backend.send
+    ;(mock.backend as { send: typeof send }).send = (async (type: string, payload?: Record<string, unknown>, t?: number) => {
+      const reply = await send(type, payload, t)
+      if (type === 'terminal.kill') await held
+      return reply
+    }) as typeof send
+    return answer
+  }
+
+  it.each([
+    ['the backend refuses it', (mock: Mock) => mock.setResponse('terminal.kill', null, {
+      ok: false, error: { code: 'TERMINAL_NOT_OWNED', message: 'not owned' },
+    }), 'not owned'],
+    ['the connection throws', (mock: Mock) => mock.setRejection('terminal.kill', 'ws not open'), 'ws not open'],
+  ])('a cancel that fails because %s leaves the run running and Cancel usable', async (_why, fail, reason) => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('onboarding.status', status({ cli: false }))
+    startedRun(mock)
+    const { result, scope } = withScope(() => useOnboarding(mock.backend))
+    await result.refresh()
+    const pending = result.install(result.cliDeps.value[0])
+    await flush()
+    fail(mock)
+    await result.cancelRun()
+    await flush()
+    expect(result.run.value).toMatchObject({ state: 'running', cancelled: false })
+    expect(result.runBusy.value).toBe(true)
+    expect(result.installErrors.value.claude).toBeUndefined()
+    expect(result.logLines.value.join('\n')).toContain(`Could not cancel: ${reason}`)
+
+    // The second press goes out, and this time it works.
+    mock.clearRejection('terminal.kill')
+    mock.setResponse('terminal.kill', { ok: true })
+    await result.cancelRun()
+    expect(mock.sent.filter((s) => s.type === 'terminal.kill')).toHaveLength(2)
+    expect(result.run.value).toMatchObject({ state: 'exited', cancelled: true })
+    expect((await pending)?.cancelled).toBe(true)
+    scope.stop()
+  })
+
+  it('a cancelled install can be started again without any exit event, and a late one is ignored', async () => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('onboarding.status', status({ cli: false }))
+    startedRun(mock)
+    const { result, scope } = withScope(() => useOnboarding(mock.backend))
+    await result.refresh()
+    const first = result.install(result.cliDeps.value[0])
+    await flush()
+    await result.cancelRun()
+    await flush()
+    expect(result.run.value).toMatchObject({ state: 'exited', cancelled: true, lost: false })
+    expect(result.runBusy.value).toBe(false)
+    expect(result.installing.value).toBe('')
+    expect((await first)?.cancelled).toBe(true)
+
+    startedRun(mock, 'npm i -g x', 'run-2')
+    const second = result.install(result.cliDeps.value[0])
+    // Late, once while the second start is unanswered and once while it runs.
+    mock.emit('terminal.exit', { terminal_session_id: 'run-1', exit_code: null, signal: 'SIGTERM' })
+    await flush()
+    mock.emit('terminal.exit', { terminal_session_id: 'run-1', exit_code: null, signal: 'SIGTERM' })
+    await flush()
+    expect(mock.sent.filter((s) => s.type === 'onboarding.run')).toHaveLength(2)
+    expect(result.run.value).toMatchObject({ runId: 'run-2', state: 'running', cancelled: false })
+
+    mock.setResponse('onboarding.status', status({ cli: true }))
+    mock.emit('terminal.exit', { terminal_session_id: 'run-2', exit_code: 0 })
+    expect((await second)?.ok).toBe(true)
+    expect(result.run.value).toMatchObject({ runId: 'run-2', state: 'exited', exitCode: 0, cancelled: false })
+    scope.stop()
+  })
+
+  it('a kill reply that arrives after the next run started does not end that run', async () => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('onboarding.status', status({ cli: false }))
+    startedRun(mock)
+    const answerKill = holdKillReply(mock)
+    const { result, scope } = withScope(() => useOnboarding(mock.backend))
+    await result.refresh()
+    const first = result.install(result.cliDeps.value[0])
+    await flush()
+    const cancelling = result.cancelRun()
+    await exitRun(mock, null, { signal: 'SIGTERM' })
+    await first
+
+    startedRun(mock, 'npm i -g x', 'run-2')
+    const second = result.install(result.cliDeps.value[0])
+    await flush()
+    answerKill()
+    await cancelling
+    expect(result.run.value).toMatchObject({ runId: 'run-2', state: 'running', cancelled: false })
+    mock.emit('terminal.exit', { terminal_session_id: 'run-2', exit_code: 0 })
+    await second
+    scope.stop()
+  })
+
+  it('closing the surface mid-run only kills it: nothing is re-detected afterwards', async () => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('onboarding.status', status({ cli: false }))
+    startedRun(mock)
+    const { result, scope } = withScope(() => useOnboarding(mock.backend))
+    await result.refresh()
+    void result.install(result.cliDeps.value[0])
+    await flush()
+    const before = mock.sent.length
+    result.dispose()
+    await flush()
+    expect(mock.sent.slice(before).map((s) => s.type)).toEqual(['terminal.kill'])
+    scope.stop()
+  })
+
   it('a dropped connection ends the run instead of leaving it running forever', async () => {
     // The backend kills the run with the connection, and that exit event goes
     // to the dead socket — nothing else would ever settle the install.
@@ -343,6 +459,43 @@ describe('useOnboarding', () => {
     expect(r?.ok).toBe(false)
     expect(result.run.value?.lost).toBe(true)
     expect(result.runBusy.value).toBe(false)
+    scope.stop()
+  })
+
+  it.each(['error', 'connecting'] as const)('a connection that turns %s before the cancel is answered is a lost run, not a cancelled one', async (next) => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('onboarding.status', status({ cli: false }))
+    startedRun(mock)
+    const answerKill = holdKillReply(mock)
+    const { result, scope } = withScope(() => useOnboarding(mock.backend))
+    await result.refresh()
+    const pending = result.install(result.cliDeps.value[0])
+    await flush()
+    const cancelling = result.cancelRun()
+    mock.backend.status.value = next
+    const r = await pending
+    expect(r).toMatchObject({ ok: false, cancelled: false })
+    expect(result.run.value).toMatchObject({ state: 'exited', cancelled: false, lost: true })
+    expect(result.installErrors.value.claude.message).toContain('connection to the backend was lost')
+    answerKill()
+    await cancelling
+    expect(result.run.value).toMatchObject({ state: 'exited', cancelled: false, lost: true })
+    scope.stop()
+  })
+
+  it('a connection dropped during an update is a failure, not a cancel', async () => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('onboarding.status', status({}))
+    startedRun(mock, 'claude update')
+    const { result, scope } = withScope(() => useOnboarding(mock.backend))
+    await result.refresh()
+    const pending = result.runMaintenance('claude', 'update')
+    await flush()
+    mock.backend.status.value = 'disconnected'
+    const r = await pending
+    expect(r).toMatchObject({ ok: false, cancelled: false })
+    expect(r?.error).toContain('connection to the backend was lost')
+    expect(result.run.value?.lost).toBe(true)
     scope.stop()
   })
 

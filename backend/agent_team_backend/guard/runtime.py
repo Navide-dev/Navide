@@ -31,6 +31,30 @@ def enabled_cached() -> bool | None:
     return _store.enabled_cached() if _store is not None else None
 
 
+def master_cached() -> bool | None:
+    """Guard's master switch alone, read as ``enabled_cached`` reads."""
+    return _store.master_cached() if _store is not None else None
+
+
+def switched_off(name: str) -> bool:
+    """Whether the user turned off the protection ``name`` by its own switch.
+    Says nothing of the master: a protection asks for that as well. Read as
+    ``master_cached`` reads; a switch not read yet, or that cannot be, is on."""
+    try:
+        return _store is not None and _store.switch_cached(name) is False
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def read_switches() -> None:
+    """Hold every own switch in memory, for ``switched_off``. Reads the
+    database, so not on the event loop."""
+    try:
+        store().switches()
+    except Exception:  # noqa: BLE001
+        log.warning("guard: the switches could not be read; taken as on", exc_info=True)
+
+
 def flush() -> None:
     """Write the queued audit rows, if a store was ever opened."""
     if _store is not None:

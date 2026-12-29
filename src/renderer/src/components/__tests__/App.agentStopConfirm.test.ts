@@ -23,7 +23,7 @@ describe('Stop and remove agent', () => {
     expect(confirmAt).toBeGreaterThan(-1)
     expect(body).toContain('if (!ok) return')
     expect(body).toContain('danger: true')
-    expect(confirmAt).toBeLessThan(body.indexOf('onKill('))
+    expect(confirmAt).toBeLessThan(body.indexOf('await closePane('))
     expect(confirmAt).toBeLessThan(body.indexOf('agentConsole.remove('))
   })
 

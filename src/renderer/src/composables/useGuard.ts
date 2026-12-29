@@ -123,6 +123,9 @@ export interface GuardResult<T = Record<string, unknown>> {
   ok: boolean
   data?: T
   error?: string
+  /** The backend error code when it answered with one (e.g. `unknown_type`
+   *  when the handler is absent). Absent for a thrown/rejected send. */
+  code?: string
 }
 
 type Backend = Pick<ReturnType<typeof useBackend>, 'send' | 'on' | 'status'>
@@ -145,10 +148,16 @@ function createGuardStore(backend: Backend) {
   /** False until guard.status has answered once: a backend without Guard
    *  leaves every Guard surface hidden instead of showing defaults. */
   const available = ref(false)
+  /** True once guard.status has answered at all — ok or not — so callers can
+   *  tell "no Guard on this backend" (settled && !available) apart from "the
+   *  status has not arrived yet" (!settled). */
+  const settled = ref(false)
   /** Guard's master switch. */
   const enabled = ref(true)
   /** The dangerous-command check under the master. */
   const commandsEnabled = ref(true)
+  /** The other protections with a switch of their own under the master. */
+  const switches = ref<Record<string, boolean>>({})
   /** A one-time notice the upgrade left ("" when there is none). */
   const upgradeNotice = ref('')
   const counts = ref<GuardCounts>({ critical: 0, high: 0, asks: 0, denies_24h: 0 })
@@ -167,7 +176,7 @@ function createGuardStore(backend: Backend) {
     try {
       const resp = await backend.send<T & { ok?: boolean; error?: string }>(type, payload)
       const body = resp.payload
-      if (!resp.ok || !body) return { ok: false, error: resp.error?.message ?? `${type} failed` }
+      if (!resp.ok || !body) return { ok: false, error: resp.error?.message ?? `${type} failed`, code: resp.error?.code }
       if (body.ok === false) return { ok: false, error: body.error ?? `${type} failed` }
       return { ok: true, data: body }
     } catch (e) {
@@ -179,14 +188,23 @@ function createGuardStore(backend: Backend) {
     const res = await call<{
       enabled: boolean
       commands_enabled?: boolean
+      switches?: Record<string, boolean>
       upgrade_notice?: string
       counts?: GuardCounts
       hook_support?: Record<string, GuardHookSupport>
     }>('guard.status')
     if (res.ok && res.data) {
+      // Settled only on a definitive answer. guard.status is a core handler, so
+      // a failure here is transient (a dropped/again-connecting backend), not
+      // "no Guard": leaving the status unsettled makes a fresh-start gate wait
+      // and then fail safe to on rather than read a transient error as off. A
+      // short retry lets it settle to the true state before the wait times out.
+      settled.value = true
+      statusRetries = 0
       available.value = true
       enabled.value = res.data.enabled !== false
       commandsEnabled.value = res.data.commands_enabled !== false
+      switches.value = res.data.switches ?? {}
       upgradeNotice.value = res.data.upgrade_notice ?? ''
       if (upgradeNotice.value === 'kept-network') {
         // Said once: the upgrade kept the plugins' network limits on.
@@ -198,8 +216,33 @@ function createGuardStore(backend: Backend) {
       void window.agentTeam?.plugins?.setGuardMaster?.(enabled.value)?.catch(() => undefined)
       if (res.data.counts) counts.value = { ...counts.value, ...res.data.counts }
       hookSupport.value = res.data.hook_support ?? {}
+    } else if (res.code?.toUpperCase() === 'UNKNOWN_TYPE') {
+      // The backend answered that it has no Guard handler — a definitive
+      // "absent". Settle it (available stays false); a follow-guard gate reads
+      // this as off and behaves as before. Only thrown/transient failures below
+      // stay unsettled so the gate waits and then fails safe to on. Matched
+      // case-insensitively: the backend sends UNKNOWN_TYPE (app.py make_error),
+      // so an exact lowercase compare missed it and fell through to retry.
+      settled.value = true
+      statusRetries = 0
+    } else if (!settled.value) {
+      scheduleStatusRetry()
     }
     return res
+  }
+
+  /** Bounded retry for a status that has not settled yet: a transient failure
+   *  at startup should still resolve to the true state before a gate's wait
+   *  times out, without spinning forever if the backend stays unreachable. */
+  let statusRetries = 0
+  let statusRetryTimer: ReturnType<typeof setTimeout> | undefined
+  function scheduleStatusRetry(): void {
+    if (statusRetryTimer || settled.value || statusRetries >= 5) return
+    statusRetryTimer = setTimeout(() => {
+      statusRetryTimer = undefined
+      statusRetries += 1
+      void refreshStatus()
+    }, 400)
   }
 
   async function refreshTaint(): Promise<GuardResult> {
@@ -297,6 +340,12 @@ function createGuardStore(backend: Backend) {
   backend.on('guard.taint_changed', () => {
     void refreshTaint()
   })
+  // Guard's master switch was written, in this window or another.
+  backend.on('guard.changed', (raw) => {
+    const on = (raw as { enabled?: unknown } | null)?.enabled
+    if (typeof on === 'boolean') enabled.value = on
+    void refreshStatus()
+  })
   // An agent's settings_set (or its undo) may switch Guard or the command check.
   backend.on('settings.agent_changed', (raw) => {
     const key = String((raw as { key?: unknown } | null)?.key ?? '')
@@ -321,8 +370,29 @@ function createGuardStore(backend: Backend) {
     return res
   }
 
+  /** Resolve once Guard's status has settled, or after `timeoutMs` if it never
+   *  does. A gate that must not decide on an unsettled status awaits this. */
+  function whenSettled(timeoutMs: number): Promise<void> {
+    if (settled.value) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      let stop: (() => void) | undefined
+      const timer = setTimeout(() => {
+        stop?.()
+        resolve()
+      }, timeoutMs)
+      stop = watch(settled, (v) => {
+        if (!v) return
+        clearTimeout(timer)
+        stop?.()
+        resolve()
+      })
+    })
+  }
+
   return {
     available,
+    settled,
+    whenSettled,
     enabled,
     commandsEnabled,
     counts,
@@ -339,6 +409,9 @@ function createGuardStore(backend: Backend) {
     /** 'none' only when the backend says so; unknown vendors stay unknown. */
     hookSupportFor: (vendor: string): GuardHookSupport | null => hookSupport.value[vendor] ?? null,
     setEnabled: (on: boolean) => mutate('guard.set_enabled', { enabled: on }, refreshStatus),
+    /** On unless the backend says it is off, as the protections themselves read it. */
+    switchOn: (name: string): boolean => switches.value[name] !== false,
+    setSwitch: (name: string, on: boolean) => mutate('guard.set_switch', { name, enabled: on }, refreshStatus),
     setCommandsEnabled: (on: boolean) => mutate('guard.set_commands_enabled', { enabled: on }, refreshStatus),
     addRule,
     removeRule,

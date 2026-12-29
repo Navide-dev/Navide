@@ -89,7 +89,7 @@ describe('held workspace restore', () => {
   it('keeps a detached window restoring its panes eagerly', () => {
     const body = fn('restoreWorkspacePanes')
     expect(body).toContain('const fullRestore = onlyGroupId === undefined && !isDetachedWindow')
-    expect(body).toMatch(/if \(!fullRestore\) \{\s*await Promise\.all\(toRestore\.map\(async \(saved, restoreIdx\)/)
+    expect(body).toMatch(/if \(!fullRestore\) \{\s*for \(const saved of toRestore\) eagerRestoreIds\.add\(saved\.pane_id\)\s*await Promise\.all\(toRestore\.map\(async \(saved, restoreIdx\)/)
     expect(body).toContain('await spawnRestoredPane({')
   })
 })

@@ -419,6 +419,8 @@
     "hold-busy": "目標尚未就緒，無法接收",
     "hold-paused": "投遞已暫停",
     "hold-behind": "前面還有 {n} 則訊息",
+    "hold-folder-ask": "等你同意在這個資料夾啟動",
+    "hold-session-choice": "等你選要用哪一段對話",
     "hold-gone": "目標分格已不存在",
     "hold-not-ready": "目標分格未在執行",
     "hold-starting": "目標分格仍在啟動中",
@@ -429,6 +431,8 @@
     "hold-composer": "輸入框仍握著上一次推送的文字",
     "hold-model-switch": "目標分格正在切換模型",
     "hold-quota": "目標分格停在額度用完的選單，選單離開後送出",
+    "hold-paid-menu": "目標分格停在付費選單，離開後送出",
+    "left-to-user": "文字沒有送到「{pane}」，可能還在輸入框裡。請打開那個分格確認。",
     "hold-pty-blocked": "已寫入，等待目標讀取輸入",
     "hold-remote-ack": "已送出，等待對方視窗回報",
     "hold-cancelling": "撤回中，等待對方視窗回應",
@@ -442,6 +446,7 @@
     "loop-paused-body": "{a} 和 {b} 一直互傳相同的訊息，兩者之間重複的內容暫停 {minutes} 分鐘。",
     "reason-pane-closed": "目標分格在投遞前已關閉",
     "reason-pane-exited": "目標分格的 CLI 已結束，請重新開啟該分格後再傳送",
+    "reason-folder-start-declined": "你沒有同意在這個資料夾啟動",
     "reason-dropped": "訊息在投遞前已從記錄中移除",
     "reason-inject-failed": "注入失敗 — 目標 CLI 沒有回應這則訊息",
     "reason-inject-timeout": "送達逾時 — Navide 後端多次重試仍未及時回應",
@@ -454,6 +459,7 @@
     "reason-delivery-failed": "投遞失敗",
     "reason-read": "已被收件 agent 主動讀取，未注入其輸入框",
     "reason-window-reloaded": "視窗在投遞前重新載入",
+    "reason-choice-expired": "等了超過 3 天，沒有送出 — 選好要用哪一段對話後，請重送",
     "reason-empty-target": "沒有指定目標",
     "reason-missing-pane-name": "「{to}」缺少分格名稱",
     "reason-unknown-workspace": "找不到名為「{ws}」的已開啟工作區",
@@ -495,6 +501,8 @@
     "cross-workspace-badge": "跨工作區",
     "reply-badge": "回覆",
     "notice-badge": "系統通知",
+    "notice-unsure-title": "不確定是否送達",
+    "notice-unsure": "無法確認「{name}」有沒有收到這則訊息。請先看對方的畫面，再決定要不要重送。",
     "ack-badge": "僅記錄",
     "delivered-while-busy": "對方忙碌中，仍已送達",
     "hook-badge": "經由 hook",
@@ -549,6 +557,17 @@
     "open-workspace": "請先開啟工作區以使用 Git。"
   },
   "pane": {
+    "restoreWithheld": {
+      "retry-confirm": "重試會結束目前的對話，並重新執行你的啟動指令。這段對話不會接回。",
+      "copied-warning": "已複製指令——它含有隱藏或控制字元，貼上前請先確認。",
+      "note": "這個資料夾附帶的啟動指令沒有自動執行。",
+      "note-retry": "暫時無法確認這個啟動指令，所以沒有自動執行。請先重試；信得過的話，也可以複製到終端機分格執行。",
+      "retry": "重試",
+      "copy": "複製指令",
+      "dismiss": "關閉",
+      "copied": "已複製指令",
+      "copy-failed": "複製失敗"
+    },
     "acp": {
       "picked": "已選：{label}",
       "unconfirmed": "未確認",
@@ -563,6 +582,7 @@
       "resumed": "已接回先前的對話。",
       "resume-unsupported": "這個 agent 無法接回先前的對話，已改開新的對話。",
       "resume-failed": "無法接回先前的對話，已改開新的對話。",
+      "handed-over": "這是新的對話，先前的工作已整理成交接給它。",
       "reconnect": "接回",
       "guard-denied": "{why}，已擋下",
       "guard-ask": "{why}，請確認後再決定",
@@ -655,6 +675,8 @@
       "session-resumed": "後端重啟後已接回 {count} 個工作階段",
       "session-resume-failed": "後端重啟後有 {count} 個工作階段無法接回 — 可用「重建」重試",
       "spawn-retrying": "正在重新啟動（第 {attempt}/{max} 次）…",
+      "start-waiting": "等你同意在這個資料夾啟動",
+      "start-declined": "沒有啟動",
       "spawn-failed-title": "CLI 沒有啟動",
       "spawn-failed-body": "電腦目前負載較高，自動重試 3 次後仍未啟動。",
       "spawn-restart": "重新啟動",
@@ -689,6 +711,7 @@
       "rebuild-busy-skipped-batch": "{count} 個 CLI 正在執行中，已保留現有工作，略過重建",
       "rebuild-no-session": "這個分格沒有可以接續的工作階段",
       "rebuild-in-progress": "重建已在進行中",
+      "rebuild-shared-terminal": "「{a}」和「{b}」共用同一個終端機，先不重開。請先關閉其中一格，再重開另一格。",
       "rebuild-not-resumable": "找不到工作階段檔案，無法接續重建",
       "rebuild-probe-failed": "無法確認工作階段狀態，服務沒有回應，請稍後再試",
       "rebuild-running-confirm-title": "CLI 正在執行中",
@@ -731,6 +754,7 @@
       "skill-cast-failed": "無法將技能「{name}」送入此分格",
       "skill-cast-busy": "Loop 正在送出下一則提示詞 — 請稍後再施放「{name}」",
       "loop-start-failed": "無法在此分格以「{name}」啟動 Loop",
+      "paid-command-refused": "「{name}」沒有送出：開頭是付費指令，請你在電腦上自己輸入。",
       "loop-badge-tooltip": "已對此分格送出 Loop 提示詞 — 點擊標籤可關閉 Loop",
       "loop-waiting-tooltip": "Loop 暫停 — 已達工作階段上限；將於 {time} 自動續跑，點擊標籤可立即續跑",
       "loop-badge-estimate": "∞ Loop · 約 {time}",
@@ -812,6 +836,34 @@
       "ready": "就緒",
       "failed": "設定失敗"
     },
+    "newer": {
+      "title": "有較新的對話",
+      "badge-tooltip": "這一格有較新的對話還沒接上，回覆可能不會送出。點一下選要用哪一段。",
+      "continue": "接回這段",
+      "pick": "選一段",
+      "keep": "維持現在",
+      "pick-title": "這格有 {count} 段對話，要用哪一段？",
+      "current": "現在這段",
+      "kept": "換過去不會刪掉其他段，也不會合併。",
+      "when-free": "這格忙完後會自動換過去。",
+      "use-selected": "用選取的這段",
+      "switch": "換到另一段對話",
+      "none": "沒有其他對話可以換。",
+      "moved": "{name} 已換到選取的對話。要換回來，請按標題列的 ⋯。",
+      "chosen-badge": "忙完後換過去",
+      "error-held": "這段對話正在另一格使用，請選別段。",
+      "error-held-by": "這段對話正在「{name}」使用，請選別段。",
+      "error-failed": "沒有換成，請再試一次。",
+      "failed": "{name} 沒有換成，請再試一次。",
+      "bar": "{count} 格有較新的對話",
+      "bar-left": "還有 {count} 格要選",
+      "take-all": "全部接回",
+      "look-each": "逐一查看",
+      "look": "查看",
+      "taken": "已接回 {count} 格的較新對話。",
+      "account-moved": "{count} 格已接上換帳號後的對話。",
+      "account-moved-one": "{name} 已接上換帳號後的對話。"
+    },
     "rich": {
       "group": "輸出檢視",
       "terminal": "終端",
@@ -847,8 +899,13 @@
       "input": {
         "placeholder": "輸入要給 CLI 的內容：Enter 送出，Shift+Enter 換行",
         "placeholder-files-commands": "輸入要給 CLI 的內容：{'@'} 引用檔案，/ 指令，Enter 送出，Shift+Enter 換行",
+        "answer-on-card": "請在卡片上選擇，或切到終端",
+        "sign-in-in-terminal": "請切到終端貼上授權碼",
+        "partly-sent": "前面一段已在終端輸入列，請切到終端完成",
         "placeholder-commands": "輸入要給 CLI 的內容：/ 指令，Enter 送出，Shift+Enter 換行",
         "label": "給 CLI 的輸入",
+        "send": "送出",
+        "send-title": "送出給 CLI",
         "closed": "這個分格的 CLI 已結束，無法輸入。"
       },
       "prompt": {
@@ -1561,6 +1618,9 @@
         "task-routing": {
           "summary": "設定每類工作照順序用哪個 CLI、模型和帳號。"
         },
+        "change-log": {
+          "summary": "看 Agent 改了什麼，需要時復原。"
+        },
         "appearance-pane-text": {
           "title": "分格文字",
           "summary": "對話文字，以及程式碼與終端的大小、字型和顏色。"
@@ -1575,14 +1635,39 @@
       "title": "設定管理",
       "export-bundle": "匯出設定全集",
       "import-bundle": "匯入設定全集",
-      "bundle-hint": "匯出角色、Pipeline、MCP、分析器、AI 聊天與外觀設定，API 金鑰與 token 會被遮蔽。",
+      "bundle-hint": "匯出角色、Pipeline、MCP、分析器、AI 聊天與外觀設定。常見寫法的 API 金鑰與 token 會遮住，不是每一種都認得出來。分享前請先檢查檔案。",
       "export-dialog-title": "匯出設定全集",
       "exported": "設定全集已匯出",
       "export-failed": "匯出失敗",
       "import-dialog-title": "匯入設定全集 JSON",
       "imported": "已匯入：{items}",
       "mcp-needs-secrets": "這台電腦需要自行填入的 MCP 金鑰：{items}",
-      "import-failed": "匯入失敗"
+      "import-failed": "匯入失敗",
+      "import-incomplete": "匯入沒有全部完成，有些設定已經換成檔案裡的。請檢查設定，或再匯入一次。",
+      "import-confirm": {
+        "title": "匯入設定全集？",
+        "intro": "這台電腦上的設定會換成檔案裡的。",
+        "removed": "會移除（檔案裡沒有）",
+        "replaced": "會取代（內容不同）",
+        "refill": "金鑰要重填",
+        "roles": "角色：{items}",
+        "pipelines": "Pipeline：{items}",
+        "mcp": "MCP：{items}",
+        "mcp-all": "會移除全部 {count} 個 MCP：{items}",
+        "sync-kept": "其他電腦上的這些 MCP 會保留。",
+        "other": "分析器、AI 聊天和外觀也會套用檔案裡的設定。",
+        "none": "現有的角色、Pipeline 和 MCP 都不會被移除或取代。",
+        "turned-on": "會從關閉改成打開的 MCP",
+        "incoming": "會新增或改變的 MCP",
+        "incoming-runs": "有指令的 MCP，會在這台電腦上執行那個指令。",
+        "incoming-names": "環境變數和標頭只列名稱，值不會顯示。",
+        "incoming-trust": "只匯入你信任的檔案。",
+        "analyzer-program": "分析器會改用檔案裡指定的程式或模型：{path}",
+        "analyzer-url": "分析器會改連到檔案裡指定的網址：{url}",
+        "changed": "設定剛剛有變動，請再確認一次。",
+        "ok": "匯入並取代",
+        "cancel": "取消"
+      }
     },
     "executionPolicy": {
       "unavailable": "執行政策目前無法使用。請檢查 Navide 主程式後再試。",
@@ -2187,7 +2272,8 @@
           "share": "透過你的 Navide Cloud 帳號發佈這個專案的計畫文件，並把連結貼到你的聊天；每次發佈前 Navide 都會先問你。",
           "secrets": "Navide 外掛會在本機加密保存它自己的金鑰與 token；Navide 不會上傳、不會顯示。",
           "shell": "在你的電腦上執行指令。",
-          "terminal": "開啟並操作 Navide 終端機。"
+          "terminal": "開啟並操作 Navide 終端機。",
+          "ui": "讀取並修改 Navide 的所有設定，包括讓 AI CLI 跳過權限確認，以及 Navide 信任的遠端主機。"
         }
       },
       "getPrereleases": "接收預覽版",
@@ -2419,6 +2505,8 @@
       "confirm-close-workspace-hint": "側欄關閉工作區並結束其中的 CLI 分格前先詢問。",
       "idle-reclaim": "回收閒置的 CLI",
       "idle-reclaim-hint": "結束閒置的 CLI 以釋放記憶體，分格保留為點一下就能接續的預留位置（不含焦點所在、等你回答或有未送出文字的分格）。",
+      "browser-return": "用完瀏覽器自動交還給 agent",
+      "browser-return-hint": "你接手網頁後停手、關掉瀏覽器面板或傳訊息給 agent，就自動交還。有密碼、驗證碼或付款的頁面會等你。",
       "idle-reclaim-moved": "在「資源限制」的「自動回收閒置分格」底下設定。",
       "idle-reclaim-open": "前往設定",
       "idle-reclaim-after": "閒置多久後回收",
@@ -2485,7 +2573,7 @@
       "resume-behavior-never": "一律開新對話",
       "resume-behavior-ask": "每次詢問",
       "resume-menu-auto": "自動叫醒時的接續方式",
-      "resume-menu-auto-hint": "分格被訊息、排程或聊天叫醒時，遇到「從摘要接續／完整接續」的選擇要怎麼做。你自己打開的分格一律會問你。",
+      "resume-menu-auto-hint": "分格被訊息、排程或聊天叫醒時，遇到「從摘要接續／完整接續」的選擇要怎麼做。你自己打開的分格一律會問你。整批換帳號，或額度用完自動換走的分格，也照這裡選的方式接續；選「每次都問我」時，從摘要接續。換帳號後只能完整接續時會問你，除非這裡選「自動完整接續」。在 Windows 或使用 API 金鑰的分格，換帳號後一律會問你。",
       "resume-menu-auto-ask": "每次都問我",
       "resume-menu-auto-summary": "自動從摘要接續",
       "resume-menu-auto-full": "自動完整接續",
@@ -2685,7 +2773,7 @@
             "title": "搜尋索引不是全覆蓋",
             "text": "索引是一份人工維護的清單，<strong>{agents}、{layout}、{notifications}、{security}、{channels} 這五個分頁沒有任何條目</strong>，搜尋不到它們裡面的東西，得自己點進去。CLI Agents 的條目點下去會直接開啟某一家的設定抽屜（見「CLI Agent 與帳號」分頁）。"
           },
-          "h2": "二十八個分頁",
+          "h2": "二十九個分頁",
           "tabTable": {
             "group": "分組",
             "tab": "分頁",
@@ -2756,6 +2844,10 @@
             "security": {
               "what": "Navide Guard 的規則與等級、受保護分支、自訂規則，以及一般終端機的指令防護",
               "more": "本頁第 9 章"
+            },
+            "changeLog": {
+              "what": "Agent 改過的設定、排程、技能、計畫等，每一筆的原本和現在",
+              "more": "可以復原的旁邊有「復原」"
             },
             "channels": {
               "what": "把 Telegram、Slack 等聊天軟體的 bot 接到 CLI 分格：bot、配對、允許名單、帳號連結",
@@ -2886,7 +2978,7 @@
               "fallback": "—"
             },
             "settingsBundle": {
-              "desc": "「匯出設定全集」／「匯入設定全集」兩顆鈕，旁邊是層級徽章與設定檔路徑。匯出內容是 Roles、Pipelines、MCP、Analyzer 與外觀偏好；API key 與 token 會被遮蔽，匯入時不覆蓋你現有的值。這是純本機的檔案交換，沒有分享碼，也不需要登入或連線。",
+              "desc": "「匯出設定全集」／「匯入設定全集」兩顆鈕，旁邊是層級徽章與設定檔路徑。匯出內容是 Roles、Pipelines、MCP、Analyzer 與外觀偏好；匯入檔裡的角色、Pipeline 和 MCP 會整份取代現有的；原有但檔案裡沒有的會被移除。MCP 被遮的金鑰，只有這台電腦上已有同名而且設定相同的 MCP 時才會保留，否則要重新填。常見寫法的 API 金鑰與 token 會遮住，不是每一種都認得出來。分享前請先檢查檔案。這是純本機的檔案交換，沒有分享碼，也不需要登入或連線。",
               "fallback": "—"
             }
           },
@@ -3099,7 +3191,7 @@
           "title": "Navide Cloud",
           "p1": "Navide Cloud 把你的幾台機器接成一個<strong>私有網路</strong>，讓這台上的 agent 可以把訊息送到另一台上的 agent。兩個入口分工明確：",
           "entries": {
-            "account": "<strong>帳號視窗</strong> — 標題列齒輪左邊那顆雲朵圖示，或選單 <strong>Window ▸ Navide Cloud</strong>。登入、貼 token、登出、配對、信任管理都在這裡。",
+            "account": "<strong>帳號視窗</strong> — 標題列齒輪左邊那顆雲朵圖示，或選單 <strong>視窗 ▸ Navide Cloud</strong>。登入、貼 token、登出、配對、信任管理都在這裡。登出後這台電腦仍佔一個名額，移除電腦才會空出來。",
             "settings": "<strong>設定 ▸ Navide Cloud</strong> — 連線狀態、本機指紋，以及授權規則。<strong>登入相關的動作在這一頁是唯讀的</strong>，頁面自己會提示你去標題列那顆按鈕。"
           },
           "h1": "登入",
@@ -3155,7 +3247,7 @@
             "shape": "一條規則就是「<em>來源</em>（哪個帳號／哪台裝置）→ <em>可存取</em>（哪個工作區／哪個分格）」，欄位<strong>留空表示不限</strong>。",
             "ownDevices": "有一個現成的開關 <strong>允許我自己的其他裝置</strong>：登入同一帳號的任何裝置都能碰這裡的任何分格，包含之後才加入的。",
             "online": "規則存在伺服器上，<strong>只有連線時才能改</strong>；離線時顯示的是最後收到的那一份。",
-            "signed": "規則用這台裝置的金鑰簽章。若出現「你的規則驗證不過」，在驗證前什麼都不會被接受，按 <em>立即簽署規則</em> 重簽。"
+            "signed": "規則用這台裝置的金鑰簽章。若出現「你的規則驗證不過」，在驗證前什麼都不會被接受。這時按 <em>立即簽署規則</em> 會清空原本的規則，請先到 GitHub 回報。"
           },
           "h5": "跨裝置傳訊",
           "p10": "位址是三段式 <code>&lt;裝置&gt;/&lt;工作區&gt;/&lt;分格&gt;</code>。兩段 <code>&lt;工作區&gt;/&lt;分格&gt;</code> 是同一台機器，一段就是自己工作區裡的分格名。<strong>本機解析永遠優先</strong>，本機找不到才去問跨裝置名冊。裝置那一段可以寫裝置 ID 或它的名字；名字如果對到不只一台，會直接回報歧義而不是猜一個。",
@@ -3166,7 +3258,7 @@
           "h6": "同步（讓幾台機器的設定一致）",
           "p11": "設定 ▸ Navide Cloud 最上面那一塊叫「同步」。連上 Navide Cloud 時，這一頁有 <strong>{sync}</strong>、<strong>{share}</strong>、<strong>{devices}</strong> 三個子分頁，同步是第一個；沒連上時，整頁只顯示同步的內容。每個可同步的範圍一列一個開關；開啟之後那一塊會在登入<strong>同一個帳號</strong>的每台裝置上保持一致，內容<strong>在本機加密</strong>，伺服器只存它沒有金鑰的密文。",
           "sync": {
-            "scopes": "<strong>共五列，跟側欄「Agent 資產」一頁一列、順序相同；可以開啟的有三個</strong>：<em>MCP</em>（你在 Navide 加的 server，其中的秘密加密後才離開這台機器）、<em>技能</em>（哪些技能開著、各自送給哪幾家 CLI，以及在 Navide 建立的技能的檔案；你自己放進資料夾的技能只同步設定）、<em>Prompt 技能</em>（提示技能與 Loop 提示詞）。",
+            "scopes": "<strong>共五列，跟側欄「Agent 資產」一頁一列、順序相同；可以開啟的有三個</strong>：<em>MCP</em>（你在 Navide 加的 server；環境變數和標頭的值不會同步，可能含有金鑰的項目要你確認才同步，但不是每一種都認得出來）、<em>技能</em>（哪些技能開著、各自送給哪幾家 CLI，以及在 Navide 建立的技能的檔案；你自己放進資料夾的技能只同步設定）、<em>Prompt 技能</em>（提示技能與 Loop 提示詞）。",
             "credentials": "<em>記憶</em>、<em>擴充</em>這兩列<strong>列出來但呈灰色停用</strong>，說明寫的是「尚未支援同步」。它們不是「預設關閉、等你去開啟」——現在按不動。舊版留下開著的記憶開關，仍可以關掉。<em>憑證與金鑰</em>完全沒有這一列：帳號憑證與金鑰不會離開這台機器。舊版留下開著的憑證開關一律視為關閉。MCP 設定若開啟同步，會先在這台機器加密才上傳，伺服器沒有解密金鑰。",
             "states": "兩種狀態會寫在區塊底下：<em>未連線</em>（已開的範圍會在連線恢復後自動補上）與<em>這台裝置還沒有同步金鑰</em>（拿到之前不會上傳任何東西）。另有一顆<em>立即同步</em>，只有連線時能按。",
             "key": "<strong>同步金鑰只顯示 id 的前 8 碼</strong>，金鑰本身永遠不出現。<em>更換金鑰</em>是<strong>兩段式</strong>：按第一次會變成<em>立即更換</em>，旁邊多一顆<em>取消</em>。更換會讓現有金鑰退役、所有同步記錄改用新金鑰重新加密，其他裝置在下次交換金鑰時取得新的——懷疑金鑰外洩時才用它。",
@@ -3179,7 +3271,7 @@
         },
         "s6": {
           "title": "選單、獨立視窗與排程",
-          "h1": "Window 選單",
+          "h1": "視窗選單",
           "windowTable": {
             "item": "項目",
             "what": "作用"
@@ -3206,7 +3298,7 @@
               "label": "Token 監看"
             }
           },
-          "note1": "流程管理、資源控管與每輪消耗是<strong>在主視窗裡開的對話框</strong>，不是另外的作業系統視窗；<strong>Token 監看才是真正的獨立原生視窗</strong>（1200×800），它不隨工作區視窗關掉。Window 選單這幾項<strong>都沒有快捷鍵</strong>。",
+          "note1": "流程管理、資源控管與每輪消耗是<strong>在主視窗裡開的對話框</strong>，不是另外的作業系統視窗；<strong>Token 監看才是真正的獨立原生視窗</strong>（1200×800），它不隨工作區視窗關掉。「視窗」選單這幾項<strong>都沒有快捷鍵</strong>。",
           "pipeline": {
             "p1": "兩個分頁。<strong>流程</strong> 一條流程由數個 stage 組成，stage 可設 ID、標題、<em>終止標記</em>（結束標記，例如 <code>---DONE---</code>）與是否 <em>暫停以等待使用者回答</em>；每個 stage 底下至少掛一個 slot，slot 要指定 <em>Agent</em>、<em>角色識別碼</em>、顯示名稱與 <em>啟動提示</em>（開場提示），並可勾 <strong>🎯 指定為全域管理者</strong>——被指定的 slot 做完自己的事之後轉為跨 stage 的協調者，<strong>一條流程只能有一個</strong>。內建流程被改壞了可以按 <em>重設為原廠階段</em> 還原（會先確認，不可復原）。",
             "p2": "<strong>角色</strong> 分頁管角色本身（識別碼、名稱、一句話摘要、系統提示詞），並註明<strong>改動只影響之後新開的分格</strong>。兩個分頁都有 <em>⬇ 匯出 JSON</em>／<em>⬆ 匯入 JSON</em>／<em>↺ 還原預設值</em>。"
@@ -3218,11 +3310,11 @@
             "legal": "法律頁面六條，依序 <em>隱私權</em>、<em>安全性政策</em>、<em>行為準則</em>、<em>使用界線</em>、<em>授權條款</em>、<em>法律資訊</em>，都開到 navide.dev 上對應的頁。（<strong>沒有服務條款</strong>，這是刻意的。）"
           },
           "callout1": {
-            "title": "View 選單少了幾個東西是故意的",
+            "title": "「檢視」選單少了幾個東西是故意的",
             "text": "Electron 內建的整窗縮放（<em>Zoom In</em>／<em>Zoom Out</em>／<em>Actual Size</em>）被拿掉了，因為 Navide 自己有兩條縮放軸：<kbd class=\"syh-kbd\">⌘=</kbd>／<kbd class=\"syh-kbd\">⌘-</kbd>／<kbd class=\"syh-kbd\">⌘0</kbd> 改終端機<strong>內容</strong>的字級，<kbd class=\"syh-kbd\">⇧⌘=</kbd>／<kbd class=\"syh-kbd\">⇧⌘-</kbd>／<kbd class=\"syh-kbd\">⇧⌘0</kbd> 改<strong>整體介面縮放</strong>（設定 ▸ 外觀 ▸ 介面縮放）。原生 role 留著的話，它們的 accelerator 會搶在這兩者前面。<kbd class=\"syh-kbd\">⌘R</kbd> 也改成「重建焦點分格」，重新載入整個視窗改用 <kbd class=\"syh-kbd\">⇧⌘R</kbd>，選單裡則是一個不帶快捷鍵的 <em>重新載入視窗</em>。<kbd class=\"syh-kbd\">⌘W</kbd> 在 macOS 上留給了「關閉分頁」，所以關視窗只剩紅綠燈或 <kbd class=\"syh-kbd\">⌘Q</kbd>。"
           },
           "h3": "Schedule（排程）— 不是獨立視窗",
-          "p1": "這台機器的背景排程列在<strong>右側槽的一個分頁</strong>裡，分頁名稱是 <strong>排程</strong>（🗓），也可以搬到上下兩槽。它不是從 Window 選單開的視窗。Navide 自己的排程、你的 crontab 與 macOS 的 launchd 工作放在同一份清單：最上面是<strong>接下來</strong>：先放算得準下次時間的項目、依時間排序，再隔一條細線<strong>固定間隔</strong>，放每隔幾分鐘執行或算不出確切時間的項目，只顯示間隔、不顯示時刻，頻率高的在前；其下是預設摺疊的<strong>常駐／按需</strong>與<strong>已停用</strong>。Linux 只有 crontab 這個來源；Windows 只會列出 Navide 自己的排程——機器上的工作由工作排程器管理。",
+          "p1": "這台機器的背景排程列在<strong>右側槽的一個分頁</strong>裡，分頁名稱是 <strong>排程</strong>（🗓），也可以搬到上下兩槽。它不是從「視窗」選單開的視窗。Navide 自己的排程、你的 crontab 與 macOS 的 launchd 工作放在同一份清單：最上面是<strong>接下來</strong>：先放算得準下次時間的項目、依時間排序，再隔一條細線<strong>固定間隔</strong>，放每隔幾分鐘執行或算不出確切時間的項目，只顯示間隔、不顯示時刻，頻率高的在前；其下是預設摺疊的<strong>常駐／按需</strong>與<strong>已停用</strong>。Linux 只有 crontab 這個來源；Windows 只會列出 Navide 自己的排程——機器上的工作由工作排程器管理。",
           "scheduleTable": {
             "section": "區塊",
             "source": "來源",
@@ -3307,7 +3399,7 @@
             "text": "一個閒著的 CLI 仍然抓著它啟動時要走的記憶體，<strong>常常是每個 200–300 MB</strong>。這是啟動成本，不會因為你「定期重啟它」而變少——重啟只是把同樣的地板重新付一次。真正能把記憶體拿回來的手段只有<strong>回收</strong>：結束那個行程，分格變成點一下就繼續的佔位卡，對話從 CLI 自己的 transcript 接回來（見本面板的「工作區與分格」分頁第 3 章）。"
           },
           "h2": "儲存空間（磁碟用量與清理）",
-          "p2": "資源控管程序表下方的 <strong>儲存空間</strong> 區段（點標題展開／收合）。掃描這個 app、各家 CLI 的家目錄、以及你開過的工作區佔了多少磁碟，共 <strong>25 個項目分四大類</strong>，其中 17 項可清理。",
+          "p2": "資源控管程序表下方的 <strong>儲存空間</strong> 區段（點標題展開／收合）。掃描這個 app、各家 CLI 的家目錄、以及你開過的工作區佔了多少磁碟，共 <strong>25 個項目分四大類</strong>，其中 17 項可清理。另外還有<strong>分格暫存</strong>，依專案列出。",
           "storageTable": {
             "category": "分類",
             "examples": "內容舉例"
@@ -3330,7 +3422,7 @@
           "p4": "標題列的兩顆清理鈕：<em>清理安全項目</em> 一次清掉所有安全項；<em>清理已選項目</em> 清你自己勾的。兩者都會跳確認框寫明大約釋出多少空間，勾到「危險」項時另外警告。",
           "callout2": {
             "title": "刪掉就沒了",
-            "text": "確認鈕寫的是 <em>永久刪除</em>——不是丟到垃圾桶。真正需要用到 <em>清理已選項目</em> 的只有一項：<strong>CLI 對話歷史</strong>（各家 CLI 的對話歷史），它是唯一既標「危險」又可清理的項目。清掉之後那些對話就接不回來了。"
+            "text": "確認鈕寫的是 <em>永久刪除</em>——不是丟到垃圾桶。可清理的項目中，標「注意」或「危險」的，還有<strong>分格暫存</strong>，都要先勾選，再按 <em>清理已選項目</em>。分格暫存刪掉就救不回來。<strong>CLI 對話歷史</strong>（各家 CLI 的對話歷史）是唯一既標「危險」又可清理的項目，清掉之後那些對話就接不回來了。"
           },
           "h3": "孤兒行程與 Backend",
           "orphans": {
@@ -3382,7 +3474,7 @@
             },
             "tokenSpend": {
               "symptom": "想知道 token 花在哪一輪",
-              "where": "Window ▸ 每輪消耗；整台機器的 Claude 歷史看 Window ▸ Token 監看"
+              "where": "視窗 ▸ 每輪消耗；整台機器的 Claude 歷史看 視窗 ▸ Token 監看"
             }
           }
         },
@@ -3396,12 +3488,12 @@
           },
           "surfaces": {
             "tokenMonitor": {
-              "where": "只有 <strong>Window ▸ Token 監看</strong>一個入口，開出來是獨立原生視窗",
+              "where": "只有 <strong>視窗 ▸ Token 監看</strong>一個入口，開出來是獨立原生視窗",
               "scope": "這台機器上的 Claude 歷史（掃 session 記錄檔）。<strong>沒有帳號維度。</strong>",
               "label": "Token 監看"
             },
             "turnStats": {
-              "where": "Window ▸ 每輪消耗、命令 <code>ui.window.openTurnStats</code>，或右側 TOKENS 面板的 <code>≡</code> 鈕——三個入口都是主視窗裡的同一個對話框",
+              "where": "視窗 ▸ 每輪消耗、命令 <code>ui.window.openTurnStats</code>，或右側 TOKENS 面板的 <code>≡</code> 鈕——三個入口都是主視窗裡的同一個對話框",
               "scope": "你選的<strong>單一分格</strong>的 transcript，即時掃描；有帳號篩選與每一回合的 CLI 版本"
             },
             "quotaCycles": {
@@ -3459,7 +3551,7 @@
             "audit": "<strong>{audit}</strong>：Guard 最近做過的判斷。"
           },
           "h2": "{terminal}",
-          "p3": "一般終端機分格（不是 CLI agent 的那種）會拒絕 <code>rm -rf /</code>、<code>format C:</code> 這類破壞性指令，每一行都用各種 shell 的讀法判斷。這裡可以逐類開關（關閉類別要確認，開啟不用）、加「{block}」與「{allowEx}」，並用「{termTest}」試一條指令。"
+          "p3": "Guard 開著時，一般終端機分格（不是 CLI agent 的那種）會拒絕 <code>rm -rf /</code>、<code>format C:</code> 這類破壞性指令，每一行都用各種 shell 的讀法判斷。這裡可以逐類開關（關閉類別要確認，開啟不用）、加「{block}」與「{allowEx}」，並用「{termTest}」試一條指令。"
         }
       },
       "codeWorkflow": {
@@ -4446,7 +4538,7 @@
           "apiKeys": {
             "title": "API key 帳號",
             "p1": "<strong>Claude Code 和 Codex</strong> 也能用 API key 執行，按用量計費，不用訂閱額度。按<strong>「+ 新增帳號」</strong>，再選<strong>「貼上 API key」</strong>。儲存後只會顯示最後四碼。Claude API key 帳號第一版不支援 Windows。Codex API key 帳號尚未經真 key 實測，歡迎回報問題。",
-            "p2": "Claude Code 用<strong>「用於新分格」</strong>讓新分格改用這把金鑰，已開啟的分格會維持原帳號，直到重新啟動。Codex 只有一份使用中的憑證，切到金鑰會重新啟動所有 Codex 分格。Agent 不能自己選 API key 帳號，但 Agent 開的分格會跟隨你的 API key 預設，子分格也會繼承。",
+            "p2": "Claude Code 和 Codex 用<strong>「用於新分格」</strong>讓新開的分格改用這把金鑰；已開著的分格會維持原帳號，重新啟動也一樣。把 Codex 的使用中帳號設成金鑰時，所有 Codex 分格都會重新啟動。金鑰打開「允許 Agent 用這把金鑰開分格」時，指揮或 Agent 開新分格可以選這把金鑰，Agent 開的分格會跟隨你的 API key 預設，子分格也會繼承；沒打開的話，Agent 不能用這把金鑰開分格。",
             "p3": "<strong>花費的真正上限是官方後台的設定。</strong>每月預算備註不是硬上限，這一版也只會記下金額，Navide 不會統計花費或發出通知。自動切換要逐帳號開啟；訂閱額度恢復時只會提示。額度用完時，只在自己資料夾登入的訂閱帳號不算候選，所以仍可能切到 API key。",
             "p4": "金鑰只存在這台電腦，不經 Navide Cloud，只會送到發行它的廠商。分格裡執行的程式取得得到金鑰，請把分格視為能使用這把金鑰。降回舊版後，點 API key 帳號會清掉目前的登入，切回原帳號可以恢復；建議降版前先刪除 API key 帳號。"
           },
@@ -4964,7 +5056,7 @@
             "standard": "<strong>{standard}</strong>：再加上本機指令的通知、進度與子分格的完整結果。",
             "full": "<strong>{full}</strong>：全部都送。"
           },
-          "p3": "同一個分格以前綁過同一個聊天時，沿用上次的等級。遮蔽只會遮掉這個 bot 自己的憑證，其他內容照原樣送出——對話框也會這樣寫。綁定之後標題列會出現一個顯示等級的 chip，點開可以改等級、看子分格。由它開出的子分格會在同一個聊天底下自動開子主題；分格換到別的聊天，子主題一起搬過去。",
+          "p3": "同一個分格以前綁過同一個聊天時，沿用上次的等級。Guard 開著時會遮住認得出來的金鑰和密碼，關閉時照原文傳送；對話框也會這樣寫。綁定之後標題列會出現一個顯示等級的 chip，點開可以改等級、看子分格。由它開出的子分格會在同一個聊天底下自動開子主題；分格換到別的聊天，子主題一起搬過去。",
           "h3": "從聊天回答 CLI 的提問",
           "answer": {
             "bare": "權限提示與問題會一則一則貼到聊天。只有一則還沒回答時，直接回 <code>1</code>–<code>9</code>、<code>yes</code> 或 <code>no</code> 就行；有好幾則時，在答案後面加上編號（例如 <code>yes &lt;id&gt;</code>）。其他文字會立刻收到提示，不會排隊。",
@@ -5540,7 +5632,7 @@
             "p1": "<strong>這裡設定的 server 不會出現在 CLI agent 的工具清單裡。</strong>它們只服務「讀取上下文 → 注入開場提示」這一件事，而且<strong>只在跑流程時</strong>觸發，你手動開的分格完全不會用到。",
             "p2": "想讓 Claude Code 或 Codex 自己能用某個 MCP server（例如讓它直接查 GitHub），請用那個 CLI 自己的 MCP 設定，不是這裡。"
           },
-          "p3": "每一列 server 都會顯示狀態與工具數，啟動失敗時還有它最後印出的幾行。透過 Node.js 啟動的 server 在找不到 Node.js 時會標「需要 Node.js」，並提供引導安裝。留空的值（例如環境變數與 header）要在這台電腦上填，永遠不會在裝置之間同步。「對照」會用矩陣列出哪家 CLI 有哪個 server。"
+          "p3": "每一列 server 都會顯示狀態與工具數，啟動失敗時還有它最後印出的幾行。透過 Node.js 啟動的 server 在找不到 Node.js 時會標「需要 Node.js」，並提供引導安裝。留空的值（例如環境變數與 header）要在這台電腦上填，不會在裝置之間同步。「對照」會用矩陣列出哪家 CLI 有哪個 server。"
         },
         "s3": {
           "title": "方向三：外部 client 控制 Navide",
@@ -6799,8 +6891,8 @@
           "list": {
             "controls": "這三顆按鈕<strong>永遠在最上層</strong>，包含還沒開任何專案時的歡迎畫面在內，沒有任何浮層蓋得住它們。",
             "menubar": "Windows 與 Linux 的<strong>原生選單列預設是收起來的</strong>，按 <kbd class=\"cph-kbd\">Alt</kbd> 叫出來，免得跟自繪的標題列疊成上下兩條。",
-            "appMenu": "這兩個平台沒有 macOS 那種 App 選單，所以 <em>Settings…</em>、<em>Check for Updates…</em>、<em>Quit</em> 都改放在 <strong>File</strong> 選單裡。",
-            "closeItem": "<strong>Window</strong> 選單多一項 <em>Close</em> 用來關視窗。macOS 沒有這一項，因為那裡的 <kbd class=\"cph-kbd\">⌘W</kbd> 留給了關閉分格。",
+            "appMenu": "這兩個平台沒有 macOS 那種 App 選單，所以 <em>設定…</em>、<em>檢查更新…</em>、<em>Quit</em> 都改放在 <strong>檔案</strong>選單裡。",
+            "closeItem": "<strong>視窗</strong>選單多一項 <em>Close</em> 用來關視窗。macOS 沒有這一項，因為那裡的 <kbd class=\"cph-kbd\">⌘W</kbd> 留給了關閉分格。",
             "pluginWindows": "由 Navide 外掛畫出來的視窗（Git 視窗是其中之一）在 Windows 與 Linux 上用的是<strong>系統原生的視窗框</strong>，不是自繪的那一組：那些視窗裡跑的是 Navide 外掛自己的內容，接不到主程式的橋接，畫不出自己的按鈕。"
           },
           "h2": "關掉最後一個視窗會先問你",
@@ -6911,7 +7003,7 @@
         "guard": "Navide 不會擋它。Navide Guard 會用和內建 shell 相同的規則，判讀它的指令、檔案、登錄檔和程序工具。"
       },
       "fill-locally": "有些值是空的，請在這台電腦上填入。環境變數和標頭的值不會在裝置之間同步。",
-      "fill-credentials-locally": "網址或參數裡有空值。若原本是憑證，請在這台電腦上填入。網址和參數裡的憑證不會在裝置之間同步。",
+      "fill-credentials-locally": "網址或參數裡有空值。若原本是憑證，請在這台電腦上填入。網址和參數裡認得出來的憑證不會同步；沒認出來的會加密後同步，請先檢查。",
       "headers": "標頭",
       "no-headers": "沒有標頭",
       "show": "顯示",
@@ -7404,6 +7496,10 @@
       "approval-executable": "可執行：{files}",
       "approve": "核准",
       "reject": "拒絕",
+      "confirm-title": "確認後才同步（{count}）",
+      "confirm-hint": "這些項目可能含有金鑰，所以新的內容還沒同步。是金鑰的話，請先移除（MCP 可改填到環境變數或標頭）；不是的話，請按「確認同步」。",
+      "confirm-uploaded": "雲端已有這一項。如果含有金鑰，請換一把新的。",
+      "confirm-button": "確認同步",
       "secret-warnings-title": "可能含有秘密（{count}）",
       "secret-warnings-hint": "這些項目看起來帶有金鑰或 token。仍會加密同步；請檢查後略過。",
       "secret-warning-fields": "位於 {fields}",
@@ -7415,7 +7511,7 @@
       "scope-memory": "記憶",
       "scope-hint-prompts": "已存指令，以及哪一個是預設技能。",
       "error-load": "讀不到同步設定。",
-      "scope-hint-mcp": "你在 Navide 加的 MCP。其中的秘密會加密後才離開這台機器。",
+      "scope-hint-mcp": "你在 Navide 加的 MCP。環境變數和標頭的值不會同步。可能含有金鑰的項目，要你確認才同步，但不是每一種都認得出來。",
       "scope-hint-skills": "哪些技能開著、各自送給哪幾家 CLI，以及在 Navide 建立的技能的檔案（大型技能以加密 blob 傳送）。你自己放進資料夾的技能只同步設定。",
       "scope-hint-memory": "全域指示檔，例如 ~/.claude/CLAUDE.md。專案裡的那些留給 git。",
       "scope-credentials": "憑證與金鑰",
@@ -7442,6 +7538,7 @@
       "scope-skill-files": "Skill 檔案",
       "result-gave-up": "卡住，會持續重試：{items}",
       "result-reset-throttled": "伺服器狀態異常，已暫停重新同步此區塊，一小時後重試。",
+      "result-mcp-next-sync": "這次沒有同步 MCP。下次同步時會再試。",
       "secrets-title": "隱藏的值 — 選擇保留哪一邊，會改到兩邊不同的那些：",
       "secret-same": "相同",
       "secret-differs": "兩邊不同",
@@ -7504,7 +7601,8 @@
         "applied": "{total} 項中寫入了 {count} 項。",
         "needs-credentials": "需要補上憑證",
         "needs-credentials-hint": "它的秘密值沒有放進設定包：{fields}。只有在 server 執行的指令或 URL 與這台相同時，才會沿用這台的值；否則會留空，需要自行填入。",
-        "replaces-here": "會取代這台的：{what}"
+        "replaces-here": "會取代這台的：{what}",
+        "unreadable-here": "讀不出這台電腦上的檔案，所以略過，不會取代它。"
       },
       "cloud": {
         "title": "雲端盤點",
@@ -7745,7 +7843,7 @@
         "readonly-short": "只有在連線狀態才能修改這些規則。",
         "readonly": "規則存在伺服器上，只有連線時才能改。以下是最後收到的一份。",
         "resign": "立即簽署規則",
-        "resign-hint": "只有在看到「規則驗證不過」時才需要按。",
+        "resign-hint": "看到「規則驗證不過」時請先不要按，原本的規則會被清空。請先到 GitHub 回報。",
         "resigned": "已用這台裝置的金鑰簽署規則。",
         "own-devices": "允許我自己的其他裝置",
         "own-devices-hint": "任何登入這個帳號的裝置都可以對這裡的任何分格傳訊，之後新增的也算。",
@@ -7870,9 +7968,9 @@
         "fp-offered": "對方提供",
         "key-changed-what-to-do": "先跟那台裝置的持有人核對這兩串。這裡刻意不放按鈕。",
         "policy-unverified": "你的規則驗證不過",
-        "policy-unverified-body": "在規則通過驗證之前，其他裝置送來的一律不收。開啟規則重新簽署。",
+        "policy-unverified-body": "在規則通過驗證之前，其他裝置送來的一律不收。請先到 GitHub 回報，不要重新簽署。",
         "policy-sign": "立即簽署規則",
-        "policy-sign-when": "只有看到這個警告時才需要按。",
+        "policy-sign-when": "請先不要按，原本的規則會被清空。",
         "policy-open-rules": "開啟規則",
         "policy-signed-default": "沒有規則可重新簽署，所以簽的是預設值：目前不允許任何裝置。",
         "locked-title": "Navide Cloud 已停止",
@@ -7908,7 +8006,7 @@
         "title": "行動 App",
         "intro": "把手機和這台電腦配對，就能在 Navide App 上關注各個分格。",
         "sees-title": "這台手機看得到什麼",
-        "sees": "分格名稱、每個分格跑的是哪個 CLI、它的狀態、是否在等你（核准或提問），以及工作區名稱。絕不包含終端機輸出、檔案路徑、憑證或 API 金鑰。",
+        "sees": "電腦、工作區和分格的名稱、每個分格跑的是哪個 CLI、它的狀態、是否在等你（核准或提問）。也看得到提問、確認卡和回覆的內容，裡面可能有終端機畫面上的文字、指令和檔案路徑。Guard 開著時，會遮住認得出來的金鑰和密碼，但不是每一種都認得出來；Guard 關閉時照原文傳送。在手機上打開設定時，還看得到設定的內容，例如帳號名稱或 email、機器人和聊天室的名稱、分享文件的標題。",
         "add": "新增手機",
         "scan": "在手機上打開 Navide App，掃描這個 QR Code。",
         "expires-in": "{time} 後失效",
@@ -7927,10 +8025,10 @@
         "never-seen": "尚未連線",
         "remove": "移除這台手機",
         "remove-hint": "移除後，這台手機會立刻看不到這台電腦。之後隨時可以再配對。",
-        "legacy-banner": "有 {n} 台手機的 Navide App 需要更新。更新前，傳到這些手機的提示和回覆不會加密。",
-        "unencrypted": "未加密",
-        "unencrypted-hint": "請在這台手機上更新 Navide App",
-        "e2e-paused": "這台手機已加密，目前連線的伺服器不支援加密，暫停傳送到這台手機",
+        "server-no-encryption": "目前的伺服器還不支援內容加密，所以不會傳送提問、回覆、設定和確認卡，這台電腦也不接受從手機送出的訊息、回答和設定變更。分格清單照常傳送，伺服器讀得到這些內容。",
+        "legacy-banner": "有 {n} 台手機還收不到提問和回覆，也不能從手機回答或傳訊息。請在手機上開啟 Navide App；如果還是這樣，請更新 App。",
+        "unencrypted": "還不能傳送內容",
+        "unencrypted-hint": "請在這台手機上打開 Navide App。如果一直這樣，請更新 App。",
         "needs-repair": "這台手機需要重新配對。",
         "pairing-rebuilt": "手機配對資料無法讀取，已重新建立。如果手機收不到內容，請重新配對。",
         "pairing-rebuilt-dismiss": "知道了",
@@ -8224,7 +8322,7 @@
           "in-use": "新分格使用中",
           "use-for-new-panes": "用於新分格",
           "stop-using": "新分格不再使用",
-          "switch-hint": "新開的分格會用這個帳號。已開的分格要重開才會換。",
+          "switch-hint": "新開的分格會用這個帳號。已開著的分格不會換過來，重開也一樣。",
           "pane-unavailable": "分格目前還不能使用這個帳號。",
           "allow-agents": "允許 Agent 用這把金鑰開分格",
           "allow-agents-hint": "開啟後，指揮或 Agent 開新分格時可以選這把金鑰，費用算在這把金鑰。",
@@ -8246,7 +8344,7 @@
           "store-failed": "無法儲存到這台電腦。",
           "secret-missing": "這台電腦上已沒有這組金鑰，請重新貼上。",
           "not-found": "這組 API key 已不存在。",
-          "main-window-only": "API key 只能在設定中管理。",
+          "main-window-only": "現在還不能處理，請稍後再試一次。",
           "internal-error": "發生錯誤，請再試一次。",
           "unsupported-platform": "Claude Code 的 API key 帳號目前還不支援 Windows。",
           "login-policy": "你的組織規定要用指定方式登入，所以不能新增 API key 帳號。",
@@ -8257,6 +8355,7 @@
       "title": "Git 帳號",
       "encrypted-note": "Token 會透過作業系統金鑰鏈加密，只儲存在本機。",
       "unavailable": "此系統無法使用加密功能，因此無法新增帳號。通常代表作業系統金鑰鏈無法存取。",
+      "weak-encryption": "系統鑰匙圈已鎖定或無法使用，Git 權杖目前沒有用高強度加密保存。請解鎖鑰匙圈後重新開啟 Navide。",
       "empty": "尚未新增任何帳號。",
       "new-account": "＋ 新增帳號",
       "edit": "編輯",
@@ -8576,7 +8675,8 @@
       "save-failed": "流程設定沒有存成功"
     },
     "privacy": {
-      "intro": "Navide 預設不收集你的使用資料。下面列出 App 會連到哪些地方，每一項都可以關。",
+      "intro": "Navide 預設不收集你的使用資料。下面列出 App 會連到的主要地方。",
+      "not-sent-yet": "Navide 還沒開始接收這些資料，目前不會送出。",
       "section": {
         "share": "分享給 Navide（預設關閉）",
         "connections": "連線",
@@ -8594,7 +8694,8 @@
         "title": "已送出的資料",
         "last": "上次送出：{date}（{kind}）",
         "none": "還沒有送出過任何資料。",
-        "pending": "刪除處理中，下次連上網路時完成。"
+        "pending": "刪除處理中，下次連上網路時完成。",
+        "kept": "刪除的要求會留在這台電腦，還沒送出。"
       },
       "preview-button": "預覽內容",
       "delete-button": "刪除已送出的資料",
@@ -9138,7 +9239,8 @@
     "done-title": "CLI 已完成",
     "done-body": "{label} 已完成本回合",
     "attention-title": "CLI 需要你的回覆",
-    "attention-body": "{label} 正在等待你的輸入"
+    "attention-body": "{label} 正在等待你的輸入",
+    "opening-lost-body": "分格「{name}」的任務沒有送進去，請重新交代一次。"
   },
   "updater": {
     "section-hint": "讓 Navide 保持在最新版本。更新會套用到所有工作區。",
@@ -9231,7 +9333,11 @@
       },
       "impact": {
         "relogin-claude": "需要重新登入 Claude",
-        "finished-schedules-may-rerun": "已結束的排程可能再執行"
+        "finished-schedules-may-rerun": "已結束的排程可能再執行",
+        "relogin-other-clis": "需要重新登入 Claude 以外的 CLI 帳號",
+        "unbind-group-channels": "需先解除群組頻道連接",
+        "minimax-chats-deleted": "部分 MiniMax Code 對話會被刪除",
+        "claude-panes-to-api-key": "Claude 分格可能改用 API 金鑰"
       },
       "show-all": "顯示全部 {count} 個版本",
       "show-recent": "只顯示最近 {count} 版",
@@ -9295,7 +9401,11 @@
         "red-reattach": "之後更新回新版時，可以一鍵接回原本的資料；在 {version} 期間新增的資料會另外保存，不會合併。",
         "impact": {
           "relogin-claude": "這一版需要重新登入 Claude 帳號。",
-          "finished-schedules-may-rerun": "已結束的排程可能再執行，建議先停用不需要的排程。"
+          "finished-schedules-may-rerun": "已結束的排程可能再執行，建議先停用不需要的排程。",
+          "relogin-other-clis": "這一版需要重新登入 Codex、Gemini 等 Claude 以外的帳號。",
+          "unbind-group-channels": "切換前請先在「聊天室」解除群組頻道的連接，這一版無法使用這些連接。",
+          "minimax-chats-deleted": "部分用 API 金鑰開的 MiniMax Code 分格，對話會被刪除、救不回來，請先另存需要的內容。",
+          "claude-panes-to-api-key": "如果有把 Claude 的 API 金鑰設成「用於新分格」，原本用訂閱帳號的 Claude 分格可能改用金鑰、依用量計費，再更新回新版也不會自己改回；換回前先按「新分格不再使用」，就不會因為換回而改用金鑰。"
         },
         "manual-backup": "會先完整備份目前的資料。",
         "manual-current-data": "這一版要自己安裝，安裝後會直接使用目前的資料。",
@@ -9324,6 +9434,7 @@
     "whats-new-none": "這個版本沒有可顯示的更新說明。",
     "load-more": "載入更多（還有 {count} 則）",
     "mcp-tools-changed": "MCP 工具可能已變更",
+    "unshown": "部分通知無法顯示。",
     "mcp-tools-changed-note": "CLI agent 只在啟動時讀一次 Navide 的 MCP 工具清單。從上一個版本（{from}）就連著的對象 — CLI 分格或外部 MCP client — 拿到的還是當時那份清單；重開分格或重新連線才會拿到新的工具。",
     "backend-restart": {
       "title": "後端在 {time} 重新啟動",
@@ -9374,8 +9485,8 @@
         "folder-login-takeover-unrecorded": "無法記錄換到另一個訂閱帳號的動作，所以沒有換。",
         "folder-login-takeover-failed": "換到另一個訂閱帳號失敗，沒有換。這次仍計入自動切換次數。",
         "no-candidate": "沒有可切換的帳號。可登入其他帳號，或等待重置。",
-        "auto_budget_exhausted": "自動切換兩次至少間隔 10 分鐘。可手動切換，或幾分鐘後再試。",
-        "chained-exhaustion": "{target} 也已耗盡。未再嘗試其他帳號。",
+        "auto_budget_exhausted": "剛換過帳號，10 分鐘內會自動再試。",
+        "chained-exhaustion": "{target} 也用完了。",
         "current-usable": "目前使用中的帳號還有額度，沒有切換帳號。",
         "pane-unowned": "此次切換中有分格不屬於任何開啟中的視窗。",
         "pane-no-session": "有分格沒有可接續的 session，未進行切換。",
@@ -9409,10 +9520,11 @@
         "target-signed-out": "{target} 尚未登入。",
         "target-expired": "{target} 的登入已過期。",
         "target-login-pending": "{target} 仍在登入中。",
-        "swap-failed": "切換到 {target} 失敗；{source} 維持不變。未再嘗試其他帳號。",
+        "swap-failed": "切換到 {target} 失敗，仍在使用 {source}。",
+        "swap-failed-next": "切換到 {target} 失敗，會改試其他帳號。",
         "default-persist-failed": "憑證已切換，但預設帳號無法儲存；繼續前請到設定確認。",
         "resume-failed": "已切換到 {target}，但接續失敗。分格保留原狀，不會重播任何任務。",
-        "target-exhausted": "{target} 也沒有額度。未再嘗試其他帳號。",
+        "target-exhausted": "{target} 也用完了。",
         "quota-unconfirmed": "已切換到 {target}，但 120 秒內沒有讀數能確認其額度。之後的讀數只會更新此列。",
         "manual-switch": "手動切換已接手。",
         "policy-changed": "切換途中自動切換被關閉。",
@@ -9450,13 +9562,15 @@
         "limit-not-reset": "有限制尚未重置",
         "exhausted": "有限制尚未重置",
         "tried": "本輪已試過",
-        "wrong-scope": "認證範圍不同"
+        "wrong-scope": "認證範圍不同",
+        "api-key-auto-off": "未開啟自動切換"
       },
       "scope": "影響 {workspaces} 個工作區、{panes} 個分格 · {scope}",
       "candidate": "{label} — {tier}",
       "candidate-detail": "{label} — {tier} · {detail}",
       "excluded-line": "{label} — {reason}",
       "reset-expected": "{source} 預計約 {time} 恢復（未驗證）。不會自動切回。",
+      "recovered": "{agent}：{source} 額度已恢復",
       "actions-withdrawn": "這些選項已不是最新狀態。",
       "untrusted": "未驗證：未啟動任何切換。",
       "not-switched": "{count} 個分格未切換：其憑證來自環境變數。",
@@ -9468,12 +9582,22 @@
       "switch-back": "切回 {label}",
       "switch-refused": "帳號切換被拒（{code}）：{message}",
       "pane-not-switched": "分格「{pane}」沒有切換帳號：它的憑證來自環境變數，請手動處理。",
-      "stuck": "{agent} 額度用完後的自動接續停住了（{reason}），已經 {minutes} 分鐘沒有處理，請切換帳號。",
+      "stuck": "{agent} 額度用完，沒有自動換帳號：{reason}",
+      "stuck-plain": "{agent} 額度用完，沒有自動換帳號，請手動切換。",
+      "key-held": "讀不到 {account} 的額度，所以不會自動用 API 金鑰。請到「設定 → 帳號」重新登入或移除這個帳號，或在額度徽章的帳號清單自己改用 API 金鑰。",
+      "key-held-default": "讀不到 {account} 的額度，所以不會自動用 API 金鑰。請到「設定 → 帳號」重新登入這個帳號，或在額度徽章的帳號清單自己改用 API 金鑰。",
+      "key-held-signing-in": "{account} 正在登入，先不自動使用 API 金鑰。登入完成後請關掉登入分格，會再檢查一次。",
+      "key-held-signed-out": "{account} 已登出，所以不會自動使用 API 金鑰。請到「設定 → 帳號」重新登入，或移除這個帳號。也可以在額度徽章的帳號清單改用 API 金鑰。",
+      "key-held-signed-out-default": "{account} 已登出，所以不會自動使用 API 金鑰。請到「設定 → 帳號」重新登入。也可以在額度徽章的帳號清單改用 API 金鑰。",
+      "key-held-reads-off": "額度查詢已關閉，無法確認訂閱帳號是否用完，所以先不使用 API 金鑰。請到「設定 → 一般」開啟「CLI 額度徽章」。",
+      "all-spent-until": "{agent} 的全部帳號都用完了，最早 {time} 恢復。",
+      "all-spent": "{agent} 的全部帳號都用完了。",
       "stuck-awaiting": "{agent} 額度用完後的自動接續停住了：分格「{pane}」在等你回答，已經 {minutes} 分鐘。請到那個分格回答，或切換帳號。",
+      "stuck-busy": "{agent} 額度用完，還沒換帳號：等了 30 分鐘，分格{panes}看起來還在忙。請切換帳號。\n\n切換會重開這些分格，對話會接回，進行中的動作會中斷。",
       "held-unanswered": "分格「{pane}」一直沒有回答，已停止等待，留在原帳號。回答後請到帳號視窗切換。",
       "held-no-account": "沒有可以換過去的帳號，分格「{pane}」留在原帳號。",
       "held-failed": "換號失敗，分格「{pane}」留在原帳號，請到帳號視窗手動切換。",
-      "stuck-expired": "{agent} 停住的自動接續已到期結束（{reason}），下次額度用完會重新自動接續。",
+      "stuck-expired": "{agent} 的自動換帳號等太久，先停下來了。要馬上繼續，請切換帳號。",
       "confirm-new-conversation-title": "另開新對話？",
       "confirm-new-conversation-body": "{agent} 無法在另一個帳號上接續對話。切換到 {target} 會保留此分格原狀（留在舊帳號、不接續），並以 {target} 另開一個新對話。你確認後才會更動憑證。",
       "confirm-new-conversation-confirm": "保留此分格並另開新對話",
@@ -9632,7 +9756,11 @@
       "take-over": "接手",
       "give-back": "交還",
       "live": "即時畫面 · 每秒更新",
-      "taken-hint": "你在操作這個網頁；按「交還」讓 agent 繼續"
+      "taken-hint": "你在操作這個網頁；按「交還」讓 agent 繼續",
+      "returning-idle": "你停手了，{n} 秒後交還給 agent",
+      "returning-asked": "agent 想繼續，{n} 秒後交還給它",
+      "returning-asked-note": "agent 想繼續：{note}（{n} 秒後交還給它）",
+      "hold": "先別動"
     }
   },
   "restore": {
@@ -9657,7 +9785,9 @@
     "scope-fresh": "全部全新開始",
     "session-not-found": "找不到 {agent} 的先前對話，已改開新對話。",
     "session-unavailable": "{agent} 已儲存的對話無法使用，因此保留 placeholder。",
-    "session-unknown": "無法確認 {agent} 已儲存的對話，因此保留 placeholder。"
+    "session-unknown": "無法確認 {agent} 已儲存的對話，因此保留 placeholder。",
+    "same-conversation": "「{a}」和「{b}」是同一段對話，只打開「{a}」。",
+    "twin-closed": "同一段對話的另一格關掉了，這格已經重新接上。"
   },
   "backfill": {
     "title": "背景整理歷史 token 用量",
@@ -9722,9 +9852,16 @@
     "failed": "無法接回這段對話，其歷史紀錄可能已不存在"
   },
   "cli-account": {
-    "api-key-takeover-partial": "額度已用完，新分格會用 {name}，改為依用量計費。維持原狀的分格：{count} 個。",
-    "api-key-login-back": "訂閱額度已恢復。分格仍在使用 API key，要換回請到帳號頁。",
-    "api-key-takeover": "額度已用完，分格已換到 {name}，改為依用量計費。額度重置後請到帳號頁換回。",
+    "api-key-takeover-partial": "登入帳號的額度都用完了，新開的分格會用 {name}，依用量計費，直到額度恢復。有 {count} 個分格維持原狀。已換過去的分格不會自動換回，可在分格的帳號清單按「全部改為跟隨」。",
+    "api-key-login-back": "訂閱額度已恢復。已換到 API 金鑰的分格仍會依用量計費，要換回請在分格的帳號清單按「全部改為跟隨」。",
+    "api-key-login-back-active": "訂閱額度已恢復。使用中帳號仍是 API 金鑰，新開的分格和跟隨的分格會繼續依用量計費。要換回，請在有開「跟隨帳號切換」的分格，從帳號清單選一個登入帳號。",
+    "api-key-login-back-codex": "訂閱額度已恢復。新開的 Codex 分格仍會用 API 金鑰，依用量計費。要停用，請到「設定 → 帳號」點那把金鑰，按「新分格不再使用」。已經在用金鑰的分格不會跟著改。",
+    "api-key-login-back-codex-active": "訂閱額度已恢復。Codex 的使用中帳號仍是 API 金鑰，分格會繼續依用量計費。要換回，請在 Codex 分格的帳號清單選一個登入帳號。",
+    "api-key-takeover": "登入帳號的額度都用完了，分格已換到 {name}，依用量計費。額度恢復前，新開的分格也會用它。已換過去的分格不會自動換回，可在分格的帳號清單按「全部改為跟隨」。",
+    "api-key-takeover-chosen": "登入帳號的額度都用完了，分格已換到 {name}，依用量計費。你已把它設為用於新分格，新開的分格會繼續用它。已換過去的分格不會自動換回，可在分格的帳號清單按「全部改為跟隨」。",
+    "api-key-takeover-chosen-partial": "登入帳號的額度都用完了，分格會換到 {name}，依用量計費。你已把它設為用於新分格，新開的分格會繼續用它。有 {count} 個分格維持原狀。已換過去的分格不會自動換回，可在分格的帳號清單按「全部改為跟隨」。",
+    "api-key-takeover-active": "登入帳號的額度都用完了，分格已換到 {name}，依用量計費。它是你選的使用中帳號，額度恢復後，新開的分格和跟隨的分格仍會用它。要換回，請在有開「跟隨帳號切換」的分格，從帳號清單選一個登入帳號。",
+    "api-key-takeover-active-partial": "登入帳號的額度都用完了，分格會換到 {name}，依用量計費。它是你選的使用中帳號，額度恢復後，新開的分格和跟隨的分格仍會用它。有 {count} 個分格維持原狀。要換回，請在有開「跟隨帳號切換」的分格，從帳號清單選一個登入帳號。",
     "folder-login-takeover": "額度已用完，分格已換到 {name}，這個訂閱帳號還有額度。",
     "folder-login-takeover-partial": "額度已用完，新分格會用 {name}，這個訂閱帳號還有額度。維持原狀的分格：{count} 個。",
     "default": "原始登入",
@@ -9735,6 +9872,26 @@
     "switch-rate-limited": "帳號切換過於頻繁，請於 {seconds} 秒後再試。",
     "switch-restart-partial": "帳號切換後有 {failed}/{total} 個分格未能重啟，詳情請見紀錄。",
     "switch-interrupted": "切換帳號時，分格「{pane}」正在進行的那一輪被中斷了；已換到 {account} 並接回原本的對話。",
+    "pending-label": "還沒換帳號",
+    "pending-stopped-label": "背景工作已停止",
+    "pending-queued": "還沒換到 {account}，稍後會自動換過去",
+    "pending-turn": "做完這一輪就會換到 {account}",
+    "carry-switched": "帳號已切換到 {account}，這一格已重開並接回對話。",
+    "carry-rebuilt": "這一格已重開並接回對話。",
+    "carry-question": "剛才有一個等使用者回答的問題或確認沒有回答到，請原樣再問一次，不要自己假設答案。",
+    "carry-background": "這些背景工作已中斷：{tasks}。請先看各自做到哪裡，再決定要不要重跑，不要直接重跑。",
+    "carry-turn": "上一輪做到一半被中斷，請先確認做到哪裡，再接著做；已完成的步驟不要重做。",
+    "draft-waiting": "沒送出的字稍後會放回來",
+    "continue-failover": "額度已從 {from} 切換到 {to}，請從中斷處繼續；已完成的步驟不要重做。",
+    "continue-switched": "帳號已切換到 {account}，上一輪因額度用完而中斷，請從中斷處繼續；已完成的步驟不要重做。",
+    "pending-background": "背景工作還在跑，跑完會換到 {account}。",
+    "pending-background-stopped": "已換到 {account}，背景工作已停止",
+    "pending-needs-user": "這一格有等你回答的問題或還沒送出的文字，處理完會換到 {account}。",
+    "pending-failed": "這一格沒有換到 {account}，請重建這一格。",
+    "pending-no-resume": "這一格的對話無法接續，要用 {account} 請開新的分格。",
+    "pending-newer-conversation": "這一格有較新的對話，選好要用哪一段後會換到 {account}。",
+    "pending-move-now": "現在就換（會停止背景工作）",
+    "pending-toast": "有 {count} 個分格還沒換到 {account}，請看標題列有標記的分格。",
     "needs-login": "這個帳號未登入，正在開啟登入流程。",
     "needs-login-expired": "這個帳號閒置期間 token 已過期，正在開啟登入流程重新取得授權。",
     "preflight-unknown-scope": "此帳號的 provider 不在 {agent} 宣告的清單內，請從清單選擇。",
@@ -10185,6 +10342,7 @@
     "dir-sign-in-tooltip": "這個帳號還沒在自己的資料夾登入，目前仍使用共用的登入。登入一次後，就能和其他帳號同時使用。",
     "continue-with-confirm-title": "要用 {account} 接續這個分格嗎？",
     "continue-with-confirm-body": "這個分格會用 {account} 重開並接續對話，正在進行的這一輪會中斷。其他分格不受影響。",
+    "continue-with-confirm-body-key": "這個分格會用 {account} 重開並接續對話，正在進行的這一輪會中斷。其他分格不受影響。這是 API 金鑰，之後這個分格會依用量計費。",
     "continue-with-confirm-confirm": "重開並接續",
     "continue-with-confirm-cancel": "取消",
     "settings-title": "CLI 額度徽章",
@@ -10210,7 +10368,7 @@
     "auto-switch-next-none": "目前沒有其他帳號還有額度",
     "auto-switch-block-hint": "帳號額度用完時 Navide 的做法。和「一般」頁的「額度耗盡時的帳號切換」是同一個設定，改哪一邊都會同步。",
     "auto-switch-next-headroom": "下一個：{name}（剩 {pct}%）",
-    "auto-switch-order": "接續順序：有最新讀數、剩餘額度最多的帳號優先",
+    "auto-switch-order": "接續順序：先照你排的順序，其他的先用最快重置的帳號",
     "auto-switch-log": "切換紀錄（{n}）›",
     "auto-switch-log-short": "紀錄 ›",
     "auto-switch-queued": "切換到 {to} 排隊中：等 {n} 個分格閒置",
@@ -10250,11 +10408,13 @@
     "window-unlimited-note": "這個帳號沒有 5 小時限制",
     "duration-hours": "{n} 小時",
     "duration-minutes": "{n} 分鐘",
+    "duration-days": "{n} 天",
     "acct-resets-in": "{time}後重置",
     "acct-resets-at": "{date} {time} 重置（{city}）",
     "acct-recovers-in": "已用完・{time}後恢復",
     "acct-recovers-at": "已用完・{date} {time}（{city}）恢復",
     "acct-used-up": "已用完",
+    "acct-used-up-back-in": "已用完，約 {time}後恢復",
     "acct-reset-passed": "已過重置時間・應已恢復",
     "acct-reset-signed-out": "登入後才看得到重置時間",
     "tz-city": {
@@ -10486,6 +10646,7 @@
     "weekday-6": "週六"
   },
   "scheduler": {
+    "not-started-key": "流程「{pipeline}」沒有執行：新分格會用 API 金鑰「{account}」，但你沒有允許 Agent 使用。請到「設定 → 帳號」打開「允許 Agent 用這把金鑰開分格」（會計費），或讓新分格改用訂閱帳號。",
     "pipeline-title": "這個排程每次執行都會啟動一輪 Pipeline，會開啟 CLI 分格並消耗額度",
     "pipeline-tag": "Pipeline",
     "pipeline-target": "啟動 Pipeline {name}",
@@ -10904,7 +11065,8 @@
         "appData": "App 資料",
         "electron": "Electron 快取",
         "cliHomes": "CLI agent 家目錄",
-        "workspaces": "工作區"
+        "workspaces": "工作區",
+        "paneTemp": "分格暫存"
       },
       "risk": {
         "safe": "安全",
@@ -10982,7 +11144,7 @@
         },
         "shimPanesRecent": {
           "label": "仍被參照的 MCP 分格家目錄",
-          "desc": "仍在使用中的每個分格各自的 Kimi、Grok、Antigravity 家目錄。"
+          "desc": "使用中的 Kimi、Grok、Antigravity 分格家目錄，以及用 API 金鑰開的 MiniMax Code 分格資料夾。MiniMax Code 的對話在分格關掉後仍會保留。"
         },
         "manualLogsOrphan": {
           "label": "孤兒 agent 紀錄",
@@ -11012,6 +11174,42 @@
           "label": "其他工作區資料",
           "desc": "各工作區 .agent-team 目錄中的其餘內容。"
         }
+      },
+      "pane-temp": {
+        "panes": "{count} 格",
+        "cleanable": "可以清 {size}",
+        "last-used": "{ago}用過",
+        "folders": "{count} 個資料夾",
+        "other": "其他暫存",
+        "unassigned": "無法分辨專案的暫存",
+        "unnamed": "名稱已不在的分格",
+        "expand": "展開",
+        "incomplete": "還沒算完",
+        "pending": "有些資料夾還沒算完，按「重新掃描」接著算。",
+        "confirm-ignored": "沒有納入 git 的檔案（例如 .env）也會一起刪除。",
+        "confirm-shared": "有些檔案共用空間，實際空出的可能比較少。",
+        "status": {
+          "inUse": "使用中",
+          "uncommitted": "有未提交的程式",
+          "unpushed": "有未推送的程式",
+          "unknown": "無法判斷",
+          "closed": "已關閉"
+        },
+        "why": {
+          "uncommitted": "裡面有還沒提交的程式，清掉就找不回來。",
+          "unpushed": "裡面有只存在這裡的提交，推送出去後才能清。"
+        },
+        "not-cleaned": {
+          "inUse": "又在使用中，沒有清。",
+          "uncommitted": "有還沒提交的程式，沒有清。",
+          "unpushed": "有還沒推送的程式，沒有清。",
+          "unknown": "無法確認能不能清，沒有清。",
+          "outOfTime": "這次時間不夠，還沒清。可以再清一次。",
+          "failed": "沒有全部清完。"
+        },
+        "project-missing": "找不到這個專案的資料夾。",
+        "unsupported": "無法判斷。這台電腦看不出分格暫存是不是還在使用，所以不能在這裡清理。",
+        "in-project": "{name}（{project}）"
       }
     },
     "auto-reclaimed": "記憶體吃緊，已回收 {count} 個已交差的閒置分格：{names}。點一下卡片即可接續。",
@@ -11373,7 +11571,7 @@
       "group-verbosity-minimal-hint": "只送出結論與摘要，成員的發言不會送出",
       "group-verbosity-standard-hint": "送出每位成員的發言、你在 Navide 打的訊息、結論與摘要",
       "group-verbosity-full-hint": "全部送出，也包括成員選擇不發言、系統訊息與主持段的提示",
-      "redact-note": "鏡像內容原樣送出：遮蔽只涵蓋這個頻道自己的機器人憑證，指令或結果中的 API 金鑰等其他機密不會被遮蔽。",
+      "redact-note": "Guard 開著時，傳到聊天軟體的文字，以及手機上的提問、回覆和確認卡，會遮住認得出來的金鑰和密碼，不保證每一種都遮得到；Guard 關閉時照原文傳送。分格傳到聊天的檔案和圖片，內容不會遮。",
       "children": "子代理",
       "child-topic": "子代理話題"
     },
@@ -11584,7 +11782,7 @@
     },
     "terminal": {
       "title": "終端機指令防護",
-      "hint": "Agent、MCP 用戶端或排程工作往一般終端機分格打這些指令時，Navide 一律拒絕，不看 Guard 開關。你自己打的內容不受檢查。",
+      "hint": "Guard 開著時，Agent、MCP 用戶端或排程工作往一般終端機分格打這些指令，Navide 會一律拒絕。Guard 關閉時，這一整段都不檢查，包括你加的封鎖樣式。你自己打的內容不受檢查。",
       "more": "詳細說明",
       "hint-detail": "一行會在 ; && {'|'}{'|'} {'|'} & 與換行處切開逐段檢查，任一段被拒就整行拒絕。",
       "default-off": "預設關閉",
@@ -11673,22 +11871,50 @@
     "cancel": "取消",
     "master": {
       "title": "Guard 總開關",
-      "descOn": "開著時，下面的保護依各自的設定運作；關閉後全部停用。只能在這台電腦上切換。即使關閉，終端機指令防護也照常運作。",
-      "descOff": "已關閉，下面的保護都沒有作用。打開後會照下面的設定恢復。即使關閉，終端機指令防護也照常運作。"
+      "descOn": "開著時，下面的保護依各自的設定運作；關閉後全部停用，包括終端機指令防護。只能在這台電腦上切換。",
+      "descOff": "已關閉，下面的保護都沒有作用，包括終端機指令防護。打開後會照下面的設定恢復。"
+    },
+    "group": {
+      "acting": "AI 要動手時",
+      "project": "開啟別人的專案時",
+      "outgoing": "資料傳出去時"
     },
     "commands": {
       "title": "檢查危險指令",
-      "desc": "依危險程度與要求來源，用固定規則（不經過 AI）擋下危險的 CLI 動作或先要求確認。"
+      "desc": "擋下危險的動作，或先問你。收過外部訊息的分格，會多問一些。",
+      "off": "已關閉：危險動作不會被擋。"
+    },
+    "recheck": {
+      "title": "收到別的訊息後再問一次",
+      "desc": "你交代的修改，動手前又收到別的訊息時。",
+      "off": "已關閉：動手前又收到別的訊息時，不會再問你。"
+    },
+    "mask": {
+      "title": "遮住金鑰和密碼",
+      "desc": "傳到聊天軟體的文字，以及手機上的提問、回覆和確認卡，遮住認得出來的；聊天傳送失敗的紀錄也是。",
+      "off": "已關閉：傳到聊天軟體的文字，以及手機上的提問、回覆和確認卡，不會遮住金鑰和密碼。"
+    },
+    "review": {
+      "title": "AI 審查用你自己的設定",
+      "desc": "不套用專案帶來的設定，禁止規則除外。",
+      "off": "已關閉：AI 審查會套用專案帶來的設定。"
+    },
+    "git": {
+      "title": "查看 Git 時不執行專案的程式",
+      "desc": "有些檔案會改成顯示原始內容。",
+      "off": "已關閉：查看 Git 時，可能會執行專案指定的程式。"
     },
     "network": {
       "title": "Navide 外掛網路",
-      "hint": "開啟的 Navide 外掛只能連到它宣告的主機，其他連線一律拒絕並記錄。",
-      "empty": "沒有可設定的 Navide 外掛。"
+      "row": "Navide 外掛網路：{name}",
+      "desc": "開啟後，只能連到它宣告的網站。"
     },
     "webhooks": {
       "title": "Webhook 無人值守",
-      "hint": "開啟的觸發，執行時不會停下來等你確認。",
-      "empty": "還沒有 Webhook 觸發。"
+      "empty": "還沒有 Webhook 觸發。",
+      "badge": "開啟後不等你確認",
+      "desc": "執行時不會停下來等你確認。",
+      "unchecked": "「檢查危險指令」關閉中：這項工作沒有任何檢查。"
     },
     "place": {
       "on": "開",
@@ -12376,6 +12602,14 @@
     "state-aborted": "已中止",
     "folder-not-found": "找不到資料夾"
   },
+  "pane-default-ask": {
+    "title": "新分格要用 API 金鑰嗎？",
+    "claude": "Claude Code：新開的分格正在用「{name}」，依用量計費。",
+    "claude-keep": "繼續使用",
+    "claude-login": "改用登入帳號",
+    "note": "已開著的分格不會改變。",
+    "failed": "沒有存成功，請再按一次。"
+  },
   "account-follow": {
     "switch-title": "已切換到 {account}，這些分格也要一起換嗎？",
     "switch-body": "這些 Claude 分格在其他帳號自己的資料夾裡執行，所以這次切換沒有換到它們。勾選的分格會用新帳號重新開啟，並接回原本的對話。",
@@ -12409,7 +12643,9 @@
     "pin-default-refused": "內建的 Default 帳號沒有自己的資料夾，無法固定。請先切換到其他帳號。",
     "pin-needs-dir-login": "要把這個分格固定在 {account}，需要先在它的帳號資料夾登入一次。已開啟登入視窗。",
     "pin-released": "{pane} 在 {account} 的額度用完，已改用目前登入的帳號繼續。",
+    "now-on-key": "已改用 API 金鑰「{name}」繼續，會依用量計費。",
     "account-substituted": "{pane}：{requested} 尚未登入，改用 {account} 執行。",
+    "login-spent-fixed": "登入帳號的額度已用完，分格先固定在「{name}」。登入帳號的額度回來後，請再開啟「{switch}」。",
     "fix-children-title": "把旗下子分格固定到 {account}？",
     "fix-children-body": "勾選的 Claude 子分格會在 {account} 自己的帳號資料夾重新開啟並接回對話，之後切換帳號時不會跟著換。閒置的立即重開；忙碌中的等這一輪跑完才重開，不會中斷。",
     "fix-children-parent-follows": "母分格本身仍跟隨帳號切換。",
@@ -13779,6 +14015,7 @@
       "skip": "不要",
       "mix-hint": "每個檔案整份取自你選的那一格，組在新分支 arena/場次/mix 上；請確認拼起來仍然相容。",
       "into": "合併進主工作目錄的 {branch}。",
+      "not-looked": "有子專案沒有檢查：{names}。",
       "new-commits": "發起後這個分支又多了 {n} 個 commit；不會自動 rebase。",
       "already": "這場已經合併過了。",
       "dirty": "主工作目錄有未提交的改動，請先提交或捨棄。",
@@ -14222,6 +14459,7 @@
       "current-tag": "目前",
       "account-current": "{name}（目前）",
       "unchanged-note": "這是目前使用中的 CLI 和帳號。請改選其他 CLI 或帳號再切換。",
+      "key-not-allowed": "沒有換成 {agent}：要用的 API key 還沒開放給 Agent。請到「設定 → 帳號」，在那個 API key 帳號打開「允許 Agent 用這把金鑰開分格」，再試一次。",
       "carry": "會帶過去",
       "carry-name": "名字與職責",
       "carry-memory": "長期記憶 {count} 行",
@@ -14605,7 +14843,9 @@
       "trust-folder": "信任資料夾提示",
       "hung-busy": "很久沒有輸出",
       "quota": "額度用完，等重置",
-      "resume-menu": "停在選單等回答"
+      "resume-menu": "停在選單等回答",
+      "session-choice": "有較新的對話要選",
+      "session-not-switched": "選好的對話還沒換過去，有訊息在排隊"
     },
     "fail": {
       "no-conversation": "找不到原本的對話",
@@ -14630,17 +14870,23 @@
   },
   "paneCliSwitch": {
     "menu": "切換 CLI…",
-    "button": "切換 CLI",
     "button-tooltip": "換成其他 CLI 接手這個分格",
     "title": "切換 CLI · {name}",
     "current": "目前：{agent}",
     "current-chip": "{label}（目前）",
     "how": "{agent} 會在同一個分格接手，最近的工作整理成交接給它；聊天室、排程與排隊中的訊息都留在這個分格。{agent} 沒有啟動時，會接回原本的對話。",
     "failed": "讀不到可切換的 CLI。",
+    "writing": "正在等 {agent} 寫交接，寫好就切換。",
+    "handoff-waiting": "已切換到 {agent}。交接還沒送進去，等它準備好會自動送。",
+    "handoff-unverified": "已切換到 {agent}，但不確定交接有沒有送到。可以問它剛才在做什麼來確認。",
+    "handoff-failed": "已換成新的 CLI，但交接還沒有送進去。交接已排在最前面，等它能收訊息就會自動送。",
+    "not-back": "沒有換回成功，原本的 {old} 沒有啟動。目前還是 {agent}，交接已排在最前面，等它能收訊息就會自動送。",
+    "not-back-unsure": "沒有換回成功，原本的 {old} 沒有啟動。目前還是 {agent}。交接先前送過一次，不確定有沒有送到，可以問它剛才在做什麼來確認。",
     "restored": "沒有切換成功（{reason}），已接回原本的 {agent}。",
     "refused": "沒辦法切換：{reason}",
     "reason": {
       "busy": "分格還在忙，稍後再試",
+      "still-writing": "{agent} 還沒寫完交接，稍後再試",
       "spawn-failed": "新的 CLI 沒有啟動",
       "not-installed": "這台電腦沒有安裝這個 CLI",
       "same-cli": "分格已經在用這個 CLI",
@@ -14761,5 +15007,28 @@
   "windowName": {
     "tooltip": "雙擊可為此視窗命名",
     "placeholder": "視窗名稱"
+  },
+  "changeLog": {
+    "title": "Agent 做過的事",
+    "search": "搜尋紀錄",
+    "filterAll": "全部",
+    "filterUndo": "可以復原",
+    "filterOutside": "剛讀過外部內容",
+    "before": "原本",
+    "after": "現在",
+    "undo": "復原",
+    "undone": "已復原",
+    "changed": "之後又改過了，沒有復原。",
+    "gone": "項目已經不在了，沒辦法復原。",
+    "failed": "復原失敗：{reason}",
+    "empty": "還沒有紀錄",
+    "noMatch": "找不到符合的紀錄",
+    "noUndo": "無法在這裡復原。請照原本的內容手動改回。",
+    "noBefore": "沒有留下原本的內容。",
+    "nothingBefore": "原本沒有內容，所以不能復原。",
+    "hidden": "金鑰已隱藏",
+    "undoneByYou": "你在 {time} 復原",
+    "undoneBy": "{who} 在 {time} 復原",
+    "brokeOff": "可能沒有完成"
   }
 }

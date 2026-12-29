@@ -30,6 +30,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import os
 import platform
 import re
 from dataclasses import dataclass, field
@@ -74,6 +75,8 @@ _SECRET_HINT_RE = re.compile(
 
 CREATE = "create"
 OVERWRITE = "overwrite"
+#: Why an instruction file is skipped that is here but cannot be read.
+UNREADABLE_HERE = "the file on this machine cannot be read, so it is skipped and not replaced"
 SKIP = "skip"
 
 
@@ -412,6 +415,8 @@ def preview_import(raw: Any) -> list[dict[str, Any]]:
         for item_id, payload in parsed[scope].items():
             action, reason = _plan_item(scope, item_id, payload, local)
             row = {"scope": scope, "id": item_id, "action": action, "reason": reason}
+            if reason == UNREADABLE_HERE:
+                row["code"] = "unreadable-here"  # the window says it in its language
             if scope == "mcp" and action == OVERWRITE and isinstance(local.get(item_id), dict):
                 # What it would replace, beside what comes in.
                 row["local"] = {f: local[item_id][f] for f in _ENDPOINT_FIELDS if local[item_id].get(f)}
@@ -520,8 +525,12 @@ def _plan_item(
     # The item id is a path relative to home, so the same file is the same item
     # on a machine whose home is elsewhere — but only if this machine keeps an
     # instruction file there at all.
-    if sync_scopes.MemoryScope._resolve(item_id) is None:
+    target = sync_scopes.MemoryScope._resolve(item_id)
+    if target is None:
         return SKIP, "no instruction file on this machine sits at that path"
+    if item_id not in local and os.path.lexists(target):
+        # Not UTF-8, or too large: writing it is refused (MemoryScope.apply).
+        return SKIP, UNREADABLE_HERE
     _summary, problem = _import_summary(scope, item_id, payload)
     if problem:
         return SKIP, f"not imported: {problem}"

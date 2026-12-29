@@ -159,8 +159,10 @@ import { marketplaceView, setMarketplaceView } from '../composables/useMarketpla
 import PluginDisclosureOverview from './PluginDisclosureOverview.vue'
 import PluginActivityMonitor from './PluginActivityMonitor.vue'
 import { usePluginUpdates } from '../composables/usePluginUpdates'
+import { yieldPaneFocus } from '../platform/terminal/lib/autoFocus'
 import LayoutSettingsPane from '../layout/LayoutSettingsPane.vue'
 import McpPane from './McpPane.vue'
+import SettingsImportConfirm from './SettingsImportConfirm.vue'
 import SkillsPane from './SkillsPane.vue'
 import CredentialsPane from './CredentialsPane.vue'
 import PromptSkillsPane from './PromptSkillsPane.vue'
@@ -179,11 +181,13 @@ import ChannelsPane from './settings/ChannelsPane.vue'
 import AgentsSettingsPane from './settings/AgentsSettingsPane.vue'
 import type { AgentIdentitySummary } from '../lib/agentIdentity'
 import SecurityPane from './settings/SecurityPane.vue'
+import ChangeLogPane from './settings/ChangeLogPane.vue'
 import AppLockPane from './settings/AppLockPane.vue'
 import WebhooksPane from './settings/WebhooksPane.vue'
 import TaskRoutingTable from './settings/TaskRoutingTable.vue'
 import LocalAccountsPane, { type LocalAccountsTarget } from './settings/LocalAccountsPane.vue'
 import WebCredentialsPane from './settings/WebCredentialsPane.vue'
+import { AUTO_RETURN_SETTING_KEY } from '../../../shared/browserReturn'
 import NavideCloudMark from './NavideCloudMark.vue'
 import SettingsNavItem from './settings/SettingsNavItem.vue'
 import SettingsNavSubItem from './settings/SettingsNavSubItem.vue'
@@ -202,6 +206,7 @@ import PipelineLimitsSection from './settings/PipelineLimitsSection.vue'
 import VoiceSettingsSection from './settings/VoiceSettingsSection.vue'
 import PaneTextSettings from './settings/PaneTextSettings.vue'
 import { formatBytes } from '../lib/formatBytes'
+import { importBundleWithConfirm, type BundleImportPreview } from '../lib/settingsBundleImport'
 import { UI_SCALE_STEPS, formatUiScale, getUiScale, setUiScale } from '../lib/uiScale'
 import {
   RevisionedMcpSaveQueue,
@@ -301,7 +306,7 @@ const reclaimNowSize = computed(() => formatBytes(props.reclaimableNowBytes ?? 0
 /** Active high-risk credential findings, shown as the nav badge. */
 const credentialsHighCount = ref(0)
 
-type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'privacy' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'localAccounts' | 'webCredentials' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents' | 'taskRouting'
+type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'privacy' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'localAccounts' | 'webCredentials' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents' | 'taskRouting' | 'changeLog'
 
 /** Topics inside the Help tab — read-only reference material, no settings. */
 type HelpTopic =
@@ -1290,6 +1295,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     keywords: 'webhook webhooks trigger http github hmac tunnel pipeline 觸發 外部 簽章',
   },
   {
+    id: 'change-log',
+    tab: 'changeLog',
+    section: 'changeLog',
+    title: t('changeLog.title'),
+    group: t('settings.nav.group.accountsAgents'),
+    summary: t('settings.search.item.change-log.summary'),
+    keywords: 'change log changes history undo revert agent guard 變更 紀錄 記錄 歷史 復原 還原',
+  },
+  {
     id: 'task-routing',
     tab: 'taskRouting',
     section: 'taskRouting',
@@ -1450,6 +1464,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     group: t('settings.nav.group.general'),
     summary: t('rescue.setting.auto-hint'),
     keywords: 'pane stopped stuck exited rescue bring back health check 分格 停住 卡住 退出 急救 接回 健檢',
+  },
+  {
+    id: 'general-browser-return',
+    tab: 'general',
+    section: 'general-browser-return',
+    title: t('settings.general.browser-return'),
+    group: t('settings.nav.group.general'),
+    summary: t('settings.general.browser-return-hint'),
+    keywords: 'browser take over give back automatic return countdown 瀏覽器 接手 交還 自動 倒數',
   },
   {
     id: 'accounts',
@@ -1631,6 +1654,7 @@ const SETTINGS_TAB_NAV: Partial<Record<Tab, { group: string; label: string }>> =
   agents: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.agents' },
   analyzer: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.analyzer' },
   security: { group: 'settings.nav.group.accountsAgents', label: 'guard.nav' },
+  changeLog: { group: 'settings.nav.group.accountsAgents', label: 'changeLog.title' },
   webhooks: { group: 'settings.nav.group.accountsAgents', label: 'webhooks.nav' },
   channels: { group: 'settings.nav.group.accountsAgents', label: 'channels.nav' },
   mcp: { group: 'settings.nav.group.integration', label: 'settings.nav.mcp' },
@@ -1681,7 +1705,8 @@ const settingsRowResults = computed<SettingsRowHit[]>(() => {
     const page = settingsTabLabel(entry.tab)
     const section = entry.section ? t(entry.section) : ''
     const description = entry.description ? t(entry.description) : ''
-    const text = `${title} ${description} ${page} ${section}`.toLowerCase()
+    const also = entry.also ? t(entry.also) : ''
+    const text = `${title} ${description} ${also} ${page} ${section}`.toLowerCase()
     if (!terms.every((term) => text.includes(term))) return
     const lowerTitle = title.toLowerCase()
     hits.push({
@@ -1966,6 +1991,12 @@ const paneRescueAutoModel = ref(settingsGet<boolean>('agentTeam.paneRescue.auto'
 function onPaneRescueAutoChange(): void {
   settingsSet('agentTeam.paneRescue.auto', paneRescueAutoModel.value)
 }
+// A browser page the user took over goes back to the agent by itself
+// (main/plugins/webAutoReturn.ts). Default on.
+const browserAutoReturnModel = ref(settingsGet<boolean>(AUTO_RETURN_SETTING_KEY, true) !== false)
+function onBrowserAutoReturnChange(): void {
+  settingsSet(AUTO_RETURN_SETTING_KEY, browserAutoReturnModel.value)
+}
 interface FailoverCapabilityRow {
   agentKey: string
   label: string
@@ -2246,6 +2277,7 @@ const settingsScopeNotes: Record<SettingsTab, { scope: SettingsScope; storage: k
   channels: { scope: 'user', storage: 'safeStorage' },
   // Guard's switch, rules, audit and taint marks are tables in navide.db.
   security: { scope: 'user', storage: 'app_data_dir' },
+  changeLog: { scope: 'user', storage: 'app_data_dir' },
 }
 
 // Two letters per CLI card: the first letter and the first consonant after
@@ -2346,6 +2378,23 @@ async function exportSettingsBundle(): Promise<void> {
   }
 }
 
+// The question an import waits on: what the file would remove and replace.
+const bundleImportAsk = ref<{
+  preview: BundleImportPreview
+  changed: boolean
+  otherSettings: boolean
+  answer: (confirmed: boolean) => void
+} | null>(null)
+
+async function refreshImportedSettings(): Promise<void> {
+  await Promise.all([
+    props.rolesApi.refresh(),
+    props.stagesApi.refresh(),
+    props.pipelinesApi?.refresh() ?? Promise.resolve(),
+    props.analyzerApi.refreshSettings(),
+  ])
+}
+
 async function importSettingsBundle(): Promise<void> {
   if (!window.agentTeam?.openJson) return
   settingsBundleBusy.value = true
@@ -2354,9 +2403,26 @@ async function importSettingsBundle(): Promise<void> {
     const result = await window.agentTeam.openJson({ title: t('settings.management.import-dialog-title') })
     if (!result.ok || !result.content) return
     const bundle = JSON.parse(result.content) as Record<string, unknown>
-    const resp = await props.backend.send<{ applied: string[]; mcp_needs_secrets?: string[]; paths: SettingsPaths }>('settings.bundle.import', { bundle })
+    const resp = await importBundleWithConfirm<{ applied: string[]; mcp_needs_secrets?: string[]; paths: SettingsPaths }>(bundle, {
+      send: props.backend.send,
+      ask: (preview, changed) => new Promise<boolean>((resolve) => {
+        bundleImportAsk.value = {
+          preview,
+          changed,
+          otherSettings: ['analyzer', 'ai_chat', 'appearance'].some((key) => key in bundle),
+          answer: (confirmed) => { bundleImportAsk.value = null; resolve(confirmed) },
+        }
+      }),
+      mintConfirmation: async (action, subject) => window.agentTeam?.trustConfirm(action, '', subject),
+    })
+    if (!resp) return
     if (!resp.ok) {
-      settingsBundleError.value = resp.error?.message != null ? { text: resp.error.message } : { key: 'settings.management.import-failed' }
+      if (resp.error?.code === 'IMPORT_INCOMPLETE') {
+        settingsBundleError.value = { key: 'settings.management.import-incomplete' }
+        await Promise.allSettled([refreshImportedSettings(), mLoad(true)])
+        return
+      }
+      settingsBundleError.value = resp.error?.message ? { text: resp.error.message } : { key: 'settings.management.import-failed' }
       return
     }
     const appearance = bundle.appearance as Record<string, unknown> | undefined
@@ -2382,12 +2448,7 @@ async function importSettingsBundle(): Promise<void> {
       }
     }
     if (resp.payload?.paths) settingsPaths.value = resp.payload.paths
-    await Promise.all([
-      props.rolesApi.refresh(),
-      props.stagesApi.refresh(),
-      props.pipelinesApi?.refresh() ?? Promise.resolve(),
-      props.analyzerApi.refreshSettings(),
-    ])
+    await refreshImportedSettings()
     const applied = resp.payload?.applied ?? []
     if (shouldReloadMcpAfterBundleImport(applied)) await mLoad(true)
     settingsBundleSummary.value = [{ key: 'settings.management.imported', params: { items: applied.join(', ') || 'appearance' } }]
@@ -2749,6 +2810,7 @@ watch([activeTab, cloudSubtab], ([tab, sub]) => {
 
 // Close on ESC.
 function onKeyDown(e: KeyboardEvent) {
+  if (bundleImportAsk.value) return
   if (selectedCliKey.value && activeTab.value === 'cliAgents') {
     if (e.key === 'Tab') { trapCliDrawerFocus(e); return }
     if (e.key === 'Escape') {
@@ -2779,6 +2841,7 @@ let stopPluginUpdates: (() => void) | null = null
 // the way a reopen would (mLoad leaves an unsaved edit alone).
 let offMcpChanged: (() => void) | null = null
 onMounted(() => {
+  yieldPaneFocus()
   offMcpChanged = props.backend.on('mcp.servers_changed', () => { void mLoad() })
   window.addEventListener('keydown', onKeyDown)
   stopPluginUpdates = pluginUpdates.subscribe()
@@ -3410,6 +3473,11 @@ watch(activeTab, (tab) => {
               <SettingsNavItem :label="$t('guard.nav')" :active="activeTab === 'security'" @select="activeTab = 'security'">
                 <template #icon>
                   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8 13 3.6v4c0 3.1-2.1 5.4-5 6.6-2.9-1.2-5-3.5-5-6.6v-4Z"/><path d="M5.8 8l1.6 1.6 2.9-3"/></svg>
+                </template>
+              </SettingsNavItem>
+              <SettingsNavItem :label="$t('changeLog.title')" :active="activeTab === 'changeLog'" data-testid="settings-nav-change-log" @select="activeTab = 'changeLog'">
+                <template #icon>
+                  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.6 8a5.4 5.4 0 1 0 1.7-3.9"/><path d="M2.6 2.4v2.8h2.8"/><path d="M8 5.2V8l2 1.4"/></svg>
                 </template>
               </SettingsNavItem>
               <SettingsNavItem :label="$t('webhooks.nav')" :active="activeTab === 'webhooks'" @select="activeTab = 'webhooks'">
@@ -4775,6 +4843,20 @@ watch(activeTab, (tab) => {
                   />
                 </template>
               </SettingRow>
+              <SettingRow
+                data-settings-section="general-browser-return"
+                :title="$t('settings.general.browser-return')"
+                :description="$t('settings.general.browser-return-hint')"
+              >
+                <template #control>
+                  <ToggleSwitch
+                    v-model="browserAutoReturnModel"
+                    data-testid="browser-auto-return"
+                    :aria-label="$t('settings.general.browser-return')"
+                    @update:modelValue="onBrowserAutoReturnChange"
+                  />
+                </template>
+              </SettingRow>
 
               <SettingRow
                 v-if="isDev"
@@ -4942,7 +5024,7 @@ watch(activeTab, (tab) => {
                      maintained once. -->
                 <p class="p2p-status">
                   <span class="p2p-dot" :class="p2pDotClass"></span>
-                  <span>{{ $t('settings.p2p.state-' + p2pState) }}</span>
+                  <span data-p2p-state>{{ p2pStatus ? $t('settings.p2p.state-' + p2pState) : $t('settings.p2p.loading') }}</span>
                 </p>
                 <!-- One line and a door. The four rows that used to be here —
                      email, address, detail, device id — are all shown in the
@@ -5688,6 +5770,11 @@ watch(activeTab, (tab) => {
           <SecurityPane v-if="activeTab === 'security'" :backend="props.backend" />
         </div>
 
+        <div v-show="activeTab === 'changeLog'" class="s-body security-body" data-settings-section="changeLog">
+          <h1 class="s-page-title">{{ $t('changeLog.title') }}</h1>
+          <ChangeLogPane v-if="activeTab === 'changeLog'" :backend="props.backend" />
+        </div>
+
         <div v-show="activeTab === 'appLock'" class="s-body app-lock-body" data-settings-section="appLock">
           <h1 class="s-page-title">{{ $t('settings.nav.appLock') }}</h1>
           <AppLockPane v-if="activeTab === 'appLock'" />
@@ -5767,6 +5854,13 @@ watch(activeTab, (tab) => {
     <!-- Confirm dialogs -->
     <div v-if="false" class="s-overlay confirm">
     </div>
+    <SettingsImportConfirm
+      v-if="bundleImportAsk"
+      :preview="bundleImportAsk.preview"
+      :changed="bundleImportAsk.changed"
+      :other-settings="bundleImportAsk.otherSettings"
+      @answer="bundleImportAsk.answer"
+    />
   </Teleport>
 </template>
 

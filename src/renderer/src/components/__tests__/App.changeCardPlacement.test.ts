@@ -11,13 +11,33 @@ const appSource = readFileSync(
 )
 
 describe('App change card placement', () => {
-  it('puts a card on a pane only while that pane is really shown', () => {
+  it('hands a pane only what waits on it, and the bell the rest', () => {
+    expect(appSource.match(/:change-requests="/g)).toHaveLength(2)
+    expect(appSource).toContain(':change-requests="changeRequests.byPane.value[p.id]"')
+    expect(appSource).toContain(':change-requests="changeRequests.inBell.value"')
+  })
+
+  it('counts a pane as shown only while it is on screen here as a terminal pane', () => {
     const at = appSource.indexOf('const changeCardPaneIds = computed')
     expect(at).toBeGreaterThan(-1)
-    const body = appSource.slice(at, appSource.indexOf('const changeRequests = useChangeRequests', at))
-    expect(body).toContain('onScreenPaneIds.value.has(p.id)')
-    // Fullscreen keeps every pane in onScreenPaneIds and hides the others with
-    // floatPaneStyle: a pane it hides sends its card to the bell.
+    const body = appSource.slice(at, appSource.indexOf('\n)\n', at))
+    expect(body).toContain('p.realized && onScreenPaneIds.value.has(p.id) && !acp.owns(p.id)')
     expect(body).toContain("floatPaneStyle(p.id).display !== 'none'")
+    expect(appSource).toContain('shownPanes: changeCardPaneIds,')
+    // Every pane waiting for a folder's answer shows its card, and names it.
+    expect(appSource).toContain("if (held?.state === 'waiting') out.set(p.id, held.path)")
+    expect(appSource).toContain('startWaits: startWaitFolders,')
+    expect(appSource).toContain("paneName: (id) => panes.value.find((p) => p.id === id)?.messagingName ?? '',")
+  })
+
+  it('opens the bell from the notice, and goes to the asking pane from its card', () => {
+    const at = appSource.indexOf('const changeRequests = useChangeRequests(backend, {')
+    expect(at).toBeGreaterThan(-1)
+    const body = appSource.slice(at, appSource.indexOf('\n})', at))
+    expect(body).toContain("togglePopover('notify')")
+    // No status bar, no bell: the notices then stay (useChangeRequests).
+    expect(body).toContain('bellShown: computed(() => shellLayout.value.chrome.statusbar)')
+    expect(body).toContain("bellOpen: computed(() => openPopover.value === 'notify')")
+    expect(body).toContain('showPane: (id) => showAskingPane(id, {')
   })
 })

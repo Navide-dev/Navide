@@ -26,8 +26,10 @@ import {
  */
 export const ACCOUNT_FOLLOW_PANES_KEY = 'agentTeam.accountFollowPanes'
 /** Generous on purpose: an id dropped by the cap would make a live pane read
- *  as fixed on its next restore. */
-export const ACCOUNT_FOLLOW_PANES_CAP = 2000
+ *  as fixed on its next restore. Closed panes give way first (`retire`), and a
+ *  workspace that opens renews the panes it still has (`keep`). Up to 0.2.59
+ *  it was 2000, with nothing to tell which flags of a full list were stale. */
+export const ACCOUNT_FOLLOW_PANES_CAP = 5000
 
 export interface AccountFollowStore {
   ids: Readonly<Ref<ReadonlySet<string>>>
@@ -36,6 +38,10 @@ export interface AccountFollowStore {
   add: (paneId: string) => void
   remove: (paneId: string) => void
   rekey: (oldId: string, newId: string) => void
+  /** The pane was closed: its flag stays, but is the first the cap drops. */
+  retire: (paneId: string) => void
+  /** These panes still exist: their flags are the last the cap drops. */
+  keep: (paneIds: readonly string[]) => void
 }
 
 function load(): string[] {
@@ -90,6 +96,19 @@ export function createAccountFollowStore(): AccountFollowStore {
       next.delete(oldId)
       next.add(newId)
       return true
+    }),
+    retire: (paneId) => update((next) => {
+      if (!next.delete(paneId)) return false
+      const rest = [...next]
+      next.clear()
+      for (const id of [paneId, ...rest]) next.add(id)
+      return true
+    }),
+    keep: (paneIds) => update((next) => {
+      const before = [...next]
+      const marked = paneIds.filter((id) => next.delete(id))
+      for (const id of marked) next.add(id)
+      return [...next].some((id, i) => id !== before[i])
     }),
   }
 }
@@ -155,16 +174,19 @@ export function isAccountFixed(
  * login by itself. Every account switch, automatic or not, leaves fixed panes
  * where they are, so without this nothing would ever move one off a spent
  * account. Only under the automatic failover policy: under the others the
- * pane's quota badge offers the move and the user picks.
+ * pane's quota badge offers the move and the user picks. Not while the active
+ * account is an API key the user chose (`keyActive`): the pane would start to
+ * charge by itself, so the backend finds it a login first (move_left_behind).
  */
 export function releasesPinOnLimit(p: {
   fixed: boolean
+  keyActive: boolean
   policyMode: 'off' | 'notify' | 'auto' | undefined
   remote: boolean
   isLogin: boolean
   canRebuild: boolean
 }): boolean {
-  return p.fixed && p.policyMode === 'auto' && !p.remote && !p.isLogin && p.canRebuild
+  return p.fixed && !p.keyActive && p.policyMode === 'auto' && !p.remote && !p.isLogin && p.canRebuild
 }
 
 /**
@@ -175,6 +197,7 @@ export function releasesPinOnLimit(p: {
  */
 export function restoreReleasesSpentPin(p: {
   fixed: boolean
+  keyActive: boolean
   spent: boolean
   policyMode: 'off' | 'notify' | 'auto' | undefined
   remote: boolean
@@ -231,7 +254,9 @@ export const accountFollowKey: InjectionKey<AccountFollowActions> = Symbol('acco
 export interface AccountPinActions {
   /** Claude panes in this window fixed to an account's own dir. */
   fixedCount: () => number
-  /** "Make all follow": reopen the fixed panes on the live login. */
+  /** Claude panes in this window that follow the account but run on an API key. */
+  onKeyCount: () => number
+  /** "Make all follow": reopen both on the live login. */
   unpinAll: () => Promise<void>
   /** Reopen one fixed pane in `profileId`'s own dir; nothing else changes. */
   movePane: (paneId: string, profileId: string) => Promise<void>

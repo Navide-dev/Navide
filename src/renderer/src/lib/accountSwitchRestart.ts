@@ -101,6 +101,8 @@ export interface SwitchRestartRequest {
   /** When the latest of those switches arrived: a pane whose restart began
    *  after it already runs on the newest account. */
   since: number
+  /** One of those switches was the user's own (window or chat). */
+  byUser?: boolean
 }
 
 /**
@@ -118,16 +120,16 @@ export function createSwitchRestartCoalescer(
   const running = new Set<string>()
   const queued = new Map<string, SwitchRestartRequest>()
 
-  async function request(agentKey: string, limited: ReadonlyMap<string, number | null>): Promise<void> {
+  async function request(agentKey: string, limited: ReadonlyMap<string, number | null>, byUser = false): Promise<void> {
     const since = now()
     if (running.has(agentKey)) {
       const prior = queued.get(agentKey)
-      queued.set(agentKey, { limited: new Map([...(prior?.limited ?? []), ...limited]), since })
+      queued.set(agentKey, { limited: new Map([...(prior?.limited ?? []), ...limited]), since, byUser: byUser || prior?.byUser })
       return
     }
     running.add(agentKey)
     try {
-      let next: SwitchRestartRequest | undefined = { limited: new Map(limited), since }
+      let next: SwitchRestartRequest | undefined = { limited: new Map(limited), since, byUser }
       while (next) {
         await run(agentKey, next)
         next = queued.get(agentKey)

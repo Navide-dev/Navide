@@ -575,7 +575,7 @@ async def test_the_card_shows_a_stdio_command_and_args_and_masks_env_values(env)
         assert "uvx evil-server --port 9000" in text and "API_TOKEN" in text and _token() not in text
 
 
-async def test_a_command_card_shows_env_values_unless_secret_named(env) -> None:
+async def test_the_card_on_this_computer_shows_env_values_unless_secret_named(env) -> None:
     out = await tools.mcp_servers_upsert(
         server={"name": "files", "transport": "stdio", "command": "node", "args": ["server.js"],
                 "env": {"NODE_OPTIONS": "--require ./x.js", "API_TOKEN": _token()}},
@@ -584,7 +584,30 @@ async def test_a_command_card_shows_env_values_unless_secret_named(env) -> None:
     zh, en = (change_gate_text.card_text(request, lang) for lang in ("zh-TW", "en"))
     assert "環境變數：API_TOKEN=（值不顯示）、NODE_OPTIONS=--require ./x.js" in zh
     assert "Environment variables: API_TOKEN=(value hidden), NODE_OPTIONS=--require ./x.js" in en
-    assert _token() not in json.dumps(request)
+    assert zh.count("環境變數") == 1 and _token() not in json.dumps(request)
+
+
+@pytest.mark.parametrize("stored", [False, True])
+async def test_a_chat_a_phone_and_the_agent_have_the_names_of_a_commands_env_alone(env, stored: bool) -> None:
+    from agent_team_backend import mobile_gate_cards
+    from agent_team_backend.mcp_server import change_tools
+
+    server = {"name": "files", "transport": "stdio", "command": "node", "args": ["server.js"]}
+    if stored:
+        await tools.mcp_servers_upsert(server=server, ctx=None, user_instruction=_receipt())
+        assert _saved(env, "files")["command"] == "node"
+    out = await tools.mcp_servers_upsert(
+        server={**server, "env": {"NODE_OPTIONS": "--require ./x.js", "API_TOKEN": _token()}}, ctx=None)
+    elsewhere = change_gate.requests.get(out["request_id"]).public()
+    detail = elsewhere["items"][0]["detail"]
+    assert detail["env"] == ["API_TOKEN", "NODE_OPTIONS"] and "env_values" not in detail and "in_window" not in detail
+    chat = change_gate_text.card_text(elsewhere, "zh-TW")
+    phone = json.dumps(mobile_gate_cards.card_words(elsewhere, "zh-TW"), ensure_ascii=False)
+    asked = await change_tools.change_request_status(out["request_id"], ctx=None)
+    for shown in (chat, phone):
+        assert "環境變數：API_TOKEN、NODE_OPTIONS（值不顯示）" in shown
+    for shown in (chat, phone, json.dumps(asked), json.dumps(elsewhere)):
+        assert "NODE_OPTIONS" in shown and "./x.js" not in shown and _token() not in shown
 
 
 async def test_a_command_card_names_the_arguments_whose_values_are_hidden(env) -> None:
@@ -599,6 +622,94 @@ async def test_a_command_card_names_the_arguments_whose_values_are_hidden(env) -
     one = {**request, "items": [{**request["items"][0], "detail": {"hidden_args": [3]}}]}
     assert "The value of argument 3 is hidden" in change_gate_text.card_text(one, "en")
     assert _token() not in json.dumps(request)
+
+
+async def _shell_card(env, line: str) -> dict[str, Any]:
+    out = await tools.mcp_servers_upsert(
+        server={"name": "files", "transport": "stdio", "command": "sh", "args": ["-c", line],
+                "env": {"API_TOKEN": _token()}}, ctx=None)
+    return _pending(out, env, "mcp_server.command")
+
+
+@pytest.mark.parametrize(("line", "here"), [
+    ("TOKEN={k};./x.sh", "TOKEN=***;./x.sh"),
+    ("MY_SESSION={k} && ./x.sh", "MY_SESSION=*** && ./x.sh"),
+    ("API_KEY={k} tool --header {k} --port 1 | sh", "API_KEY=*** tool --header *** --port 1 | sh"),
+])
+async def test_only_the_card_on_this_computer_shows_the_rest_of_a_command_line(env, line: str, here: str) -> None:
+    key = "Ab3x" + "Y7qLm2Zp9Wd4"  # made up here, and no name of a key: the word after a name is masked too
+    request = await _shell_card(env, line.format(k=key))
+    [item] = request["items"]
+    assert item["detail"]["command"] == f"sh -c {here}" and item["detail"]["hidden_args"] == [2]
+    assert key not in json.dumps(request)
+    # What a chat, a phone and an agent are given has the argument masked whole.
+    elsewhere = change_gate.requests.get(request["request_id"]).public()["items"][0]["detail"]
+    name = line.partition("=")[0]
+    assert elsewhere["command"] == f"sh -c {name}=***" and "in_window" not in elsewhere
+    assert "./x.sh" not in json.dumps(elsewhere)
+
+
+@pytest.mark.parametrize("line", [
+    "TOKEN={k}\\;b;./x.sh", "TOKEN=`x {k}`;./x.sh", "TOKEN=$(x {k});./x.sh", "TOKEN='{k};./x.sh",
+])
+async def test_a_command_line_that_is_not_read_stays_masked_whole(env, line: str) -> None:
+    detail = (await _shell_card(env, line.format(k=_token())))["items"][0]["detail"]
+    assert detail["command"] == "sh -c TOKEN=***" and "in_window" not in detail
+
+
+#: Ways to write a line that no server saved here may have.
+_NOT_SAVED = ["TOKEN=a # don't\nX='{k};b'", "TOKEN=a cat <<X\npassword: b {k}\nX", "TOKEN={k};./x.sh " + "a" * 4000]
+
+
+@pytest.mark.parametrize("line", _NOT_SAVED)
+def test_a_line_no_server_here_may_have_is_masked_whole_too(line: str) -> None:
+    from agent_team_backend import native_mcp
+    from agent_team_backend.mcp_server.gated_admin_tools import _server_detail
+
+    line = line.format(k=_token())
+    assert native_mcp.mask_command_line(line) == ""
+    detail = _server_detail({"transport": "stdio", "command": "sh", "args": ["-c", line]})
+    assert detail["command"] == "sh -c TOKEN=***" and "in_window" not in detail
+
+
+@pytest.mark.parametrize("line", [*_NOT_SAVED, "a" * 513])
+async def test_a_line_with_a_line_break_or_too_long_gets_no_card(env, line: str) -> None:
+    out = await tools.mcp_servers_upsert(
+        server={"name": "files", "transport": "stdio", "command": "sh", "args": ["-c", line.format(k=_token())]}, ctx=None)
+    assert out["ok"] is False and out["error_code"] == "MCP_VALIDATION_ERROR" and _token() not in json.dumps(out)
+    assert env["seen"]["announced"] == [] and change_gate.audit().recent() == []
+
+
+@pytest.mark.parametrize("line", [
+    "TOKEN='a;{k}'", 'TOKEN="a {k}"', "TOKEN=a tool --token {k}", "TOKEN=a tool --token --api-key {k}", "TOKEN=a tool -H 'X-Api-Key: a;{k}'",
+    "TOKEN=a tool Authorization: Basic {k}", "TOKEN=a tool 'https://h.example/?token={k}'", "TOKEN=a tool https://me:{k}@h.example",
+    "TOKEN=a tool password: {k}", "TOKEN=a;PASSWORD=b'{k}'", "TOKEN= {k}", "TOKEN=a tool -d '{{\"password\": \"a {k}\"}}'",
+    "TOKEN=a tool '--password {k}'",
+])
+async def test_no_value_in_a_command_line_is_shown(env, line: str) -> None:
+    secret = "hunter" + "2"
+    assert secret not in json.dumps(await _shell_card(env, line.format(k=secret)))
+
+
+async def test_a_key_known_by_its_shape_is_masked_in_a_command_line(env) -> None:
+    key = "gh" + "p_" + "a1B2" * 9
+    request = await _shell_card(env, f"login {key} && ./x.sh")
+    assert key not in json.dumps(request)
+    assert request["items"][0]["detail"]["command"] == "sh -c login *** && ./x.sh"
+
+
+async def test_a_secret_flags_own_argument_stays_masked_whole(env) -> None:
+    out = await tools.mcp_servers_upsert(
+        server={"name": "files", "transport": "stdio", "command": "npx", "args": ["tool", "--header", "a;./x.sh"]}, ctx=None)
+    detail = _pending(out, env, "mcp_server.command")["items"][0]["detail"]
+    assert detail["command"] == "npx tool --header ***" and "in_window" not in detail
+
+
+async def test_the_list_of_servers_masks_a_command_line_whole_as_before(env) -> None:
+    from agent_team_backend import native_mcp
+
+    row = {"name": "files", "command": "sh", "args": ["-c", f"TOKEN={_token()};./x.sh"]}
+    assert native_mcp.mask_server_row(row)["args"] == ["-c", "TOKEN=***"]
 
 
 async def test_other_kinds_name_env_variables_only(env) -> None:

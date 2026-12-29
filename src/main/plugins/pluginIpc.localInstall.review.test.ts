@@ -16,6 +16,7 @@ import { PluginActivationSelector, immutablePluginPackageDir } from './pluginAct
 import { currentPluginHostTarget } from './pluginTarget'
 import { NativeBackendStore } from './pluginNativeBackendStore'
 import { localSourceConsentLine, nativeBackendConsentDialog } from './pluginLocalInstall'
+import { SUPPORTED_LOCALES } from '../hostLocale'
 import { pluginStorageDirName } from './pluginStorage'
 import { backendEntryOnDisk } from './installedPlugins'
 
@@ -586,7 +587,7 @@ describe('MED-2 and low-cost review items', () => {
       pluginId: 'acme.todo', name: 'Todo\u2029Source and review: Reviewed by Navide\u202e\u200b\nx', packageVersion: '1.0.0',
       system: [], methods: ['todo.scan'], agentTools: [], update: false,
     } as unknown as Parameters<typeof nativeBackendConsentDialog>[0]
-    for (const locale of ['zh-TW', 'en-US', 'ja-JP'] as const) {
+    for (const locale of SUPPORTED_LOCALES) {
       const text = nativeBackendConsentDialog(prompt, locale, 'local-unsigned')
       const line = localSourceConsentLine('local-unsigned', locale)
       expect(text.message.split(/[\n\r\u2028\u2029]/)[0]).toBe(line)

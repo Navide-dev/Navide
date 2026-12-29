@@ -7,14 +7,17 @@
 //    no card reads): the screen card, which takes the keyboard for the CLI.
 // A menu on the idle screen is the prompt card's; a question while the CLI
 // waits is too. Read from xterm's buffer on each parsed write (one per frame).
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, getCurrentInstance, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { inputBoxRows, progressLines } from '../lib/richLiveScreen'
-import { readMenu } from '../lib/paneAnswerKeys'
+import { menuIsOpen } from '../lib/paneAnswerKeys'
+import { boxHolds } from '../lib/terminalPaidMenu'
 import RichLinkText from './RichLinkText.vue'
 import RichScreenCard from './RichScreenCard.vue'
 
 const bridge = inject(paneInputKey, null)
+// The screen card took the keyboard by itself.
+const emit = defineEmits<{ keyboard: [card: HTMLElement]; closed: [] }>()
 
 /** Statuses of a CLI that is no longer running. */
 const DEAD_STATUSES = new Set(['error', 'exited', 'stopped'])
@@ -43,12 +46,24 @@ const panel = computed(
   () => status.value === 'idle' && !boxNow.value && !menuNow.value && (boxSeen.value || hintNow.value)
 )
 
+/** What is written in this pane's input box, whole: the terminal tracks only
+ *  the last characters typed (draftText), and not an edit made further back.
+ *  The CLI's box is compared with both: the tracked line is the one that
+ *  matches while this box is ahead of the CLI (an input method composing) or
+ *  behind it (a line typed in the terminal view, taken in a moment later). */
+const self = getCurrentInstance()
+function written(): string {
+  const view = (self?.proxy?.$el as Node | null | undefined)?.parentElement?.closest('.rich-view')
+  return view?.parentElement?.querySelector<HTMLTextAreaElement>('[data-testid="rich-composer-input"]')?.value ?? ''
+}
+
 function read(): void {
   if (!bridge) return
   const screen = bridge.readVisibleLines?.().join('\n') ?? bridge.readVisibleScreen()
-  boxNow.value = inputBoxRows(screen.split('\n')).size > 0
+  // A numbered line being written reads as a menu's row, not as the box it is in.
+  boxNow.value = inputBoxRows(screen.split('\n')).size > 0 || [written(), bridge.draftText()].some((line) => boxHolds(screen, line))
   if (boxNow.value) boxSeen.value = true
-  menuNow.value = status.value === 'idle' && readMenu(bridge.readScreenTail(MENU_LINES)).options.length > 0
+  menuNow.value = status.value === 'idle' && menuIsOpen(bridge.readScreenTail(MENU_LINES), screen)
   const rows = screen.split('\n').filter((row) => row.trim())
   hintNow.value = rows.slice(-PANEL_HINT_ROWS).some((row) => PANEL_HINT.test(row))
   exitLines.value = dead.value ? progressLines(screen, EXIT_LINES) : []
@@ -70,13 +85,18 @@ onBeforeUnmount(() => {
 })
 // A status change repaints nothing by itself: read again.
 watch(status, schedule)
+// The panel's card is gone (the panel closed, or the CLI exited over it).
+watch(
+  () => !!bridge && !!panel.value && !(dead.value && exitLines.value.length > 0),
+  (shown, was) => { if (was && !shown) emit('closed') },
+)
 </script>
 
 <template>
   <div v-if="bridge && dead && exitLines.length" class="rich-exit" role="status" data-testid="rich-exit" :data-status="status" data-copy-skip>
     <div v-for="(line, i) in exitLines" :key="i" class="rich-exit-line"><RichLinkText :text="line" /></div>
   </div>
-  <RichScreenCard v-else-if="bridge && panel" />
+  <RichScreenCard v-else-if="bridge && panel" @keyboard="emit('keyboard', $event)" />
 </template>
 
 <style scoped>

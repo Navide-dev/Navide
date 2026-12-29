@@ -12,10 +12,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import random
 import time
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Protocol
 
 import httpx
 
@@ -26,6 +27,7 @@ from .base import (
     AdapterStatus,
     ChannelAuthError,
     ChannelSendError,
+    InboundMessage,
     MediaTooLarge,
     backoff_delay,
 )
@@ -52,6 +54,52 @@ RECONNECT_NOW_MIN_S = 1.0
 
 # How long a stop waits for a cancelled receive task before cancelling it again.
 CANCEL_RETRY_S = 0.5
+
+
+def epoch(value: Any, per_second: int = 1) -> float:
+    """A message's own time as the platform gives it, in epoch seconds. 0.0 when it is missing
+    or unreadable."""
+    try:
+        seconds = float(value) / per_second
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return seconds if math.isfinite(seconds) and seconds > 0 else 0.0
+
+
+class OrderedAdapter(Protocol):
+    """Optional: an adapter whose platform itself says which of two messages of a chat came
+    first, so neither this machine's clock nor a late delivery matters."""
+
+    def written_after(self, message_id: str, msg: InboundMessage) -> bool | None:
+        """Whether the user's ``msg`` came after ``message_id``, which this bot sent to the
+        same chat; None when the platform's data does not say."""
+        ...
+
+
+def number_after(message_id: str, other: str, number: Callable[[str], Any] = int) -> bool | None:
+    """``OrderedAdapter`` for a platform whose message ids grow: ``other`` after ``message_id``."""
+    try:
+        return bool(number(other) > number(message_id))
+    except (ValueError, ArithmeticError):
+        return None
+
+
+class SentTimes:
+    """``OrderedAdapter`` for a platform whose ids do not grow: when it says it took the
+    messages this bot sent, to compare with the time it gives the user's."""
+
+    def __init__(self) -> None:
+        self._at: dict[str, float] = {}
+
+    def remember(self, message_id: str, at: float) -> None:
+        if message_id and at:
+            self._at[message_id] = at
+            if len(self._at) > 500:
+                del self._at[next(iter(self._at))]
+
+    def after(self, message_id: str, at: float) -> bool | None:
+        sent = self._at.get(message_id)
+        return at > sent if sent and at else None
 
 
 async def cancel_and_wait(task: asyncio.Task[Any]) -> None:
@@ -263,19 +311,23 @@ async def send_request(
     ambiguous and raises ``ChannelSendError(retryable=False)`` unless the
     call is ``idempotent`` (e.g. Matrix txnId), which may retry it too.
     Statuses in ``auth_statuses`` raise ``ChannelAuthError``. Other non-2xx
-    responses are returned for the caller to interpret.
+    responses are returned for the caller to interpret. Once a try was ambiguous, no
+    later one makes the call ``retryable``: the message may have gone out already. What
+    that later one answered says so too: ``may_have_gone(resp)``, or the auth error's ``unsure``.
     """
     attempt = 0
+    unsure = False
     while True:
         try:
             resp = await client.request(method, url, **kwargs)
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
             if attempt >= SEND_MAX_RETRIES:
-                raise ChannelSendError(f"connect failed: {exc}", retryable=True) from exc
+                raise ChannelSendError(f"connect failed: {exc}", retryable=not unsure) from exc
             attempt += 1
             await sleep(min(2.0 * attempt, RETRY_AFTER_CAP_S))
             continue
         except httpx.TransportError as exc:
+            unsure = True
             if idempotent and attempt < SEND_MAX_RETRIES:
                 attempt += 1
                 await sleep(min(2.0 * attempt, RETRY_AFTER_CAP_S))
@@ -283,7 +335,7 @@ async def send_request(
             raise ChannelSendError(f"request may have gone out: {exc}", retryable=False) from exc
         if resp.status_code == 429:
             if attempt >= SEND_MAX_RETRIES:
-                raise ChannelSendError("rate limited", retryable=True,
+                raise ChannelSendError("rate limited", retryable=not unsure,
                                        retry_after=parse_retry_after(resp, _json_or_none(resp)))
             attempt += 1
             await sleep(parse_retry_after(resp, _json_or_none(resp)))
@@ -293,8 +345,23 @@ async def send_request(
             detail = ""
             if isinstance(body, dict):
                 detail = str(body.get("message") or body.get("error") or body.get("errcode") or "")
-            raise ChannelAuthError(f"HTTP {resp.status_code} {detail}".strip())
+            rejected = ChannelAuthError(f"HTTP {resp.status_code} {detail}".strip())
+            rejected.unsure = unsure
+            raise rejected
+        if unsure:
+            resp.extensions["may_have_gone"] = True
         return resp
+
+
+def may_have_gone(resp: httpx.Response) -> bool:
+    """Whether a try before the one that ``resp`` answers may have gone out."""
+    return bool(resp.extensions.get("may_have_gone"))
+
+
+def refused(status: int) -> bool:
+    """Whether an HTTP error says that the message was not taken. A server's own failure
+    (5xx) or a timeout may come after it was."""
+    return 400 <= status < 500 and status != 408
 
 
 def error_text(resp: httpx.Response) -> str:
@@ -309,44 +376,95 @@ def error_text(resp: httpx.Response) -> str:
 # A whole download, not one read: a server dripping bytes under the read timeout would
 # otherwise hold the chat's worker for as long as it likes.
 DOWNLOAD_TOTAL_S = 300.0
-# How much of a failed download's error body is read to explain it.
-ERROR_BODY_MAX_BYTES = 4096
+# A download that broke off is started over, this many times in all. A server that does not
+# begin its answer in time counts as broken off; the last try waits as long as media_client
+# does, for a slow network. One that is gone is given up on after about 143 s; a large file that
+# keeps coming may take its time.
+DOWNLOAD_RETRY_WAITS_S = (2.0, 5.0)  # between the tries
+DOWNLOAD_TRIES = len(DOWNLOAD_RETRY_WAITS_S) + 1
+DOWNLOAD_ANSWERS_S = (8.0, 8.0, 120.0)  # for each try
+_BROKEN_OFF = (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError, httpx.ProxyError,
+               TimeoutError)
+_BROKEN_OFF_STATUSES = (502, 503, 504)
+
+
+class DownloadError(ChannelSendError):
+    """A download failed. ``kind`` names the error for the log, ``again`` says whether another
+    try may mend it. Neither it nor the message holds the URL, which can carry a bot's token."""
+
+    def __init__(self, message: str, kind: str, *, again: bool) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.again = again
+
+
+def download_error(exc: Exception) -> DownloadError:
+    """``exc``, raised by httpx, as a DownloadError."""
+    kind = type(exc).__name__
+    if not isinstance(exc, _BROKEN_OFF):
+        return DownloadError(f"download failed: {kind}", kind, again=False)
+    timed_out = isinstance(exc, (httpx.TimeoutException, TimeoutError))
+    return DownloadError(f"download failed: {'timed out' if timed_out else 'connection lost'}", kind, again=True)
+
+
+def download_refused(status: int, message: str = "") -> DownloadError:
+    """An HTTP error status, with what the platform said of it, as a DownloadError."""
+    again = status in _BROKEN_OFF_STATUSES  # then it is a gateway's page, not the platform's words
+    return DownloadError(message if message and not again else f"HTTP {status}", f"HTTP {status}", again=again)
 
 
 async def download_to(
     client: httpx.AsyncClient, url: str, dest: Path, max_bytes: int, *,
+    headers: dict[str, str] | None = None, bot: str = "",
+) -> int:
+    """``download_once``, in up to ``DOWNLOAD_TRIES`` tries (see ``download_in_tries``)."""
+    return await download_in_tries(
+        lambda answer_s: download_once(client, url, dest, max_bytes, answer_s, headers), dest, bot)
+
+
+async def download_in_tries(once: Callable[[float], Awaitable[int]], dest: Path, bot: str) -> int:
+    """Run ``once``, which writes the whole of ``dest`` and is given how long to wait for the
+    server to begin its answer, until it returns the size: again only after a DownloadError
+    another try may mend. The tries together taking past ``DOWNLOAD_TOTAL_S`` raises
+    ``DownloadError``. Each failed try is logged for ``bot``."""
+    try:
+        return await asyncio.wait_for(_tries(once, bot), DOWNLOAD_TOTAL_S)
+    except TimeoutError as exc:
+        dest.unlink(missing_ok=True)
+        raise DownloadError(f"download timed out after {DOWNLOAD_TOTAL_S:g}s", type(exc).__name__, again=True) from exc
+
+
+async def _tries(once: Callable[[float], Awaitable[int]], bot: str) -> int:
+    tried = 0
+    while True:
+        tried += 1
+        try:
+            return await once(DOWNLOAD_ANSWERS_S[tried - 1])
+        except DownloadError as exc:
+            log.warning("%s: downloading a file failed (try %d of %d): %s", bot, tried, DOWNLOAD_TRIES, exc.kind)
+            if not exc.again or tried >= DOWNLOAD_TRIES:
+                raise
+        await asyncio.sleep(DOWNLOAD_RETRY_WAITS_S[tried - 1])
+
+
+async def download_once(
+    client: httpx.AsyncClient, url: str, dest: Path, max_bytes: int, answer_s: float,
     headers: dict[str, str] | None = None,
 ) -> int:
     """Stream ``url`` into ``dest`` and return its size. Past ``max_bytes`` (declared or
-    counted) raise ``MediaTooLarge``; any status but 200, or the whole transfer taking
-    past ``DOWNLOAD_TOTAL_S``, raises ``ChannelSendError``. A redirect is not followed (it
-    could carry a credential header to another host). ``dest`` is removed whenever no
-    complete file was written."""
+    counted) raise ``MediaTooLarge``; any status but 200, or the transfer breaking off,
+    raises ``DownloadError``, as does no answer within ``answer_s``. A redirect is
+    not followed (it could carry a credential header to another host). ``dest`` is removed
+    whenever no complete file was written."""
     try:
-        return await asyncio.wait_for(_download(client, url, dest, max_bytes, headers),
-                                      DOWNLOAD_TOTAL_S)
-    except TimeoutError as exc:
-        dest.unlink(missing_ok=True)
-        raise ChannelSendError(f"download timed out after {DOWNLOAD_TOTAL_S:g}s") from exc
-
-
-async def _error_head(resp: httpx.Response) -> httpx.Response:
-    """``resp`` with only the first ``ERROR_BODY_MAX_BYTES`` of its body, for error_text."""
-    head = b""
-    async for chunk in resp.aiter_bytes():
-        head += chunk
-        if len(head) >= ERROR_BODY_MAX_BYTES:
-            break
-    return httpx.Response(resp.status_code, headers=resp.headers, content=head[:ERROR_BODY_MAX_BYTES])
-
-
-async def _download(
-    client: httpx.AsyncClient, url: str, dest: Path, max_bytes: int, headers: dict[str, str] | None,
-) -> int:
-    try:
-        async with client.stream("GET", url, headers=headers, follow_redirects=False) as resp:
+        async with (asyncio.timeout(answer_s) as answer,
+                    client.stream("GET", url, headers=headers, follow_redirects=False) as resp):
+            if answer.expired():  # its cancellation can be lost while connecting
+                raise TimeoutError
+            answer.reschedule(None)
             if resp.status_code != 200:
-                raise ChannelSendError(error_text(await _error_head(resp)))
+                # Not the body: a proxy's error page can quote the URL.
+                raise download_refused(resp.status_code)
             declared = resp.headers.get("content-length", "")
             if declared.isdigit() and int(declared) > max_bytes:
                 raise MediaTooLarge(f"{declared} bytes")
@@ -363,9 +481,9 @@ async def _download(
             finally:
                 await asyncio.to_thread(fh.close)
         return size
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, TimeoutError) as exc:
         dest.unlink(missing_ok=True)
-        raise ChannelSendError(f"download failed: {exc}") from exc
+        raise download_error(exc) from None
     except BaseException:
         dest.unlink(missing_ok=True)
         raise

@@ -655,6 +655,41 @@ describe('CliHealthGuide', () => {
         i18n.global.t('cli-health.update-unchanged', { version: '2.1.210' }))
     })
 
+    it('says only that it was cancelled when the user cancels, and still detects again', async () => {
+      const mock = mountGuide(withUpdate({}))
+      await flushPromises()
+      mock.setResponse('onboarding.status', afterStatus('2.1.210'))
+      await wrapper!.get('.ch-update-btn').trigger('click')
+      await flushPromises()
+      await wrapper!.get('[data-testid="install-terminal-cancel"]').trigger('click')
+      await flushPromises()
+
+      const result = wrapper!.get('[data-testid="cli-health-update-result"]')
+      expect(result.text()).toContain(i18n.global.t('install-terminal.cancelled'))
+      expect(result.find('.ch-warning').exists()).toBe(false)
+      expect(mock.sent).toContainEqual(expect.objectContaining({ type: 'onboarding.status', payload: { fresh: true } }))
+    })
+
+    it.each([['the update fails', false], ['the cancel timed out and the update then fails', true]])(
+      'still reports the failure when %s', async (_when, cancel) => {
+        const mock = mountGuide(withUpdate({}))
+        await flushPromises()
+        mock.setResponse('onboarding.status', afterStatus('2.1.210'))
+        mock.setRejection('terminal.kill', 'request terminal.kill timeout')
+        await wrapper!.get('.ch-update-btn').trigger('click')
+        await flushPromises()
+        if (cancel) {
+          await wrapper!.get('[data-testid="install-terminal-cancel"]').trigger('click')
+          await flushPromises()
+          expect(wrapper!.find('[data-testid="cli-health-update-result"]').exists()).toBe(false)
+        }
+        mock.emit('terminal.exit', { terminal_session_id: 'run-1', exit_code: 2 })
+        await flushPromises()
+
+        expect(wrapper!.get('[data-testid="cli-health-update-result"] .ch-warning').text()).toBe(
+          i18n.global.t('cli-health.update-failed', { error: 'Exited with code 2' }))
+      })
+
     it('cannot be pressed while that CLI has a busy pane, and says which', async () => {
       mountGuide(withUpdate({}), { blocked: true, reason: 'panes-busy', busy_panes: ['Claude 審查'] })
       await flushPromises()

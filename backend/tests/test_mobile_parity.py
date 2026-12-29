@@ -8,16 +8,16 @@ Phone keys are generated per test; nothing here is a real credential.
 
 from __future__ import annotations
 
-import time
 from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from agent_team_backend import agent_messaging, mobile_pairing, server_link
+from agent_team_backend import agent_messaging, mobile_e2e_state, mobile_pairing, server_link
 from agent_team_backend.channels import manager as mgr_mod
 
+from . import mobile_sealed_phone
 from .channels.test_manager import Env, _until, env, fast_timers  # noqa: F401
 from .channels.test_relay_dm_approval import _dm_press, _dm_request, dm, guard_store  # noqa: F401
 from .channels.test_relay_guard import CRITICAL, NORMAL
@@ -36,6 +36,7 @@ def _no_startup_grace(monkeypatch) -> None:
 @pytest.fixture(autouse=True)
 def _clean():
     mobile_pairing._reset_for_test()
+    mobile_e2e_state._reset_for_test()
     agent_messaging._reset_for_test()
     yield
     mobile_pairing._reset_for_test()
@@ -70,15 +71,9 @@ async def _phone_answer(env: Env, option_id: str) -> dict[str, Any]:
     prompt = server_link._build_mobile_prompt(entry, info, seams)
     assert prompt is not None
     link._mobile_prompts["pane-1"] = prompt
-    sent_at = int(time.time() * 1000)
-    digest = mobile_pairing.prompt_digest(prompt.payload)
-    message = mobile_pairing.answer_message_v2(
-        prompt.prompt_id, PHONE, DEVICE, "option", [option_id], sent_at, "", digest
-    )
-    await link._on_mobile_prompt_answer({
-        "promptId": prompt.prompt_id, "phoneId": PHONE, "deviceId": DEVICE, "choice": "option",
-        "optionIds": [option_id], "sentAt": sent_at, "sig": mobile_pairing.b64url(key.sign(message)),
-    })
+    await link._on_mobile_prompt_answer(mobile_sealed_phone.answer(
+        key, PHONE, prompt.prompt_id, "alpha", "worker",
+        {"choice": "option", "optionIds": [option_id], "promptDigest": mobile_pairing.prompt_digest(prompt.payload)}))
     return {"options": [o["id"] for o in prompt.payload["options"]], "result": link.results[-1]}
 
 

@@ -38,7 +38,7 @@ describe('after the usage limit resets', () => {
 
   it("leaves Claude's limit menu with its own cancel before typing", () => {
     expect(resume).toContain('leaveLimitMenuAndResume(')
-    expect(resume).toContain("injectPane(paneId, settingsGet(LOOP_RESUME_SETTING_KEY, DEFAULT_LOOP_RESUME), 'quota-reset-continue', true)")
+    expect(resume).toContain("injectUnlessDialog(paneId, settingsGet(LOOP_RESUME_SETTING_KEY, DEFAULT_LOOP_RESUME), 'quota-reset-continue')")
     // A continue that could not go in leaves the button.
     expect(resume).toContain('pane.resumeContinueAvailable = true')
   })
@@ -46,6 +46,6 @@ describe('after the usage limit resets', () => {
   it('a loop leaves the menu before its resume text too', () => {
     const leave = loopResume.indexOf('(!limitMenuShown(paneId) || await leaveLimitMenuOnly(paneId))')
     expect(leave).toBeGreaterThan(-1)
-    expect(leave).toBeLessThan(loopResume.indexOf('await injectPane('))
+    expect(leave).toBeLessThan(loopResume.indexOf('await injectUnlessDialog('))
   })
 })

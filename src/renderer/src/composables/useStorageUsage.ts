@@ -10,7 +10,9 @@
 // `handledBy: 'backend'` go back over the WebSocket to `storage.cleanup`,
 // while `handledBy: 'electron'` items can only be cleared by the main process
 // (the Chromium cache is owned by the session, not the filesystem), so they
-// are routed through the `window.agentTeam.storage` preload bridge.
+// are routed through the `window.agentTeam.storage` preload bridge. The panes'
+// temporary folders (`'paneTemp'`) have a scan and a cleanup of their own, with
+// their own state: both can take minutes, and nothing else waits for them.
 import { computed, ref, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { useBackend } from './useBackend'
@@ -25,8 +27,10 @@ export interface StorageItem {
   paths: string[]
   risk: StorageRisk
   cleanable: boolean
-  handledBy: 'backend' | 'electron'
+  handledBy: 'backend' | 'electron' | 'paneTemp'
   note: string | null
+  /** Set where the item names itself (a pane) instead of by its id. */
+  label?: string
 }
 export interface StorageGroup {
   id: StorageGroupId
@@ -42,8 +46,43 @@ export interface StorageReport {
   groups: StorageGroup[]
   errors: Array<{ path: string; message: string }>
 }
+export type PaneTempStatus = 'inUse' | 'uncommitted' | 'unpushed' | 'unknown' | 'closed'
+/** The temporary folders of one pane, or what is left over ('other'). */
+export interface PaneTempRow {
+  id: string
+  kind: 'pane' | 'other'
+  name: string
+  status: PaneTempStatus
+  cleanable: boolean
+  bytes: number
+  fileCount: number
+  folderCount: number
+  lastUsedAt: number
+  /** False while the size is only what was counted so far. */
+  complete: boolean
+  paths: string[]
+}
+export interface PaneTempProject {
+  path: string
+  name: string
+  /** Its folder is not there: deleted, moved, or on a disk that is not connected. */
+  missing: boolean
+  bytes: number
+  fileCount: number
+  rows: PaneTempRow[]
+}
+export interface PaneTempReport {
+  totalBytes: number
+  /** Something did not fit this scan's time; the next one goes on with it. */
+  pending: boolean
+  projects: PaneTempProject[]
+  unassigned: PaneTempRow | null
+  /** This computer cannot tell what is in use, so nothing can be cleaned. */
+  unsupported: boolean
+}
 export interface CleanupResult {
   itemId: string
+  label?: string
   ok: boolean
   freedBytes: number
   removedCount: number
@@ -52,6 +91,9 @@ export interface CleanupResult {
 
 // A full disk walk is far slower than the 10s default request timeout.
 const SCAN_TIMEOUT_MS = 120_000
+// Both above what the backend allows itself for one pass.
+const PANE_TEMP_SCAN_TIMEOUT_MS = 300_000
+const PANE_TEMP_CLEAN_TIMEOUT_MS = 900_000
 export const STALE_DAY_OPTIONS = [7, 30, 90]
 
 // The preload bridge takes booleans, not item ids, so the two Electron-owned
@@ -70,6 +112,11 @@ function isReport(v: unknown): v is StorageReport {
   )
 }
 
+function isPaneTempReport(v: unknown): v is PaneTempReport {
+  const r = v as Partial<PaneTempReport> | null
+  return !!r && typeof r.totalBytes === 'number' && Array.isArray(r.projects)
+}
+
 export function useStorageUsage(opts: {
   backend: ReturnType<typeof useBackend>
   /** Workspaces the app knows about — scanned for build artifacts / stale logs. */
@@ -80,6 +127,21 @@ export function useStorageUsage(opts: {
     (typeof opts.workspacePaths === 'function' ? opts.workspacePaths() : opts.workspacePaths.value) ?? []
 
   const report = ref<StorageReport | null>(null)
+  // Asked for apart from the report: it can take much longer, and the groups
+  // above must not wait for it.
+  const paneTemp = ref<PaneTempReport | null>(null)
+  const paneTempScanning = ref(false)
+  const paneTempError = ref('')
+  const paneTempCleaning = ref(false)
+  const paneTempCleanupError = ref('')
+  const paneTempFreed = ref<number | null>(null)
+  const paneTempFailures = ref<CleanupResult[]>([])
+  const paneTempBusy = computed(() => paneTempScanning.value || paneTempCleaning.value)
+  // A cleanup of the panes does not rescan the other groups, which is where the
+  // disk's free space comes from: it is out of date until the next scan().
+  const paneTempCleanups = ref(0)
+  const diskReadAt = ref(0)
+  const diskOutdated = computed(() => diskReadAt.value !== paneTempCleanups.value)
   const scanning = ref(false)
   const scanError = ref('')
   const staleDays = ref(30)
@@ -97,7 +159,28 @@ export function useStorageUsage(opts: {
   /** Scan and cleanup both need the backend; the buttons read this. */
   const connected = computed(() => opts.backend.status.value === 'connected')
 
-  const allItems = computed<StorageItem[]>(() => (report.value?.groups ?? []).flatMap((g) => g.items))
+  // 'caution' keeps them out of the one-click sweep of safe items.
+  const paneTempItems = computed<StorageItem[]>(() =>
+    (paneTemp.value?.projects ?? []).flatMap((p) => p.rows.filter((r) => r.cleanable).map((r) => ({
+      id: r.id,
+      label: t('resource.storage.pane-temp.in-project', {
+        name: r.name || t('resource.storage.pane-temp.unnamed'),
+        project: p.name,
+      }),
+      bytes: r.bytes,
+      fileCount: r.fileCount,
+      paths: r.paths,
+      risk: 'caution',
+      cleanable: true,
+      handledBy: 'paneTemp',
+      note: null,
+    })))
+  )
+  const allItems = computed<StorageItem[]>(() => [
+    ...(report.value?.groups ?? []).flatMap((g) => g.items),
+    ...paneTempItems.value,
+  ])
+  const totalBytes = computed(() => (report.value?.totalBytes ?? 0) + (paneTemp.value?.totalBytes ?? 0))
 
   const safeCleanableItems = computed(() =>
     allItems.value.filter((i) => i.cleanable && i.risk === 'safe')
@@ -105,7 +188,12 @@ export function useStorageUsage(opts: {
   const safeCleanableBytes = computed(() =>
     safeCleanableItems.value.reduce((sum, i) => sum + i.bytes, 0)
   )
-  const selectedItems = computed(() => allItems.value.filter((i) => selected.value.includes(i.id)))
+  // Checked panes sit out while their folders are being scanned or cleaned.
+  const selectedItems = computed(() =>
+    allItems.value.filter(
+      (i) => selected.value.includes(i.id) && !(i.handledBy === 'paneTemp' && paneTempBusy.value)
+    )
+  )
   // "Clean selected" is the deliberate path for anything beyond the safe set —
   // it only lights up once a non-safe item is checked.
   const canCleanSelected = computed(() => selectedItems.value.some((i) => i.risk !== 'safe'))
@@ -139,6 +227,17 @@ export function useStorageUsage(opts: {
     selected.value = isSelected(id) ? selected.value.filter((x) => x !== id) : [...selected.value, id]
   }
 
+  /** Check every one of `ids`, or uncheck them when all of them are. */
+  function toggleAll(ids: string[]): void {
+    const others = selected.value.filter((id) => !ids.includes(id))
+    selected.value = ids.every(isSelected) ? others : [...others, ...ids]
+  }
+  /** Drop selections for items the scans no longer report. */
+  function pruneSelected(): void {
+    const live = new Set(allItems.value.map((i) => i.id))
+    selected.value = selected.value.filter((id) => live.has(id))
+  }
+
   let homeDirLoaded = false
   async function loadHomeDir(): Promise<void> {
     if (homeDirLoaded) return
@@ -150,7 +249,36 @@ export function useStorageUsage(opts: {
     }
   }
 
-  async function scan(): Promise<void> {
+  let paneTempRun = 0
+  /** One at a time, except that a cleanup always gets its own: what an earlier
+   *  scan still brings back was read before the folders went. */
+  async function scanPaneTemp({ afterCleanup = false } = {}): Promise<void> {
+    if (paneTempBusy.value && !afterCleanup) return
+    const run = ++paneTempRun
+    paneTempScanning.value = true
+    paneTempError.value = ''
+    try {
+      const resp = await opts.backend.send<PaneTempReport>(
+        'storage.paneTemp',
+        { workspacePaths: workspacePaths() },
+        PANE_TEMP_SCAN_TIMEOUT_MS
+      )
+      if (run !== paneTempRun) return
+      if (resp.ok && isPaneTempReport(resp.payload)) {
+        paneTemp.value = resp.payload
+        pruneSelected()
+      } else {
+        paneTempError.value = resp.error?.message ?? 'pane temp scan failed'
+      }
+    } catch (err) {
+      if (run === paneTempRun) paneTempError.value = err instanceof Error ? err.message : String(err)
+    } finally {
+      if (run === paneTempRun) paneTempScanning.value = false
+    }
+  }
+
+  /** `withPaneTemp: false` leaves the panes' temporary folders as last reported. */
+  async function scan({ withPaneTemp = true } = {}): Promise<void> {
     if (scanning.value) return
     // Not queued for a backend that is away: the request would sit in the
     // client's queue reading "Scanning…" until the 120s timeout said otherwise.
@@ -160,6 +288,7 @@ export function useStorageUsage(opts: {
     }
     scanning.value = true
     scanError.value = ''
+    const readAt = paneTempCleanups.value
     try {
       await loadHomeDir()
       const resp = await opts.backend.send<StorageReport>(
@@ -172,9 +301,9 @@ export function useStorageUsage(opts: {
         return
       }
       report.value = resp.payload
-      // Drop selections for items the rescan no longer reports.
-      const live = new Set(resp.payload.groups.flatMap((g) => g.items.map((i) => i.id)))
-      selected.value = selected.value.filter((id) => live.has(id))
+      diskReadAt.value = readAt
+      pruneSelected()
+      if (withPaneTemp) void scanPaneTemp()
     } catch (err) {
       scanError.value = err instanceof Error ? err.message : String(err)
     } finally {
@@ -186,7 +315,7 @@ export function useStorageUsage(opts: {
     const n = Number(raw)
     if (!Number.isFinite(n)) return
     staleDays.value = n
-    void scan()
+    void scan({ withPaneTemp: false })
   }
 
   function requestCleanSafe(): void {
@@ -220,10 +349,55 @@ export function useStorageUsage(opts: {
     }
   }
 
+  async function cleanPaneTemp(items: StorageItem[]): Promise<void> {
+    // Never queued for a backend that is away: the folders would go whenever it
+    // came back, long after the user thought nothing had happened.
+    const sent = connected.value
+    try {
+      if (!sent) throw new Error(t('resource.storage.not-connected'))
+      const resp = await opts.backend.send<{ totalFreedBytes: number; results: CleanupResult[] }>(
+        'storage.paneTempCleanup',
+        { itemIds: items.map((i) => i.id), workspacePaths: workspacePaths() },
+        PANE_TEMP_CLEAN_TIMEOUT_MS
+      )
+      if (!resp.ok || !resp.payload) throw new Error(resp.error?.message ?? 'pane temp cleanup failed')
+      paneTempFreed.value = resp.payload.totalFreedBytes
+      paneTempFailures.value = resp.payload.results.filter((r) => !r.ok).map((r) => ({
+        ...r,
+        label: items.find((i) => i.id === r.itemId)?.label,
+        error: t(`resource.storage.pane-temp.not-cleaned.${r.error ?? 'failed'}`),
+      }))
+    } catch (err) {
+      paneTempCleanupError.value = t('resource.storage.backend-failed', {
+        message: err instanceof Error ? err.message : String(err),
+      })
+    } finally {
+      // Only what was sent: the user may have checked other items meanwhile.
+      selected.value = selected.value.filter((id) => !items.some((i) => i.id === id))
+      paneTempCleaning.value = false
+      if (sent) {
+        // Also after a failure, which may have deleted a part.
+        paneTempCleanups.value += 1
+        await scanPaneTemp({ afterCleanup: true })
+      }
+    }
+  }
+
   async function confirmCleanup(): Promise<void> {
-    const items = pendingConfirm.value ?? []
+    const confirmed = pendingConfirm.value ?? []
     pendingConfirm.value = null
-    if (!items.length) return
+    const paneItems = confirmed.filter((i) => i.handledBy === 'paneTemp')
+    if (paneItems.length) {
+      paneTempCleaning.value = true
+      paneTempCleanupError.value = ''
+      paneTempFreed.value = null
+      paneTempFailures.value = []
+    }
+    const items = confirmed.filter((i) => i.handledBy !== 'paneTemp')
+    if (!items.length) {
+      if (paneItems.length) await cleanPaneTemp(paneItems)
+      return
+    }
     cleaning.value = true
     cleanupError.value = ''
     cleanupWarning.value = ''
@@ -263,6 +437,9 @@ export function useStorageUsage(opts: {
           })
         }
       }
+      // Only now: the cleanup above may delete the conversation histories which
+      // the check of a pane reads.
+      if (paneItems.length) void cleanPaneTemp(paneItems)
       const electronItems = items.filter((i) => i.handledBy === 'electron')
       if (electronItems.length) {
         const res = await clearElectronCaches(electronItems)
@@ -272,18 +449,28 @@ export function useStorageUsage(opts: {
       }
       cleanupFreed.value = freed
       cleanupFailures.value = failures
-      selected.value = []
+      selected.value = selected.value.filter((id) => paneTempItems.value.some((i) => i.id === id))
     } catch (err) {
       cleanupError.value = err instanceof Error ? err.message : String(err)
     } finally {
       cleaning.value = false
-      await scan()
+      await scan({ withPaneTemp: false })
     }
   }
 
   return {
     connected,
     report,
+    paneTemp,
+    paneTempScanning,
+    paneTempError,
+    paneTempCleaning,
+    paneTempBusy,
+    paneTempCleanupError,
+    paneTempFreed,
+    paneTempFailures,
+    diskOutdated,
+    totalBytes,
     scanning,
     scanError,
     staleDays,
@@ -306,6 +493,7 @@ export function useStorageUsage(opts: {
     toggleExpanded,
     isSelected,
     toggleSelected,
+    toggleAll,
     scan,
     setStaleDays,
     requestCleanSafe,

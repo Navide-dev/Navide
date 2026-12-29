@@ -137,6 +137,6 @@ describe('removing a computer', () => {
   it('opens the password page for an account without one', async () => {
     const { api } = await openDialog()
     wrapper!.findComponent(RemoveComputerDialog).vm.$emit('set-password')
-    expect(api.openExternal).toHaveBeenCalledWith('https://cloud.navide.dev/account/reset')
+    expect(api.openExternal).toHaveBeenCalledWith('https://navide.dev/support/')
   })
 })

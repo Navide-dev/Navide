@@ -15,6 +15,7 @@ import {
   type AgentMessage,
   type MessageReason,
 } from '../composables/useAgentMessaging'
+import { holdLocaleKey } from '../lib/agentMessaging'
 import { leftoverStash } from '../lib/leftoverStash'
 
 const AGENT_LABELS = new Map(AGENT_SPECS.map((s) => [s.agentKey, s.label]))
@@ -229,7 +230,7 @@ function vendorOf(agentKey: string | undefined, handle: string): string | null {
           {{ reasonText(msg.reason) }}
         </div>
         <div v-else-if="msg.hold" class="msg-hold" v-truncate>
-          {{ $t(`msg.hold-${msg.hold.key}`, { n: msg.hold.n ?? 0 }) }}
+          {{ $t(holdLocaleKey(msg.hold.key), { n: msg.hold.n ?? 0 }) }}
         </div>
         <div v-else-if="msg.deliveredWhileBusy" class="msg-hold" v-truncate>
           {{ $t('msg.delivered-while-busy') }}

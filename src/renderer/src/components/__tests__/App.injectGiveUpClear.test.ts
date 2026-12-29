@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPaidMenuGuard } from '../../lib/paidMenuGuard'
 import { transformWithEsbuild } from 'vite'
 import * as injectEcho from '../../lib/injectEcho'
 import * as injectChunkSend from '../../lib/injectChunkSend'
@@ -62,6 +63,7 @@ async function run(task: string) {
     composerClearKeys,
     backend,
     paneRefs: { p1: ref },
+    paidGuard: createPaidMenuGuard({ agentKey: () => 'claude', screens: () => [ref.readVisibleScreen?.() ?? ''], onLeft: () => {} }),
     panes: { value: [{ id: 'p1', agentKey: 'claude' }] },
     paneCleanBytes: () => 1_000,
     TERMINAL_AGENT_KEY: 'terminal',

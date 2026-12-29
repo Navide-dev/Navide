@@ -108,6 +108,23 @@ def entries() -> list[dict[str, Any]]:
         return list(_entries)
 
 
+def recorded(tool: str, since: float, until: float) -> list[dict[str, Any]]:
+    """What ``tool`` did in that stretch of time (epoch seconds), oldest first,
+    earlier runs of this backend included: read from the file, else from memory."""
+    path = _path()
+    found = entries()
+    if path is not None and path.exists():
+        found = []
+        for file in (*(path.with_name(f"{path.name}.{n}") for n in range(BACKUPS, 0, -1)), path):
+            for line in file.read_text(encoding="utf-8", errors="replace").splitlines() if file.exists() else ():
+                try:
+                    found.append(json.loads(line))
+                except ValueError:
+                    continue  # a line cut short
+    return [e for e in found
+            if e.get("tool") == tool and since <= datetime.fromisoformat(e["ts"]).timestamp() <= until]
+
+
 def _reset_for_test(path: Path | None) -> None:
     global _handler, _file, _file_resolved
     with _lock:

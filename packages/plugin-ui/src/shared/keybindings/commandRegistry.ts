@@ -59,12 +59,13 @@ export interface InvokeCommandResult {
 
 // Like executeCommand, but awaits the handler and surfaces its return value
 // (or a stringified error if it throws/rejects) instead of firing-and-forgetting.
-// Used by the external UI action bus, whose caller needs a real reply.
-export async function invokeCommand(id: string, args?: unknown): Promise<InvokeCommandResult> {
+// Used by the external UI action bus, whose caller needs a real reply. `event`
+// is the user's own click, when one ran it: the bus has none, for it is an agent's.
+export async function invokeCommand(id: string, args?: unknown, event?: Event): Promise<InvokeCommandResult> {
   const handler = _commands.get(id)
   if (!handler) return { ok: false, error: `unknown command: ${id}` }
   try {
-    const result = await handler(args)
+    const result = await (event ? handler(args, event) : handler(args))
     return { ok: true, result }
   } catch (err) {
     const coded = err as { code?: unknown; params?: unknown } | null

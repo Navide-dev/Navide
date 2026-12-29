@@ -77,6 +77,29 @@ async def test_a_switchable_limit_holds_the_wait_notice(clocked) -> None:
     assert not env.m._pending["pane-1"].limit_noticed  # the probe keeps going
 
 
+async def test_every_topic_is_answered_once_for_one_limit(env: Env) -> None:
+    """The run's own answer, not the notice that an account ran out: a topic asked
+    something, so it hears why nothing comes, and is not reminded of it."""
+    env.store.bind("pane-2", Location("telegram", "default", "-100", "60", "api"), verbosity="full")
+    for n, thread in enumerate(("50", "60"), 1):
+        await env.inbound("long job", thread=thread)
+        env.fake.verdicts[f"k{n}"] = {"status": "delivered"}
+    await _until(lambda: env.tg.texts().count(notices.text("zh-TW", "working")) == 2)
+
+    def said() -> list[str]:
+        return sorted(loc.thread_id for loc, text in env.tg.sent if WAIT in text)
+
+    env.fake.limit = {"until": UNTIL_MS, "buffer": ""}
+    await _until(lambda: said() == ["50", "60"])
+    env.turn_complete("pane-1", "stopped")
+    await _until(lambda: "pane-1" not in env.m._pending)
+    await env.inbound("again")
+    env.fake.verdicts["k3"] = {"status": "delivered"}
+    await _until(lambda: "pane-1" in env.m._pending and env.m._pending["pane-1"].limit_noticed)
+    await asyncio.sleep(0.1)
+    assert said() == ["50", "60"]
+
+
 # (b) the hold is capped, and a switch that cannot happen tells the chat at once
 
 async def test_two_held_probes_then_the_notice_goes(clocked) -> None:
@@ -142,6 +165,18 @@ async def test_a_direct_chat_with_an_open_run_gets_exactly_one_message(env: Env)
     assert am.text("zh-TW", "failover_done", **{"from": "Work", "to": "som…@example.test"}) in after[0]
 
 
+async def test_after_a_switch_to_an_api_key_a_group_run_hears_that_it_charges(env: Env) -> None:
+    env.m._seams.limit_hold = Hold(False)
+    await _limited_run(env)
+    await _until(lambda: _said(env, WAIT))
+    env.fake.limit = {}
+    assert await _switched(env, ["pane-1"], on_key=True) == 1
+    assert _said(env, am.text("zh-TW", "failover_on_key", agent="Claude"))
+    assert not _said(env, am.text("zh-TW", "failover_carry_on"))
+    # The group is told no account.
+    assert not any("example.test" in t or "Work" in t for loc, t in env.tg.sent if loc.chat_id == "-100")
+
+
 async def test_a_switch_that_needs_a_login_does_not_say_it_carries_on(env: Env) -> None:
     env.m._seams.limit_hold = Hold(False)
     await _limited_run(env)
@@ -162,6 +197,26 @@ async def test_the_notice_and_the_switch_line_follow_the_chat_language(env: Env,
     await _until(lambda: _said(env, wait))
     await _switched(env, ["pane-1"])
     assert _said(env, am.text(lang, "failover_carry_on"))
+
+
+async def test_a_group_whose_pane_is_reopened_while_the_direct_chat_is_told_still_hears_it(
+    env: Env, monkeypatch: Any,
+) -> None:
+    env.m._seams.limit_hold = Hold(False)
+    await _limited_run(env)
+    await _until(lambda: _said(env, WAIT))
+    _direct(env)
+    send = env.m._notice
+
+    async def reopened_meanwhile(*args: Any, **kw: Any) -> bool:
+        if "pane-1" in env.m._pending:  # what rebind does with an open run
+            env.m._pending["pane-1-new"] = env.m._pending.pop("pane-1")
+        return await send(*args, **kw)
+
+    monkeypatch.setattr(env.m, "_notice", reopened_meanwhile)
+    assert await _switched(env, ["pane-1", "pane-2"]) == 2
+    assert _said(env, am.text("zh-TW", "failover_carry_on"))
+    assert not env.m._pending["pane-1-new"].limit_noticed
 
 
 # (e) a settings read that fails is logged, without the settings

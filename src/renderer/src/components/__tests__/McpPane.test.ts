@@ -238,7 +238,7 @@ describe('McpPane', () => {
     wrapper = mountPane({ servers: [synced] })
     expect(wrapper.find('.mcp-card .pchip.needs').text()).toBe('Needs setup')
     await openCard(wrapper, 'context7')
-    expect(wrapper.find('.mcp-drawer-hint.warn').text()).toContain('never sync between devices')
+    expect(wrapper.find('.mcp-drawer-hint.warn').text()).toContain('not synced between devices')
 
     await wrapper.setProps({ servers: navideServers() })
     await flushPromises()
@@ -250,7 +250,7 @@ describe('McpPane', () => {
     wrapper = mountPane({ servers: [synced] })
     expect(wrapper.find('.mcp-card .pchip.needs').text()).toBe('Needs setup')
     await openCard(wrapper, 'context7')
-    expect(wrapper.find('.mcp-drawer-hint.warn').text()).toContain('credentials in the URL and arguments')
+    expect(wrapper.find('.mcp-drawer-hint.warn').text()).toContain('Credentials recognized in the URL and arguments')
 
     const remote = { name: 'remote', transport: 'http', url: 'https://@mcp.example.test/v1?api_key=', headers: {}, enabled: true }
     await wrapper.setProps({ servers: [remote] })

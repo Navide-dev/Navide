@@ -823,3 +823,16 @@ def test_parse_activity_resumes_after_an_append(fake_codex_session: Path, monkey
 
     _write_jsonl(fake_codex_session, turn("first", "one"))
     assert_resumes(CodexLogReader, fake_codex_session, turn("second", "two"), monkeypatch)
+
+
+def test_a_saved_event_cursor_under_another_device_number_counts_nothing_again(
+    fake_codex_session: Path,
+) -> None:
+    """Cursors saved at an event carry the fingerprint of the end of that pass, so
+    they read as a replaced file. The session totals they hold still stand."""
+    reader = CodexLogReader()
+    _long_rollout(fake_codex_session, 3)
+    [event] = reader.parse_incremental(fake_codex_session, {}).events
+    dev, ino = event.checkpoint["identity"].split(":")
+    moved = {**event.checkpoint, "identity": f"{int(dev) + 1}:{ino}"}
+    assert reader.parse_incremental(fake_codex_session, moved).events == []

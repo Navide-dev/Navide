@@ -14,13 +14,16 @@ itself on would upload a user's MCP secrets because they installed an update.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import re
+import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
-from . import native_mcp, sync_approvals, sync_engine, sync_keyring
+from . import native_mcp, sync_approvals, sync_confirm, sync_engine, sync_keyring
+from .mcp_settings import MCPSettingsError
 
 log = logging.getLogger("agent_team_backend.sync_scopes")
 
@@ -251,6 +254,10 @@ class PromptsScope:
         # engine pushes nothing over it (sync_approvals).
         return sync_approvals.overlay(self.scope, self.local_snapshot())
 
+    def unconfirmed(self, snapshot: dict[str, Any]) -> set[str]:
+        """See ``McpScope.unconfirmed``."""
+        return {item_id for item_id, skill in snapshot.items() if _to_confirm(self.scope, item_id, skill)}
+
     def local_snapshot(self) -> dict[str, Any]:
         """The prompts this machine actually has, approvals aside."""
         return {str(skill["id"]): skill for skill in self._list()}
@@ -331,6 +338,9 @@ class PromptsScope:
                 # and picking a stand-in in between is what reverted it.
                 skills = [{**s, "isDefault": s.get("id") == item_id} for s in skills]
         self._write(skills)
+        if payload is not None and self._gate and _to_confirm(self.scope, item_id, incoming):
+            # From the user's cloud copy, as in ``McpScope.apply``.
+            _remember_confirmed(self.scope, item_id, incoming)
         return True
 
     def _write(self, skills: list[dict[str, Any]]) -> None:
@@ -489,6 +499,29 @@ class McpScope:
         for them (``sync_approvals.withheld``)."""
         return sync_approvals.withheld(self.scope)
 
+    def kept_elsewhere(self) -> list[str]:
+        """Rows whose server a settings import removed from this machine only:
+        no delete goes up for them. One that is back here is an ordinary
+        server again, so its record goes, and a later delete syncs. It is still
+        in this answer: the caller's snapshot can be from before it came back."""
+        with _KEPT_LOCK:
+            kept = _kept_elsewhere()
+            if not kept:
+                return []
+            gone = kept - set(self.local_snapshot())
+            if gone != kept:
+                _settings().set({KEPT_ELSEWHERE_SETTING: sorted(gone)})
+        return [INSTALL_PREFIX + name for name in sorted(kept)]
+
+    def unconfirmed(self, snapshot: dict[str, Any]) -> set[str]:
+        """The items of *snapshot* the user has to confirm before they are
+        sent (``sync_confirm``). Asked with the very snapshot a push is built
+        from, so an edit made meanwhile cannot slip between the two."""
+        return {
+            item_id for item_id, server in snapshot.items()
+            if self.pushes(item_id) and _to_confirm(self.scope, _server_name(item_id), server)
+        }
+
     def local_snapshot(self) -> dict[str, Any]:
         """The servers this machine actually has, approvals aside."""
         servers = self._store().list_servers()
@@ -549,6 +582,10 @@ class McpScope:
         except Exception as err:  # noqa: BLE001 - a rejected document is not fatal
             log.warning("the synced MCP document was refused: %s", err)
             return False
+        if payload is not None and self._gate and _to_confirm(self.scope, name, incoming):
+            # It came from the user's cloud copy: nothing to ask about here.
+            # (An import, ``gate=False``, did not.)
+            _remember_confirmed(self.scope, name, incoming)
         self._changed()
         return True
 
@@ -708,6 +745,31 @@ _MCP_SECRET_FIELDS = ("env", "headers")
 INSTALL_PREFIX = "i:"
 #: What an install-only record is sealed under on legacy item ids.
 INSTALL_SEAL_SCOPE = "mcp-install"
+#: MCP servers a settings import removed here and only here, by name. Missing
+#: from this machine, but not a delete to carry to the user's other computers.
+KEPT_ELSEWHERE_SETTING = "sync-mcp-kept-elsewhere"
+_KEPT_LOCK = threading.Lock()
+
+
+def _kept_elsewhere() -> set[str]:
+    raw = _settings().get().get(KEPT_ELSEWHERE_SETTING)
+    return {str(name) for name in raw} if isinstance(raw, list) else set()
+
+
+@contextlib.contextmanager
+def mcp_removed_only_here(names: list[str]) -> Iterator[None]:
+    """Wrap the write that takes *names* off this machine. They go on record
+    first: a write that then fails leaves them here, and
+    ``McpScope.kept_elsewhere`` drops the record of a server that is here. The
+    lock keeps it from doing so in between."""
+    with _KEPT_LOCK:
+        kept = {KEPT_ELSEWHERE_SETTING: sorted(_kept_elsewhere() | set(names))}
+        # An empty answer is the settings store refusing the write (too large).
+        if names and not _settings().set(kept):
+            log.warning("could not record which servers the other computers keep")
+            # No text: the window then says "Import failed" in its language.
+            raise MCPSettingsError("")
+        yield
 
 
 def _server_name(item_id: str) -> str:
@@ -2210,6 +2272,8 @@ def on_account_changed() -> None:
     for scope in sync_engine.SCOPES + sync_engine.INTERNAL_SCOPES:
         attempt(f"forget {scope}", lambda scope=scope: app.sync_store.forget(scope))
     attempt("forget detached marks", forget_detached)
+    # Given for the previous account's cloud, not the next one's.
+    attempt("forget what was confirmed to sync", lambda: _settings().set({CONFIRMED_KEY: None}))
     # Items waiting for the user's approval (D1) arrived under the previous
     # account too, sealed under its key.
     attempt("forget pending approvals", forget_approvals)
@@ -2326,8 +2390,8 @@ def forget_detached(scope: str | None = None) -> None:
 #: Secret warnings the user dismissed, as ``{scope: {item_id: digest}}``: a
 #: dismissal holds until the item changes.
 SECRET_DISMISSED_KEY = "sync-secret-dismissed"
-#: Prompt fields scanned for something that reads like a credential.
-_PROMPT_TEXT_FIELDS = ("prompt", "resumePrompt", "description")
+#: The prompt fields the user writes, which a confirmation covers.
+_PROMPT_TEXT_FIELDS = ("name", "category", "description", "prompt", "resumePrompt")
 _MAX_WARNING_LINES = 5
 
 
@@ -2338,16 +2402,13 @@ def _looks_secret(value: Any) -> bool:
 
 
 def secret_warnings() -> list[dict[str, Any]]:
-    """Items of an enabled prompts, memory or MCP scope that look like they
-    carry a secret (decision D2): a warning to show before they sync, never a
-    block and never a strip. Reuses the settings bundle's heuristic.
+    """Items of an enabled memory scope that look like they carry a secret
+    (decision D2): a warning to show before they sync, never a block and never
+    a strip. Reuses the settings bundle's heuristic. Prompts and MCP servers
+    are asked about instead (``confirmations``).
 
     Each is ``{scope, itemId, label, fields, lines?}``: where, never what.
-    MCP env and header values are not scanned: they are expected secrets and
-    travel sealed. A warning the user dismissed stays away until the item
-    changes."""
-    from .settings_bundle import CARRIED_FIELDS
-
+    A warning the user dismissed stays away until the item changes."""
     # What a round actually syncs: a retired scope's switch may still be on.
     enabled = {scope: scope_enabled(scope) for scope in sync_engine.SCOPES}
     raw = _settings().get().get(SECRET_DISMISSED_KEY)
@@ -2362,10 +2423,6 @@ def secret_warnings() -> list[dict[str, Any]]:
             return
         out.append({"scope": scope, "itemId": item_id, "label": label, "fields": fields, **extra})
 
-    if enabled.get("prompts"):
-        for item_id, skill in sorted(PromptsScope().local_snapshot().items()):
-            fields = [f for f in _PROMPT_TEXT_FIELDS if _looks_secret(skill.get(f))]
-            add("prompts", item_id, str(skill.get("name") or item_id), skill, fields)
     if enabled.get("memory"):
         for relative, doc in sorted(MemoryScope().snapshot_by_path().items()):
             text = doc.get("text") if isinstance(doc, dict) else None
@@ -2374,27 +2431,14 @@ def secret_warnings() -> list[dict[str, Any]]:
             lines = [n for n, line in enumerate(str(text).splitlines(), 1) if _looks_secret(line)]
             add("memory", memory_item_id(relative), relative, doc, ["text"],
                 lines=lines[:_MAX_WARNING_LINES])
-    if enabled.get("mcp"):
-        for name, server in sorted(McpScope().local_snapshot().items()):
-            fields = []
-            for field_name in CARRIED_FIELDS:
-                value = server.get(field_name)
-                parts = value if isinstance(value, list) else [value]
-                if any(_looks_secret(part) for part in parts):
-                    fields.append(field_name)
-            add("mcp", name, name, server, fields)
     return out
 
 
 def dismiss_secret_warning(scope: str, item_id: str) -> None:
     """The user saw the warning for this item as it is now and let it sync."""
     current: Any = None
-    if scope == "prompts":
-        current = PromptsScope().local_snapshot().get(item_id)
-    elif scope == "memory":
+    if scope == "memory":
         current = MemoryScope().local_snapshot().get(item_id)
-    elif scope == "mcp":
-        current = McpScope().local_snapshot().get(item_id)
     if current is None:
         return
     raw = _settings().get().get(SECRET_DISMISSED_KEY)
@@ -2403,6 +2447,80 @@ def dismiss_secret_warning(scope: str, item_id: str) -> None:
     entries[item_id] = sync_engine.digest(current)
     doc[scope] = entries
     _settings().set({SECRET_DISMISSED_KEY: doc})
+
+
+#: What the user confirmed may be sent, as ``{scope: {item_id: digest}}``: a
+#: confirmation holds until what would be sent changes. Kept apart from
+#: ``SECRET_DISMISSED_KEY``, which never meant that.
+CONFIRMED_KEY = "sync-confirmed"
+_confirm_lock = threading.Lock()
+
+
+def _to_confirm(scope: str, item_id: str, payload: Any) -> list[str]:
+    """The fields of this item still to be confirmed before it is sent, or []."""
+    if scope == "prompts":
+        fields = sync_confirm.text_fields(payload, _PROMPT_TEXT_FIELDS)
+    else:
+        fields = sync_confirm.mcp_fields(_install_only(payload))
+    if not fields:
+        return []
+    raw = _settings().get().get(CONFIRMED_KEY)
+    entries = raw.get(scope) if isinstance(raw, dict) else None
+    if isinstance(entries, dict) and entries.get(item_id) == _confirm_digest(scope, payload):
+        return []
+    return fields
+
+
+def _confirm_digest(scope: str, payload: Any) -> str:
+    """What a confirmation is bound to: everything sent but the on/off switch;
+    for a prompt, what the user wrote."""
+    if scope == "prompts":
+        return sync_engine.digest({name: payload.get(name) for name in _PROMPT_TEXT_FIELDS})
+    return sync_engine.digest(_mcp_runs(_install_only(payload)))
+
+
+def _remember_confirmed(scope: str, item_id: str, payload: Any) -> None:
+    with _confirm_lock:
+        raw = _settings().get().get(CONFIRMED_KEY)
+        doc = dict(raw) if isinstance(raw, dict) else {}
+        entries = doc.get(scope)
+        doc[scope] = {**(entries if isinstance(entries, dict) else {}), item_id: _confirm_digest(scope, payload)}
+        _settings().set({CONFIRMED_KEY: doc})
+
+
+def confirmations() -> list[dict[str, Any]]:
+    """Items of an enabled scope that wait for the user's word before they are
+    sent: ``{scope, itemId, label, fields, digest, uploaded}`` — where, never
+    what. ``uploaded``: the cloud already has a copy of the item."""
+    from . import app
+
+    out: list[dict[str, Any]] = []
+    for adapter in (McpScope(), PromptsScope()):
+        scope = adapter.scope
+        if not scope_enabled(scope):
+            continue
+        for item_id, item in sorted(adapter.local_snapshot().items()):
+            fields = _to_confirm(scope, item_id, item)
+            if not fields:
+                continue
+            ids = (INSTALL_PREFIX + item_id, item_id) if scope == "mcp" else (item_id,)
+            states = [app.sync_store.state(scope, known) for known in ids]
+            out.append({
+                "scope": scope, "itemId": item_id, "label": str(item.get("name") or item_id), "fields": fields,
+                "digest": _confirm_digest(scope, item),
+                "uploaded": any(s is not None and not s.deleted and s.rev > 0 for s in states),
+            })
+    return out
+
+
+def confirm_item(scope: str, item_id: str, shown_digest: str) -> None:
+    """The user let this item sync as it was shown. Refused when it has
+    changed since: what goes up is what was looked at."""
+    adapter = {"mcp": McpScope, "prompts": PromptsScope}.get(scope)
+    current = adapter().local_snapshot().get(item_id) if adapter else None
+    if current is None or _confirm_digest(scope, current) != shown_digest:
+        raise sync_engine.SyncError(f"{scope}/{item_id} changed since it was shown; look at it again")
+    _remember_confirmed(scope, item_id, current)
 
 
 def forget_approvals(scope: str | None = None) -> None:

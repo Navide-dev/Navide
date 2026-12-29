@@ -419,6 +419,8 @@
     "hold-busy": "El destino no está listo para recibir",
     "hold-paused": "La entrega está en pausa",
     "hold-behind": "Esperando turno: mensajes por delante: {n}",
+    "hold-folder-ask": "Esperando tu permiso para iniciar en esta carpeta",
+    "hold-session-choice": "Esperando que elijas qué conversación usar",
     "hold-gone": "El pane de destino ya no existe",
     "hold-not-ready": "El pane de destino no se está ejecutando",
     "hold-starting": "El pane de destino aún está arrancando",
@@ -429,6 +431,8 @@
     "hold-composer": "El cuadro de entrada aún contiene el último envío",
     "hold-model-switch": "El pane de destino está cambiando de modelo",
     "hold-quota": "El pane de destino está en su menú de límite de uso; se envía cuando el menú desaparezca",
+    "hold-paid-menu": "El pane de destino está en un menú de pago; se envía cuando el menú desaparezca",
+    "left-to-user": "No se envió nada en «{pane}». Puede que el texto siga en el cuadro de entrada. Abre ese pane para comprobarlo.",
     "hold-pty-blocked": "Escrito: esperando a que el destino lea su entrada",
     "hold-remote-ack": "Enviado: esperando el informe de la ventana de destino",
     "hold-cancelling": "Retirando: esperando la respuesta de la ventana de destino",
@@ -442,6 +446,7 @@
     "loop-paused-body": "{a} y {b} se enviaban una y otra vez los mismos mensajes. Las repeticiones entre ellos se retienen {minutes} min.",
     "reason-pane-closed": "El pane de destino se cerró antes de la entrega",
     "reason-pane-exited": "La CLI del pane de destino terminó; vuelve a abrir ese pane y reenvía el mensaje",
+    "reason-folder-start-declined": "No permitiste iniciar en esta carpeta",
     "reason-dropped": "Se eliminó del registro antes de poder entregarse",
     "reason-inject-failed": "Falló la inyección: la CLI de destino nunca mostró el mensaje",
     "reason-inject-timeout": "Se agotó el tiempo de entrega: el backend de Navide no respondió a tiempo, ni siquiera tras reintentar",
@@ -454,6 +459,7 @@
     "reason-delivery-failed": "Falló la entrega",
     "reason-read": "Lo leyó el agent destinatario en lugar de escribirse en su pane",
     "reason-window-reloaded": "La ventana se recargó antes de la entrega",
+    "reason-choice-expired": "Esperó más de 3 días y no se envió — elige qué conversación usar y reenvíalo",
     "reason-empty-target": "No se indicó ningún destino",
     "reason-missing-pane-name": "No hay nombre de pane en «{to}»",
     "reason-unknown-workspace": "No hay ningún área de trabajo abierta llamada «{ws}»",
@@ -495,6 +501,8 @@
     "cross-workspace-badge": "entre áreas de trabajo",
     "reply-badge": "respuesta",
     "notice-badge": "aviso del sistema",
+    "notice-unsure-title": "entrega sin confirmar",
+    "notice-unsure": "No se pudo confirmar si “{name}” recibió este mensaje. Comprueba primero ese pane y luego decide si quieres reenviarlo.",
     "ack-badge": "solo acuse",
     "delivered-while-busy": "El destinatario estaba ocupado; se entregó igualmente",
     "hook-badge": "por hook",
@@ -549,6 +557,17 @@
     "open-workspace": "Abre un área de trabajo para usar Git."
   },
   "pane": {
+    "restoreWithheld": {
+      "retry-confirm": "Al reintentar, se termina la conversación actual y se vuelve a ejecutar tu comando de inicio. Esta conversación no se retomará.",
+      "note-retry": "No se pudo comprobar este comando de inicio en este momento, por lo que no se ejecutó automáticamente. Primero vuelve a intentarlo; si confías en él, también puedes copiarlo en un pane de terminal y ejecutarlo allí.",
+      "retry": "Reintentar",
+      "copied-warning": "Comando copiado: contiene caracteres ocultos o de control; revísalo antes de pegarlo.",
+      "note": "El comando de inicio incluido con esta carpeta no se ejecutó automáticamente.",
+      "copy": "Copiar comando",
+      "dismiss": "Descartar",
+      "copied": "Comando copiado",
+      "copy-failed": "Error al copiar"
+    },
     "acp": {
       "picked": "Elegido: {label}",
       "unconfirmed": "Sin confirmar",
@@ -563,6 +582,7 @@
       "resumed": "Se retomó la conversación anterior.",
       "resume-unsupported": "Este agent no puede reabrir conversaciones anteriores, así que se inició una nueva.",
       "resume-failed": "No se pudo reabrir la conversación anterior, así que se inició una nueva.",
+      "handed-over": "Esta es una conversación nueva, con el trabajo anterior traspasado.",
       "reconnect": "Reconectar",
       "guard-denied": "{why}. Bloqueado.",
       "guard-ask": "{why}. Revísalo antes de decidir.",
@@ -655,6 +675,8 @@
       "session-resumed": "Se reanudó {count} session tras reiniciarse el backend | Se reanudaron {count} sessions tras reiniciarse el backend",
       "session-resume-failed": "No se pudo reanudar {count} session tras reiniciarse el backend: usa «Reconstruir» para reintentarlo | No se pudieron reanudar {count} sessions tras reiniciarse el backend: usa «Reconstruir» para reintentarlo",
       "spawn-retrying": "Iniciando de nuevo (intento {attempt} de {max})…",
+      "start-waiting": "Esperando tu permiso para iniciar en esta carpeta",
+      "start-declined": "No iniciado",
       "spawn-failed-title": "La CLI no se inició",
       "spawn-failed-body": "El equipo está muy ocupado y la CLI no se inició tras 3 intentos.",
       "spawn-restart": "Reiniciar",
@@ -689,6 +711,7 @@
       "rebuild-busy-skipped-batch": "{count} CLI ocupada: se ha conservado el trabajo en curso y se ha omitido la reconstrucción | {count} CLI ocupadas: se ha conservado el trabajo en curso y se ha omitido la reconstrucción",
       "rebuild-no-session": "Este pane no tiene ninguna session reanudable",
       "rebuild-in-progress": "Ya hay una reconstrucción en curso",
+      "rebuild-shared-terminal": "«{a}» y «{b}» comparten el mismo terminal, así que no se ha vuelto a abrir. Cierra primero uno de los dos paneles y vuelve a abrir el otro.",
       "rebuild-not-resumable": "No se encontró la session en el disco: no se puede reconstruir reanudándola",
       "rebuild-probe-failed": "No se pudo verificar la session: el servicio no responde; vuelve a intentarlo",
       "rebuild-running-confirm-title": "La CLI está en ejecución",
@@ -731,6 +754,7 @@
       "skill-cast-failed": "No se pudo enviar la skill «{name}» a este pane",
       "skill-cast-busy": "El loop está enviando su siguiente prompt: vuelve a lanzar «{name}» en un momento",
       "loop-start-failed": "No se pudo iniciar el loop con «{name}» en este pane",
+      "paid-command-refused": "«{name}» no se envió: empieza con un comando de pago. Escríbelo tú mismo en tu ordenador.",
       "loop-badge-tooltip": "Se envió el prompt de loop a este pane: haz clic para desactivar el loop",
       "loop-waiting-tooltip": "Loop en pausa: se alcanzó el límite de la session; se reanudará automáticamente a las {time}. Haz clic para reanudarlo ahora",
       "loop-badge-estimate": "∞ Loop · ~{time}",
@@ -812,6 +836,34 @@
       "ready": "listo",
       "failed": "falló la preparación"
     },
+    "newer": {
+      "title": "Hay una conversación más reciente",
+      "badge-tooltip": "Este pane aún no está en su conversación más reciente, así que puede que las respuestas no se envíen. Haz clic para elegir cuál usar.",
+      "continue": "Continuar esta",
+      "pick": "Elegir una",
+      "keep": "Mantener la actual",
+      "pick-title": "Este pane tiene {count} conversaciones. ¿Cuál quieres usar?",
+      "current": "Conversación actual",
+      "kept": "Al cambiar, las demás conversaciones no se eliminan ni se combinan.",
+      "when-free": "Este pane cambiará automáticamente cuando termine.",
+      "use-selected": "Usar la seleccionada",
+      "switch": "Cambiar de conversación",
+      "none": "No hay otra conversación a la que cambiar.",
+      "moved": "{name} ha cambiado a la conversación seleccionada. Para volver, haz clic en ⋯ en la barra de título.",
+      "chosen-badge": "Cambiará al terminar",
+      "error-held": "Esa conversación está abierta en otro pane. Elige otra.",
+      "error-held-by": "Esa conversación está abierta en «{name}». Elige otra.",
+      "error-failed": "No se pudo cambiar. Inténtalo de nuevo.",
+      "failed": "{name}: no se pudo cambiar. Inténtalo de nuevo.",
+      "bar": "Panes con una conversación más reciente: {count}",
+      "bar-left": "Panes en los que falta elegir: {count}",
+      "take-all": "Continuar todas",
+      "look-each": "Ver uno por uno",
+      "look": "Ver",
+      "taken": "Panes que ya están en su conversación más reciente: {count}",
+      "account-moved": "Panes que ya están en su conversación tras el cambio de cuenta: {count}",
+      "account-moved-one": "{name} ya está en su conversación tras el cambio de cuenta."
+    },
     "rich": {
       "group": "Vista de salida",
       "terminal": "Terminal",
@@ -847,8 +899,13 @@
       "input": {
         "placeholder": "Mensaje para la CLI: Intro envía, Shift+Enter añade una línea",
         "placeholder-files-commands": "Mensaje para la CLI: {'@'} para archivos, / para comandos, Intro envía, Shift+Enter añade una línea",
+        "answer-on-card": "Elige en la tarjeta o cambia a Terminal",
+        "sign-in-in-terminal": "Cambia a Terminal para pegar el código de inicio de sesión",
+        "partly-sent": "La primera parte está en la línea de entrada de Terminal. Cambia a Terminal para terminar",
         "placeholder-commands": "Mensaje para la CLI: / para comandos, Intro envía, Shift+Enter añade una línea",
         "label": "Entrada para la CLI",
+        "send": "Enviar",
+        "send-title": "Enviar a la CLI",
         "closed": "La CLI de este panel ha terminado; no se puede escribir."
       },
       "prompt": {
@@ -1561,6 +1618,9 @@
         "task-routing": {
           "summary": "Elige, por orden, con qué CLI, modelo y cuenta empieza cada tipo de tarea."
         },
+        "change-log": {
+          "summary": "Mira qué cambiaron los agentes y deshazlo si hace falta."
+        },
         "appearance-pane-text": {
           "title": "Texto del panel",
           "summary": "Tamaño, fuente y colores del texto de la conversación, y del código y el terminal."
@@ -1575,14 +1635,39 @@
       "title": "Gestión de ajustes",
       "export-bundle": "Exportar paquete de ajustes",
       "import-bundle": "Importar paquete de ajustes",
-      "bundle-hint": "Exporta los ajustes de Roles, Pipelines, MCP, Analizador, AI Chat y apariencia, con las claves de API y los tokens ocultos.",
+      "bundle-hint": "Exporta los ajustes de Roles, Pipelines, MCP, Analizador, AI Chat y apariencia. Las claves de API y los tokens en formatos habituales se ocultan, pero no se reconocen todos los tipos. Revisa el archivo antes de compartirlo.",
       "export-dialog-title": "Exportar paquete de ajustes",
       "exported": "Paquete de ajustes exportado",
       "export-failed": "No se pudo exportar",
       "import-dialog-title": "Importar JSON del paquete de ajustes",
       "imported": "Importado: {items}",
       "mcp-needs-secrets": "Secretos de MCP que debes rellenar en este equipo: {items}",
-      "import-failed": "No se pudo importar"
+      "import-failed": "No se pudo importar",
+      "import-incomplete": "La importación no se completó. Algunos ajustes ya se han sustituido por los del archivo. Revisa los ajustes o vuelve a importar el archivo.",
+      "import-confirm": {
+        "title": "¿Importar el paquete de ajustes?",
+        "intro": "Los ajustes de este equipo se sustituirán por los del archivo.",
+        "removed": "Se eliminarán (no están en el archivo)",
+        "replaced": "Se sustituirán (son distintos en el archivo)",
+        "refill": "Claves que debes volver a introducir",
+        "roles": "Roles: {items}",
+        "pipelines": "Pipelines: {items}",
+        "mcp": "MCP: {items}",
+        "mcp-all": "Se eliminarán todos los servidores MCP ({count}): {items}",
+        "sync-kept": "Estos servidores MCP se conservarán en tus otros equipos.",
+        "other": "También se aplicarán los ajustes del archivo para el Analizador, AI Chat y la apariencia.",
+        "none": "Tus roles, pipelines y servidores MCP actuales no se eliminarán ni se sustituirán.",
+        "turned-on": "Servidores MCP que se activarán",
+        "incoming": "Servidores MCP que se añadirán o cambiarán",
+        "incoming-runs": "Los servidores MCP que tienen un comando lo ejecutarán en este equipo.",
+        "incoming-names": "De las variables de entorno y los encabezados solo se muestran los nombres, no los valores.",
+        "incoming-trust": "Importa solo archivos en los que confíes.",
+        "analyzer-program": "Tras la importación, el Analizador usará este programa o modelo: {path}",
+        "analyzer-url": "Tras la importación, el Analizador se conectará a esta dirección: {url}",
+        "changed": "Tus ajustes acaban de cambiar. Revísalos de nuevo.",
+        "ok": "Importar y sustituir",
+        "cancel": "Cancelar"
+      }
     },
     "executionPolicy": {
       "unavailable": "La política de ejecución no está disponible. Comprueba el host de Navide y vuelve a intentarlo.",
@@ -2187,7 +2272,8 @@
           "share": "Publicar documentos de plan de este proyecto con tu cuenta de Navide Cloud y enviar sus enlaces a tus chats; Navide te pregunta antes de cada publicación.",
           "secrets": "Guarda sus propias claves de API y tokens cifrados en este equipo; Navide nunca los sube ni los muestra.",
           "shell": "Ejecutar comandos en tu equipo.",
-          "terminal": "Abrir y controlar terminales de Navide."
+          "terminal": "Abrir y controlar terminales de Navide.",
+          "ui": "Leer y cambiar todos los ajustes de Navide, incluido omitir las solicitudes de permiso de las AI CLI y los hosts remotos en los que confía Navide."
         }
       },
       "getPrereleases": "Recibir versiones preliminares",
@@ -2419,6 +2505,8 @@
       "confirm-close-workspace-hint": "Preguntar antes de que la barra lateral cierre un espacio de trabajo y termine sus panes de CLI.",
       "idle-reclaim": "Liberar las CLI inactivas",
       "idle-reclaim-hint": "Termina las CLI inactivas para liberar memoria y deja cada pane como un marcador que se reanuda con un clic (nunca el pane enfocado, uno que espera tu respuesta o uno con texto sin enviar).",
+      "browser-return": "Devolver las páginas del navegador al agente automáticamente",
+      "browser-return-hint": "Una página que has tomado vuelve al agente cuando paras, cierras el panel del navegador o le escribes. Las páginas con contraseña, código o pago te esperan.",
       "idle-reclaim-moved": "Se ajusta en «Recuperar paneles inactivos automáticamente», dentro de Límites de recursos.",
       "idle-reclaim-open": "Abrir ajuste",
       "idle-reclaim-after": "Liberar tras",
@@ -2485,7 +2573,7 @@
       "resume-behavior-never": "Empezar siempre desde cero",
       "resume-behavior-ask": "Preguntar cada vez",
       "resume-menu-auto": "Al despertar un panel automáticamente",
-      "resume-menu-auto-hint": "Qué hacer cuando un panel despertado por un mensaje, una programación o un chat pregunta si retomar desde un resumen o la sesión completa. Los paneles que abres tú siempre preguntan.",
+      "resume-menu-auto-hint": "Qué hacer cuando un panel despertado por un mensaje, una programación o un chat pregunta si retomar desde un resumen o la sesión completa. Los paneles que abres tú siempre preguntan. Los paneles que cambian de cuenta en bloque, o automáticamente al agotarse la cuota, también retoman como elijas aquí, o desde el resumen si eliges «Preguntarme cada vez». Si tras un cambio de cuenta solo se puede retomar la sesión completa, se te pregunta, salvo que aquí elijas «Retomar la sesión completa». En Windows y en los paneles que usan una clave de API, siempre se te pregunta tras un cambio de cuenta.",
       "resume-menu-auto-ask": "Preguntarme cada vez",
       "resume-menu-auto-summary": "Retomar desde el resumen",
       "resume-menu-auto-full": "Retomar la sesión completa",
@@ -2685,7 +2773,7 @@
             "title": "El índice de búsqueda no es exhaustivo",
             "text": "El índice es una lista mantenida a mano, y <strong>las pestañas {agents}, {layout}, {notifications}, {security} y {channels} no tienen ninguna entrada</strong>, así que nada de su contenido se puede buscar: tienes que abrirlas tú. Una entrada de CLI Agents abre directamente el panel lateral de ajustes de una CLI (consulta el tema «Agents de CLI y cuentas»)."
           },
-          "h2": "Las veintiocho pestañas",
+          "h2": "Las veintinueve pestañas",
           "tabTable": {
             "group": "Grupo",
             "tab": "Pestaña",
@@ -2756,6 +2844,10 @@
             "security": {
               "what": "Las reglas y niveles de Navide Guard, ramas protegidas, reglas personalizadas y protección de comandos para terminales normales",
               "more": "El capítulo 9 de esta página"
+            },
+            "changeLog": {
+              "what": "Los ajustes, programaciones, skills, planes y demás que cambiaron los agentes, con lo que había antes y lo que hay ahora",
+              "more": "Lo que se puede deshacer tiene el botón «Deshacer»"
             },
             "channels": {
               "what": "Conecta bots de aplicaciones de chat como Telegram o Slack a panes de CLI: bots, emparejamiento, lista de permitidos, vinculación de cuentas",
@@ -2886,7 +2978,7 @@
               "fallback": "—"
             },
             "settingsBundle": {
-              "desc": "Dos botones, Exportar paquete de ajustes e Importar paquete de ajustes, con una insignia de ámbito y la ruta del archivo de configuración al lado. El paquete incluye roles, pipelines, MCP, Analyzer y las preferencias de apariencia; las claves de API y los tokens se ocultan, y una importación nunca sobrescribe un valor que ya tengas. Es un simple intercambio de archivos local: sin código para compartir, sin iniciar sesión y sin conexión.",
+              "desc": "Dos botones, Exportar paquete de ajustes e Importar paquete de ajustes, con una insignia de ámbito y la ruta del archivo de configuración al lado. El paquete incluye roles, pipelines, MCP, Analyzer y las preferencias de apariencia. Los roles, los pipelines y los servidores MCP del archivo importado sustituyen a todos los actuales; los que ya tengas y no estén en el archivo se eliminan. Una clave de MCP oculta solo se conserva si este equipo ya tiene un servidor MCP con el mismo nombre y los mismos ajustes; si no, tendrás que volver a escribirla. Las claves de API y los tokens en formatos habituales se ocultan, pero no se reconocen todos los tipos. Revisa el archivo antes de compartirlo. Es un simple intercambio de archivos local: sin código para compartir, sin iniciar sesión y sin conexión.",
               "fallback": "—"
             }
           },
@@ -3099,7 +3191,7 @@
           "title": "Navide Cloud",
           "p1": "Navide Cloud une tus máquinas en una <strong>red privada</strong> para que un agent de esta pueda enviar un mensaje a un agent de otra. Los dos puntos de entrada tienen funciones claramente separadas:",
           "entries": {
-            "account": "<strong>La ventana de la cuenta</strong>: el icono de la nube a la izquierda del engranaje en la barra de título, o el menú <strong>Ventana ▸ Navide Cloud</strong>. Iniciar sesión, pegar un token, cerrar sesión, el emparejamiento y la gestión de confianza están aquí.",
+            "account": "<strong>La ventana de la cuenta</strong>: el icono de la nube a la izquierda del engranaje en la barra de título, o el menú <strong>Ventana ▸ Navide Cloud</strong>. Iniciar sesión, pegar un token, cerrar sesión, el emparejamiento y la gestión de confianza están aquí. Después de cerrar sesión, este equipo sigue ocupando una plaza hasta que lo quites.",
             "settings": "<strong>Ajustes ▸ Navide Cloud</strong>: estado de la conexión, huella de esta máquina y reglas de autorización. <strong>Todo lo relacionado con el inicio de sesión es de solo lectura en esta página</strong>, y la propia página te remite a ese botón de la barra de título."
           },
           "h1": "Iniciar sesión",
@@ -3155,7 +3247,7 @@
             "shape": "Una regla es «<em>De</em> (qué cuenta, qué dispositivo) → <em>Puede acceder a</em> (qué área de trabajo, qué pane)», y <strong>un campo vacío significa sin restricción</strong>.",
             "ownDevices": "Hay un interruptor ya preparado, <strong>Permitir mis otros dispositivos</strong>: cualquier dispositivo con la misma cuenta puede acceder a cualquier pane de aquí, incluidos los que se añadan más adelante.",
             "online": "Las reglas se guardan en el servidor y <strong>solo se pueden cambiar con conexión</strong>; sin conexión, ves la última copia recibida.",
-            "signed": "Las reglas se firman con la clave de este dispositivo. Si aparece «No se pudieron verificar tus reglas», no se acepta nada hasta que se verifiquen: pulsa <em>Firmar reglas ahora</em> para volver a firmarlas."
+            "signed": "Las reglas se firman con la clave de este dispositivo. Si aparece «No se pudieron verificar tus reglas», no se acepta nada hasta que se verifiquen. Si en ese momento pulsas <em>Firmar reglas ahora</em>, se borrarán las reglas que tenías; avísanos antes en GitHub."
           },
           "h5": "Mensajes entre dispositivos",
           "p10": "Una dirección tiene tres partes, <code>&lt;device&gt;/&lt;workspace&gt;/&lt;pane&gt;</code>. Dos partes, <code>&lt;workspace&gt;/&lt;pane&gt;</code>, indican la misma máquina, y una sola parte es el nombre de un pane de tu propia área de trabajo. <strong>La resolución local siempre gana</strong>; solo cuando nada local coincide se consulta la lista de otros dispositivos. La parte del dispositivo puede ser su ID o su nombre; si un nombre coincide con más de uno, se informa de la ambigüedad en lugar de adivinar.",
@@ -3166,7 +3258,7 @@
           "h6": "Sincronización (mantener varias máquinas iguales)",
           "p11": "El primer bloque de Ajustes ▸ Navide Cloud se llama Sincronización. Mientras Navide Cloud está conectado, la página tiene tres subpestañas —<strong>{sync}</strong>, <strong>{share}</strong> y <strong>{devices}</strong>— y la sincronización es la primera; sin conexión, la página muestra solo el contenido de sincronización. Cada ámbito sincronizable tiene una fila con un interruptor; actívalo y ese ámbito se mantiene igual en todos los dispositivos con sesión iniciada en la <strong>misma cuenta</strong>. Los datos se <strong>cifran en esta máquina</strong> y el servidor solo guarda texto cifrado del que no tiene la clave.",
           "sync": {
-            "scopes": "<strong>Cinco filas, una por página de Recursos de agente y en el orden de la barra lateral; tres se pueden activar</strong>: <em>MCP</em> (los servidores que añadiste en Navide; sus secretos se cifran antes de salir), <em>Skills</em> (qué skills están activas y a qué CLI va cada una, además de los archivos de las skills creadas en Navide; las skills que pusiste tú en la carpeta solo sincronizan sus ajustes) y <em>Prompts</em> (las skills de prompt y el prompt del Loop).",
+            "scopes": "<strong>Cinco filas, una por página de Recursos de agente y en el orden de la barra lateral; tres se pueden activar</strong>: <em>MCP</em> (los servidores que añadiste en Navide; los valores de las variables de entorno y de las cabeceras no se sincronizan, y los elementos que pueden contener una clave solo se sincronizan cuando lo confirmas, pero no se reconocen todos los tipos), <em>Skills</em> (qué skills están activas y a qué CLI va cada una, además de los archivos de las skills creadas en Navide; las skills que pusiste tú en la carpeta solo sincronizan sus ajustes) y <em>Prompts</em> (las skills de prompt y el prompt del Loop).",
             "credentials": "<em>Memoria</em> y <em>Extensiones</em> <strong>aparecen pero en gris</strong>, y su línea dice «aún no se puede sincronizar». No significa «desactivado de forma predeterminada, esperando a que lo actives»: el interruptor no se mueve. Un interruptor de Memoria que una versión anterior dejó activado todavía se puede desactivar. <em>Credenciales y claves</em> no tiene ninguna fila: las credenciales de cuenta y las claves nunca salen de esta máquina. Un interruptor de Credenciales y claves que una versión anterior dejó activado se trata como desactivado. Los ajustes de MCP, con su sincronización activada, se cifran en esta máquina antes de subirse, y el servidor no tiene ninguna clave para descifrarlos.",
             "states": "Debajo del bloque se indican dos estados: <em>no conectado</em> (los ámbitos que activaste se ponen al día cuando vuelve la conexión) y <em>este dispositivo aún no tiene clave de sincronización</em> (no se sube nada hasta que la tenga). También hay un botón <em>Sincronizar ahora</em>, activo solo con conexión.",
             "key": "<strong>La clave de sincronización se muestra como los 8 primeros caracteres de su ID</strong>, nunca como la clave en sí. <em>Rotar clave</em> requiere <strong>dos clics</strong>: el primero lo convierte en <em>Rotar ahora</em> y añade <em>Cancelar</em> al lado. Rotar retira la clave actual, vuelve a sellar cada registro sincronizado con una nueva y entrega la nueva clave a tus otros dispositivos la próxima vez que intercambien claves: es lo que debes hacer con una clave que crees que se ha filtrado.",
@@ -3203,7 +3295,7 @@
             },
             "tokenMonitor": {
               "value": "Abre Token Monitor, una ventana independiente (sección 8 de esta página).",
-              "label": "Monitor de tokens"
+              "label": "Token Monitor"
             }
           },
           "note1": "Pipeline Manager, Administrador de recursos y Turn Stats son <strong>cuadros de diálogo que se abren dentro de la ventana principal</strong>, no ventanas independientes del sistema operativo; <strong>Token Monitor es la única que de verdad es una ventana nativa independiente</strong> (1200×800), y cerrar una ventana de área de trabajo no la cierra con ella. <strong>Ninguno</strong> de estos elementos del menú Ventana tiene atajo.",
@@ -3307,7 +3399,7 @@
             "text": "Una CLI inactiva sigue ocupando la memoria que necesitó para arrancar, <strong>a menudo 200–300 MB cada una</strong>. Es un coste de arranque y no se reduce porque «la reinicies periódicamente»: un reinicio simplemente vuelve a pagar el mismo mínimo. Lo único que de verdad libera la memoria es la <strong>liberación</strong>: termina el proceso, el pane se convierte en una tarjeta de marcador de posición que continúa con un clic y la conversación se retoma desde la transcripción propia de la CLI (consulta la sección 3 del tema «Áreas de trabajo y panes»)."
           },
           "h2": "Almacenamiento (uso del disco y limpieza)",
-          "p2": "La sección <strong>Almacenamiento</strong> bajo la tabla de procesos del Administrador de recursos (haz clic en el encabezado para desplegarla o contraerla). Analiza cuánto disco ocupan esta aplicación, la carpeta personal de cada CLI y las áreas de trabajo que has abierto: <strong>25 elementos en cuatro categorías</strong>, de los que 17 se pueden limpiar.",
+          "p2": "La sección <strong>Almacenamiento</strong> bajo la tabla de procesos del Administrador de recursos (haz clic en el encabezado para desplegarla o contraerla). Analiza cuánto disco ocupan esta aplicación, la carpeta personal de cada CLI y las áreas de trabajo que has abierto: <strong>25 elementos en cuatro categorías</strong>, de los que 17 se pueden limpiar. Los <strong>Archivos temporales de los panes</strong> aparecen aparte, por proyecto.",
           "storageTable": {
             "category": "Categoría",
             "examples": "Ejemplos de lo que contiene"
@@ -3330,7 +3422,7 @@
           "p4": "Dos botones de limpieza en la cabecera: <em>Limpiar los elementos seguros</em> limpia de una vez todos los elementos seguros; <em>Limpiar la selección</em> limpia los que hayas marcado. Ambos muestran una confirmación con el espacio aproximado que se liberará, y un aviso adicional si hay marcado un elemento de Peligro.",
           "callout2": {
             "title": "Lo borrado, borrado está",
-            "text": "El botón de confirmación dice <em>Eliminar de forma permanente</em>, no «mover a la papelera». Solo hay un elemento que de verdad necesita <em>Limpiar la selección</em>: <strong>Historial de conversaciones de CLI</strong> (el historial de conversaciones de cada CLI), el único elemento marcado como Peligro que además se puede limpiar. Una vez borrado, esas conversaciones ya no se pueden reanudar."
+            "text": "El botón de confirmación dice <em>Eliminar de forma permanente</em>, no «mover a la papelera». Los elementos que se pueden limpiar y están marcados como Precaución o Peligro, y los <strong>Archivos temporales de los panes</strong>, hay que seleccionarlos primero y después hacer clic en <em>Limpiar la selección</em>. Los archivos temporales de los panes no se pueden recuperar una vez eliminados. <strong>Historial de conversaciones de CLI</strong> (el historial de conversaciones de cada CLI) es el único elemento marcado como Peligro que además se puede limpiar. Una vez borrado, esas conversaciones ya no se pueden reanudar."
           },
           "h3": "Procesos huérfanos y el backend",
           "orphans": {
@@ -3398,7 +3490,7 @@
             "tokenMonitor": {
               "where": "<strong>Ventana ▸ Token Monitor</strong>, su único punto de entrada; se abre como una ventana nativa independiente",
               "scope": "El historial de Claude de esta máquina, analizado a partir de las transcripciones de las sessions. <strong>Sin dimensión de cuenta.</strong>",
-              "label": "Monitor de tokens"
+              "label": "Token Monitor"
             },
             "turnStats": {
               "where": "Ventana ▸ Turn Stats, el comando <code>ui.window.openTurnStats</code> o el botón <code>≡</code> del panel TOKENS: tres puntos de entrada al mismo cuadro de diálogo dentro de la ventana principal",
@@ -3459,7 +3551,7 @@
             "audit": "<strong>{audit}</strong>: las decisiones más recientes de Guard."
           },
           "h2": "{terminal}",
-          "p3": "Los panes de terminal normales (no los agents de CLI) rechazan comandos destructivos como <code>rm -rf /</code> o <code>format C:</code>, leyendo cada línea como la leería cualquier shell. Aquí puedes activar y desactivar categorías (desactivar una requiere confirmación, activarla no), añadir «{block}» y «{allowEx}», y probar un comando en «{termTest}»."
+          "p3": "Con Guard encendido, los panes de terminal normales (no los agents de CLI) rechazan comandos destructivos como <code>rm -rf /</code> o <code>format C:</code>, leyendo cada línea como la leería cualquier shell. Aquí puedes activar y desactivar categorías (desactivar una requiere confirmación, activarla no), añadir «{block}» y «{allowEx}», y probar un comando en «{termTest}»."
         }
       },
       "codeWorkflow": {
@@ -4446,7 +4538,7 @@
           "apiKeys": {
             "title": "Cuentas con clave de API",
             "p1": "<strong>Claude Code y Codex</strong> también pueden funcionar con una clave de API, con facturación por uso en lugar de la cuota de la suscripción. Elige <strong>+ Añadir cuenta</strong> y luego <strong>Pegar una clave de API</strong>. Después de guardar solo se muestran los cuatro últimos caracteres. Las cuentas con clave de API de Claude no admiten Windows en esta primera versión. Las de Codex aún no se han probado con una clave real, así que avísanos de cualquier problema.",
-            "p2": "En Claude Code, <strong>Usar en paneles nuevos</strong> hace que los paneles nuevos usen la clave; los que ya están abiertos conservan su cuenta hasta reiniciarse. Codex tiene una sola credencial activa, así que cambiar a su clave reinicia todos los paneles de Codex. Los agentes no pueden elegir por sí mismos una cuenta con clave de API, pero los paneles que abren siguen tu valor predeterminado con clave de API, y también sus paneles hijos.",
+            "p2": "En Claude Code y Codex, <strong>Usar en paneles nuevos</strong> hace que los paneles nuevos usen la clave; los que ya están abiertos conservan su cuenta, incluso después de reiniciarse. Si conviertes una clave en la cuenta activa de Codex, se reinician todos los paneles de Codex. Si la clave tiene activado «Permitir que los agentes abran paneles con esta clave», un comandante o agente que abra un panel nuevo puede elegir esta clave, los paneles que abren los agentes siguen tu valor predeterminado con clave de API y sus paneles hijos lo heredan; si está desactivado, los agentes no pueden abrir paneles con esta clave.",
             "p3": "<strong>El límite real de gasto es el de la consola del proveedor.</strong> La nota de presupuesto mensual no es un límite estricto y, en esta versión, solo guarda el importe: Navide no mide el gasto ni avisa. El cambio automático está desactivado hasta que lo actives para esa cuenta, y cuando vuelve la cuota de la suscripción Navide solo te avisa. Una cuenta de suscripción iniciada solo en su propia carpeta no es candidata al agotarse la cuota, así que Navide aún puede cambiar a una clave de API.",
             "p4": "La clave se queda en este ordenador, no pasa por Navide Cloud y solo se envía al proveedor que la emitió. Un programa que se ejecute en un panel puede obtener la clave, así que considera que el panel puede usarla. Tras volver a una versión anterior de Navide, hacer clic en una cuenta con clave de API borra el inicio de sesión actual; al volver a tu cuenta original se recupera. Elimina las cuentas con clave de API antes de volver atrás."
           },
@@ -4964,7 +5056,7 @@
             "standard": "<strong>{standard}</strong>: añade también avisos de comandos locales, progreso y los resultados completos de los subpanes.",
             "full": "<strong>{full}</strong>: lo envía todo."
           },
-          "p3": "Un pane que ya estuvo vinculado al mismo chat reutiliza su último nivel. La censura solo oculta las credenciales propias de este bot; todo lo demás se envía tal cual, y el diálogo lo advierte. Una vez vinculado, la cabecera muestra un chip con el nivel, cuyo menú cambia el nivel y lista los panes hijos. Los panes hijos que abre reciben automáticamente su propio tema dentro del mismo chat, y al mover el pane a otro chat sus temas hijos se mueven con él.",
+          "p3": "Un pane que ya estuvo vinculado al mismo chat reutiliza su último nivel. Con Guard activado se ocultan las claves y contraseñas que se reconocen; con Guard desactivado se envían tal cual, y el diálogo lo advierte. Una vez vinculado, la cabecera muestra un chip con el nivel, cuyo menú cambia el nivel y lista los panes hijos. Los panes hijos que abre reciben automáticamente su propio tema dentro del mismo chat, y al mover el pane a otro chat sus temas hijos se mueven con él.",
           "h3": "Responder a las preguntas de la CLI desde el chat",
           "answer": {
             "bare": "Las solicitudes de permiso y las preguntas se publican en el chat de una en una. Si solo hay una abierta, un simple <code>1</code>–<code>9</code>, <code>yes</code> o <code>no</code> la responde; si hay varias, añade el id después de la respuesta (por ejemplo, <code>yes &lt;id&gt;</code>). Cualquier otro texto recibe una pista inmediata en lugar de quedarse esperando en una cola.",
@@ -5540,7 +5632,7 @@
             "p1": "<strong>Los servidores configurados aquí nunca aparecen en la lista de herramientas de un agent de CLI.</strong> Sirven para una sola cosa —«leer contexto → inyectarlo en el prompt inicial»— y se activan <strong>solo mientras se ejecuta una pipeline</strong>; los panes que abres a mano nunca los tocan.",
             "p2": "Para que Claude Code o Codex usen ellos mismos un servidor MCP (para consultar GitHub directamente, por ejemplo), configúralo en la propia configuración MCP de esa CLI, no aquí."
           },
-          "p3": "Cada fila de servidor muestra su estado y su número de herramientas, y las últimas líneas que imprimió si no arranca. Un servidor que se inicia con Node.js se marca «Requiere Node.js» cuando falta Node.js, con una instalación guiada. Los valores vacíos, como variables de entorno y cabeceras, se rellenan en este equipo y nunca se sincronizan entre dispositivos. «Comparar» muestra una matriz de qué CLI tiene qué servidor."
+          "p3": "Cada fila de servidor muestra su estado y su número de herramientas, y las últimas líneas que imprimió si no arranca. Un servidor que se inicia con Node.js se marca «Requiere Node.js» cuando falta Node.js, con una instalación guiada. Los valores vacíos, como variables de entorno y cabeceras, se rellenan en este equipo y no se sincronizan entre dispositivos. «Comparar» muestra una matriz de qué CLI tiene qué servidor."
         },
         "s3": {
           "title": "Dirección 3: clientes externos que controlan Navide",
@@ -6910,8 +7002,8 @@
         "desktop": "Este servidor puede leer lo que se ve en pantalla en otras apps y controlar el ratón y el teclado, así que puede actuar en cualquier app en la que hayas iniciado sesión.",
         "guard": "Navide no lo bloquea. Navide Guard evalúa sus herramientas de comandos, archivos, registro y procesos con las mismas reglas que la shell integrada."
       },
-      "fill-locally": "Algunos valores están vacíos. Complételos en este equipo: los valores de las variables de entorno y los encabezados nunca se sincronizan entre dispositivos.",
-      "fill-credentials-locally": "Algunos valores de la URL o de los argumentos están vacíos. Si era una credencial, complétela en este equipo: las credenciales de la URL y los argumentos nunca se sincronizan entre dispositivos.",
+      "fill-locally": "Algunos valores están vacíos. Complételos en este equipo: los valores de las variables de entorno y los encabezados no se sincronizan entre dispositivos.",
+      "fill-credentials-locally": "Algunos valores de la URL o de los argumentos están vacíos. Si era una credencial, complétela en este equipo. Las credenciales reconocidas en la URL y los argumentos no se sincronizan; las que no se reconocen se cifran y se sincronizan. Revíselas antes.",
       "headers": "Cabeceras",
       "no-headers": "Sin cabeceras",
       "show": "Mostrar",
@@ -7404,6 +7496,10 @@
       "approval-executable": "ejecutable: {files}",
       "approve": "Aprobar",
       "reject": "Rechazar",
+      "confirm-title": "Confirmar antes de sincronizar ({count})",
+      "confirm-hint": "Estos elementos pueden contener una clave, así que su contenido más reciente aún no se ha sincronizado. Si es una clave, quítala primero (en MCP, puedes pasarla a una variable de entorno o a una cabecera). Si no lo es, haz clic en «Confirmar y sincronizar».",
+      "confirm-uploaded": "Este elemento ya está en la nube. Si contiene una clave, cámbiala por una nueva.",
+      "confirm-button": "Confirmar y sincronizar",
       "secret-warnings-title": "Puede contener un secreto ({count})",
       "secret-warnings-hint": "Estos elementos parecen contener una clave o un token. Se sincronizan igualmente, cifrados; revísalos y luego descarta el aviso.",
       "secret-warning-fields": "en {fields}",
@@ -7415,7 +7511,7 @@
       "scope-memory": "Memoria",
       "scope-hint-prompts": "Prompts guardados y cuál es el predeterminado.",
       "error-load": "No se pudieron leer los ajustes de sincronización.",
-      "scope-hint-mcp": "Servidores MCP que añadiste en Navide. Sus secretos se cifran antes de salir.",
+      "scope-hint-mcp": "Servidores MCP que añadiste en Navide. Los valores de las variables de entorno y de las cabeceras no se sincronizan. Los elementos que pueden contener una clave solo se sincronizan cuando lo confirmas, pero no se reconocen todos los tipos.",
       "scope-hint-skills": "Qué skills están activadas y a qué CLI va cada una, además de los archivos de las skills creadas en Navide (las grandes viajan como blobs cifrados). Las skills que pusiste tú en la carpeta solo sincronizan sus ajustes.",
       "scope-hint-memory": "Archivos de instrucciones globales como ~/.claude/CLAUDE.md. Los archivos de dentro de un proyecto se quedan con git.",
       "scope-credentials": "Credenciales y claves",
@@ -7442,6 +7538,7 @@
       "scope-skill-files": "Archivos de skills",
       "result-gave-up": "Atascado, se sigue reintentando: {items}",
       "result-reset-throttled": "El estado del servidor parece incorrecto, así que se ha pausado la resincronización de esta sección; se reintenta dentro de una hora.",
+      "result-mcp-next-sync": "Esta vez no se sincronizó MCP. Se volverá a intentar en la próxima sincronización.",
       "secrets-title": "Valores ocultos: conservar una versión cambia los que difieren:",
       "secret-same": "igual",
       "secret-differs": "difiere",
@@ -7504,7 +7601,8 @@
         "applied": "Se escribieron {count} de {total} elementos.",
         "needs-credentials": "Necesita credenciales",
         "needs-credentials-hint": "Sus valores secretos quedaron fuera del paquete: {fields}. Solo conservan los valores de este equipo si el servidor ejecuta el mismo comando o la misma URL que este equipo; si no, quedan vacíos y hay que rellenarlos.",
-        "replaces-here": "Sustituye aquí: {what}"
+        "replaces-here": "Sustituye aquí: {what}",
+        "unreadable-here": "No se puede leer el archivo que ya está en este equipo, así que se omite y no se sustituye."
       },
       "cloud": {
         "title": "Qué hay en la nube",
@@ -7745,7 +7843,7 @@
         "readonly-short": "Estas reglas solo se pueden cambiar mientras hay conexión.",
         "readonly": "Estas reglas están en el servidor, así que solo cambian mientras hay conexión. Este es el último conjunto recibido.",
         "resign": "Firmar reglas ahora",
-        "resign-hint": "Solo es necesario cuando aparece el aviso «No se pudieron verificar las reglas».",
+        "resign-hint": "No lo pulses cuando aparezca el aviso «No se pudieron verificar las reglas»: se borrarán las reglas que tenías. Avísanos antes en GitHub.",
         "resigned": "Reglas firmadas con la clave de este dispositivo.",
         "own-devices": "Permitir mis otros dispositivos",
         "own-devices-hint": "Cualquier dispositivo con sesión iniciada en esta cuenta puede enviar mensajes a cualquier pane de aquí, incluidos los que se añadan más adelante.",
@@ -7870,9 +7968,9 @@
         "fp-offered": "Ofrecida",
         "key-changed-what-to-do": "Compara primero estas dos con la persona propietaria de ese dispositivo. Aquí no hay ningún botón a propósito.",
         "policy-unverified": "No se pudieron verificar tus reglas",
-        "policy-unverified-body": "No se acepta nada de otros dispositivos hasta que se verifiquen. Abre las reglas y vuelve a firmarlas.",
+        "policy-unverified-body": "No se acepta nada de otros dispositivos hasta que se verifiquen. Avísanos antes en GitHub y no vuelvas a firmarlas.",
         "policy-sign": "Firmar reglas ahora",
-        "policy-sign-when": "Solo es necesario cuando aparece este aviso.",
+        "policy-sign-when": "No lo pulses por ahora: se borrarán las reglas que tenías.",
         "policy-open-rules": "Abrir reglas",
         "policy-signed-default": "No había reglas que volver a firmar, así que se firmó la predeterminada: todavía no se permite nada.",
         "locked-title": "Navide Cloud está detenido",
@@ -7908,7 +8006,7 @@
         "title": "App móvil",
         "intro": "Vincula un teléfono con este equipo para seguir tus panes desde la app de Navide.",
         "sees-title": "Qué puede ver este teléfono",
-        "sees": "Nombres de los panes, qué CLI se ejecuta en cada uno, su estado, si está esperándote (un permiso o una pregunta) y el nombre del espacio de trabajo. Nunca la salida del terminal, rutas de archivos, credenciales ni claves de API.",
+        "sees": "Los nombres del equipo, de los espacios de trabajo y de los panes, la CLI que usa cada pane, su estado y si te está esperando (una aprobación o una pregunta). También ve el contenido de las preguntas, las tarjetas de confirmación y las respuestas, donde puede haber texto de la pantalla del terminal, comandos y rutas de archivos. Con Guard activado, se ocultan las claves y contraseñas que se reconocen, pero no se reconocen todos los tipos. Con Guard desactivado, se envían tal cual. Al abrir los ajustes en el teléfono, también ve su contenido, como los nombres o correos de las cuentas, los nombres de los bots y los chats, y los títulos de los documentos compartidos.",
         "add": "Añadir teléfono",
         "scan": "Abre la app de Navide en tu teléfono y escanea este código.",
         "expires-in": "Caduca en {time}",
@@ -7927,10 +8025,10 @@
         "never-seen": "Aún no se ha conectado",
         "remove": "Quitar este teléfono",
         "remove-hint": "Un teléfono quitado deja de ver este equipo al instante. Puedes volver a vincularlo cuando quieras.",
-        "legacy-banner": "Teléfonos que necesitan actualizar la app de Navide: {n}. Hasta entonces, las solicitudes y respuestas que se les envían no van cifradas.",
-        "unencrypted": "Sin cifrar",
-        "unencrypted-hint": "Actualiza la app de Navide en este teléfono",
-        "e2e-paused": "Este teléfono está cifrado y el servidor conectado no admite cifrado, así que el envío a este teléfono está en pausa",
+        "server-no-encryption": "El servidor actual aún no admite el cifrado del contenido, así que no se envían las preguntas, las respuestas, los ajustes ni las tarjetas de confirmación, y este equipo no acepta los mensajes, las contestaciones ni los cambios de ajustes que envíes desde tu teléfono. La lista de panes se sigue enviando, y el servidor puede leerla.",
+        "legacy-banner": "Teléfonos que aún no reciben preguntas ni respuestas, ni pueden contestar o enviar mensajes: {n}. Abre la app de Navide en el teléfono. Si sigue igual, actualiza la app.",
+        "unencrypted": "Aún no puede enviar contenido",
+        "unencrypted-hint": "Abre la app de Navide en este teléfono. Si sigue igual, actualiza la app.",
         "needs-repair": "Hay que volver a vincular este teléfono.",
         "pairing-rebuilt": "No se pudieron leer los datos de vinculación de los teléfonos y se han vuelto a crear. Si un teléfono deja de recibir contenido, vincúlalo de nuevo.",
         "pairing-rebuilt-dismiss": "Entendido",
@@ -8224,7 +8322,7 @@
           "in-use": "En uso en paneles nuevos",
           "use-for-new-panes": "Usar en paneles nuevos",
           "stop-using": "Dejar de usar en paneles nuevos",
-          "switch-hint": "Los paneles nuevos se inician con esta cuenta. Los paneles abiertos conservan su cuenta hasta que se reinician.",
+          "switch-hint": "Los paneles nuevos se inician con esta cuenta. Los paneles ya abiertos no pasan a ella, tampoco al volver a abrirse.",
           "pane-unavailable": "Los paneles aún no pueden usar esta cuenta.",
           "allow-agents": "Permitir que los agentes abran paneles con esta clave",
           "allow-agents-hint": "Si está activado, un comandante o agente que abra un panel nuevo puede elegir esta clave. El uso se cobra a esta clave.",
@@ -8246,7 +8344,7 @@
           "store-failed": "No se pudo guardar en este ordenador.",
           "secret-missing": "Esta clave ya no está en este ordenador. Pégala de nuevo.",
           "not-found": "Esta clave de API ya no existe.",
-          "main-window-only": "Las claves de API solo se pueden gestionar en Ajustes.",
+          "main-window-only": "Aún no se puede hacer. Inténtalo de nuevo en un momento.",
           "internal-error": "Algo ha salido mal. Inténtalo de nuevo.",
           "unsupported-platform": "Las cuentas con clave de API de Claude Code aún no están disponibles en Windows.",
           "login-policy": "Tu organización exige un método de inicio de sesión concreto, por lo que no se pueden añadir cuentas con clave de API.",
@@ -8257,6 +8355,7 @@
       "title": "Cuentas de Git",
       "encrypted-note": "Los tokens se cifran con el llavero del sistema y solo se guardan en este equipo.",
       "unavailable": "El cifrado no está disponible en este sistema, así que no se pueden añadir cuentas. Normalmente significa que no se puede acceder al llavero del sistema operativo.",
+      "weak-encryption": "El llavero del sistema está bloqueado o no disponible, así que los tokens de Git se guardan sin cifrado fuerte. Desbloquea el llavero y reinicia Navide.",
       "empty": "Aún no hay cuentas.",
       "new-account": "+ Nueva cuenta",
       "edit": "Editar",
@@ -8576,7 +8675,8 @@
       "save-failed": "No se pudo guardar el ajuste del pipeline"
     },
     "privacy": {
-      "intro": "Navide no recopila tus datos de uso de forma predeterminada. Abajo aparecen todos los sitios a los que se conecta la app, y cada uno se puede desactivar.",
+      "intro": "Navide no recopila tus datos de uso de forma predeterminada. Abajo aparecen los principales sitios a los que se conecta la app.",
+      "not-sent-yet": "Navide todavía no recibe estos datos, así que por ahora no se envía nada.",
       "section": {
         "share": "Compartir con Navide (desactivado de forma predeterminada)",
         "connections": "Conexiones",
@@ -8594,7 +8694,8 @@
         "title": "Datos ya enviados",
         "last": "Último envío: {date} ({kind})",
         "none": "Todavía no se ha enviado ningún dato.",
-        "pending": "Eliminando. Termina la próxima vez que tengas conexión."
+        "pending": "Eliminando. Termina la próxima vez que tengas conexión.",
+        "kept": "La solicitud de eliminación se guarda en este equipo y aún no se ha enviado."
       },
       "preview-button": "Ver Contenido",
       "delete-button": "Eliminar Datos Enviados",
@@ -9138,7 +9239,8 @@
     "done-title": "CLI terminada",
     "done-body": "{label} ha terminado su turno",
     "attention-title": "La CLI necesita tu respuesta",
-    "attention-body": "{label} está esperando tu respuesta"
+    "attention-body": "{label} está esperando tu respuesta",
+    "opening-lost-body": "La tarea del pane «{name}» no llegó. Vuelve a encargarla."
   },
   "updater": {
     "section-hint": "Mantén Navide actualizado. Las actualizaciones se aplican a todas las áreas de trabajo.",
@@ -9231,7 +9333,11 @@
       },
       "impact": {
         "relogin-claude": "Volver a iniciar sesión en Claude",
-        "finished-schedules-may-rerun": "Las programaciones finalizadas pueden volver a ejecutarse"
+        "finished-schedules-may-rerun": "Las programaciones finalizadas pueden volver a ejecutarse",
+        "relogin-other-clis": "Volver a iniciar sesión en las CLI que no son Claude",
+        "unbind-group-channels": "Desconectar antes los chats de grupo",
+        "minimax-chats-deleted": "Se eliminan algunas conversaciones de MiniMax Code",
+        "claude-panes-to-api-key": "Los paneles de Claude pueden pasar a una clave de API"
       },
       "show-all": "Mostrar las {count} versiones",
       "show-recent": "Mostrar solo las {count} más recientes",
@@ -9295,7 +9401,11 @@
         "red-reattach": "Cuando vuelvas a actualizar a una versión más reciente, podrás recuperar tus datos originales con un clic. Los datos añadidos en {version} se guardan aparte y no se combinan.",
         "impact": {
           "relogin-claude": "Esta versión requiere volver a iniciar sesión en Claude.",
-          "finished-schedules-may-rerun": "Las programaciones finalizadas pueden volver a ejecutarse. Desactiva antes las que no necesites."
+          "finished-schedules-may-rerun": "Las programaciones finalizadas pueden volver a ejecutarse. Desactiva antes las que no necesites.",
+          "relogin-other-clis": "Esta versión requiere volver a iniciar sesión en Codex, Gemini y otras cuentas que no son de Claude.",
+          "unbind-group-channels": "Antes de cambiar, desconecta tus chats de grupo en Channels. Esta versión no puede usar esas conexiones.",
+          "minimax-chats-deleted": "En algunos paneles de MiniMax Code abiertos con una clave de API, la conversación se elimina y no se puede recuperar, así que guarda antes lo que necesites.",
+          "claude-panes-to-api-key": "Si una clave de API de Claude está en «Usar en paneles nuevos», los paneles de Claude de tu cuenta de suscripción pueden pasar a la clave, que se cobra por uso, y seguirán con ella aunque vuelvas a actualizar; para evitarlo, elige «Dejar de usar en paneles nuevos» antes de volver."
         },
         "manual-backup": "Primero se hace una copia completa de tus datos actuales.",
         "manual-current-data": "Esta versión la instalas tú, y después usa directamente tus datos actuales.",
@@ -9324,6 +9434,7 @@
     "whats-new-none": "No hay notas de la versión disponibles para esta versión.",
     "load-more": "Cargar más (quedan {count})",
     "mcp-tools-changed": "Puede que las herramientas MCP hayan cambiado",
+    "unshown": "No se pudieron mostrar algunos avisos.",
     "mcp-tools-changed-note": "Un agent de CLI lee la lista de herramientas MCP de Navide una sola vez, al arrancar. Todo lo que siga conectado desde la versión anterior ({from}) —un pane de CLI o un cliente MCP externo— conserva las herramientas que vio entonces; vuelve a abrir el pane o a conectar el cliente para obtener las nuevas.",
     "backend-restart": {
       "title": "El backend se reinició a las {time}",
@@ -9374,8 +9485,8 @@
         "folder-login-takeover-unrecorded": "No se pudo registrar el cambio a la otra cuenta de suscripción, así que no se movió nada.",
         "folder-login-takeover-failed": "El cambio a la otra cuenta de suscripción falló. No se movió nada. Aun así cuenta para el límite de cambios automáticos.",
         "no-candidate": "No hay ninguna cuenta a la que cambiar. Inicia sesión en otra cuenta o espera al restablecimiento.",
-        "auto_budget_exhausted": "Entre cambios automáticos pasan al menos 10 minutos. Cambia manualmente o vuelve a intentarlo en unos minutos.",
-        "chained-exhaustion": "{target} también se ha agotado. No se ha probado nada más.",
+        "auto_budget_exhausted": "La cuenta acaba de cambiar. Se volverá a intentar automáticamente en menos de 10 minutos.",
+        "chained-exhaustion": "{target} también se agotó.",
         "current-usable": "La cuenta activa todavía tiene cuota, así que no se ha cambiado.",
         "pane-unowned": "Un pane de este cambio no pertenece a ninguna ventana abierta.",
         "pane-no-session": "Un pane no tiene ninguna session que reanudar, así que no se ha cambiado nada.",
@@ -9409,10 +9520,11 @@
         "target-signed-out": "{target} no tiene la sesión iniciada.",
         "target-expired": "El inicio de sesión de {target} ha caducado.",
         "target-login-pending": "{target} aún está iniciando sesión.",
-        "swap-failed": "No se pudo cambiar a {target}; {source} sigue activa. No se ha probado nada más.",
+        "swap-failed": "No se pudo cambiar a {target}; se sigue usando {source}.",
+        "swap-failed-next": "No se pudo cambiar a {target}; se probará otra cuenta.",
         "default-persist-failed": "Se han cambiado las credenciales, pero no se pudo guardar la cuenta predeterminada; revisa los Ajustes antes de continuar.",
         "resume-failed": "Cambiado a {target}, pero falló la reanudación. Los panes conservan su estado; no se ha repetido nada.",
-        "target-exhausted": "{target} también se ha quedado sin cuota. No se ha probado nada más.",
+        "target-exhausted": "{target} también se agotó.",
         "quota-unconfirmed": "Cambiado a {target}, pero ninguna lectura confirmó su cuota en 120 s. Las lecturas posteriores solo actualizan esta fila.",
         "manual-switch": "Un cambio manual ha tomado el relevo.",
         "policy-changed": "El cambio automático se desactivó durante el cambio.",
@@ -9450,13 +9562,15 @@
         "limit-not-reset": "un límite no se ha restablecido",
         "exhausted": "un límite no se ha restablecido",
         "tried": "ya probada en esta ronda",
-        "wrong-scope": "ámbito de autenticación distinto"
+        "wrong-scope": "ámbito de autenticación distinto",
+        "api-key-auto-off": "el cambio automático está desactivado"
       },
       "scope": "Áreas de trabajo afectadas: {workspaces}, panes: {panes} · {scope}",
       "candidate": "{label}: {tier}",
       "candidate-detail": "{label}: {tier} · {detail}",
       "excluded-line": "{label}: {reason}",
       "reset-expected": "Se espera que {source} vuelva hacia las {time} (sin verificar). No se volverá a cambiar automáticamente.",
+      "recovered": "{agent}: {source} vuelve a tener cuota",
       "actions-withdrawn": "Estas opciones ya no están vigentes.",
       "untrusted": "Sin verificar: no se ha iniciado ningún cambio.",
       "not-switched": "{count} pane no se ha cambiado: su credencial viene del entorno. | {count} panes no se han cambiado: su credencial viene del entorno.",
@@ -9468,12 +9582,22 @@
       "switch-back": "Volver a {label}",
       "switch-refused": "Cambio de cuenta rechazado ({code}): {message}",
       "pane-not-switched": "El panel \"{pane}\" no cambió de cuenta: su credencial viene del entorno. Gestiónalo a mano.",
-      "stuck": "La continuación automática de {agent} se detuvo ({reason}) y lleva {minutes} min esperando. Cambia de cuenta.",
+      "stuck": "{agent} agotó la cuota y no se cambió de cuenta automáticamente: {reason}",
+      "stuck-plain": "{agent} agotó la cuota y no se cambió de cuenta automáticamente. Cambia de cuenta manualmente.",
+      "key-held": "No se pudo leer la cuota de {account}, así que no se usa ninguna clave de API automáticamente. Vuelve a iniciar sesión en esta cuenta o quítala en Ajustes → Cuentas, o elige tú una clave de API en la lista de cuentas de la insignia de cuota.",
+      "key-held-default": "No se pudo leer la cuota de {account}, así que no se usa ninguna clave de API automáticamente. Vuelve a iniciar sesión en esta cuenta en Ajustes → Cuentas, o elige tú una clave de API en la lista de cuentas de la insignia de cuota.",
+      "key-held-signing-in": "Se está iniciando sesión en {account}, así que por ahora no se usa ninguna clave de API automáticamente. Cuando termines de iniciar sesión, cierra el pane de inicio de sesión y se volverá a comprobar.",
+      "key-held-signed-out": "La sesión de {account} está cerrada, así que no se usa ninguna clave de API automáticamente. Vuelve a iniciar sesión en Ajustes → Cuentas o quita esta cuenta. También puedes cambiar a una clave de API en la lista de cuentas de la insignia de cuota.",
+      "key-held-signed-out-default": "La sesión de {account} está cerrada, así que no se usa ninguna clave de API automáticamente. Vuelve a iniciar sesión en Ajustes → Cuentas. También puedes cambiar a una clave de API en la lista de cuentas de la insignia de cuota.",
+      "key-held-reads-off": "La consulta de cuota está desactivada, así que no se puede saber si las cuentas de suscripción se han agotado y por ahora no se usa ninguna clave de API. Activa «Insignia de cuota de las CLI» en Ajustes → General.",
+      "all-spent-until": "Todas las cuentas de {agent} están agotadas. La primera se recupera: {time}.",
+      "all-spent": "Todas las cuentas de {agent} están agotadas.",
       "stuck-awaiting": "La continuación automática de {agent} está en espera: el pane «{pane}» lleva {minutes} min esperando tu respuesta. Responde en ese pane o cambia de cuenta.",
+      "stuck-busy": "{agent} agotó su cuota y aún no se ha cambiado de cuenta: tras 30 min, estos panes parecían seguir ocupados: {panes}. Cambia de cuenta.\n\nEl cambio reinicia estos panes, retoma sus conversaciones e interrumpe lo que esté en curso.",
       "held-unanswered": "El pane «{pane}» no recibió respuesta, así que sigue en su cuenta. Cuando respondas, cambia de cuenta en la ventana de cuentas.",
       "held-no-account": "No hay ninguna cuenta a la que cambiar, así que el pane «{pane}» sigue en su cuenta.",
       "held-failed": "No se pudo cambiar de cuenta, así que el pane «{pane}» sigue en su cuenta. Cámbiala a mano en la ventana de cuentas.",
-      "stuck-expired": "La continuación detenida de {agent} caducó ({reason}); la próxima vez que se agote la cuota continuará automáticamente.",
+      "stuck-expired": "El cambio automático de cuenta de {agent} esperó demasiado y se detuvo. Para continuar ahora mismo, cambia de cuenta.",
       "confirm-new-conversation-title": "¿Abrir una conversación nueva?",
       "confirm-new-conversation-body": "{agent} no puede reanudar su conversación en otra cuenta. Cambiar a {target} deja este pane como está (en la cuenta anterior, sin reanudar) y abre una conversación nueva en {target}. Las credenciales solo cambian si lo confirmas.",
       "confirm-new-conversation-confirm": "Conservar este pane y abrir una conversación nueva",
@@ -9632,7 +9756,11 @@
       "take-over": "Tomar el control",
       "give-back": "Devolver",
       "live": "En directo · se actualiza cada segundo",
-      "taken-hint": "Estás usando esta página; pulsa Devolver para que el agente continúe"
+      "taken-hint": "Estás usando esta página; pulsa Devolver para que el agente continúe",
+      "returning-idle": "Has parado. Se devuelve al agente en {n} s",
+      "returning-asked": "El agente quiere continuar. Se devuelve en {n} s",
+      "returning-asked-note": "El agente quiere continuar: {note} (se devuelve en {n} s)",
+      "hold": "Todavía no"
     }
   },
   "restore": {
@@ -9657,7 +9785,9 @@
     "scope-fresh": "Empezar todo de cero",
     "session-not-found": "No se encontró la conversación anterior de {agent}; se ha abierto una nueva.",
     "session-unavailable": "La conversación guardada de {agent} no está disponible, así que se ha conservado su marcador.",
-    "session-unknown": "No se pudo verificar la conversación guardada de {agent}, así que se ha conservado su marcador."
+    "session-unknown": "No se pudo verificar la conversación guardada de {agent}, así que se ha conservado su marcador.",
+    "same-conversation": "«{a}» y «{b}» son la misma conversación, así que solo se ha abierto «{a}».",
+    "twin-closed": "Se ha cerrado el otro panel de esta conversación. Este se ha vuelto a conectar."
   },
   "backfill": {
     "title": "Completando en segundo plano el uso histórico de tokens",
@@ -9722,9 +9852,16 @@
     "failed": "No se pudo volver a conectar esa conversación: puede que su transcripción ya no exista"
   },
   "cli-account": {
-    "api-key-takeover-partial": "Cuota agotada. Los paneles nuevos usan {name}, con facturación por uso. Paneles que siguen igual: {count}.",
-    "api-key-login-back": "Tu cuota de suscripción ha vuelto. Los paneles siguen con la clave de API hasta que cambies en Cuentas.",
-    "api-key-takeover": "Cuota agotada. Los paneles usan ahora {name}, con facturación por uso. Vuelve a cambiar en Cuentas cuando se restablezca.",
+    "api-key-takeover-partial": "Se agotó la cuota de todas las cuentas con sesión iniciada. Los paneles nuevos usan {name}, con facturación por uso, hasta que vuelva la cuota. Paneles que siguen igual: {count}. Los paneles que cambiaron no vuelven solos: pulsa «Hacer que todos sigan» en la lista de cuentas de un panel.",
+    "api-key-login-back": "Tu cuota de suscripción ha vuelto. Los paneles que pasaron a una clave de API se siguen facturando por uso. Para volver, pulsa «Hacer que todos sigan» en la lista de cuentas de un panel.",
+    "api-key-login-back-active": "Tu cuota de suscripción ha vuelto. La cuenta activa sigue siendo una clave de API, así que los paneles nuevos y los que siguen la cuenta activa se siguen facturando por uso. Para volver, elige una cuenta con sesión iniciada en la lista de cuentas de un panel que tenga activado «Seguir el cambio de cuenta».",
+    "api-key-login-back-codex": "Tu cuota de suscripción ha vuelto. Los paneles nuevos de Codex siguen usando una clave de API, con facturación por uso. Para dejar de usarla, selecciona la clave en Ajustes → Cuentas y pulsa «Dejar de usar en paneles nuevos». Los paneles que ya usan la clave no cambian.",
+    "api-key-login-back-codex-active": "Tu cuota de suscripción ha vuelto. La cuenta activa de Codex sigue siendo una clave de API, así que los paneles se siguen facturando por uso. Para volver, elige una cuenta con sesión iniciada en la lista de cuentas de un panel de Codex.",
+    "api-key-takeover": "Se agotó la cuota de todas las cuentas con sesión iniciada. Los paneles usan ahora {name}, con facturación por uso. Los paneles nuevos también la usarán hasta que vuelva la cuota. Los paneles que cambiaron no vuelven solos: pulsa «Hacer que todos sigan» en la lista de cuentas de un panel.",
+    "api-key-takeover-chosen": "Se agotó la cuota de todas las cuentas con sesión iniciada. Los paneles usan ahora {name}, con facturación por uso. La elegiste para los paneles nuevos, así que los paneles nuevos la seguirán usando. Los paneles que cambiaron no vuelven solos: pulsa «Hacer que todos sigan» en la lista de cuentas de un panel.",
+    "api-key-takeover-chosen-partial": "Se agotó la cuota de todas las cuentas con sesión iniciada. Los paneles pasan a {name}, con facturación por uso. La elegiste para los paneles nuevos, así que los paneles nuevos la seguirán usando. Paneles que siguen igual: {count}. Los paneles que cambiaron no vuelven solos: pulsa «Hacer que todos sigan» en la lista de cuentas de un panel.",
+    "api-key-takeover-active": "Se agotó la cuota de todas las cuentas con sesión iniciada. Los paneles usan ahora {name}, con facturación por uso. Es la cuenta activa que elegiste, así que los paneles nuevos y los que siguen la cuenta activa la seguirán usando cuando vuelva la cuota. Para volver, elige una cuenta con sesión iniciada en la lista de cuentas de un panel que tenga activado «Seguir el cambio de cuenta».",
+    "api-key-takeover-active-partial": "Se agotó la cuota de todas las cuentas con sesión iniciada. Los paneles pasan a {name}, con facturación por uso. Es la cuenta activa que elegiste, así que los paneles nuevos y los que siguen la cuenta activa la seguirán usando cuando vuelva la cuota. Paneles que siguen igual: {count}. Para volver, elige una cuenta con sesión iniciada en la lista de cuentas de un panel que tenga activado «Seguir el cambio de cuenta».",
     "folder-login-takeover": "Cuota agotada. Los paneles pasaron a {name}, una cuenta de suscripción con cuota disponible.",
     "folder-login-takeover-partial": "Cuota agotada. Los paneles nuevos usan {name}, una cuenta de suscripción con cuota disponible. Paneles que siguen igual: {count}.",
     "default": "Inicio de sesión original",
@@ -9735,6 +9872,26 @@
     "switch-rate-limited": "Demasiados cambios de cuenta: vuelve a intentarlo dentro de {seconds} s.",
     "switch-restart-partial": "Panes no reiniciados tras el cambio de cuenta: {failed} de {total}; consulta el registro para ver los detalles.",
     "switch-interrupted": "El cambio de cuenta interrumpió el turno que ejecutaba el panel \"{pane}\"; ahora usa {account} y retomó su conversación.",
+    "pending-label": "Aún sin cambiar",
+    "pending-stopped-label": "Trabajo en segundo plano detenido",
+    "pending-queued": "Aún no usa {account}; cambiará solo en breve",
+    "pending-turn": "Cambiará a {account} al terminar este turno",
+    "carry-switched": "La cuenta ahora es {account}. Este panel se volvió a abrir y retomó su conversación.",
+    "carry-rebuilt": "Este panel se volvió a abrir y retomó su conversación.",
+    "carry-question": "Una pregunta o confirmación que esperaba al usuario quedó sin respuesta. Vuelve a hacerla exactamente igual y no des por supuesta la respuesta.",
+    "carry-background": "Se interrumpieron estos trabajos en segundo plano: {tasks}. Comprueba hasta dónde llegó cada uno antes de decidir si lo vuelves a ejecutar; no los repitas sin más.",
+    "carry-turn": "El último turno se interrumpió a medias. Comprueba hasta dónde llegó y continúa; no repitas los pasos ya terminados.",
+    "draft-waiting": "El texto sin enviar volverá en breve",
+    "continue-failover": "Se alcanzó el límite de uso, así que la cuenta pasó de {from} a {to}. Continúa desde donde se interrumpió; no repitas los pasos ya terminados.",
+    "continue-switched": "La cuenta ahora es {account}. El límite de uso interrumpió el último turno. Continúa desde donde se detuvo; no repitas los pasos ya terminados.",
+    "pending-background": "El trabajo en segundo plano sigue en marcha; cambiará a {account} cuando termine",
+    "pending-background-stopped": "Ya usa {account}; su trabajo en segundo plano se detuvo",
+    "pending-needs-user": "Este panel tiene una pregunta que espera tu respuesta o texto sin enviar; cuando lo resuelvas, cambiará a {account}",
+    "pending-failed": "Este panel no cambió a {account}; reconstrúyelo",
+    "pending-no-resume": "La conversación de este panel no se puede continuar; para usar {account}, abre un panel nuevo",
+    "pending-newer-conversation": "Este panel tiene una conversación más reciente; cambiará a {account} cuando elijas cuál usar",
+    "pending-move-now": "Cambiar ahora (detiene el trabajo en segundo plano)",
+    "pending-toast": "Paneles que aún no usan {account}: {count}. Busca la marca en la barra de título.",
     "needs-login": "Esta cuenta no tiene la sesión iniciada: iniciando sesión.",
     "needs-login-expired": "El token de esta cuenta caducó mientras estaba aparcada: iniciando sesión para renovarlo.",
     "preflight-unknown-scope": "El proveedor de este hueco no es uno de los que declara {agent}: elige un proveedor de la lista.",
@@ -10185,6 +10342,7 @@
     "dir-sign-in-tooltip": "Esta cuenta aún no ha iniciado sesión dentro de su propia carpeta, así que sigue funcionando con el inicio de sesión compartido. Inicia sesión una vez para usarla junto a otras cuentas.",
     "continue-with-confirm-title": "¿Continuar este pane en {account}?",
     "continue-with-confirm-body": "Este pane se vuelve a abrir en {account} y reanuda su conversación. Un turno en curso se detiene. Los demás panes no se ven afectados.",
+    "continue-with-confirm-body-key": "Este pane se vuelve a abrir en {account} y reanuda su conversación. Un turno en curso se detiene. Los demás panes no se ven afectados. Es una clave de API: a partir de entonces este pane se factura por uso.",
     "continue-with-confirm-confirm": "Volver a abrir y continuar",
     "continue-with-confirm-cancel": "Cancelar",
     "settings-title": "Insignia de cuota de las CLI",
@@ -10210,7 +10368,7 @@
     "auto-switch-next-none": "Ninguna otra cuenta tiene cuota ahora",
     "auto-switch-block-hint": "Lo que hace Navide cuando se agota la cuota de una cuenta. Es el mismo ajuste que «Cambio de cuenta cuando se agota la cuota» en General; cambiarlo en un sitio lo cambia en ambos.",
     "auto-switch-next-headroom": "Siguiente: {name} (queda un {pct} %)",
-    "auto-switch-order": "Orden: primero la cuenta con lectura actual y más cuota restante",
+    "auto-switch-order": "Orden: primero el tuyo; después, la cuenta que se restablece antes",
     "auto-switch-log": "Registro de cambios ({n}) ›",
     "auto-switch-log-short": "Registro ›",
     "auto-switch-queued": "Cambio a {to} en cola: esperando a que {n} panel(es) queden inactivos",
@@ -10250,11 +10408,13 @@
     "window-unlimited-note": "Esta cuenta no tiene límite de 5 horas",
     "duration-hours": "{n} h",
     "duration-minutes": "{n} min",
+    "duration-days": "{n} días",
     "acct-resets-in": "Se restablece en {time}",
     "acct-resets-at": "Se restablece el {date} a las {time} ({city})",
     "acct-recovers-in": "Agotado · vuelve en {time}",
     "acct-recovers-at": "Agotado · vuelve el {date} a las {time} ({city})",
     "acct-used-up": "Agotado",
+    "acct-used-up-back-in": "Agotado, vuelve en aprox. {time}",
     "acct-reset-passed": "Pasó la hora de restablecimiento · debería estar disponible otra vez",
     "acct-reset-signed-out": "Inicia sesión para ver cuándo se restablece",
     "tz-city": {
@@ -10486,6 +10646,7 @@
     "weekday-6": "sábado"
   },
   "scheduler": {
+    "not-started-key": "El pipeline «{pipeline}» no se ejecutó: los paneles nuevos usarían la clave de API «{account}», que no has permitido a los agentes. Activa «Permitir que los agentes abran paneles con esta clave» en Ajustes → Cuentas (se factura por uso), o haz que los paneles nuevos usen una cuenta de suscripción.",
     "pipeline-title": "Cada ejecución de esta tarea inicia una ejecución de pipeline, que abre paneles de CLI y consume su cuota",
     "pipeline-tag": "Pipeline",
     "pipeline-target": "inicia la pipeline {name}",
@@ -10904,7 +11065,8 @@
         "appData": "Datos de la app",
         "electron": "Cachés de Electron",
         "cliHomes": "Carpetas de los agents de CLI",
-        "workspaces": "Áreas de trabajo"
+        "workspaces": "Áreas de trabajo",
+        "paneTemp": "Archivos temporales de los panes"
       },
       "risk": {
         "safe": "Seguro",
@@ -10982,7 +11144,7 @@
         },
         "shimPanesRecent": {
           "label": "Carpetas referenciadas de panes MCP",
-          "desc": "Carpetas por pane de Kimi, Grok y Antigravity que siguen en uso."
+          "desc": "Carpetas de los panes de Kimi, Grok y Antigravity que siguen en uso, y las de los panes de MiniMax Code abiertos con una clave de API. Las conversaciones de MiniMax Code se conservan después de cerrar el pane."
         },
         "manualLogsOrphan": {
           "label": "Registros huérfanos de agents",
@@ -11012,6 +11174,42 @@
           "label": "Otros datos de áreas de trabajo",
           "desc": "El resto del directorio .agent-team de cada área de trabajo."
         }
+      },
+      "pane-temp": {
+        "panes": "{count} pane | {count} panes",
+        "cleanable": "Se pueden limpiar {size}",
+        "last-used": "Último uso: {ago}",
+        "folders": "{count} carpeta | {count} carpetas",
+        "other": "Otros archivos temporales",
+        "unassigned": "Archivos temporales sin proyecto conocido",
+        "unnamed": "Pane sin nombre",
+        "expand": "Mostrar",
+        "incomplete": "Recuento incompleto",
+        "pending": "Faltan carpetas por contar. Vuelve a escanear para continuar.",
+        "confirm-ignored": "También se eliminan los archivos que no están en git, como .env.",
+        "confirm-shared": "Algunos archivos comparten espacio, así que puede liberarse menos.",
+        "status": {
+          "inUse": "En uso",
+          "uncommitted": "Cambios sin confirmar",
+          "unpushed": "Commits sin enviar",
+          "unknown": "No se puede saber",
+          "closed": "Cerrado"
+        },
+        "why": {
+          "uncommitted": "Contiene cambios sin confirmar que se perderían.",
+          "unpushed": "Contiene commits que solo existen aquí. Envíalos para poder limpiarlo."
+        },
+        "not-cleaned": {
+          "inUse": "Vuelve a estar en uso; no se ha limpiado.",
+          "uncommitted": "Tiene cambios sin confirmar; no se ha limpiado.",
+          "unpushed": "Tiene commits sin enviar; no se ha limpiado.",
+          "unknown": "No se pudo confirmar que sea seguro; no se ha limpiado.",
+          "outOfTime": "No hubo tiempo suficiente; aún no se ha limpiado. Puedes volver a limpiar.",
+          "failed": "No se pudo eliminar todo."
+        },
+        "project-missing": "No se encuentra la carpeta de este proyecto.",
+        "unsupported": "No se puede saber. Este equipo no permite ver si estos archivos siguen en uso, así que no se pueden limpiar aquí.",
+        "in-project": "{name} ({project})"
       }
     },
     "auto-reclaimed": "La memoria escaseaba, así que se recuperó {count} panel inactivo que ya había terminado: {names}. Haz clic en su tarjeta para continuar. | La memoria escaseaba, así que se recuperaron {count} paneles inactivos que ya habían terminado: {names}. Haz clic en una tarjeta para continuar.",
@@ -11373,7 +11571,7 @@
       "group-verbosity-minimal-hint": "Solo conclusiones y resúmenes; no se envían los mensajes de los miembros",
       "group-verbosity-standard-hint": "Cada mensaje de los miembros, lo que escribes en Navide, conclusiones y resúmenes",
       "group-verbosity-full-hint": "Todo, incluidos los miembros que no tienen nada que añadir, los mensajes del sistema y los avisos de los tramos",
-      "redact-note": "El texto reflejado se envía tal cual: la censura solo oculta las credenciales propias del bot de este canal, no las claves de API ni otros secretos de los prompts o los resultados.",
+      "redact-note": "Con Guard activado, se ocultan las claves y contraseñas que se reconocen en el texto que se envía a las apps de chat y en las preguntas, respuestas y tarjetas de confirmación de tu teléfono; no se garantiza que se oculten todos los tipos. Con Guard desactivado, se envían tal cual. El contenido de los archivos e imágenes que un pane envía a un chat no se oculta.",
       "children": "Subagentes",
       "child-topic": "Tema de subagente"
     },
@@ -11584,7 +11782,7 @@
     },
     "terminal": {
       "title": "Protección de comandos del terminal",
-      "hint": "Navide rechaza estos comandos cuando un agent, un cliente MCP o una tarea programada los escribe en un pane de terminal normal, diga lo que diga el interruptor de Guard. Lo que escribes tú nunca se comprueba.",
+      "hint": "Con Guard encendido, Navide rechaza estos comandos cuando un agent, un cliente MCP o una tarea programada los escribe en un pane de terminal normal. Con Guard apagado, no se comprueba nada de esta sección y tampoco se aplican los patrones de bloqueo que añadas. Lo que escribes tú nunca se comprueba.",
       "more": "Detalles",
       "hint-detail": "Se comprueba cada parte de una línea (dividida en ; && {'|'}{'|'} {'|'} & y saltos de línea), y una parte rechazada rechaza toda la línea.",
       "default-off": "Desactivada de forma predeterminada",
@@ -11673,22 +11871,50 @@
     "cancel": "Cancelar",
     "master": {
       "title": "Interruptor general de Guard",
-      "descOn": "Encendido, cada protección de abajo sigue su propio ajuste; al apagarlo se detienen todas. Solo se puede cambiar en este equipo. Aunque esté apagado, la protección de comandos de terminal sigue funcionando.",
-      "descOff": "Apagado, así que ninguna de las protecciones de abajo se aplica. Al encenderlo vuelven los ajustes de abajo. Aunque esté apagado, la protección de comandos de terminal sigue funcionando."
+      "descOn": "Encendido, cada protección de abajo sigue su propio ajuste; al apagarlo se detienen todas, incluida la protección de comandos del terminal. Solo se puede cambiar en este equipo.",
+      "descOff": "Apagado, así que ninguna de las protecciones de abajo se aplica, tampoco la protección de comandos del terminal. Al encenderlo vuelven los ajustes de abajo."
+    },
+    "group": {
+      "acting": "Cuando una AI va a actuar",
+      "project": "Cuando abres el proyecto de otra persona",
+      "outgoing": "Cuando salen datos"
     },
     "commands": {
       "title": "Revisar comandos peligrosos",
-      "desc": "Detiene o pregunta antes de acciones peligrosas de la CLI, con reglas fijas (nunca una IA) según su riesgo y quién las pidió."
+      "desc": "Detiene las acciones peligrosas o te pregunta antes. En los panes que han recibido mensajes externos se pregunta más.",
+      "off": "Desactivado: las acciones peligrosas no se detienen."
+    },
+    "recheck": {
+      "title": "Volver a preguntar si llega otro mensaje",
+      "desc": "Cuando llega otro mensaje antes de un cambio que has pedido.",
+      "off": "Desactivado: si llega otro mensaje antes del cambio, no se te vuelve a preguntar."
+    },
+    "mask": {
+      "title": "Ocultar claves y contraseñas",
+      "desc": "Oculta lo que reconoce en el texto que se envía a las apps de chat y en las preguntas, respuestas y tarjetas de confirmación de tu teléfono; también en el registro de envíos fallidos al chat.",
+      "off": "Desactivado: no se ocultan las claves y contraseñas en el texto que se envía a las apps de chat ni en las preguntas, respuestas y tarjetas de confirmación de tu teléfono."
+    },
+    "review": {
+      "title": "La revisión con AI usa tu propia configuración",
+      "desc": "No se aplica la configuración que trae el proyecto, salvo sus reglas de prohibición.",
+      "off": "Desactivado: la revisión con AI usa la configuración que trae el proyecto."
+    },
+    "git": {
+      "title": "No ejecutar programas del proyecto al ver Git",
+      "desc": "Algunos archivos se muestran con su contenido sin procesar.",
+      "off": "Desactivado: al ver Git pueden ejecutarse programas que indique el proyecto."
     },
     "network": {
       "title": "Red de los plugins de Navide",
-      "hint": "Un plugin de Navide activado aquí solo puede conectarse a los hosts que declara; lo demás se rechaza y se registra.",
-      "empty": "No hay plugins de Navide que ajustar."
+      "row": "Red del plugin de Navide: {name}",
+      "desc": "Al activarlo, solo puede conectarse a los sitios que declara."
     },
     "webhooks": {
       "title": "Webhooks sin supervisión",
-      "hint": "Un disparador activado aquí se ejecuta sin detenerse a preguntarte.",
-      "empty": "Aún no hay disparadores de webhook."
+      "empty": "Aún no hay disparadores de webhook.",
+      "badge": "Al activarlo, no espera tu confirmación",
+      "desc": "Se ejecuta sin detenerse a esperar tu confirmación.",
+      "unchecked": "«Revisar comandos peligrosos» está desactivado: este trabajo no pasa ninguna comprobación."
     },
     "place": {
       "on": "Activado",
@@ -12376,6 +12602,14 @@
     "state-aborted": "cancelada",
     "folder-not-found": "No se encuentra la carpeta"
   },
+  "pane-default-ask": {
+    "title": "¿Usar una clave de API en los paneles nuevos?",
+    "claude": "Claude Code: los paneles nuevos usan «{name}» y se cobran según el uso.",
+    "claude-keep": "Seguir usándola",
+    "claude-login": "Usar la cuenta con sesión iniciada",
+    "note": "Los paneles ya abiertos no cambian.",
+    "failed": "No se pudo guardar tu respuesta. Inténtalo de nuevo."
+  },
   "account-follow": {
     "switch-title": "Has cambiado a {account}: ¿mover también estos panes?",
     "switch-body": "Estos panes de Claude funcionan con la carpeta propia de otra cuenta, así que el cambio no les ha llegado. Los panes marcados se vuelven a abrir en la cuenta nueva y reanudan su conversación.",
@@ -12409,7 +12643,9 @@
     "pin-default-refused": "La cuenta predeterminada integrada no tiene carpeta propia, así que no se puede fijar un pane a ella. Cambia primero a otra cuenta.",
     "pin-needs-dir-login": "Para fijar este pane a {account}, inicia sesión una vez dentro de su propia carpeta. Se ha abierto el inicio de sesión.",
     "pin-released": "{pane} agotó la cuota de {account} y ahora continúa con la cuenta con sesión iniciada.",
+    "now-on-key": "Ahora continúa con la clave de API «{name}», que se factura por uso.",
     "account-substituted": "{pane}: {requested} no tiene la sesión iniciada, así que se ejecuta con {account}.",
+    "login-spent-fixed": "La cuenta con sesión iniciada se ha quedado sin cuota, así que por ahora el pane queda fijado a «{name}». Cuando vuelva a tener cuota, activa de nuevo «{switch}».",
     "fix-children-title": "¿Fijar los subpanes a {account}?",
     "fix-children-body": "Los subpanes de Claude marcados se vuelven a abrir en la carpeta propia de {account} y retoman su conversación. Los cambios de cuenta ya no los moverán. Los libres se abren ahora; los ocupados esperan a que termine su turno y nunca se interrumpen.",
     "fix-children-parent-follows": "Este pane sigue los cambios de cuenta.",
@@ -13779,6 +14015,7 @@
       "skip": "Excluir",
       "mix-hint": "Cada archivo se toma entero del candidato elegido, en una rama nueva arena/EJECUCIÓN/mix; comprueba que las piezas encajan.",
       "into": "Se fusiona en {branch} de tu carpeta principal.",
+      "not-looked": "Proyectos internos sin comprobar: {names}.",
       "new-commits": "Desde el inicio llegaron {n} commits nuevos a la rama; no se hace rebase.",
       "already": "Esta ejecución ya se fusionó.",
       "dirty": "Tu carpeta principal tiene cambios sin confirmar. Confírmalos o descártalos primero.",
@@ -14222,6 +14459,7 @@
       "current-tag": "Actual",
       "account-current": "{name} (actual)",
       "unchanged-note": "Esta es la CLI y la cuenta en uso ahora. Elige otra CLI u otra cuenta para cambiar.",
+      "key-not-allowed": "No se cambió a {agent}: la clave de API que usaría no está abierta a los agentes. Ve a Ajustes → Cuentas, activa «Permitir que los agentes abran paneles con esta clave» en esa cuenta de clave de API y vuelve a intentarlo.",
       "carry": "Se lleva",
       "carry-name": "Nombre y responsabilidad",
       "carry-memory": "Memoria, {count} líneas",
@@ -14605,7 +14843,9 @@
       "trust-folder": "Aviso de confianza en la carpeta",
       "hung-busy": "Sin salida desde hace mucho",
       "quota": "Sin uso disponible, esperando el reinicio",
-      "resume-menu": "Detenido en un menú, esperando respuesta"
+      "resume-menu": "Detenido en un menú, esperando respuesta",
+      "session-choice": "Hay una conversación más reciente por elegir",
+      "session-not-switched": "Aún no se ha cambiado a la conversación elegida y hay mensajes en cola"
     },
     "fail": {
       "no-conversation": "No se encontró la conversación original",
@@ -14630,17 +14870,23 @@
   },
   "paneCliSwitch": {
     "menu": "Cambiar de CLI…",
-    "button": "Cambiar de CLI",
     "button-tooltip": "Pasar este pane a otro CLI",
     "title": "Cambiar de CLI · {name}",
     "current": "Ahora: {agent}",
     "current-chip": "{label} (actual)",
     "how": "{agent} continúa en el mismo pane con el trabajo reciente traspasado. Los chats, las programaciones y los mensajes en espera se quedan en este pane. Si {agent} no se inicia, se retoma la conversación anterior.",
     "failed": "No se pudieron cargar las CLI disponibles.",
+    "writing": "Esperando a que {agent} escriba el traspaso; el cambio se hará en cuanto termine.",
+    "handoff-waiting": "Se cambió a {agent}. El traspaso aún no ha llegado; se enviará en cuanto la CLI esté lista.",
+    "handoff-unverified": "Se cambió a {agent}, pero puede que el traspaso no haya llegado. Pregúntale en qué estaba trabajando para comprobarlo.",
+    "handoff-failed": "Se cambió a la nueva CLI, pero el traspaso aún no ha llegado. Está el primero en la cola y se enviará automáticamente en cuanto la CLI pueda recibir mensajes.",
+    "not-back": "No se pudo volver atrás: {old} no se inició. El pane sigue en {agent}. El traspaso está el primero en la cola y se enviará automáticamente en cuanto pueda recibir mensajes.",
+    "not-back-unsure": "No se pudo volver atrás: {old} no se inició. El pane sigue en {agent}. El traspaso ya se envió una vez, pero puede que no haya llegado. Pregúntale en qué estaba trabajando para comprobarlo.",
     "restored": "No se pudo cambiar ({reason}); se volvió a {agent}.",
     "refused": "No se puede cambiar: {reason}",
     "reason": {
       "busy": "el pane está ocupado; inténtalo de nuevo en un momento",
+      "still-writing": "{agent} aún no ha terminado el traspaso; inténtalo de nuevo en un momento",
       "spawn-failed": "el nuevo CLI no se inició",
       "not-installed": "este CLI no está instalado en este equipo",
       "same-cli": "el pane ya usa este CLI",
@@ -14761,5 +15007,28 @@
   "windowName": {
     "tooltip": "Haz doble clic para ponerle nombre a esta ventana",
     "placeholder": "Nombre de la ventana"
+  },
+  "changeLog": {
+    "title": "Lo que hicieron los agentes",
+    "search": "Buscar",
+    "filterAll": "Todo",
+    "filterUndo": "Se puede deshacer",
+    "filterOutside": "Acababa de leer contenido externo",
+    "before": "Antes",
+    "after": "Ahora",
+    "undo": "Deshacer",
+    "undone": "Deshecho",
+    "changed": "Se volvió a cambiar después, así que no se deshizo.",
+    "gone": "Ya no existe, así que no se puede deshacer.",
+    "failed": "No se pudo deshacer: {reason}",
+    "empty": "Aún no hay registros",
+    "noMatch": "Sin resultados",
+    "noUndo": "No se puede deshacer aquí. Vuelve a cambiarlo a mano con el contenido anterior.",
+    "noBefore": "No se guardó el contenido anterior.",
+    "nothingBefore": "Antes no había nada, así que no hay nada que deshacer.",
+    "hidden": "Las claves están ocultas",
+    "undoneByYou": "Lo deshiciste · {time}",
+    "undoneBy": "{who} lo deshizo · {time}",
+    "brokeOff": "Puede que no se haya completado"
   }
 }

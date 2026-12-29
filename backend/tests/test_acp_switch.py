@@ -132,6 +132,37 @@ async def test_a_settings_write_applies_the_switch(monkeypatch: pytest.MonkeyPat
     assert acp_vendors.enabled() is False
 
 
+async def test_the_reply_comes_once_the_switch_is_applied(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A window that waits for the reply before it opens an ACP pane must find
+    # the switch in effect by then.
+    from agent_team_backend import app, ws_handlers
+
+    stored: dict[str, Any] = {}
+
+    def fake_set(updates: dict[str, Any]) -> dict[str, Any]:
+        delta = {k: v for k, v in updates.items() if stored.get(k) != v}
+        stored.update(updates)
+        return delta
+
+    async def no_broadcast(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(app, "ui_settings_store", SimpleNamespace(set=fake_set, get=lambda: stored))
+    monkeypatch.setattr(app, "broadcast", no_broadcast)
+    on_at_reply: list[bool] = []
+
+    class Window(_Window):
+        async def send_json(self, message: dict[str, Any]) -> None:
+            on_at_reply.append(acp_vendors.enabled())
+            await super().send_json(message)
+
+    try:
+        await ws_handlers.ui_settings_set(Window(), "m1", "ui.settings.set", {"updates": {"acpExperimental": True}})
+        assert on_at_reply == [True]
+    finally:
+        acp_switch.apply_settings({"acpExperimental": False})
+
+
 # ── one turn through the real switch, with a fake adapter ───────────────────
 
 

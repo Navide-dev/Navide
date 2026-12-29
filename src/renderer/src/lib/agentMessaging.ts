@@ -21,6 +21,7 @@
 
 import { AGENT_SPECS } from '@navide/plugin-shell'
 import enUSMessages from '../i18n/locales/en-US.json'
+import { activityMeansWorking } from './completion'
 import { CHANNEL_PLATFORM_IDS } from '../platform/channels'
 
 export const MSG_START = '---MSG-START---'
@@ -30,7 +31,7 @@ export const ATTACH_MARKER = '---ATTACH---'
 export const MSG_END = '---MSG-END---'
 /** Opening token of everything Navide injects into a pane, whichever form it
  *  takes. See isInjectedMessageText(). */
-const MSG_INJECTED_PREFIX = '[Navide MSG]'
+export const MSG_INJECTED_PREFIX = '[Navide MSG]'
 export const MSG_ENVELOPE_PREFIX = `${MSG_INJECTED_PREFIX} from:`
 /** First line of a delivery-failure notice. Deliberately distinct from
  *  MSG_ENVELOPE_PREFIX: an agent must be able to tell "someone messaged me"
@@ -206,6 +207,32 @@ export function hasUnparsedMessageAttempt(turnText: string): boolean {
     if (!inFence && START_ANY_RE.test(line)) return true
   }
   return false
+}
+
+/** One of a turn's earlier messages, as the turn end carries it. */
+export interface TurnMsgItem { text: string; timestamp: string }
+/** One message of a turn; `fresh` unless its blocks were already sent. */
+export interface TurnSegment { text: string; fresh: boolean }
+
+/** The blocks of a whole turn, oldest message first. Each message is parsed on
+ *  its own, so a fence left open in one hides nothing in the next. `toSend`
+ *  leaves out a block that repeats one of an earlier message (same target,
+ *  `re:` and body). `malformed` is true once a turn: at its first bad message. */
+export function collectTurnMessages(
+  segments: TurnSegment[],
+): { parsed: ParsedAgentMessage[]; toSend: ParsedAgentMessage[]; malformed: boolean } {
+  const parsed: ParsedAgentMessage[] = []
+  const toSend: ParsedAgentMessage[] = []
+  const keyOf = (m: ParsedAgentMessage) => JSON.stringify([m.target, m.replyTo ?? '', m.content])
+  for (const { text, fresh } of segments) {
+    const before = new Set(parsed.map(keyOf))
+    const blocks = parseMessages(text)
+    parsed.push(...blocks)
+    if (fresh) toSend.push(...blocks.filter((m) => !before.has(keyOf(m))))
+  }
+  const bad = segments.find(({ text }) =>
+    !isInjectedMessageText(text) && hasUnparsedMessageAttempt(text) && parseMessages(text).length === 0)
+  return { parsed, toSend, malformed: !!bad?.fresh }
 }
 
 /** Notice text for {@link hasUnparsedMessageAttempt}: what was wrong and the
@@ -538,14 +565,29 @@ const NOTICE_EXCERPT_CHARS = 80
  * unknown key degrades to the key itself rather than to nothing.
  */
 export function reasonToEnglish(key: string, params?: Record<string, string | number>): string {
+  if (key === 'folder-start-declined') return FOLDER_START_DECLINED
   return enUsSentence(`reason-${key}`, key, params)
 }
 
 /** English sentence for a `msg.hold-*` key — why a message has not gone out
  *  yet — read from the same locale, for the same reason. */
 export function holdToEnglish(key: string, params?: Record<string, string | number>): string {
+  if (key === 'folder-ask') return 'Waiting for the user to allow its folder'
+  if (key === 'session-choice') return 'Waiting for the user to pick which conversation that pane goes on with'
+  if (key === 'user-dialog') return 'That pane is on a sign-in, payment or other dialog only the user can answer'
   return enUsSentence(`hold-${key}`, key, params)
 }
+
+/** The `msg.hold-*` sentence the panel shows for a hold. */
+export function holdLocaleKey(key: string): string {
+  return `msg.hold-${key === 'user-dialog' ? 'busy' : key}`
+}
+
+// The panel speaks to the user ("waiting for your OK"), so an agent is told in
+// words of its own, with the code it can act on.
+const FOLDER_START_DECLINED =
+  'folder-start-declined: the user did not allow an AI to start in this folder. The message was not delivered. ' +
+  'Do not open a pane there or send this again unless the user asks for it'
 
 function enUsSentence(
   localeKey: string,
@@ -569,14 +611,24 @@ function enUsSentence(
  * own text coming back, and it must not re-trigger any marker parser.
  */
 export function renderFailureNotice(to: string, reasonText: string, content: string): string {
-  const excerpt = Array.from(content.replace(/\s+/g, ' ').trim())
-    .slice(0, NOTICE_EXCERPT_CHARS)
-    .join('')
   return (
     `${MSG_NOTICE_PREFIX} — to: ${to}\n` +
     `reason: ${reasonText}\n` +
-    `（原訊息開頭：${sanitizeMessageContent(excerpt)}）`
+    `（原訊息開頭：${noticeExcerpt(content)}）`
   )
+}
+
+function noticeExcerpt(content: string): string {
+  return sanitizeMessageContent(
+    Array.from(content.replace(/\s+/g, ' ').trim()).slice(0, NOTICE_EXCERPT_CHARS).join('')
+  )
+}
+
+/** The same for a message that may or may not have arrived. In the UI language;
+ *  only the opening token is fixed, and an agent knows by it (and by there being
+ *  no "from:" after it) that this is Navide's and wants no reply. */
+export function renderUnsureNotice(to: string, title: string, text: string, content: string): string {
+  return `${MSG_INJECTED_PREFIX} ${title} — to: ${to}\n${text}\n> ${noticeExcerpt(content)}`
 }
 
 /**
@@ -821,6 +873,15 @@ export function quietTurnInFlight(t: {
   return t.now - t.lastActiveAt < QUIET_TURN_STALE_MS
 }
 
+/** Whether an activity event shows the pane's own turn under way. Within a turn
+ *  every one does. With none open, some come without a turn to follow: a slash
+ *  command and an idle compaction (a user record without text), and background
+ *  work or a subagent ending. */
+export function activityShowsTurn(ev: { detail?: string; text?: string }, turnOpen: boolean): boolean {
+  const detail = ev.detail ?? ''
+  return turnOpen || !((detail === 'user' && !ev.text) || detail.startsWith('background:') || !activityMeansWorking(detail))
+}
+
 /** A delivery its CLI took in: when its envelope's user record was written
  *  (the transcript's clock) and when Navide received that record. */
 export interface ConsumedDelivery {
@@ -1029,7 +1090,8 @@ export function pushCooldownMs(reason: string): number {
 }
 
 /** `base` if free in `taken`, else the first free suffixed variant. A base
- *  already ending in `-<n>` bumps that counter (`X-2` → `X-3`, never `X-2-2`),
+ *  already ending in `-<n>` bumps that counter (`X-2` → `X-3`, never `X-2-2`;
+ *  three digits or more are a date or a number of its own: `X-1225` → `X-1225-2`),
  *  and a run of identical counters (`X-2-2-2`, persisted by the old compounding
  *  bug) collapses to one before matching. Used to honour a requested handle
  *  (a pane's title) while keeping addresses unique. */
@@ -1037,7 +1099,7 @@ export function uniqueMessagingName(base: string, taken: Iterable<string>): stri
   const used = new Set(taken)
   const collapsed = base.replace(/(-\d+)\1+$/, '$1')
   if (!used.has(collapsed)) return collapsed
-  const m = /^(.*)-(\d+)$/.exec(collapsed)
+  const m = /^(.*)-(\d{1,2})$/.exec(collapsed)
   const root = m ? m[1] : collapsed
   for (let n = m ? Number(m[2]) + 1 : 2; ; n++) {
     const candidate = `${root}-${n}`

@@ -367,6 +367,62 @@ def test_rolled_session_id_never_claims_a_pinned_sibling(claude_attr: tuple[Attr
     assert attr.attribute(_make_usage("claude", session_id="sess-a", file_path=str(fa))).pane_id == "p1"
 
 
+def _guessed_for_a_sibling(claude_attr: tuple[Attribution, Path]) -> tuple[Attribution, TokenUsage]:
+    """p1 remembers no session, p2 pinned one. p2's CLI rolls to a new id and the log
+    reader sees the file before p2's own hook names it: the reader guesses p1."""
+    attr, root = claude_attr
+    cwd = "/x"
+    proj = root / "-x"; proj.mkdir()
+    attr.register_pane("p1", vendor="claude", cwd=cwd, workspace_path=cwd)
+    attr.register_pane("p2", vendor="claude", cwd=cwd, workspace_path=cwd,
+                       explicit_session_id="sess-b")
+    rolled = proj / "sess-z.jsonl"; rolled.write_text("")
+    return attr, _make_usage("claude", session_id="sess-z", file_path=str(rolled))
+
+
+def test_a_session_guessed_for_a_sibling_goes_to_the_pane_whose_cli_moved_to_it(
+    claude_attr: tuple[Attribution, Path],
+) -> None:
+    attr, usage = _guessed_for_a_sibling(claude_attr)
+    assert attr.attribute(usage).pane_id == "p1"
+    bound = attr.claim_session_for_pane(
+        vendor="claude", pane_id="p2", session_id="sess-z", session_file=usage.file_path)
+    assert attr.attribute(usage).pane_id == "p2"
+    assert bound is not None and bound.released_pane == "p1"
+    # p1 can still learn its own.
+    own = Path(usage.file_path).with_name("sess-a.jsonl"); own.write_text("")
+    assert attr.attribute(_make_usage("claude", session_id="sess-a", file_path=str(own))).pane_id == "p1"
+    # Settled now: no other claim moves it again.
+    assert attr.claim_session_for_pane(vendor="claude", pane_id="p1", session_id="sess-z") is None
+
+
+def test_a_guess_another_pane_was_started_on_is_not_given_away(
+    claude_attr: tuple[Attribution, Path],
+) -> None:
+    """A rebuild registers the new pane on the session before the old one lets go."""
+    attr, usage = _guessed_for_a_sibling(claude_attr)
+    assert attr.attribute(usage).pane_id == "p1"
+    attr.register_pane("p3", vendor="claude", cwd="/x", workspace_path="/x", explicit_session_id="sess-z")
+    attr.unregister_pane("p1")
+    assert attr.claim_session_for_pane(vendor="claude", pane_id="p2", session_id="sess-z") is None
+    assert attr.attribute(usage).pane_id == "p3"
+
+
+@pytest.mark.parametrize("named_first", [True, False])
+def test_a_guess_the_panes_own_hook_confirms_is_not_given_away(
+    claude_attr: tuple[Attribution, Path], named_first: bool,
+) -> None:
+    """/resume in p2 of the conversation p1 really is on."""
+    attr, usage = _guessed_for_a_sibling(claude_attr)
+    if named_first:
+        attr.note_hook_session("p1", "sess-z")
+    assert attr.attribute(usage).pane_id == "p1"
+    if not named_first:
+        attr.note_hook_session("p1", "sess-z")
+    assert attr.claim_session_for_pane(vendor="claude", pane_id="p2", session_id="sess-z") is None
+    assert attr.attribute(usage).pane_id == "p1"
+
+
 def test_event_without_matching_pane_still_attributed_to_workspace(claude_attr: tuple[Attribution, Path]) -> None:
     """User opens Claude Code directly in the workspace — no Agent-Team pane,
     but the workspace is registered → event still counts toward workspace."""
@@ -980,3 +1036,89 @@ def test_antigravity_fallback_unchanged_by_generalization(tmp_path: Path) -> Non
     )
     assert binding is not None
     assert binding.pane_id == "pa"
+
+
+# ───────────────── a conversation its pane let go of ─────────────────
+
+_SINGLE_CANDIDATE_VENDORS = ["antigravity", "copilot", "droid", "kimi", "muse", "pi", "qwen"]
+
+
+def _waiting_and_bound(
+    tmp_path: Path, vendor: str,
+) -> tuple[Attribution, TokenUsage]:
+    """Pane "waiting" has no conversation yet; pane "own", opened after it in the
+    same folder, runs conversation "conv-own"."""
+    root = tmp_path / vendor; root.mkdir()
+    reader = FakeReader(vendor, root)
+    reader.find_sessions_by_marker = lambda markers: {}  # copilot: no marker landed
+    attr = Attribution([reader], workspaces_path=tmp_path / "ws.json")
+    attr.register_pane("waiting", vendor=vendor, cwd="/ws", workspace_path="/ws",
+                       session_marker="at-pane:waiting")
+    attr.register_pane("own", vendor=vendor, cwd="/ws", workspace_path="/ws",
+                       explicit_session_id="conv-own")
+    return attr, _conversation(root, vendor, "conv-own")
+
+
+def _conversation(root: Path, vendor: str, session_id: str) -> TokenUsage:
+    if vendor == "kimi":
+        return _kimi_usage(session_id, _kimi_wire(root, session_id))
+    f = root / f"{session_id}.jsonl"; f.write_text("")
+    return _make_usage(vendor, session_id=session_id, file_path=str(f), cwd="/ws")
+
+
+@pytest.mark.parametrize("vendor", _SINGLE_CANDIDATE_VENDORS)
+def test_a_released_conversation_is_not_given_to_a_waiting_pane(tmp_path: Path, vendor: str) -> None:
+    """The closed pane's record still names the conversation: given to the pane
+    beside it, both would open on one terminal."""
+    attr, usage = _waiting_and_bound(tmp_path, vendor)
+    attr.unregister_pane("own")
+
+    assert attr.maybe_announce_session(usage) is None
+    assert attr.attribute(usage).pane_id is None
+    assert attr.pane_for_session("conv-own")[0] is None
+
+
+@pytest.mark.parametrize("vendor", _SINGLE_CANDIDATE_VENDORS)
+def test_a_waiting_pane_still_gets_its_own_new_conversation(tmp_path: Path, vendor: str) -> None:
+    attr, usage = _waiting_and_bound(tmp_path, vendor)
+    attr.unregister_pane("own")
+    attr.maybe_announce_session(usage)
+
+    binding = attr.maybe_announce_session(_conversation(tmp_path / vendor, vendor, "conv-new"))
+    assert binding is not None
+    assert (binding.pane_id, binding.resume_id) == ("waiting", "conv-new")
+
+
+@pytest.mark.parametrize("vendor", _SINGLE_CANDIDATE_VENDORS)
+@pytest.mark.parametrize("ids", [["own", "own"], ["own-2", "own-3"]], ids=["same-id", "new-id"])
+def test_a_reopened_pane_gets_its_released_conversation_back(
+    tmp_path: Path, vendor: str, ids: list[str],
+) -> None:
+    """Rebuilt, moved to another account, or collapsed and opened, more than
+    once: it resumes by id and owns the conversation again each time."""
+    attr, usage = _waiting_and_bound(tmp_path, vendor)
+    previous = "own"
+    for pane_id in ids:
+        attr.unregister_pane(previous)
+        attr.maybe_announce_session(usage)  # written once more while nobody had it
+        attr.register_pane(pane_id, vendor=vendor, cwd="/ws", workspace_path="/ws",
+                           explicit_session_id="conv-own")
+        assert attr.attribute(usage).pane_id == pane_id
+        assert attr.pane_for_session("conv-own")[0] == pane_id
+        previous = pane_id
+
+
+def test_a_released_conversation_still_binds_by_its_marker(
+    kimi_attr: tuple[Attribution, Path],
+) -> None:
+    attr, root = kimi_attr
+    attr.register_pane("own", vendor="kimi", cwd="/ws", workspace_path="/ws",
+                       explicit_session_id="session_own")
+    attr.unregister_pane("own")
+    attr.register_pane("own-2", vendor="kimi", cwd="/ws", workspace_path="/ws",
+                       session_marker="at-pane:own-2")
+    f = _kimi_wire(root, "session_own", text="at-pane:own-2\n")
+
+    binding = attr.maybe_announce_session(_kimi_usage("session_own", f))
+    assert binding is not None
+    assert (binding.pane_id, binding.resume_id) == ("own-2", "session_own")

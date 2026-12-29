@@ -20,6 +20,8 @@ interface SettingsAgentRequest {
   status: string
   requester?: { address?: string; pane_id?: string }
   setting?: AgentSetting | null
+  /** Statistics or crash reports turned on before Navide receives them. */
+  not_sent_yet?: boolean
 }
 
 const props = defineProps<{ backend: ReturnType<typeof useBackend> }>()
@@ -119,6 +121,7 @@ useDialogFocus(card, () => keepButton.value)
             <span class="settings-agent-request-tag">{{ $t('settings-agent.filled-by-agent') }}</span>
           </dd>
         </dl>
+        <p v-if="current.not_sent_yet" data-testid="settings-agent-request-not-sent-yet">{{ $t('settings.privacy.not-sent-yet') }}</p>
         <div class="settings-agent-request-reason">
           <div class="settings-agent-request-label">{{ $t('settings-agent.reason') }}</div>
           <p data-testid="settings-agent-request-reason">{{ reason }}</p>

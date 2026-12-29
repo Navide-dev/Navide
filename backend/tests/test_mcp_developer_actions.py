@@ -124,6 +124,14 @@ async def test_the_key_is_never_shown_anywhere(host, windows, caller, gate_hooks
     assert pending["status"] == "pending_confirmation"
 
 
+async def test_the_record_says_when_a_key_took_the_place_of_another(host, windows, caller, gate_hooks) -> None:
+    host.answer = _answers("developer-key-register")
+    await forms.marketplace_developer_key_register(None, user_instruction=receipt("p-7"))
+    pending = await forms.marketplace_developer_key_register(None, replace=True)
+    await change_gate.decide(pending["request_id"], True, decided_by="desktop")
+    assert [row["after"] for row in change_gate.audit().recent()] == [{"key": "replaced"}, None]
+
+
 async def test_an_existing_key_is_kept_unless_replaced(host, windows, caller, gate_hooks) -> None:
     host.answer = {"ok": True, "result": {"kind": "developer-key-register", "registered": False, "key_exists": True}}
     out = await forms.marketplace_developer_key_register(None, user_instruction=receipt("p-7"))

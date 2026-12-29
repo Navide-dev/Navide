@@ -302,6 +302,18 @@ async def test_a_failed_switch_says_why(env: Env) -> None:
     assert not any(kind == "channels.model_switched" for kind, _ in env.fake.events)
 
 
+@pytest.mark.parametrize(("code", "said"), [
+    ("model-extra-usage", "這個模型可能會用到額外用量，請在電腦上自己選。"),
+    ("picker-not-shown", "讀不到模型選單。請再試一次，或在電腦上自己選。"),
+])
+async def test_a_switch_only_the_user_can_make_says_so_in_words(env: Env, code: str, said: str) -> None:
+    switches = _setup(env)
+    switches.results.append({"ok": False, "error_code": code, "error": "raw reason"})
+    await env.inbound("/model sonnet")
+    report = env.tg.texts()[-1]
+    assert report.startswith("❌") and report.endswith("：" + said) and "raw reason" not in report
+
+
 async def test_without_buttons_the_menu_is_numbered_lines(env: Env) -> None:
     _setup(env)
     env.tg.capabilities = Capabilities(threads=True, create_location=True, edit=True, typing=True,

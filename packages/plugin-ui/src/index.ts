@@ -27,6 +27,8 @@ export interface AiCliSessionController {
   listProfiles(): Promise<AiCliProfile[]>
   resume(cols: number, rows: number): Promise<AiCliResumeResult | null>
   start(profileId: string, cols: number, rows: number, options?: { yolo?: boolean }): Promise<string>
+  /** Keep the press being handled for the start it is for; returns what lets go of it. */
+  holdPress?(): () => void
   send(data: string): Promise<void>
   resize(cols: number, rows: number): Promise<void>
   redraw?(cols: number, rows: number): Promise<void>
@@ -203,6 +205,7 @@ export function createAiCliSessionController(context: AiCliPluginContext, config
         .finally(() => { pendingResume = null; earlyOutput.clear(); earlyExits.clear() })
       return pendingResume
     },
+    holdPress: () => context.capabilities.holdUserGesture?.('aiCli.startSession') ?? (() => undefined),
     async start(nextProfileId, cols, rows, options = {}) {
       if (sessionId) return sessionId
       if (pendingStart) return pendingStart

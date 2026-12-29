@@ -67,11 +67,20 @@ describe('parseLatestYml', () => {
 
 describe('boundaries', () => {
   it('grades the proposal boundaries', () => {
-    expect(gradeFor('0.2.54', boundaries)).toEqual({ grade: 'green', impacts: [] })
-    expect(gradeFor('0.2.53', boundaries)).toEqual({ grade: 'yellow', impacts: ['finished-schedules-may-rerun'] })
+    expect(gradeFor('0.2.60', boundaries)).toEqual({ grade: 'green', impacts: [] })
+    // Going back below 0.2.60 on current data: both serious impacts, always.
+    const back = ['minimax-chats-deleted', 'claude-panes-to-api-key']
+    expect(gradeFor('0.2.59', boundaries)).toEqual({ grade: 'yellow', impacts: back })
+    expect(gradeFor('0.2.58', boundaries)).toEqual({ grade: 'yellow', impacts: back })
+    expect(gradeFor('0.2.57', boundaries)).toEqual({ grade: 'yellow', impacts: ['relogin-other-clis', 'unbind-group-channels', ...back] })
+    expect(gradeFor('0.2.54', boundaries)).toEqual({ grade: 'yellow', impacts: ['relogin-other-clis', 'unbind-group-channels', ...back] })
+    expect(gradeFor('0.2.53', boundaries)).toEqual({
+      grade: 'yellow',
+      impacts: ['finished-schedules-may-rerun', 'relogin-other-clis', 'unbind-group-channels', ...back],
+    })
     expect(gradeFor('0.2.50', boundaries)).toEqual({
       grade: 'yellow',
-      impacts: ['relogin-claude', 'finished-schedules-may-rerun'],
+      impacts: ['relogin-claude', 'finished-schedules-may-rerun', 'relogin-other-clis', 'unbind-group-channels', ...back],
     })
     // Red runs on separate data, so the warnings about current data are left out.
     expect(gradeFor('0.2.13', boundaries)).toEqual({ grade: 'red', impacts: ['separate-data'] })

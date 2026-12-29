@@ -30,6 +30,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from ..paid_option import paid_menu_rows
 from .base import Location
 from .quick_menu import strip_mention
 
@@ -89,6 +90,10 @@ PERMANENT_ALLOW_AGENTS = frozenset({"grok"})
 # wraps the question across the frame, and the title alone says what it is.
 _COPILOT_FOLDER_TRUST_RE = re.compile(
     r"do\s+you\s+trust\s+the\s+files\s+in\s+this\s+folder|confirm\s+folder\s+trust", re.IGNORECASE)
+_TRUST_RE = re.compile(r"\btrust", re.IGNORECASE)
+# Claude Code's folder-trust dialog, by its "Yes" row (CLAUDE_TRUST_YES in
+# src/renderer/src/lib/startupPrompts.ts); its rows come in either order.
+_CLAUDE_TRUST_RE = re.compile(r"^\s*yes,\s*i\s+trust\b", re.IGNORECASE)
 _BOX_RE = re.compile(r"[\u2500-\u257f\u2594]")
 _YES_RE = re.compile(r"^\s*yes\b", re.IGNORECASE)
 
@@ -127,6 +132,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reply_dm_confirm": "回覆 yes {id} / no {id}（yes 會送到你的私訊確認）",
         "reply_no_permanent": "回覆 no {id}（允許會永久放行，這個聊天沒辦法確認是你本人，請改在 Telegram 等私訊確認）",
         "hint_multi": "可複選，回覆 <編號,編號> {id}（例如 {example} {id}）",
+        "hint_example": "（例如 {example} {id}）",
         "hint_multi_free": "；自由輸入：回覆 {free} {id} <你的文字>（可與其他編號並列，如 1,{free}）",
         "hint_single": "回覆 <選項編號> {id}",
         "hint_single_free": "；自由輸入：回覆 {free} {id} <你的文字>",
@@ -138,6 +144,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_codex_update": "⚠️ 會更新這台電腦上的 Codex",
         "risk_user_deny": "符合你設定的禁止規則",
         "risk_user_deny_blocked": "符合你設定的禁止規則，已擋下",
+        "paid_option": "這個選項會另外收費，請到電腦上操作。",
+        "paid_screen": "畫面上有會另外收費的選項，請到電腦上操作。",
         "cut": "✂️ 指令太長，開頭看不到，以下是看得到的部分。",
         "held_clipped": "✂️ 指令被截掉了，這裡只顯示開頭，完整內容在上面的確認卡。",
         "tainted": "🌐 這個分格讀過外部內容",
@@ -163,6 +171,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reply_dm_confirm": "Reply yes {id} / no {id} (yes sends it to your private chat to confirm)",
         "reply_no_permanent": "Reply no {id} (allowing lasts for good, and this chat can't confirm it's you; confirm it in a private chat such as Telegram)",
         "hint_multi": "Several allowed: reply <number,number> {id} (e.g. {example} {id})",
+        "hint_example": " (e.g. {example} {id})",
         "hint_multi_free": "; free text: reply {free} {id} <your text> (can go with other numbers, e.g. 1,{free})",
         "hint_single": "Reply <option number> {id}",
         "hint_single_free": "; free text: reply {free} {id} <your text>",
@@ -174,6 +183,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_codex_update": "⚠️ Updates Codex on this computer",
         "risk_user_deny": "Matches a block rule you set",
         "risk_user_deny_blocked": "Matches a block rule you set and was blocked",
+        "paid_option": "This option costs extra. Please choose it on your computer.",
+        "paid_screen": "This screen has an option that costs extra. Please continue on your computer.",
         "cut": "✂️ The start of this command is cut off; this is the part that shows.",
         "held_clipped": "✂️ The command is cut off here; the whole of it is on the card above.",
         "tainted": "🌐 This pane has read outside content",
@@ -199,6 +210,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reply_dm_confirm": "返信 yes {id} / no {id}（yes で個別チャットに確認を送ります）",
         "reply_no_permanent": "返信 no {id}（許可すると永続的に通ります。このチャットでは本人確認ができないため、Telegram などの個別チャットで確認してください）",
         "hint_multi": "複数選択可：返信 <番号,番号> {id}（例：{example} {id}）",
+        "hint_example": "（例：{example} {id}）",
         "hint_multi_free": "。自由入力：返信 {free} {id} <テキスト>（ほかの番号と並べられます。例：1,{free}）",
         "hint_single": "返信 <選択肢の番号> {id}",
         "hint_single_free": "。自由入力：返信 {free} {id} <テキスト>",
@@ -210,6 +222,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_codex_update": "⚠️ このコンピューターの Codex を更新します",
         "risk_user_deny": "あなたが設定した禁止ルールに一致",
         "risk_user_deny_blocked": "あなたが設定した禁止ルールに一致したため、ブロックしました",
+        "paid_option": "この選択肢は別途料金がかかります。パソコンで操作してください。",
+        "paid_screen": "画面に別途料金がかかる選択肢があります。パソコンで操作してください。",
         "cut": "✂️ コマンドが長く、先頭が見えません。以下は見えている部分です。",
         "held_clipped": "✂️ コマンドはここでは途中までです。全文は上の確認カードにあります。",
         "tainted": "🌐 この pane は外部の内容を読み込んでいます",
@@ -235,6 +249,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reply_dm_confirm": "回复 yes {id} / no {id}（yes 会发送到你的私信确认）",
         "reply_no_permanent": "回复 no {id}（允许会永久放行，这个聊天无法确认是你本人，请改在 Telegram 等私信中确认）",
         "hint_multi": "可多选，回复 <编号,编号> {id}（例如 {example} {id}）",
+        "hint_example": "（例如 {example} {id}）",
         "hint_multi_free": "；自由输入：回复 {free} {id} <你的文字>（可与其他编号并列，如 1,{free}）",
         "hint_single": "回复 <选项编号> {id}",
         "hint_single_free": "；自由输入：回复 {free} {id} <你的文字>",
@@ -246,6 +261,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_codex_update": "⚠️ 会更新这台电脑上的 Codex",
         "risk_user_deny": "符合你设置的禁止规则",
         "risk_user_deny_blocked": "符合你设置的禁止规则，已拦下",
+        "paid_option": "这个选项会另外收费，请到电脑上操作。",
+        "paid_screen": "画面上有会另外收费的选项，请到电脑上操作。",
         "cut": "✂️ 命令太长，开头看不到，以下是看得到的部分。",
         "held_clipped": "✂️ 命令在这里被截断，完整内容在上面的确认卡。",
         "tainted": "🌐 这个分格读过外部内容",
@@ -271,6 +288,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reply_dm_confirm": "답장 yes {id} / no {id} (yes는 개인 채팅으로 확인 요청을 보내요)",
         "reply_no_permanent": "답장 no {id} (허용하면 영구적으로 통과돼요. 이 채팅에서는 본인 확인이 안 되니 Telegram 같은 개인 채팅에서 확인해 주세요)",
         "hint_multi": "여러 개 선택 가능: 답장 <번호,번호> {id} (예: {example} {id})",
+        "hint_example": " (예: {example} {id})",
         "hint_multi_free": "; 직접 입력: 답장 {free} {id} <내용> (다른 번호와 함께 쓸 수 있어요. 예: 1,{free})",
         "hint_single": "답장 <옵션 번호> {id}",
         "hint_single_free": "; 직접 입력: 답장 {free} {id} <내용>",
@@ -282,6 +300,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_codex_update": "⚠️ 이 컴퓨터의 Codex를 업데이트해요",
         "risk_user_deny": "직접 설정한 차단 규칙과 일치",
         "risk_user_deny_blocked": "직접 설정한 차단 규칙과 일치해 차단했습니다",
+        "paid_option": "이 옵션은 별도 요금이 발생해요. 컴퓨터에서 진행해 주세요.",
+        "paid_screen": "화면에 별도 요금이 발생하는 옵션이 있어요. 컴퓨터에서 진행해 주세요.",
         "cut": "✂️ 명령이 길어 앞부분이 잘렸어요. 아래는 보이는 부분이에요.",
         "held_clipped": "✂️ 명령이 여기서는 잘려 있어요. 전체 내용은 위의 확인 카드에 있어요.",
         "tainted": "🌐 이 패널은 외부 콘텐츠를 읽었어요",
@@ -307,6 +327,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reply_dm_confirm": "Responde yes {id} / no {id} (yes lo envía a tu chat privado para confirmarlo)",
         "reply_no_permanent": "Responde no {id} (permitirlo es permanente y este chat no puede confirmar que eres tú; confírmalo en un chat privado como Telegram)",
         "hint_multi": "Puedes marcar varias: responde <número,número> {id} (p. ej., {example} {id})",
+        "hint_example": " (p. ej., {example} {id})",
         "hint_multi_free": "; texto libre: responde {free} {id} <tu texto> (puede ir con otros números, p. ej., 1,{free})",
         "hint_single": "Responde <número de opción> {id}",
         "hint_single_free": "; texto libre: responde {free} {id} <tu texto>",
@@ -318,6 +339,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_codex_update": "⚠️ Actualiza Codex en este equipo",
         "risk_user_deny": "Coincide con una regla de bloqueo que configuraste",
         "risk_user_deny_blocked": "Coincide con una regla de bloqueo que configuraste y se bloqueó",
+        "paid_option": "Esta opción tiene un coste adicional. Elígela en tu ordenador.",
+        "paid_screen": "En la pantalla hay una opción con coste adicional. Continúa en tu ordenador.",
         "cut": "✂️ El comando es largo y su inicio no se ve; esta es la parte visible.",
         "held_clipped": "✂️ El comando está cortado aquí; completo está en la tarjeta de arriba.",
         "tainted": "🌐 Este panel ha leído contenido externo",
@@ -343,6 +366,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reply_dm_confirm": "Répondez yes {id} / no {id} (yes l’envoie dans votre chat privé pour confirmation)",
         "reply_no_permanent": "Répondez no {id} (l’autoriser est permanent et ce chat ne peut pas confirmer que c’est vous ; confirmez dans un chat privé comme Telegram)",
         "hint_multi": "Plusieurs choix possibles\u00a0: répondez <numéro,numéro> {id} (par ex. {example} {id})",
+        "hint_example": " (par ex. {example} {id})",
         "hint_multi_free": "\u00a0; texte libre\u00a0: répondez {free} {id} <votre texte> (combinable avec d’autres numéros, par ex. 1,{free})",
         "hint_single": "Répondez <numéro d’option> {id}",
         "hint_single_free": "\u00a0; texte libre\u00a0: répondez {free} {id} <votre texte>",
@@ -354,6 +378,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_codex_update": "⚠️ Met à jour Codex sur cet ordinateur",
         "risk_user_deny": "Correspond à une règle de blocage que vous avez définie",
         "risk_user_deny_blocked": "Correspond à une règle de blocage que vous avez définie ; bloqué",
+        "paid_option": "Cette option entraîne des frais supplémentaires. Choisissez-la sur votre ordinateur.",
+        "paid_screen": "L’écran contient une option entraînant des frais supplémentaires. Continuez sur votre ordinateur.",
         "cut": "✂️ Le début de cette commande est coupé\xa0; voici la partie visible.",
         "held_clipped": "✂️ La commande est coupée ici ; elle est complète sur la carte ci-dessus.",
         "tainted": "🌐 Ce volet a lu du contenu externe",
@@ -379,6 +405,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reply_dm_confirm": "Antworte yes {id} / no {id} (yes schickt es zur Bestätigung an deinen Privatchat)",
         "reply_no_permanent": "Antworte no {id} (Erlauben gilt dauerhaft, und dieser Chat kann nicht bestätigen, dass du es bist; bestätige es in einem Privatchat wie Telegram)",
         "hint_multi": "Mehrfachauswahl: antworte <Nummer,Nummer> {id} (z. B. {example} {id})",
+        "hint_example": " (z. B. {example} {id})",
         "hint_multi_free": "; Freitext: antworte {free} {id} <dein Text> (auch zusammen mit anderen Nummern, z. B. 1,{free})",
         "hint_single": "Antworte <Optionsnummer> {id}",
         "hint_single_free": "; Freitext: antworte {free} {id} <dein Text>",
@@ -390,6 +417,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_codex_update": "⚠️ Aktualisiert Codex auf diesem Computer",
         "risk_user_deny": "Entspricht einer von dir festgelegten Sperrregel",
         "risk_user_deny_blocked": "Entspricht einer von dir festgelegten Sperrregel und wurde blockiert",
+        "paid_option": "Diese Option kostet extra. Bitte wähle sie an deinem Computer.",
+        "paid_screen": "Auf dem Bildschirm steht eine Option, die extra kostet. Bitte mach an deinem Computer weiter.",
         "cut": "✂️ Der Anfang dieses Befehls ist abgeschnitten; das ist der sichtbare Teil.",
         "held_clipped": "✂️ Der Befehl ist hier abgeschnitten; vollständig steht er auf der Karte oben.",
         "tainted": "🌐 Dieser Bereich hat externe Inhalte gelesen",
@@ -415,6 +444,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reply_dm_confirm": "Responda yes {id} / no {id} (yes envia para o seu chat privado para confirmar)",
         "reply_no_permanent": "Responda no {id} (permitir é permanente e este chat não consegue confirmar que é você; confirme em um chat privado como o Telegram)",
         "hint_multi": "Pode marcar várias: responda <número,número> {id} (ex.: {example} {id})",
+        "hint_example": " (ex.: {example} {id})",
         "hint_multi_free": "; texto livre: responda {free} {id} <seu texto> (pode ir com outros números, ex.: 1,{free})",
         "hint_single": "Responda <número da opção> {id}",
         "hint_single_free": "; texto livre: responda {free} {id} <seu texto>",
@@ -426,6 +456,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_codex_update": "⚠️ Atualiza o Codex neste computador",
         "risk_user_deny": "Corresponde a uma regra de bloqueio que você definiu",
         "risk_user_deny_blocked": "Corresponde a uma regra de bloqueio que você definiu e foi bloqueado",
+        "paid_option": "Esta opção tem custo adicional. Escolha-a no seu computador.",
+        "paid_screen": "Há na tela uma opção com custo adicional. Continue no seu computador.",
         "cut": "✂️ O início deste comando foi cortado; esta é a parte visível.",
         "held_clipped": "✂️ O comando está cortado aqui; completo está no cartão acima.",
         "tainted": "🌐 Este painel leu conteúdo externo",
@@ -451,6 +483,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reply_dm_confirm": "Ответьте yes {id} / no {id} (yes отправит запрос в ваш личный чат для подтверждения)",
         "reply_no_permanent": "Ответьте no {id} (разрешение действует навсегда, а этот чат не может подтвердить, что это вы; подтвердите в личном чате, например в Telegram)",
         "hint_multi": "Можно выбрать несколько: ответьте <номер,номер> {id} (например, {example} {id})",
+        "hint_example": " (например, {example} {id})",
         "hint_multi_free": "; свободный ввод: ответьте {free} {id} <ваш текст> (можно вместе с другими номерами, например 1,{free})",
         "hint_single": "Ответьте <номер варианта> {id}",
         "hint_single_free": "; свободный ввод: ответьте {free} {id} <ваш текст>",
@@ -462,6 +495,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_codex_update": "⚠️ Обновит Codex на этом компьютере",
         "risk_user_deny": "Совпадает с заданным вами правилом запрета",
         "risk_user_deny_blocked": "Совпадает с заданным вами правилом запрета, заблокировано",
+        "paid_option": "За этот вариант взимается дополнительная плата. Выберите его на компьютере.",
+        "paid_screen": "На экране есть вариант с дополнительной платой. Продолжите на компьютере.",
         "cut": "✂️ Начало команды обрезано; ниже видимая часть.",
         "held_clipped": "✂️ Здесь команда обрезана; целиком она в карточке выше.",
         "tainted": "🌐 Эта панель читала внешнее содержимое",
@@ -487,6 +522,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reply_dm_confirm": "Trả lời yes {id} / no {id} (yes sẽ gửi vào tin nhắn riêng của bạn để xác nhận)",
         "reply_no_permanent": "Trả lời no {id} (cho phép là vĩnh viễn và cuộc trò chuyện này không xác nhận được là bạn; hãy xác nhận trong tin nhắn riêng như Telegram)",
         "hint_multi": "Có thể chọn nhiều: trả lời <số,số> {id} (ví dụ {example} {id})",
+        "hint_example": " (ví dụ {example} {id})",
         "hint_multi_free": "; nhập tự do: trả lời {free} {id} <nội dung> (có thể kèm số khác, như 1,{free})",
         "hint_single": "Trả lời <số lựa chọn> {id}",
         "hint_single_free": "; nhập tự do: trả lời {free} {id} <nội dung>",
@@ -498,6 +534,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_codex_update": "⚠️ Sẽ cập nhật Codex trên máy tính này",
         "risk_user_deny": "Khớp với quy tắc chặn bạn đã đặt",
         "risk_user_deny_blocked": "Khớp với quy tắc chặn bạn đã đặt nên đã bị chặn",
+        "paid_option": "Lựa chọn này sẽ tính thêm phí. Vui lòng thao tác trên máy tính.",
+        "paid_screen": "Trên màn hình có lựa chọn tính thêm phí. Vui lòng thao tác trên máy tính.",
         "cut": "✂️ Lệnh quá dài, không thấy phần đầu; dưới đây là phần nhìn thấy được.",
         "held_clipped": "✂️ Lệnh bị cắt ở đây; nội dung đầy đủ nằm ở thẻ xác nhận bên trên.",
         "tainted": "🌐 Ô này đã đọc nội dung bên ngoài",
@@ -534,6 +572,9 @@ class RelayRequest:
     created: float = field(default_factory=time.monotonic)
     # The prompt text the request was made for; an answer applies only to it.
     prompt: str = ""
+    # The CLI process that asked, as the window names it ("" = not told): a restarted
+    # one may ask the same words again, which this request's answer is not for.
+    run: str = field(default="", kw_only=True)
     # The chat message carrying the request (its last chunk, where the buttons
     # are) and that message's text, so a request that lapses can settle it.
     message_id: str = ""
@@ -567,6 +608,21 @@ class RelayRequest:
     # What the card says it asks for, in the chat's words (prompt_action.describe);
     # empty: the card words it as before.
     card: dict[str, Any] = field(default_factory=dict)
+    # Does not follow a card the chat answered (that one ran out, the prompt changed, there was
+    # none, ...): a bare "1" / "yes" may be meant for something older, so one counts only when
+    # written after this card (ChannelManager._written_after). ``sent_at``: when it had reached
+    # the chat, on the clock of InboundMessage.received_at; 0.0 until then.
+    reissued: bool = False
+    sent_at: float = 0.0
+    # Not known to ask what the card before it asked, and here only because a card that ran out
+    # was sent again: a bare answer may still be meant for an older one however late it comes, so
+    # only a button or an answer with this card's id counts (ChannelManager._relay_awaiting).
+    needs_id: bool = False
+    # Sent the moment an answer found that the screen asks something else by now: the next
+    # "yes" may still be meant for the question before it, so this card always needs its id.
+    replaced: bool = False
+    # Quoted once already after messages kept behind it ran out.
+    offered: bool = False
 
 
 @dataclass(frozen=True)
@@ -594,6 +650,13 @@ def parse_bare(text: str) -> tuple[str, str]:
     m = _BARE_ANSWER_RE.match(text or "")
     choice = _choice(m, 2)
     return (choice, answer_text(m.group(2) or "")) if choice else ("", "")
+
+
+def only_bare_answers(text: str) -> bool:
+    """Whether every line is a bare answer with no text of its own: ``1``, or the two of
+    them a quick double send is joined into."""
+    lines = [line for line in (text or "").splitlines() if line.strip()]
+    return bool(lines) and all(choice and not rest for choice, rest in map(parse_bare, lines))
 
 
 def _choice(m: re.Match[str] | None, text_group: int) -> str:
@@ -675,11 +738,65 @@ def refuses_permanent(request: RelayRequest, choice: str, *, permanent_ok: bool 
     return not permanent_ok and presses_permanent(request, choice)
 
 
+def paid_rows(request: RelayRequest) -> list[int]:
+    """The rows that spend the user's money: pressed at the computer only."""
+    lines = (request.command or request.prompt).split("\n")
+    below = {o: next((b for a, b in zip(reversed(lines[:-1]), reversed(lines)) if o in a), "") for o in request.options}
+    rows = [(o, "" if re.match(r"\W*\d\.\s", below[o]) else below[o].strip(" │")) for o in request.options]
+    return paid_menu_rows(_menu_question(request), rows)
+
+
+def _menu_question(request: RelayRequest) -> str:
+    """The three lines above the menu's first row, in the box and in the prompt (one
+    can come without the other's words); all of both when the row is in neither."""
+    def label(line: str) -> str:
+        return re.sub(r"^[\W_]*(?:1[.)\]]?\s+[\W_]*)?", "", line)
+
+    first = label(request.options[0]) if request.options else ""
+    above, found = [], False
+    for shown in dict.fromkeys((request.command, request.prompt)):
+        lines = [line.strip(" │") for line in shown.split("\n") if line.strip(" │")]
+        at = next((i for i in range(len(lines) - 1, -1, -1)
+                   if re.match(r"[\W_]*1[.)\]]\s", lines[i]) or label(lines[i]) == first), None)
+        found = found or at is not None
+        above.append(lines[:at])
+    return "\n".join(line for lines in above for line in (lines[-3:] if found else lines))
+
+
+def presses_paid(request: RelayRequest, choice: str) -> bool:
+    """``choice`` presses a paid row. ``yes`` presses option 1 or, on some CLIs'
+    menus, the first row that allows."""
+    allows = {1, next((n for n, o in enumerate(request.options, 1) if re.match(r"(?i)\s*(?:yes|allow|run)\b", o)), 1)}
+    return not (allows if choice == "y" else set(choice_numbers(choice))).isdisjoint(paid_rows(request))
+
+
+def paid_lines(request: RelayRequest, lang: str = DEFAULT_LANGUAGE, note: str = "paid_option") -> list[str]:
+    """The paid rows as the menu words them, then where to pick them (``note``); [] for none."""
+    rows = [f"{n}. {option_text(request.options[n - 1])}" for n in paid_rows(request)]
+    return [*rows, text(lang, note)] if rows else []
+
+
+def _claude_trust(request: RelayRequest) -> bool:
+    return request.agent_key == "claude" and any(_CLAUDE_TRUST_RE.match(opt) for opt in request.options)
+
+
 def trusts_folder(request: RelayRequest) -> bool:
-    """Its "yes" trusts a folder: Grok's one prompt, Copilot's folder-trust box."""
-    return request.agent_key in PERMANENT_ALLOW_AGENTS or (
+    """Its "yes" trusts a folder: Grok's one prompt, Claude's and Copilot's folder-trust box."""
+    return request.agent_key in PERMANENT_ALLOW_AGENTS or _claude_trust(request) or (
         request.agent_key == "copilot"
         and bool(_COPILOT_FOLDER_TRUST_RE.search(_BOX_RE.sub(" ", f"{request.prompt}\n{request.command}"))))
+
+
+def about_trust(request: RelayRequest) -> bool:
+    """A box that asks whether to trust something, in any CLI: said by its
+    question or a row. Wider than :func:`trusts_folder`, which says what a bare
+    "yes" does; this one only keeps a lasting answer the user's."""
+    return trusts_folder(request) or any(_TRUST_RE.search(text) for text in (request.prompt, request.command, *request.options))
+
+
+def picks_trust(request: RelayRequest, choice: str) -> bool:
+    """The row ``choice`` presses speaks of trust itself (``yes`` presses option 1)."""
+    return any(_TRUST_RE.search(request.options[n - 1]) for n in choice_numbers(choice) or [1] if n <= len(request.options))
 
 
 def presses_permanent(request: RelayRequest, choice: str) -> bool:
@@ -738,10 +855,13 @@ def screen_request(request: RelayRequest, workspace: str, *, record: bool = True
 def decide_answer(request: RelayRequest, choice: str, typed: str, *, direct: bool,
                   plugin_blocked: bool, vetoes: Callable[[str], bool]) -> tuple[dict[str, Any] | None, str]:
     """The chat relay's verdict on one answer: (the ``ui.pane.sendKeys`` payload, "")
-    when it may be pressed, else (None, why): "permanent" (a "don't ask again" row,
+    when it may be pressed, else (None, why): "paid" (a row that spends the user's
+    money, pressed at the computer only), "permanent" (a "don't ask again" row,
     which only the user's own private-chat answer, ``direct``, may press),
     "invalid" (it does not fit the request), "plugin" (a plugin chat never
     approves) or "guard" (``vetoes(typed)``: Navide Guard refuses the approval)."""
+    if presses_paid(request, choice):
+        return None, "paid"
     if refuses_permanent(request, choice, permanent_ok=direct):
         return None, "permanent"
     payload = answer_payload(request, choice, typed)
@@ -776,6 +896,8 @@ def expected_screen(request: RelayRequest) -> dict[str, Any]:
     expected: dict[str, Any] = {"prompt": request.prompt, "options": list(request.options)}
     if request.command:
         expected.update(command=request.command, commandCut=request.cut)
+    if request.run:
+        expected["run"] = request.run
     return expected
 
 
@@ -826,9 +948,22 @@ def same_prompt(a: str, b: str) -> bool:
     return " ".join((a or "").split()) == " ".join((b or "").split())
 
 
+def same_run(request: RelayRequest, info: dict[str, Any]) -> bool:
+    """The process that asked is still the one ``info`` was read from."""
+    return not request.run or str(info.get("run") or "") == request.run
+
+
 def same_options(a: list[str], b: list[str]) -> bool:
     """The same menu, row for row, up to whitespace (as the window's expected check)."""
     return len(a) == len(b) and all(same_prompt(x, y) for x, y in zip(a, b))
+
+
+def same_question(info: dict[str, Any], request: RelayRequest) -> bool:
+    """The screen as read now (awaiting_info) asks what ``request``'s card asked: prompt, whole
+    box and menu. The prompt is only the last lines, so the command above them may differ."""
+    return (same_prompt(str(info.get("prompt") or ""), request.prompt)
+            and same_prompt(str(info.get("command") or ""), request.command)
+            and same_options([str(o) for o in info.get("options") or []], request.options))
 
 
 def _offered(request: RelayRequest) -> list[tuple[int, str]]:
@@ -874,7 +1009,8 @@ def _free_text_option(request: RelayRequest) -> int:
 
 
 def _allow_offered(request: RelayRequest) -> bool:
-    return not request.local_only and not refuses_permanent(request, "y", permanent_ok=request.direct)
+    return not (request.local_only or presses_paid(request, "y")
+                or refuses_permanent(request, "y", permanent_ok=request.direct))
 
 
 def answer_payload(request: RelayRequest, choice: str, text: str = "") -> dict[str, Any] | None:
@@ -1023,33 +1159,40 @@ def prompt_text(request: RelayRequest, prompt: str, lang: str = DEFAULT_LANGUAGE
         lines.extend(screen_lines(prompt))
     if worded:
         lines.extend(str(note) for note in request.card.get("notes") or [])
+    if request.kind != "question":
+        lines.extend(paid_lines(request, lang))
     if request.kind == "question":
         for i, opt in _offered(request):
             lines.append(f"{i}. {option_text(opt)}")
-        lines.append(answer_hint(request, lang))
+        lines.extend(paid_lines(request, lang)[-1:])
+        lines.append(answer_hint(request, lang, example=request.replaced))
     elif _allow_offered(request):
         lines.append(text(lang, "reply_yes_no", id=request.id))
     elif request.confirm_in_dm:
         lines.append(text(lang, "reply_dm_confirm", id=request.id))
-    elif request.local_only:
+    elif request.local_only or presses_paid(request, "y"):
         lines.append(text(lang, "reply_no_local", id=request.id))
     else:
         lines.append(text(lang, "reply_no_permanent", id=request.id))
     return "\n".join(lines)
 
 
-def answer_hint(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
-    """How to answer ``request`` from chat, in one line."""
+def answer_hint(request: RelayRequest, lang: str = DEFAULT_LANGUAGE, *, example: bool = False) -> str:
+    """How to answer ``request`` from chat, in one line. ``example``: with an answer that can be
+    typed as it stands, for a chat whose bare answer did not count."""
     if request.kind == "question":
         free = _free_text_option(request)
         if request.multi:
-            boxes = [i for i, _ in _offered(request) if i != free]
+            boxes = [i for i, _ in _offered(request) if i != free and i not in paid_rows(request)]
             example = ",".join(str(i) for i in boxes[:2]) or "1"
             hint = text(lang, "hint_multi", id=request.id, example=example)
             if free:
                 hint += text(lang, "hint_multi_free", free=free, id=request.id)
             return hint
         hint = text(lang, "hint_single", id=request.id)
+        if example:
+            row = next((i for i, _ in _offered(request) if i != free and i not in paid_rows(request)), 0)
+            hint += text(lang, "hint_example", example=row, id=request.id) if row else ""
         if free:
             hint += text(lang, "hint_single_free", free=free, id=request.id)
         return hint
@@ -1081,30 +1224,46 @@ def is_command_word(body: str, word: str, identity: str = "") -> bool:
 HELD_PROMPT_MAX = 300
 
 
-def held_text(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
+def held_text(request: RelayRequest, lang: str = DEFAULT_LANGUAGE, *, example: bool = False) -> str:
     """The prompt, its options and how to answer, for a warning that may be read
     long after the prompt message itself scrolled away: the card's risk lines,
     the command (or prompt) cleaned and quoted as the card shows it, and a line
     saying so when it is longer than this warning shows."""
+    from .outgoing import head
+
     shown = (request.command or request.prompt).strip()
     clipped = len(shown) > HELD_PROMPT_MAX
-    lines = [*risk_lines(request, lang), *(screen_lines(shown[:HELD_PROMPT_MAX]) if shown else [])]
+    lines = [*risk_lines(request, lang), *(screen_lines(head(shown, HELD_PROMPT_MAX)) if shown else [])]
     if clipped:
         lines.append(text(lang, "held_clipped"))
     if request.kind == "question":
         lines += [f"{i}. {option_text(opt)}" for i, opt in _offered(request)]
-    lines.append(answer_hint(request, lang))
+    lines += paid_lines(request, lang)[-1:]
+    lines.append(answer_hint(request, lang, example=example))
     return "\n".join(lines)
 
 
-def _permanent_buttons(request: RelayRequest, lang: str) -> list[tuple[str, str]]:
-    return [(scope_label(opt, lang)[:40], f"{CALLBACK_PREFIX}{request.id}:{i}") for i, opt in permanent_rows(request)]
+def _label(text: str, *, masked: bool = True) -> str:
+    """A button's words, cut so that no part of a secret is left at the end
+    (not ``masked``: just cut, for the computer's own card and a phone, which masks by its own rules)."""
+    from .. import mobile_words
+    from .outgoing import head
+
+    if masked:
+        return head(text, 40)
+    words = mobile_words.cut(text, 40)
+    return text[:40] if words is None else words
 
 
-def row_label(request: RelayRequest, n: int, lang: str = DEFAULT_LANGUAGE) -> str:
+def _permanent_buttons(request: RelayRequest, lang: str, *, masked: bool = True) -> list[tuple[str, str]]:
+    return [(_label(scope_label(opt, lang), masked=masked), f"{CALLBACK_PREFIX}{request.id}:{i}")
+            for i, opt in permanent_rows(request) if i not in paid_rows(request)]
+
+
+def row_label(request: RelayRequest, n: int, lang: str = DEFAULT_LANGUAGE, *, masked: bool = True) -> str:
     """Row ``n``'s button: named for its scope when it lasts, else the row itself."""
     option = request.options[n - 1]
-    return scope_label(option, lang)[:40] if permanent_row(request, n) else option_text(option)[:40]
+    return _label(scope_label(option, lang) if permanent_row(request, n) else option_text(option), masked=masked)
 
 
 def more_rows(request: RelayRequest) -> list[int]:
@@ -1116,9 +1275,17 @@ def more_rows(request: RelayRequest) -> list[int]:
             if i > 1 and not _DENY_OPTION_RE.match(opt)]
 
 
-def buttons_for(request: RelayRequest, lang: str = DEFAULT_LANGUAGE, *, stacked: bool = False) -> list[tuple[str, str]]:
+def _more(request: RelayRequest, lang: str, *, masked: bool = True) -> list[tuple[str, str]]:
+    """more_rows as buttons, less the paid ones."""
+    return [(row_label(request, n, lang, masked=masked), f"{CALLBACK_PREFIX}{request.id}:{n}")
+            for n in more_rows(request) if n not in paid_rows(request)]
+
+
+def buttons_for(request: RelayRequest, lang: str = DEFAULT_LANGUAGE, *, stacked: bool = False,
+                masked: bool = True) -> list[tuple[str, str]]:
     """The request's buttons. ``stacked``: the chat can swap them in place, so a
-    permission card's permanent-allow rows wait behind 更多選項 (more_buttons)."""
+    permission card's permanent-allow rows wait behind 更多選項 (more_buttons).
+    ``masked``: as in _label."""
     if request.kind == "permission":
         if request.confirm_in_dm:
             # A group's card: unchanged, whatever the card says.
@@ -1128,30 +1295,30 @@ def buttons_for(request: RelayRequest, lang: str = DEFAULT_LANGUAGE, *, stacked:
         card = request.card if request.direct else {}
         deny = (str(card.get("reject_label") or "") or text(lang, "deny"), f"{CALLBACK_PREFIX}{request.id}:n")
         if not _allow_offered(request):
-            return [deny]
-        rows = _permanent_buttons(request, lang)
-        if request.direct and request.agent_key in PERMANENT_ALLOW_AGENTS:
+            # A paid "yes" takes only itself away: the other rows stay.
+            return [deny] if request.local_only else [*_more(request, lang, masked=masked), deny]
+        rows = _permanent_buttons(request, lang, masked=masked)
+        if request.direct and (request.agent_key in PERMANENT_ALLOW_AGENTS or _claude_trust(request)):
             allow = text(lang, "scope_trust_folder")  # its one "yes" trusts the folder for good
         elif request.direct and request.options and permanent_row(request, 1):
-            allow = scope_label(request.options[0], lang)[:40]  # its "yes" lasts beyond this prompt
+            allow = _label(scope_label(request.options[0], lang), masked=masked)  # its "yes" lasts beyond this prompt
         else:
             allow = str(card.get("allow_label") or "") or text(lang, "scope_once" if rows else "allow")
         allow_button = (allow, f"{CALLBACK_PREFIX}{request.id}:y")
-        if stacked and card.get("title") and more_rows(request):
+        if stacked and card.get("title") and _more(request, lang):
             return [allow_button, deny, (f"{text(lang, 'more_options')} ▾", f"{CALLBACK_PREFIX}{request.id}:more")]
         return [allow_button, *rows, deny]
     if request.multi:
         return []  # without toggle_buttons, several boxes are picked with a typed list
     # A free-text row needs its text, which a button cannot carry.
-    return [(f"{i}. {option_text(opt)}"[:40], f"{CALLBACK_PREFIX}{request.id}:{i}") for i, opt in _offered(request)
-            if not is_free_text(opt)]
+    return [(_label(f"{i}. {option_text(opt)}", masked=masked), f"{CALLBACK_PREFIX}{request.id}:{i}")
+            for i, opt in _offered(request) if not is_free_text(opt) and i not in paid_rows(request)]
 
 
 def more_buttons(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tuple[str, str]]:
     """What 更多選項 swaps a card's buttons to: every row besides its allow and its
     refusal (more_rows; the same callbacks as ever) and 返回; [] when it has none."""
-    rows = [(row_label(request, n, lang), f"{CALLBACK_PREFIX}{request.id}:{n}") for n in more_rows(request)] \
-        if _allow_offered(request) else []
+    rows = _more(request, lang) if _allow_offered(request) else []
     return [*rows, (text(lang, "back"), f"{CALLBACK_PREFIX}{request.id}:back")] if rows else []
 
 
@@ -1163,14 +1330,16 @@ def one_per_row(buttons: list[tuple[str, str]]) -> bool:
 def toggle_buttons(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tuple[str, str]]:
     """A multi-select question's buttons: one per box, ticked or not, then submit.
     The free-text row needs its text, which a button cannot carry."""
-    boxes = [(f"{'✓' if i in request.ticked else '☐'} {i}. {option_text(_MULTI_SELECT_RE.sub('', opt, count=1))}"[:40],
-              f"{CALLBACK_PREFIX}{request.id}:t{i}") for i, opt in _offered(request) if not is_free_text(opt)]
+    boxes = [(_label(f"{'✓' if i in request.ticked else '☐'} {i}. {option_text(_MULTI_SELECT_RE.sub('', opt, count=1))}"),
+              f"{CALLBACK_PREFIX}{request.id}:t{i}") for i, opt in _offered(request)
+             if not is_free_text(opt) and i not in paid_rows(request)]
     return [*boxes, (text(lang, "submit"), f"{CALLBACK_PREFIX}{request.id}:s")]
 
 
 def toggle(request: RelayRequest, n: int) -> bool:
     """Tick or untick box ``n``; False when it is not a box a button may tick."""
-    if not request.multi or n not in {i for i, opt in _offered(request) if not is_free_text(opt)}:
+    if not request.multi or n in paid_rows(request) \
+            or n not in {i for i, opt in _offered(request) if not is_free_text(opt)}:
         return False
     request.ticked ^= {n}
     return True
@@ -1200,7 +1369,8 @@ class RelayTable:
         req = RelayRequest(rid, pane_id, kind, list(options), loc, self._clock(), prompt,
                            agent_key=agent_key, multi=multi)
         if multi:
-            req.ticked = {i for i, opt in _offered(req) if not is_free_text(opt) and _CHECKED_RE.match(opt)}
+            req.ticked = {i for i, opt in _offered(req) if not is_free_text(opt) and _CHECKED_RE.match(opt)
+                          and i not in paid_rows(req)}
         self._by_id[rid] = req
         return req
 

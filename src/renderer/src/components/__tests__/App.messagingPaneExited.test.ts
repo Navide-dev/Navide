@@ -129,7 +129,7 @@ describe('App wiring', () => {
     const start = appSource.indexOf('messaging.configureMessaging({')
     const body = appSource.slice(start, appSource.indexOf('\n  })\n', start))
     expect(body).toContain('paneExited: (paneId) => paneExitedFor({')
-    expect(body).toContain('revivingIds: [pendingPtyLostPanes, pendingOffScreenPtyLostPanes, restoringPanePromises, scheduledRestoreIds]')
+    expect(body).toContain('revivingIds: [pendingPtyLostPanes, pendingOffScreenPtyLostPanes, restoringPanePromises, scheduledRestoreIds, openSwitches]')
     expect(body).toContain('holds: revivalHolds')
   })
 

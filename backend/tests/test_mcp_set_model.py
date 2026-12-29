@@ -9,6 +9,8 @@ no model, the caller's own pane, a terminal, a CLI that takes no model.
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -154,6 +156,43 @@ async def test_refused_before_the_window_is_asked(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["agent", "channel", "user"])
+async def test_only_the_users_own_pick_says_it_was_made_at_the_computer(
+    monkeypatch: pytest.MonkeyPatch, source: str,
+) -> None:
+    calls = _window(monkeypatch, {"ok": False, "error_code": "model-extra-usage", "error": "x"})
+    result = await pane_model_tool.switch_pane_model(
+        agent_messaging.current("pc"), "fable", "", caller=None, who="x", source=source,
+    )
+    assert calls[0]["args"].get("atComputer", False) is (source == "user")
+    assert result["error_code"] == "model-extra-usage"
+
+
+def test_no_other_path_can_say_so() -> None:
+    package = Path(pane_model_tool.__file__).parents[1]
+    marks = {str(p.relative_to(package)) for p in package.rglob("*.py") if "atComputer" in p.read_text(encoding="utf-8")}
+    assert {m.replace("\\", "/") for m in marks} == {"mcp_server/pane_model_tool.py"}
+    users = {p.name for p in package.rglob("*.py")
+             if re.search(r"(?:(?:switch|queue)_pane|_apply)_model\((?:[^()]|\([^()]*(?:\([^()]*\)[^()]*)*\))*source=\"user\"",
+                          p.read_text(encoding="utf-8"))}
+    # Both answer a Navide main window only (_refuse_unless_main).
+    assert users == {"pane_model_ws.py", "commander_ws.py"}
+    # An agent cannot invoke the window's action past cli_set_model.
+    assert "ui.pane.setModel" in core._DEDICATED_CLOSE_ACTIONS
+
+
+@pytest.mark.asyncio
+async def test_a_commander_made_by_an_agent_does_not_say_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend import commander_ws
+
+    calls = _window(monkeypatch, {"ok": False, "error_code": "model-extra-usage", "error": "x"})
+    # As commander_create calls it, then as the main window's request does.
+    await commander_ws._apply_model("pc", "fable")
+    await commander_ws._apply_model("pc", "fable", source="user")
+    assert ["atComputer" in c["args"] for c in calls] == [False, True]
+
+
+@pytest.mark.asyncio
 async def test_the_chat_asks_for_no_restart_and_nothing_is_saved_on_needs_restart(
     monkeypatch: pytest.MonkeyPatch, recorded: dict[str, list[Any]],
 ) -> None:
@@ -165,5 +204,19 @@ async def test_the_chat_asks_for_no_restart_and_nothing_is_saved_on_needs_restar
     )
 
     assert result["ok"] is False and result["error_code"] == "needs-restart"
-    assert calls[0]["args"] == {"paneId": "pc", "model": "claude-opus-4-8", "effort": "", "restart": False}
+    assert calls[0]["args"] == {"paneId": "pc", "model": "claude-opus-4-8", "effort": "", "restart": False,
+                                "byUser": True}
     assert recorded["saved"] == [] and recorded["audited"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("source", "by_user"), [("user", True), ("channel", True), ("agent", False)])
+async def test_the_window_is_told_when_the_user_asked_for_the_switch(
+    monkeypatch: pytest.MonkeyPatch, recorded: dict[str, list[Any]], source: str, by_user: bool,
+) -> None:
+    calls = _window(monkeypatch, {"ok": True, "method": "restart", "paneId": "pc"})
+
+    await pane_model_tool.switch_pane_model(
+        agent_messaging.current("pc"), "opus", "", caller=None, who="x", source=source)
+
+    assert calls[0]["args"].get("byUser", False) is by_user

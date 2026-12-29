@@ -469,7 +469,7 @@ async def test_a_stalled_run_can_continue_from_the_chat(dm: Env, window, pipelin
     assert last(dm) == notice_text.text("zh-TW", "pipeline_not_resumed", name="發版")
     window["answers"]["ui.pipeline.resume"] = {"ok": True, "result": {"state": "running"}}
     await press(dm, card(dm, text)[0][1])
-    assert window["asked"][-1] == {"workspace_path": "/ws", "action": "ui.pipeline.resume", "args": {},
+    assert window["asked"][-1] == {"workspace_path": "/ws", "action": "ui.pipeline.resume", "args": {"byUser": True},
                                    "route_pane_id": "", "caller": "host"}
     assert last(dm) == notice_text.text("zh-TW", "pipeline_resumed", name="發版")
     asked = len(window["asked"])
@@ -499,7 +499,7 @@ async def test_a_gate_can_be_approved_or_sent_back_from_the_chat(dm: Env, window
     window["answers"]["ui.pipeline.gate_pass"] = {"ok": True, "result": {"gateId": "g1"}}
     await press(dm, approve)
     assert window["asked"][-1]["action"] == "ui.pipeline.gate_pass"
-    assert window["asked"][-1]["args"] == {"nodeId": "g1"}
+    assert window["asked"][-1]["args"] == {"nodeId": "g1", "byUser": True}
     assert last(dm) == notice_text.text("zh-TW", "gate_passed", gate="人工審核", name="發版")
     asked = len(window["asked"])
     await press(dm, approve)  # pressed again: already done

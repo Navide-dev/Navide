@@ -324,8 +324,9 @@ export function paneStillStarting(input: { status: string | undefined; cleanByte
 /** What the reporter can tell cli_open_agent: an attempt's verdict, or that
  *  the pane is stopped on a launch prompt Navide does not answer by itself
  *  (lib/startupPrompts.ts) — then `extra` carries its `prompt` and `options`,
- *  and the task is held and typed once the prompt is gone. */
-export type ReportedKickoff = KickoffVerdict | 'blocked-by-prompt'
+ *  and the task is held and typed once the prompt is gone; or that the pane
+ *  waits for the user to allow its folder, the task queued as its message. */
+export type ReportedKickoff = KickoffVerdict | 'blocked-by-prompt' | 'waiting-for-user' | 'folder-start-declined'
 
 /** One-shot reporter for the `agent_spawn.kickoff` event.
  *

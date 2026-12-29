@@ -85,6 +85,17 @@ describe('invokeCommand', () => {
   })
 })
 
+describe('invokeCommand – who ran it', () => {
+  it('passes the press on when there is one, and nothing in its place when not', async () => {
+    const seen: unknown[][] = []
+    registerCommand('test.who', (...given: unknown[]) => { seen.push(given) })
+    const click = new Event('click')
+    await invokeCommand('test.who', { a: 1 }, click)
+    await invokeCommand('test.who', { a: 1 })
+    expect(seen).toEqual([[{ a: 1 }, click], [{ a: 1 }]])
+  })
+})
+
 describe('invokeCommand – a coded refusal', () => {
   it('passes the code and params an error carries, next to its message', async () => {
     registerCommand('test.coded', () => {

@@ -749,6 +749,14 @@
  "_SETTING_DONE": {
   "guard.enabled=false": "Guard가 꺼졌어요. 이제 agent가 실행하는 명령을 검사하지 않고, 플러그인 네트워크 제한과 무인 Webhook 실행 검사도 멈춰요.",
   "guard.commands_enabled=false": "위험한 명령 검사가 꺼졌어요. 이제 agent가 실행하는 명령을 Guard가 검사하지 않아요.",
+  "guard.recheck_enabled=false": "꺼짐: 변경을 시작하기 전에 다른 메시지가 와도 다시 묻지 않아요.",
+  "guard.recheck_enabled=true": "맡긴 변경을 시작하기 전에 다른 메시지가 왔을 때.",
+  "guard.mask_enabled=false": "꺼짐: 채팅 앱으로 보내는 텍스트와 휴대폰에 표시되는 질문, 답장, 확인 카드에서 키와 비밀번호를 가리지 않아요.",
+  "guard.mask_enabled=true": "채팅 앱으로 보내는 텍스트와 휴대폰에 표시되는 질문, 답장, 확인 카드에서 알아볼 수 있는 것을 가려요. 채팅 전송 실패 기록도 마찬가지예요.",
+  "guard.review_enabled=false": "꺼짐: AI 검토에 프로젝트에 딸려 온 설정을 사용해요.",
+  "guard.review_enabled=true": "프로젝트에 딸려 온 설정은 쓰지 않아요. 금지 규칙은 예외예요.",
+  "guard.git_enabled=false": "꺼짐: Git을 볼 때 프로젝트가 지정한 프로그램이 실행될 수 있어요.",
+  "guard.git_enabled=true": "일부 파일은 원본 내용으로 표시돼요.",
   "agentTeam.yolo=true": "YOLO가 켜졌어요. 이제 어떤 CLI도 권한을 묻지 않아요."
  },
  "_LEADS": {
@@ -878,6 +886,7 @@
   "restore": "삭제한 일정은 24시간 동안 일정 패널의 삭제됨 탭에서 복원할 수 있어요.",
   "unasked": "사용자가 요청한 것이 아니라 {pane}이(가) 요청했어요.",
   "unasked_outside": "사용자가 요청한 것이 아니라 외부 도구가 요청했어요.",
+  "instructed_before": "이전에 이 pane에 지시했지만 이후 다른 내용이 전달되어, 직접 요청한 것인지 확인할 수 없어요.",
   "button_only": "직접 눌러야만 확인할 수 있어요.",
   "irreversible": "삭제하면 되돌릴 수 없어요.",
   "card_title": "{pane}이(가) 이 변경을 하려고 해요. 실행할까요?",
@@ -886,6 +895,7 @@
   "decided_ok": "실행했어요.",
   "decided_no": "취소했어요.",
   "spent": "이미 사용했거나 만료된 버튼이에요.",
+  "expired": "이 확인 카드는 너무 오래 응답이 없어 더 이상 쓸 수 없어요. 아직 필요하면 다시 말해 주세요.",
   "press_in_dm": "이 카드는 bot과의 개인 메시지에서 눌러 주세요.",
   "press_not_listed": "허용 목록에 있는 사람만 이 카드를 누를 수 있어요.",
   "wrong_chat": "이 카드는 이 채팅의 카드가 아니에요.",
@@ -899,6 +909,11 @@
   "elsewhere_rejected": "이 변경은 컴퓨터에서 거부됐어요.",
   "still_working": "컴퓨터에서 아직 처리 중이에요. 완료되면 결과를 알려 드려요.",
   "no_record": "적용했지만 변경 기록은 남지 않았어요.",
+  "read_outside": "이 pane은 외부 콘텐츠를 읽은 상태였어요.",
+  "plugin_high_risk": "플러그인이 고위험으로 표시한 작업입니다.",
+  "cannot_undo": "되돌릴 수 없음",
+  "not_all_kept": "이전 내용이 모두 남아 있지 않아 되돌릴 수 없어요.",
+  "last_kept": "수정 전 내용은 설정 → 메모리에서 복원할 수 있지만, 가장 최근의 이전 버전 하나만 보관돼요.",
   "resend_word": "재전송",
   "security_warning": "🔴 보안 경고: {text}",
   "warn_line": "⚠️ {text}",
@@ -1028,6 +1043,7 @@
  "_BUILTIN_KEEPS_SECRETS": "Navide에 내장된 플러그인은 시크릿을 유지해요",
  "_BIND_ON_APPROVE": "허용하면 이 사람의 채팅도 pane “{pane}”에 연결돼요({asker}의 요청)",
  "_RESTART_NOTE": "이미 열려 있는 pane은 다시 시작해야 적용돼요.",
+ "_NOT_SENT_YET": "Navide가 아직 이 데이터를 받지 않으므로 지금은 보내지 않습니다.",
  "_SETTING_ADDED": "추가됨: ",
  "_APPLICATION_FIELDS": {
   "applicant_type": "신청 유형",
@@ -1316,6 +1332,10 @@
    "guard.commands_enabled": "위험한 명령 검사",
    "agentTeam.yolo": "기본적으로 권한 확인 건너뛰기",
    "agentTeam.cliPermission": "권한 확인 건너뛰기",
+   "guard.recheck_enabled": "다른 메시지가 오면 다시 묻기",
+   "guard.mask_enabled": "키와 비밀번호 가리기",
+   "guard.review_enabled": "AI 검토에 내 설정 사용",
+   "guard.git_enabled": "Git을 볼 때 프로젝트의 프로그램 실행 안 함",
    "guard.allow_prefixes": "Guard 허용 예외",
    "agentTeam.limits.arenaMaxCandidates": "아레나당 최대 모델 수",
    "agentTeam.resources.autoReclaim": "메모리가 부족하면 유휴 pane 회수",
@@ -1356,6 +1376,7 @@
    "agentTeam.resumeConcurrency": "동시 재개 한도",
    "agentTeam.quotaResetResume": "할당량이 회복되면 계속하기",
    "agentTeam.paneRescue.auto": "멈춘 pane 자동 복구",
+   "agentTeam.browser.autoReturn": "다 쓴 브라우저를 에이전트에게 자동으로 돌려주기",
    "channels.share_open_notify": "공유 링크 열람 알림",
    "quota_failover.policy": "할당량 소진 시 계정 전환",
    "agentTeam.loopFailoverResume": "할당량 소진 시 전환 직후 Loop 재개",
@@ -1482,5 +1503,22 @@
    "허용 안 함",
    ""
   ]
+ },
+ "_FOLDER_START": {
+  "folder.start": [
+   "이 폴더에서 시작할까요?",
+   "Navide는 이 컴퓨터의 이 폴더에서 아직 AI를 시작한 적이 없습니다. 시작하면 AI가 여기 파일을 읽고 쓸 수 있으며, 안에 있는 프로그램을 실행할 수도 있습니다.",
+   "출처를 믿을 수 있을 때만 ‘시작’을 누르세요.",
+   "시작",
+   "취소",
+   "승인했습니다. 시작하는 중입니다."
+  ]
+ },
+ "_FOLDER_KINDS": {
+  "runs": "명령을 실행합니다",
+  "address": "연결 주소를 바꿉니다",
+  "tools": "도구를 연결합니다",
+  "unsure": "안의 설정이 무엇을 하는지 확인할 수 없습니다",
+  "none": "알 수 있는 설정을 찾지 못했지만, 없다는 뜻은 아닙니다."
  }
 }

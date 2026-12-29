@@ -97,6 +97,23 @@ describe('NotificationHost toast variants', () => {
     expect(document.querySelector('.toast')).toBeNull()
     wrapper.unmount()
   })
+  it('runs onClose when the toast itself is clicked, not for its button', async () => {
+    const wrapper = mount(NotificationHost, { attachTo: document.body })
+    const ran: string[] = []
+    const show = () => useNotify().toast('a', { duration: 0, action: { label: 'Go', run: () => ran.push('go') }, onClose: () => ran.push('close') })
+    show()
+    await flushPromises()
+    document.querySelector<HTMLElement>('.toast .toast-action')!.click()
+    await flushPromises()
+    expect(ran).toEqual(['go'])
+    show()
+    await flushPromises()
+    document.querySelector<HTMLElement>('.toast')!.click()
+    await flushPromises()
+    expect(ran).toEqual(['go', 'close'])
+    expect(document.querySelector('.toast')).toBeNull()
+    wrapper.unmount()
+  })
   it("puts a titled toast's two buttons on one row and shows its icon once", async () => {
     const wrapper = mount(NotificationHost, { attachTo: document.body })
     useNotify().toast('cleared', {

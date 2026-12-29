@@ -1,0 +1,12 @@
+           demo
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Select model
+  Your pick is the 
+  default for new 
+  sessions. For other 
+  models, use --model.
+    ↑ 3 more
+  ❯ 4. Sonn… ✔  Sonnet
+                5.5
+    ↓ 1 more           ↓

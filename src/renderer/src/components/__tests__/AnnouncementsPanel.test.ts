@@ -283,6 +283,23 @@ describe('AnnouncementsPanel — release tours', () => {
     expect(wrapper.emitted('read')).toBeUndefined()
   })
 
+  it('leaves out a row it cannot draw, says so, and still draws the others', () => {
+    // A button the row cannot name: drawing it throws, which used to end the whole popover.
+    const broken = { ...update(), id: 'update:broken', actions: [null] } as unknown as Announcement
+    wrapper = mountPanel([release('0.1.77'), broken, release('0.1.76')])
+    expect(rowIds(wrapper)).toEqual(['release:0.1.77', 'release:0.1.76'])
+    expect(wrapper.find('[data-ann-unshown]').text()).toBe('Some notices could not be shown.')
+  })
+
+  it('does not say it twice when the feed already carries that line', () => {
+    // A button the row cannot name: drawing it throws, which used to end the whole popover.
+    const broken = { ...update(), id: 'update:broken', actions: [null] } as unknown as Announcement
+    const said = { id: 'unshown:quota', kind: 'update', title: 'Some notices could not be shown.', highlights: [], read: false } as Announcement
+    wrapper = mountPanel([said, broken])
+    expect(rowIds(wrapper)).toEqual(['unshown:quota'])
+    expect(wrapper.find('[data-ann-unshown]').exists()).toBe(false)
+  })
+
   it('labels the button in the active locale, as the popup does', () => {
     i18n.global.locale.value = 'ja-JP'
     try {

@@ -3,7 +3,10 @@ refusal; /menu and a bare /start point to /prompts, /skills and /mcp."""
 
 from __future__ import annotations
 
+import pytest
+
 from agent_team_backend import prompt_skills
+from agent_team_backend.channels import manager as mgr_mod
 from agent_team_backend.channels import quick_menu as qm
 from agent_team_backend.channels.base import Capabilities, Location
 from agent_team_backend.channels.manager import (
@@ -105,6 +108,22 @@ async def test_pressing_a_prompt_sends_it_once(env: Env) -> None:
     await env.inbound("", callback=_press_data(env, "Fix it"))
     assert env.fake.delivered[-1][:2] == ("pane-1", "fix the failing tests")
     assert env.tg.texts()[-1] == qm.text("zh-TW", "sent", name="💬 Fix it")
+
+
+async def test_a_press_behind_a_waiting_message_is_said_to_be_sent_once_it_is(
+    env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mgr_mod, "AWAITING_PROBE_EVERY_S", 5.0)  # only the press lets it in
+    env.fake.kind = "permission"
+    env.fake.settings = {"prompt-skills": SAVED}
+    await env.inbound("/prompts")
+    press = _press_data(env, "Fix it")
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await env.inbound("first")
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await env.inbound("", callback=press)
+    assert [d[1] for d in env.fake.delivered] == ["first", "fix the failing tests"]
+    assert env.tg.texts()[-1] == qm.text("zh-TW", "sent", name="💬 Fix it")
+    assert env.tg.texts().count(env.tg.texts()[-1]) == 1
 
 
 async def test_pressing_a_skill_sends_the_vendors_command(env: Env) -> None:

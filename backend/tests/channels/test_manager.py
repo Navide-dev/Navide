@@ -14,7 +14,7 @@ from agent_team_backend import prompt_skills
 from agent_team_backend.channels import manager as mgr_mod
 from agent_team_backend.channels import media, notices
 from agent_team_backend.channels import relay as relay_mod
-from agent_team_backend.channels.base import AdapterStatus, Capabilities, InboundMessage, Location
+from agent_team_backend.channels.base import AdapterStatus, Capabilities, ChannelSendError, InboundMessage, Location
 from agent_team_backend.channels.manager import (
     BUSY_BUTTONS,
     CANCEL_CALLBACK,
@@ -1885,7 +1885,7 @@ async def test_failed_msg_reply_falls_back_to_the_whole_turn(env: Env, caplog) -
 
     async def flaky(loc, text, **kw):
         if text.endswith("the answer") and "Intro line" not in text:  # only the MSG body's post fails
-            raise RuntimeError("chat is gone")
+            raise ChannelSendError("chat is gone", refused=True)
         return await real(loc, text, **kw)
 
     env.tg.send_text = flaky
@@ -3697,3 +3697,25 @@ async def test_pending_in_a_chat_without_buttons_leaves_change_cards_where_they_
     await change_gate.cards_sent()
     assert change_gate.requests.get(rid).chat_ref is None
     assert not any("要執行嗎" in text for _, text in env.tg.sent[before:])
+
+
+async def test_an_old_question_is_not_answered_once_its_pane_asks_it_again(env: Env) -> None:
+    """A pane restarted by an account switch (the user's, an agent's or the automatic one)
+    asks the same words again: the old button must not answer the new question."""
+    env.fake.kind, env.fake.prompt, env.fake.options = "question", "Which way?", ["Left", "Right"]
+    env.fake.awaiting_extra = {"run": "term-1"}
+    await _awaiting(env)
+    await _until_relay_prompt(env)
+    rid = _relay_id(env)
+    probe = env.m._check_awaiting
+    held = True
+
+    async def check_awaiting(adapter, pane_id, pending):
+        if not held:
+            await probe(adapter, pane_id, pending)
+
+    env.m._check_awaiting = check_awaiting
+    env.fake.awaiting_extra = {"run": "term-2"}
+    await env.inbound(f"2 {rid}")
+    held = False
+    assert env.fake.answers == [] and mgr_mod.MSG_RELAY_PROMPT_CHANGED in env.tg.texts()

@@ -181,6 +181,7 @@ describe('ControlPane – the ＋ menu', () => {
     await form.find('input').setValue('  Secretary ')
     await form.trigger('submit')
     expect(wrapper.emitted('spawn')?.[0]?.[0]).toMatchObject({ agentKey: 'hermes', customName: 'Secretary' })
+    expect(wrapper.emitted('spawn')?.[0]?.[1]).toBe(true)
   })
 
   it('does not spawn a new agent without a name', async () => {
@@ -349,6 +350,7 @@ describe('ControlPane – the ＋ menu', () => {
     await openMenu(wrapper)
     await wrapper.findAll('.ws-add-tile')[1].trigger('click')
     expect(wrapper.emitted('spawn')?.[0]?.[0]).toMatchObject({ agentKey: 'codex' })
+    expect(wrapper.emitted('spawn')?.[0]?.[1]).toBe(true) // by hand
   })
 
   it('leaves the menu default alone when a menu pick opens another CLI', async () => {

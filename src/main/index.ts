@@ -130,6 +130,7 @@ import {
   getContributionWindowKey,
 } from './plansWindowRouting'
 import { menuStringsFor } from './menuStrings'
+import { dialogStrings } from './dialogStrings'
 import { HostLocaleManager, readPersistedLocaleFromSettings, type SupportedLocale } from './hostLocale'
 import { activateFactoryGit, shouldAttemptFactoryGit } from './plugins/factoryGitStartup'
 import { migrateBundledGitPreferences } from './plugins/gitStorageMigration'
@@ -174,6 +175,7 @@ import { watchBackendExit } from './backend-crash'
 import { createBackendAutoRestart } from './backend-autorestart'
 import { createMcpHealthMonitor, createMcpProber } from './mcp-health'
 import { startAppHeartbeat } from './app-heartbeat'
+import { createNotifySoundStandIn, readAudioDevices } from './notify-sound'
 import {
   CliBufferRelay,
   CLI_BUFFER_REPLY_CHANNEL,
@@ -217,7 +219,7 @@ import {
   openPermissionSettings,
   type PermissionKey,
 } from './permissions'
-import { resolveBackendDataDir, readUiSettingsText, UI_SETTINGS_FILE } from './ui-settings-bootstrap'
+import { resolveBackendDataDir, readUiSettingsStrict, readUiSettingsText, UI_SETTINGS_FILE } from './ui-settings-bootstrap'
 import { trashCreatedMemoryFile } from './memoryUndoCreate'
 import { PlanWindowRegistry } from './plan-windows'
 import { createTokenMonitorWindowOpener } from './token-monitor-window'
@@ -231,7 +233,7 @@ import { createTrustRefreshSchedule, readTrustRefreshEnabled, writeTrustRefreshE
 import { createPlansBackendStoppedRelay } from './plansBackendStoppedRelay'
 import { createPluginCrashLoopRelay } from './pluginCrashLoopRelay'
 import { setPluginLimitSettingsReader } from './plugins/pluginLimitSettings'
-import { pluginWebViewRegistry } from './plugins/pluginWebViewHost'
+import { pluginWebViewRegistry, setAutoReturnSettingsReader } from './plugins/pluginWebViewHost'
 import { createPluginAgentActionRelay } from './pluginAgentActionRelay'
 import { createPluginStagedCandidateRelay } from './pluginStagedCandidateRelay'
 import { isAppWindowSender, UNTRUSTED_SENDER } from './ipcSender'
@@ -760,18 +762,19 @@ const windowCloseCoordinator = createWindowCloseCoordinator({
     }
     // A refusal is a normal outcome (a plugin keeps a draft), but silence would
     // look like a hang. Say what happened and where it comes from.
+    const strings = dialogStrings(currentUiLocale())
     const detail = cause === 'timeout'
-      ? 'A plugin did not answer in time.'
+      ? strings.pluginTimeout
       : cause === 'busy'
-        ? 'A plugin is still busy.'
-        : 'A plugin refused the close.'
+        ? strings.pluginBusy
+        : strings.pluginRefused
     const options: Electron.MessageBoxOptions = {
       type: 'warning',
-      title: reason === 'quit' ? 'Quit cancelled' : reason === 'reload' ? 'Reload cancelled' : 'Close cancelled',
+      title: reason === 'quit' ? strings.quitCancelled : reason === 'reload' ? strings.reloadCancelled : strings.closeCancelled,
       message: reason === 'reload'
-        ? 'The window was not reloaded.'
-        : 'The window stays open.',
-      detail: `${detail} Finish or discard the pending work in the plugin's own view, then try again.`,
+        ? strings.notReloaded
+        : strings.staysOpen,
+      detail: `${detail} ${strings.closeHint}`,
     }
     void (window.isDestroyed() ? dialog.showMessageBox(options) : dialog.showMessageBox(window, options))
       .catch(() => undefined)
@@ -1513,6 +1516,8 @@ let agentToolsHost: PluginAgentToolsHost | null = null
 const pluginCrashLoopRelay = createPluginCrashLoopRelay({ window: () => mainWindow })
 // The plugin limits of Settings → General → Resource limits, read from ui_settings.
 setPluginLimitSettingsReader(readUiSettings)
+// Strict: a file that cannot be read must not turn the setting back on.
+setAutoReturnSettingsReader(() => readUiSettingsStrict(join(uiSettingsDir(), UI_SETTINGS_FILE)))
 const thirdPartyBackends = new ThirdPartyBackendController({
   store: nativeBackendStore,
   onRepeatedCrashes: (notice) => {
@@ -2098,13 +2103,13 @@ function credentialWindow(workspace: string | null | undefined): BrowserWindow |
 const pluginDisplayName = (pluginId: string): string => (pluginId === 'navide.browser' ? 'Navide Browser' : pluginId)
 /** The person at this computer confirms a use or a removal of a saved sign-in:
  *  Touch ID, Windows Hello, or a system dialog — never a chat. */
-async function verifyCredentialPresence(strings: CredentialPresenceStrings): Promise<boolean> {
+async function verifyCredentialPresence(strings: CredentialPresenceStrings, requester?: BrowserWindow | null): Promise<boolean> {
   try {
     if (isMac() && systemPreferences.canPromptTouchID()) {
       await systemPreferences.promptTouchID(strings.reason)
       return true
     }
-    const win = credentialWindow(null)
+    const win = requester ?? credentialWindow(null)
     if (windowsHello.supported() && windowsHello.isAvailable() && win) {
       await windowsHello.verify(hwndArg(win.getNativeWindowHandle()), strings.confirmMessage)
       return true
@@ -2114,7 +2119,7 @@ async function verifyCredentialPresence(strings: CredentialPresenceStrings): Pro
   }
   // No Touch ID or Windows Hello here (Linux, Windows 10, a Mac without
   // a sensor): the user confirms on this computer, never from a chat.
-  const win = credentialWindow(null)
+  const win = requester ?? credentialWindow(null)
   const options = {
     type: 'question' as const,
     message: strings.confirmMessage,
@@ -2537,7 +2542,7 @@ const pluginTrustRefresh = registerPluginIpc(
       if (!parent || parent.isDestroyed() || !mainWindows.has(parent) || detachedWindowIds.has(parent.id)) return null
       const picked = await dialog.showOpenDialog(parent, {
         properties: ['openFile'],
-        filters: [{ name: 'Navide plugin package', extensions: ['vsix'] }],
+        filters: [{ name: dialogStrings(currentUiLocale()).pluginPackage, extensions: ['vsix'] }],
       })
       return picked.canceled ? null : picked.filePaths[0] ?? null
     },
@@ -2873,7 +2878,7 @@ const developerIpc = registerDeveloperIpc({
     if (!parent || parent.isDestroyed() || !mainWindows.has(parent) || detachedWindowIds.has(parent.id)) return null
     const picked = await dialog.showOpenDialog(parent, {
       properties: ['openFile'],
-      filters: [{ name: 'Navide plugin package', extensions: ['vsix'] }],
+      filters: [{ name: dialogStrings(currentUiLocale()).pluginPackage, extensions: ['vsix'] }],
     })
     return picked.canceled ? null : picked.filePaths[0] ?? null
   },
@@ -3612,6 +3617,25 @@ ipcMain.handle('plugins:web-pane-control', (_event, paneId: unknown, take: unkno
     return false
   }
 })
+// The panel's "not yet" on the countdown, and the user closing the panel.
+ipcMain.handle('plugins:web-pane-hold', (_event, paneId: unknown) => {
+  if (typeof paneId === 'string' && paneId) pluginWebViewRegistry().paneHold(paneId)
+})
+ipcMain.handle('plugins:web-pane-closed', (_event, paneId: unknown) => {
+  if (typeof paneId === 'string' && paneId) pluginWebViewRegistry().paneLeft(paneId, 'panel')
+})
+
+function uiSettingsDir(): string {
+  return resolveBackendDataDir({
+    envOverride: process.env.AGENT_TEAM_DATA_DIR,
+    isPackaged: app.isPackaged,
+    appDataPath: app.getPath('appData'),
+    platform: process.platform,
+    homeDir: app.getPath('home'),
+    xdgDataHome: process.env.XDG_DATA_HOME,
+    appData: process.env.APPDATA
+  })
+}
 
 /**
  * Read the current UI theme id from the backend-owned ui_settings.json ('' when
@@ -3620,16 +3644,7 @@ ipcMain.handle('plugins:web-pane-control', (_event, paneId: unknown, take: unkno
  */
 function readUiSettings(): Record<string, unknown> {
   try {
-    const dataDir = resolveBackendDataDir({
-      envOverride: process.env.AGENT_TEAM_DATA_DIR,
-      isPackaged: app.isPackaged,
-      appDataPath: app.getPath('appData'),
-      platform: process.platform,
-      homeDir: app.getPath('home'),
-      xdgDataHome: process.env.XDG_DATA_HOME,
-      appData: process.env.APPDATA
-    })
-    return JSON.parse(readUiSettingsText(join(dataDir, UI_SETTINGS_FILE))) as Record<string, unknown>
+    return JSON.parse(readUiSettingsText(join(uiSettingsDir(), UI_SETTINGS_FILE))) as Record<string, unknown>
   } catch {
     return {}
   }
@@ -4039,13 +4054,12 @@ function warnEditorUnavailable(target: BrowserWindow | null, editorId: string): 
   warnedEditorIds.add(editorId)
   const win = target && !target.isDestroyed() ? target : mainWindow
   if (!win || win.isDestroyed()) return
+  const strings = dialogStrings(currentUiLocale())
   void dialog.showMessageBox(win, {
     type: 'warning',
-    title: 'Editor unavailable',
-    message: `Could not open your default editor (${editorId})`,
-    detail:
-      'Navide opened the file in the Mini-IDE instead. Check Settings → General → Default editor: ' +
-      'the editor may not be installed, or its command may have moved.',
+    title: strings.editorTitle,
+    message: strings.editorMessage(editorId),
+    detail: strings.editorDetail,
   })
 }
 
@@ -4588,21 +4602,21 @@ async function handleMiniIdeUnavailable(
     storage: reason === 'mini-ide storage unavailable',
     requestId,
   })) return
+  const strings = dialogStrings(currentUiLocale())
   const options: Electron.MessageBoxOptions = {
     type: 'error',
-    title: 'Mini-IDE unavailable',
+    title: strings.miniIdeTitle,
     message: kind === 'diff'
-      ? 'Unable to open the diff because the Mini-IDE is unavailable.'
+      ? strings.miniIdeDiff
       : kind === 'file'
-        ? 'Unable to open the file because the Mini-IDE is unavailable.'
-        : 'The Mini-IDE is unavailable.',
+        ? strings.miniIdeFile
+        : strings.miniIdeOpen,
     detail:
       (kind === 'diff'
-        ? 'Diff views require the Mini-IDE. '
+        ? `${strings.miniIdeDiffDetail} `
         : kind === 'file'
-          ? 'This file can only be opened through the Mini-IDE in the current configuration. '
-          : '') +
-      'The Navide plugin Mini-IDE is not installed or could not be loaded. Open Settings → Navide Plugins to inspect its status.',
+          ? `${strings.miniIdeFileDetail} `
+          : '') + strings.miniIdeDetail,
   }
   void (target && !target.isDestroyed()
     ? dialog.showMessageBox(target, options)
@@ -4625,11 +4639,12 @@ function showMiniIdeErrorPanel(target: BrowserWindow | null, notice: MiniIdeUnav
  *  user with a window that just vanished. */
 function showPlansRecoveryUnavailable(workspacePath: string): void {
   const target = findMainWindowForWorkspace(workspacePath) ?? mainWindow
+  const strings = dialogStrings(currentUiLocale())
   const options: Electron.MessageBoxOptions = {
     type: 'error',
-    title: 'Plans unavailable',
-    message: 'Plans could not be opened because its data could not be read.',
-    detail: 'Open Settings → Navide Plugins to inspect the Navide plugin Plans, or restart Navide.',
+    title: strings.plansTitle,
+    message: strings.plansData,
+    detail: strings.plansDataDetail,
   }
   void (target && !target.isDestroyed()
     ? dialog.showMessageBox(target, options)
@@ -4643,15 +4658,12 @@ function showPlansPreviewUnavailable(workspacePath: string): void {
   )
   const missing = !plansInstalled
   const target = findMainWindowForWorkspace(workspacePath) ?? mainWindow
+  const strings = dialogStrings(currentUiLocale())
   const options: Electron.MessageBoxOptions = {
     type: 'error',
-    title: 'Plans unavailable',
-    message: missing
-      ? 'Unable to preview this HTML file because Plans is not installed.'
-      : 'Unable to preview this HTML file because Plans is unavailable.',
-    detail: missing
-      ? 'The Navide plugin Plans is not installed. Open Settings → Navide Plugins to inspect its status.'
-      : 'The installed Navide plugin Plans could not be loaded. Open Settings → Navide Plugins to inspect its status.',
+    title: strings.plansTitle,
+    message: missing ? strings.plansPreviewMissing : strings.plansPreviewUnavailable,
+    detail: missing ? strings.plansMissingDetail : strings.plansUnloadedDetail,
   }
   void (target && !target.isDestroyed()
     ? dialog.showMessageBox(target, options)
@@ -4705,11 +4717,12 @@ async function openGitDiffRequest(host: BrowserWindow | null, params: Record<str
 /** The Git extension owns diffs; say so when it is missing instead of opening
  *  an editor window that cannot show them. */
 async function showGitViewUnavailable(target: BrowserWindow | null): Promise<void> {
+  const strings = dialogStrings(currentUiLocale())
   const options: Electron.MessageBoxOptions = {
     type: 'error',
-    title: 'Git view unavailable',
-    message: 'Unable to open the diff because the Git extension is unavailable.',
-    detail: 'The Navide plugin Git is not installed or could not be loaded. Open Settings → Navide Plugins to inspect its status.',
+    title: strings.gitTitle,
+    message: strings.gitMessage,
+    detail: strings.gitDetail,
   }
   await (target && !target.isDestroyed()
     ? dialog.showMessageBox(target, options)
@@ -6080,6 +6093,19 @@ ipcMain.handle(
   }
 )
 
+// Asked before a notification sound: true when the system alert was played
+// instead, because the usual one would make macOS ask for the microphone.
+const playNotifySoundInstead = createNotifySoundStandIn({
+  mac: isMac,
+  microphone: () => systemPreferences.getMediaAccessStatus('microphone'),
+  readDevices: readAudioDevices,
+  beep: () => shell.beep(),
+})
+ipcMain.handle('window:notify-sound-instead', async (event, kind: unknown): Promise<boolean> => {
+  if (!isAppWindowSender(event)) return false
+  return await playNotifySoundInstead(kind === 'attention' ? 'attention' : 'done')
+})
+
 // Dock badge (macOS-only, Terminal.app-style): a number for how many panes have
 // unseen done/attention activity. The renderer tracks WHEN to update it
 // (useSystemNotify's pendingCount); main just reflects the count.
@@ -6113,7 +6139,7 @@ ipcMain.handle(
       defaultPath: defaultName,
       filters: [
         primaryFilter,
-        { name: 'All Files', extensions: ['*'] }
+        { name: dialogStrings(currentUiLocale()).allFiles, extensions: ['*'] }
       ]
     }
     const win = BrowserWindow.getFocusedWindow() ?? mainWindow
@@ -6142,7 +6168,7 @@ ipcMain.handle(
       properties: ['openFile'],
       filters: [
         { name: 'JSON', extensions: ['json'] },
-        { name: 'All Files', extensions: ['*'] }
+        { name: dialogStrings(currentUiLocale()).allFiles, extensions: ['*'] }
       ]
     }
     const win = BrowserWindow.getFocusedWindow() ?? mainWindow
@@ -6168,7 +6194,7 @@ async function pickFilePath(args?: {
   const opts: Electron.OpenDialogOptions = {
     title: args?.title ?? 'Select File',
     properties: ['openFile'],
-    filters: args?.filters ?? [{ name: 'All Files', extensions: ['*'] }],
+    filters: args?.filters ?? [{ name: dialogStrings(currentUiLocale()).allFiles, extensions: ['*'] }],
   }
   if (args?.defaultPath) opts.defaultPath = args.defaultPath
   const win = BrowserWindow.getFocusedWindow() ?? mainWindow
@@ -6199,7 +6225,7 @@ ipcMain.handle(
     const opts: Electron.OpenDialogOptions = {
       title: args?.title ?? 'Select Files',
       properties: ['openFile', 'multiSelections'],
-      filters: args?.filters ?? [{ name: 'All Files', extensions: ['*'] }],
+      filters: args?.filters ?? [{ name: dialogStrings(currentUiLocale()).allFiles, extensions: ['*'] }],
     }
     if (args?.defaultPath) opts.defaultPath = args.defaultPath
     const win = BrowserWindow.getFocusedWindow() ?? mainWindow
@@ -6380,6 +6406,9 @@ const TRUST_CONFIRM_ACTIONS = new Set([
   'guard.rules.add',
   'guard.rules.remove',
   'guard.branches.remove',
+  // Imports a settings bundle, which removes what the file does not carry; the
+  // subject is the digest of the file and the settings the user was shown.
+  'settings.bundle.import',
 ])
 ipcMain.handle('trust:confirm', async (event, action: unknown, deviceId: unknown, subject: unknown) => {
   // Minting is the one thing this list exists to keep away from anything
@@ -6671,7 +6700,9 @@ ipcMain.handle('settings:cdp-debug-write', (event, config: CdpDebugConfig) => {
 ipcMain.handle('git-accounts:available', async (event) => {
   if (!isAppWindowSender(event)) return UNTRUSTED_SENDER
   try {
-    return { ok: true, available: await getGitAccountsStore().available() }
+    // Under a downgraded Linux keyring tokens are kept with Chromium's
+    // basic_text obfuscation, not real encryption: the window says so.
+    return { ok: true, available: await getGitAccountsStore().available(), weakEncryption: linuxKeyringDowngraded }
   } catch (e) {
     return { ok: false, error: String(e) }
   }
@@ -6969,7 +7000,7 @@ app.on('web-contents-created', (_e, contents) => {
   lockPageZoom(contents, scale.factor, warnMain)
   // Electron has no default right-click menu; without this one, right-click is
   // inert everywhere and there is no fallback path for copy/paste.
-  installContextMenu(contents)
+  installContextMenu(contents, currentUiLocale)
   // Every window's console warnings and errors reach renderer-console.log (a
   // black window on Windows left no trace before); only Navide's own pages.
   // The chat-attachment print window loads that attachment from file:; its
@@ -6993,7 +7024,7 @@ app.on('web-contents-created', (_e, contents) => {
 // A renderer of a window without its own crash watch, and a GPU or utility
 // process, going away was logged nowhere.
 watchProcessGone(app, { log: warnMain, alreadyWatched: isRendererCrashWatched })
-registerTerminalContextMenu()
+registerTerminalContextMenu(currentUiLocale)
 
 app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) return
@@ -7018,10 +7049,10 @@ app.whenReady().then(async () => {
   registerWebCredentialSettingsIpc(ipcMain, {
     store: webCredentialStore,
     isAppWindow: (event) => isAppWindowSender(event),
-    provePresence: (origin) => verifyCredentialPresence(credentialRemovePresenceStrings(currentUiLocale(), origin)),
-    proveRiskLowering: (origin) => verifyCredentialPresence(credentialRiskPresenceStrings(currentUiLocale(), origin)),
-    proveAdd: () => verifyCredentialPresence(credentialAddPresenceStrings(currentUiLocale())),
-    proveEdit: (origin) => verifyCredentialPresence(credentialEditPresenceStrings(currentUiLocale(), origin)),
+    provePresence: (event, origin) => verifyCredentialPresence(credentialRemovePresenceStrings(currentUiLocale(), origin), BrowserWindow.fromWebContents(event.sender)),
+    proveRiskLowering: (event, origin) => verifyCredentialPresence(credentialRiskPresenceStrings(currentUiLocale(), origin), BrowserWindow.fromWebContents(event.sender)),
+    proveAdd: (event) => verifyCredentialPresence(credentialAddPresenceStrings(currentUiLocale()), BrowserWindow.fromWebContents(event.sender)),
+    proveEdit: (event, origin) => verifyCredentialPresence(credentialEditPresenceStrings(currentUiLocale(), origin), BrowserWindow.fromWebContents(event.sender)),
     prompt: (event, request) => {
       const win = BrowserWindow.fromWebContents(event.sender) ?? credentialWindow(null)
       if (!win) return { done: Promise.resolve(null), close: () => undefined }

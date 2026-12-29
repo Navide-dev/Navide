@@ -19,10 +19,13 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 import asyncio
 
-from agent_team_backend import agent_messaging, app, device_signing, mobile_pairing, server_link
+from agent_team_backend import agent_messaging, app, device_signing, mobile_e2e, mobile_e2e_state, mobile_pairing
+from agent_team_backend import mobile_words, server_link
 from agent_team_backend.osplat import secret_files
 from agent_team_backend.channels import relay
 from agent_team_backend.mcp_server import server as mcp
+
+from . import mobile_sealed_phone
 
 DEVICE = "dev-mine"
 PHONE = "ph-1"
@@ -31,6 +34,7 @@ PHONE = "ph-1"
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     mobile_pairing._reset_for_test()
+    mobile_e2e_state._reset_for_test()
     agent_messaging._reset_for_test()
     # Navide Guard is covered by its own tests; here every approval may pass.
     monkeypatch.setattr(
@@ -38,14 +42,17 @@ def _clean(monkeypatch):
     )
     yield
     mobile_pairing._reset_for_test()
+    mobile_e2e_state._reset_for_test()
     agent_messaging._reset_for_test()
 
 
 @pytest.fixture
 def phone_key() -> Ed25519PrivateKey:
+    """The signing key of a paired phone, which has registered an end-to-end key too."""
     key = Ed25519PrivateKey.generate()
     raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     mobile_pairing.add_trusted(PHONE, "Pixel", mobile_pairing.b64url(raw))
+    mobile_sealed_phone.pin(PHONE, key)
     return key
 
 
@@ -86,6 +93,7 @@ def link(monkeypatch):
     link._device_id = DEVICE
     link._ws = object()
     link._authenticated = True
+    link._server_mobile_e2e = True
     link.sent = []  # type: ignore[attr-defined]
     link.replies = {}  # type: ignore[attr-defined]
 
@@ -103,6 +111,16 @@ def link(monkeypatch):
 
 
 def _dispatch(key: Ed25519PrivateKey, **overrides: Any) -> dict[str, Any]:
+    frame = {"msgKey": "m-1", "phoneId": PHONE, "deviceId": DEVICE, "workspace": "alpha", "paneName": "worker",
+             "mode": "queue", "sentAt": int(time.time() * 1000), **overrides}
+    text = frame.pop("text", "run the tests")
+    header = mobile_e2e.Header("dispatch", frame["deviceId"], frame["phoneId"], frame["msgKey"], frame["workspace"],
+                               frame["paneName"], frame["sentAt"], frame["mode"])
+    return mobile_sealed_phone.seal(key, frame, header, {"text": text})
+
+
+def _plain_dispatch(key: Ed25519PrivateKey, **overrides: Any) -> dict[str, Any]:
+    """As a phone app that does not encrypt sends it."""
     frame = {
         "msgKey": "m-1",
         "phoneId": PHONE,
@@ -137,6 +155,20 @@ async def test_a_signed_dispatch_is_delivered_to_the_named_pane(link, phone_key)
     assert _results(link) == [{"msgKey": "m-1", "state": "delivered"}]
 
 
+async def test_a_phones_message_gives_the_panes_browser_page_back(link, phone_key, monkeypatch) -> None:
+    from agent_team_backend import browser_return
+
+    told: list[str] = []
+
+    async def user_messaged(pane_id: str) -> None:
+        told.append(pane_id)
+
+    monkeypatch.setattr(browser_return, "user_messaged", user_messaged)
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    await link._on_mobile_dispatch(_dispatch(phone_key))
+    assert told == ["p1"]
+
+
 async def test_a_queued_dispatch_reports_queued_then_its_outcome(link, phone_key) -> None:
     agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
     link._mobile_seams.verdicts = [{"status": "queued"}, {"status": "delivered"}]
@@ -151,18 +183,18 @@ async def test_interrupt_mode_interrupts_first(link, phone_key) -> None:
     assert len(link._mobile_seams.delivered) == 1
 
 
-async def test_a_bad_signature_is_rejected(link, phone_key) -> None:
+async def test_a_bad_signature_is_dropped(link, phone_key) -> None:
     agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
     other = Ed25519PrivateKey.generate()
     frame = _dispatch(other)
     await link._on_mobile_dispatch(frame)
-    # Changing the text after signing breaks the signature too.
-    tampered = dict(_dispatch(phone_key, msgKey="m-2"), text="rm -rf /")
+    # Changing where it goes after signing breaks the signature too.
+    tampered = dict(_dispatch(phone_key, msgKey="m-2"), paneName="other")
     await link._on_mobile_dispatch(tampered)
     # An unknown phone, and a frame for another device.
     await link._on_mobile_dispatch(_dispatch(phone_key, msgKey="m-3", phoneId="ph-unknown"))
     await link._on_mobile_dispatch(_dispatch(phone_key, msgKey="m-4", deviceId="dev-other"))
-    assert [(r["state"], r["reason"]) for r in _results(link)] == [("rejected", "bad_signature")] * 4
+    assert _results(link) == []
     assert link._mobile_seams.delivered == []
 
 
@@ -186,7 +218,7 @@ async def test_a_replayed_dispatch_is_rejected(link, phone_key) -> None:
 async def test_too_much_text_is_rejected(link, phone_key) -> None:
     text = "x" * (mobile_pairing.MAX_DISPATCH_TEXT + 1)
     await link._on_mobile_dispatch(_dispatch(phone_key, text=text))
-    assert _results(link) == [{"msgKey": "m-1", "state": "rejected", "reason": "bad_request"}]
+    assert _results(link) == [{"msgKey": "m-1", "state": "rejected", "reason": "e2e_open_failed"}]
 
 
 async def test_an_unknown_pane_is_not_found(link, phone_key) -> None:
@@ -220,8 +252,13 @@ def _awaiting(pane_id: str = "p1") -> None:
     agent_messaging.set_busy(pane_id, False, "awaiting", "question")
 
 
-def _published(link) -> list[dict]:
+def _published_frames(link) -> list[dict]:
     return [p for t, p in link.sent if t == "mobile.prompt.publish"]
+
+
+def _published(link) -> list[dict]:
+    """The prompts sent, as the phone reads them."""
+    return [mobile_sealed_phone.opened("prompt", p, PHONE) for p in _published_frames(link)]
 
 
 async def test_an_awaiting_prompt_is_published_once_and_cleared(link, phone_key) -> None:
@@ -258,22 +295,264 @@ async def test_nothing_is_published_without_a_trusted_phone(link) -> None:
     assert _published(link) == []
 
 
-def _answer(key: Ed25519PrivateKey, prompt_id: str, option_id: str = "", text: str = "",
-            **overrides: Any) -> dict[str, Any]:
-    frame: dict[str, Any] = {
-        "promptId": prompt_id, "phoneId": PHONE, "deviceId": DEVICE,
-        "sentAt": int(time.time() * 1000),
-    }
-    if option_id:
-        frame["optionId"] = option_id
-    if text:
-        frame["text"] = text
-    frame.update(overrides)
-    message = mobile_pairing.answer_message(
-        prompt_id, frame["phoneId"], frame["deviceId"], option_id, frame["sentAt"], text
-    )
-    frame.setdefault("sig", mobile_pairing.b64url(key.sign(message)))
-    return frame
+# ---- a prompt whose menu is not readable on the first pass ------------------------
+
+#: The pane is awaiting already, but the screen read finds no menu rows yet.
+NO_MENU_YET = {"kind": "question", "prompt": "", "options": [], "answerable": True, "agent": "claude"}
+
+
+@pytest.fixture
+def reporter(link, monkeypatch):
+    """The link's own report loop, with a long sweep: only a nudge or the
+    prompt retry can make it run a second pass inside a test."""
+    monkeypatch.setattr(server_link, "ROSTER_SWEEP_S", 30.0)
+    monkeypatch.setattr(server_link, "ROSTER_DEBOUNCE_S", 0.01)
+    monkeypatch.setattr(server_link, "MOBILE_PROMPT_RETRY_DELAYS_S", (0.05, 0.1, 0.2), raising=False)
+
+    async def no_roster() -> None:
+        pass
+
+    monkeypatch.setattr(link, "_report_roster", no_roster)
+    tasks: list[asyncio.Task] = []
+
+    def start() -> None:
+        tasks.append(asyncio.ensure_future(link._report_loop()))
+
+    yield start
+    for task in tasks:
+        task.cancel()
+
+
+async def _until(check, seconds: float = 10.0) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if check():
+            return True
+        await asyncio.sleep(0.02)
+    return check()
+
+
+async def _settled(count, seconds: float = 10.0) -> bool:
+    """Whether `count()` stops changing: the same over two intervals in a row,
+    each longer than the reporter's longest wait in these tests. Waiting on
+    that rather than for a fixed time keeps a busy machine from failing it."""
+    end = time.monotonic() + seconds
+    seen = [count()]
+    while time.monotonic() < end:
+        await asyncio.sleep(0.3)
+        seen.append(count())
+        if len(seen) >= 3 and seen[-1] == seen[-2] == seen[-3]:
+            return True
+    return False
+
+
+async def test_a_prompt_with_no_menu_on_the_first_read_is_published_without_a_nudge(link, phone_key, reporter) -> None:
+    _awaiting()
+    seams = link._mobile_seams
+    reads: list[int] = []
+
+    async def awaiting_info(pane_id):
+        reads.append(1)
+        return NO_MENU_YET if len(reads) == 1 else QUESTION
+
+    seams.awaiting_info = awaiting_info
+    link.notify_roster_changed()  # the one nudge a status change gives
+    reporter()
+    assert await _until(lambda: bool(_published_frames(link))), f"not published after {len(reads)} read(s)"
+    [published] = _published(link)
+    assert published["title"] == "Which test suite?"
+
+
+async def test_a_prompt_whose_first_read_fails_is_published_without_a_nudge(link, phone_key, reporter) -> None:
+    _awaiting()
+    reads: list[int] = []
+
+    async def awaiting_info(pane_id):
+        reads.append(1)
+        if len(reads) == 1:
+            raise RuntimeError("the window did not answer")
+        return QUESTION
+
+    link._mobile_seams.awaiting_info = awaiting_info
+    link.notify_roster_changed()
+    reporter()
+    assert await _until(lambda: bool(_published_frames(link))), f"not published after {len(reads)} read(s)"
+
+
+async def test_a_prompt_the_server_did_not_take_is_published_without_a_nudge(link, phone_key, reporter) -> None:
+    _awaiting()
+    link._mobile_seams.info["p1"] = QUESTION
+    link.replies["mobile.prompt.publish"] = {"ok": False, "error": {"code": "UNAVAILABLE"}}
+    link.notify_roster_changed()
+    reporter()
+    # One try on the nudge and one after each wait, further and further apart; then the sweep.
+    assert await _settled(lambda: len(_published_frames(link))), "still sending"
+    assert len(_published_frames(link)) == 4
+    link.replies.pop("mobile.prompt.publish")
+    link.notify_roster_changed()
+    assert await _until(lambda: len(_published_frames(link)) == 5), "not sent again"
+    assert link._mobile_prompts["p1"].prompt_id in link._mobile_prompts_sent
+
+
+async def test_a_pane_that_never_gets_a_card_is_not_read_forever(link, phone_key, reporter) -> None:
+    _awaiting()
+    reads: list[int] = []
+
+    async def awaiting_info(pane_id):
+        reads.append(1)
+        return NO_MENU_YET
+
+    link._mobile_seams.awaiting_info = awaiting_info
+    link.notify_roster_changed()
+    reporter()
+    assert await _settled(lambda: len(reads)), "still reading"
+    assert len(reads) == 4, "one read on the nudge and one after each wait"
+    assert _published_frames(link) == []
+
+
+async def test_unpairing_the_last_phone_mid_chase_ends_the_chase(link, phone_key, reporter, monkeypatch) -> None:
+    """The looks are dropped with the phones: a look left due in the past
+    would wake the reporter over and over."""
+    _awaiting()
+    reads: list[int] = []
+    passes: list[int] = []
+
+    async def awaiting_info(pane_id):
+        reads.append(1)
+        return NO_MENU_YET
+
+    async def counted_roster() -> None:
+        passes.append(1)
+
+    link._mobile_seams.awaiting_info = awaiting_info
+    monkeypatch.setattr(link, "_report_roster", counted_roster)
+    link.notify_roster_changed()
+    reporter()
+    assert await _until(lambda: len(reads) >= 2), "the chase never started"
+    assert mobile_pairing.remove_trusted(PHONE)
+    # The look that was already due runs once more, and finds no phone.
+    assert await _settled(lambda: (len(passes), len(reads))), "the reporter kept waking with nobody to publish to"
+
+
+async def test_a_look_reads_only_the_pane_it_is_for(link, phone_key, reporter) -> None:
+    """The looks of one pane cost one read each, however many panes are awaiting."""
+    _awaiting("p1")
+    _awaiting("p2")
+    reads: list[str] = []
+
+    async def awaiting_info(pane_id):
+        reads.append(pane_id)
+        return QUESTION if pane_id == "p1" else NO_MENU_YET
+
+    link._mobile_seams.awaiting_info = awaiting_info
+    link.notify_roster_changed()
+    reporter()
+    assert await _settled(lambda: len(reads)), "still reading"
+    assert reads.count("p2") == 4, "one read on the nudge and one after each wait"
+    assert reads.count("p1") == 1, "the published pane was read again for the other one's looks"
+
+
+async def test_a_published_prompt_is_not_read_faster_than_the_sweep(link, phone_key, reporter) -> None:
+    _awaiting()
+    reads: list[int] = []
+
+    async def awaiting_info(pane_id):
+        reads.append(1)
+        return QUESTION
+
+    link._mobile_seams.awaiting_info = awaiting_info
+    link.notify_roster_changed()
+    reporter()
+    assert await _until(lambda: bool(_published_frames(link)))
+    assert await _settled(lambda: len(reads)), "still reading"
+    assert len(reads) == 1 and len(_published_frames(link)) == 1
+
+
+async def test_the_next_menu_of_a_pane_that_stays_awaiting_is_published_without_a_nudge(link, phone_key, reporter) -> None:
+    """After a phone's answer the pane may show its next menu with no status change."""
+    _awaiting()
+    link._mobile_seams.info["p1"] = QUESTION
+    link.notify_roster_changed()
+    reporter()
+    assert await _until(lambda: len(_published_frames(link)) == 1)
+    prompt_id = _published(link)[0]["promptId"]
+    await link._on_mobile_prompt_answer(_answer(phone_key, link, prompt_id, "2"))
+    # The answered menu is still what the screen shows at the pass the answer wakes.
+    assert await _until(lambda: len(_published_frames(link)) == 2)
+    link._mobile_seams.info["p1"] = dict(QUESTION, prompt="And which browser?", options=["Chrome", "Firefox"])
+    assert await _until(lambda: len(_published_frames(link)) == 3), "the next menu was not published"
+    assert _published(link)[-1]["title"] == "And which browser?"
+
+
+async def test_a_menu_the_window_says_changed_is_published_without_a_status_change(link, phone_key, reporter) -> None:
+    """A dialog of several pages, the first answered at the computer: the pane
+    stays awaiting, and its window says the menu on screen is another one."""
+    _awaiting("p1")
+    _awaiting("p2")
+    reads: list[str] = []
+    info = {"p1": QUESTION, "p2": dict(QUESTION, prompt="Which shell?")}
+
+    async def awaiting_info(pane_id):
+        reads.append(pane_id)
+        return info[pane_id]
+
+    link._mobile_seams.awaiting_info = awaiting_info
+    link.notify_roster_changed()
+    reporter()
+    assert await _until(lambda: len(_published_frames(link)) == 2)
+    info["p1"] = dict(QUESTION, prompt="And which browser?", options=["Chrome", "Firefox"])
+    link.notify_prompt_changed("p1")
+    assert await _until(lambda: len(_published_frames(link)) == 3), "the next page was not published"
+    assert _published(link)[-1]["title"] == "And which browser?"
+    assert await _settled(lambda: len(reads)), "still reading"
+    assert reads.count("p2") == 1, "the other pane was read for this one's menu"
+    assert reads.count("p1") == 2
+
+
+@pytest.mark.parametrize(
+    ("report", "nudges"),
+    [
+        ({"status": "awaiting", "awaiting_kind": "question", "menu_changed": True}, ["prompt p1"]),
+        ({"status": "awaiting", "awaiting_kind": "question"}, []),
+        ({"status": "awaiting", "awaiting_kind": "permission", "menu_changed": True}, ["roster"]),
+    ],
+)
+async def test_a_window_reporting_another_menu_asks_for_that_pane_only(monkeypatch, report, nudges) -> None:
+    from agent_team_backend import ws_handlers
+
+    _awaiting()
+    seen: list[str] = []
+    monkeypatch.setattr(server_link, "roster_changed", lambda: seen.append("roster"))
+    monkeypatch.setattr(server_link, "prompt_changed", lambda pane_id: seen.append(f"prompt {pane_id}"))
+
+    class Session:
+        async def send_json(self, payload: dict) -> None:
+            pass
+
+    await ws_handlers.agent_msg_set_busy(Session(), "m1", "agent_msg.set_busy", {"pane_id": "p1", "busy": False, **report})
+    assert seen == nudges
+
+
+def _answer(key: Ed25519PrivateKey, link, prompt_id: str, option_id: str = "", text: str = "") -> dict[str, Any]:
+    return _answer_v2(key, link, prompt_id, "text" if text else "option", [option_id] if option_id else [], text=text)
+
+
+def _plain_answer(key: Ed25519PrivateKey, prompt_id: str, option_id: str) -> dict[str, Any]:
+    """The first answer format, as a phone app that does not encrypt sends it."""
+    at = int(time.time() * 1000)
+    message = mobile_pairing.answer_message(prompt_id, PHONE, DEVICE, option_id, at, "")
+    return {"promptId": prompt_id, "phoneId": PHONE, "deviceId": DEVICE, "optionId": option_id, "sentAt": at,
+            "sig": mobile_pairing.b64url(key.sign(message))}
+
+
+def _plain_answer_v2(key: Ed25519PrivateKey, link, prompt_id: str, option_id: str) -> dict[str, Any]:
+    """The second one."""
+    at = int(time.time() * 1000)
+    prompt = next(p for p in link._mobile_prompts.values() if p.prompt_id == prompt_id)
+    message = mobile_pairing.answer_message_v2(
+        prompt_id, PHONE, DEVICE, "option", [option_id], at, "", mobile_pairing.prompt_digest(prompt.payload))
+    return {"promptId": prompt_id, "phoneId": PHONE, "deviceId": DEVICE, "choice": "option", "optionIds": [option_id],
+            "sentAt": at, "sig": mobile_pairing.b64url(key.sign(message))}
 
 
 async def _open_prompt(link) -> str:
@@ -289,7 +568,7 @@ def _answer_results(link) -> list[dict]:
 
 async def test_an_answer_presses_the_option_on_the_same_prompt(link, phone_key) -> None:
     prompt_id = await _open_prompt(link)
-    await link._on_mobile_prompt_answer(_answer(phone_key, prompt_id, "2"))
+    await link._on_mobile_prompt_answer(_answer(phone_key, link, prompt_id, "2"))
     assert _answer_results(link) == [{"promptId": prompt_id, "state": "delivered"}]
     [(pane_id, payload, expected)] = link._mobile_seams.answered
     assert pane_id == "p1"
@@ -298,39 +577,67 @@ async def test_an_answer_presses_the_option_on_the_same_prompt(link, phone_key) 
     assert link._mobile_prompts == {}
 
 
+FOLDER_TRUST = {
+    "kind": "permission",  # what Claude's folder-trust dialog reports
+    "prompt": "Accessing workspace:\n/work/shop\nQuick safety check: Is this a project you created or one you trust?",
+    "options": ["No, exit", "Yes, I trust this folder"],
+    "answerable": True,
+    "agent": "claude",
+}
+
+
+@pytest.mark.parametrize(("option", "pressed", "result"), [
+    ("2", {"kind": "question", "option": 2, "permanent": True}, {"ok": True}),
+    ("1", {"kind": "question", "option": 1}, {"ok": True}),
+    ("2", {"kind": "question", "option": 2, "permanent": True},
+     {"ok": False, "error": "cannot be read", "error_code": "computer-only"}),
+])
+async def test_the_user_answers_claudes_folder_trust_on_the_phone(link, phone_key, option, pressed, result) -> None:
+    _awaiting()
+    link._mobile_seams.info["p1"] = FOLDER_TRUST
+    link._mobile_seams.answer_result = result
+    await link._sync_mobile_prompts()
+    [published] = _published(link)
+    assert [o["id"] for o in published["options"]] == ["1", "2"]
+    await link._on_mobile_prompt_answer(_answer(phone_key, link, published["promptId"], option))
+    assert link._mobile_seams.answered[0][1] == pressed
+    state = {"state": "delivered"} if result["ok"] else {"state": "rejected", "reason": "needs_computer"}
+    assert _answer_results(link) == [{"promptId": published["promptId"], **state}]
+
+
 async def test_free_text_goes_to_the_free_text_row(link, phone_key) -> None:
     prompt_id = await _open_prompt(link)
-    await link._on_mobile_prompt_answer(_answer(phone_key, prompt_id, text="e2e only"))
+    await link._on_mobile_prompt_answer(_answer(phone_key, link, prompt_id, text="e2e only"))
     assert link._mobile_seams.answered[0][1] == {"kind": "question", "option": 3, "text": "e2e only"}
 
 
 async def test_an_answer_to_a_prompt_that_changed_is_gone(link, phone_key) -> None:
     prompt_id = await _open_prompt(link)
     link._mobile_seams.info["p1"] = dict(QUESTION, prompt="Something else?")
-    await link._on_mobile_prompt_answer(_answer(phone_key, prompt_id, "1"))
+    await link._on_mobile_prompt_answer(_answer(phone_key, link, prompt_id, "1"))
     assert _answer_results(link) == [{"promptId": prompt_id, "state": "gone"}]
     assert link._mobile_seams.answered == []
 
 
-async def test_an_answer_to_an_unknown_prompt_is_gone(link, phone_key) -> None:
-    await link._on_mobile_prompt_answer(_answer(phone_key, "no-such-prompt", "1"))
-    assert _answer_results(link) == [{"promptId": "no-such-prompt", "state": "gone"}]
+async def test_an_answer_to_an_unknown_prompt_is_dropped(link, phone_key) -> None:
+    await link._on_mobile_prompt_answer(_answer(phone_key, link, "no-such-prompt", "1"))
+    assert _answer_results(link) == []
 
 
 async def test_answers_with_bad_signatures_or_replays_are_rejected(link, phone_key) -> None:
     prompt_id = await _open_prompt(link)
     link._mobile_seams.answer_result = {"ok": False, "error": "not sent"}
-    frame = _answer(phone_key, prompt_id, "1")
-    await link._on_mobile_prompt_answer(dict(frame, optionId="2"))  # not what was signed
+    frame = _answer(phone_key, link, prompt_id, "1")
+    await link._on_mobile_prompt_answer(_answer(Ed25519PrivateKey.generate(), link, prompt_id, "2"))  # not the phone's
     await link._on_mobile_prompt_answer(frame)  # signed; the press fails
     await link._on_mobile_prompt_answer(frame)  # the same signed answer again
-    assert [r["state"] for r in _answer_results(link)] == ["rejected", "rejected", "rejected"]
+    assert [r.get("reason") for r in _answer_results(link)] == ["not_sent", "replay"]
     assert len(link._mobile_seams.answered) == 1
 
 
 async def test_an_option_that_was_not_offered_is_rejected(link, phone_key) -> None:
     prompt_id = await _open_prompt(link)
-    await link._on_mobile_prompt_answer(_answer(phone_key, prompt_id, "9"))
+    await link._on_mobile_prompt_answer(_answer(phone_key, link, prompt_id, "9"))
     assert _answer_results(link) == [{"promptId": prompt_id, "state": "rejected", "reason": "bad_request"}]
 
 
@@ -376,7 +683,7 @@ async def test_an_expired_v2_request_is_not_approved(link) -> None:
 # ---- strict, canonical signatures and replay keys ---------------------------------
 
 
-async def test_a_padded_or_non_canonical_signature_is_rejected(link, phone_key) -> None:
+async def test_a_padded_or_non_canonical_signature_is_dropped(link, phone_key) -> None:
     agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
     padded = _dispatch(phone_key, msgKey="m-1")
     padded["sig"] += "=="
@@ -390,7 +697,7 @@ async def test_a_padded_or_non_canonical_signature_is_rejected(link, phone_key) 
     spelled = dict(good, sig=good["sig"][:-1] + twin)
     await link._on_mobile_dispatch(padded)
     await link._on_mobile_dispatch(spelled)
-    assert [(r["state"], r["reason"]) for r in _results(link)] == [("rejected", "bad_signature")] * 2
+    assert _results(link) == []
     await link._on_mobile_dispatch(good)
     assert _results(link)[-1]["state"] == "delivered"
 
@@ -435,22 +742,16 @@ async def test_other_text_waits_until_the_prompt_clears(link, phone_key, monkeyp
 
 def _answer_v2(key: Ed25519PrivateKey, link, prompt_id: str, choice: str, option_ids=(),
                text: str = "", keys=(), digest: str | None = None) -> dict[str, Any]:
-    prompt = next(p for p in link._mobile_prompts.values() if p.prompt_id == prompt_id)
-    digest = mobile_pairing.prompt_digest(prompt.payload) if digest is None else digest
-    frame: dict[str, Any] = {
-        "promptId": prompt_id, "phoneId": PHONE, "deviceId": DEVICE, "choice": choice,
-        "optionIds": list(option_ids), "sentAt": int(time.time() * 1000),
-    }
+    prompt = next((p for p in link._mobile_prompts.values() if p.prompt_id == prompt_id), None)
+    shown = prompt.payload if prompt is not None else {}
+    inner: dict[str, Any] = {"choice": choice, "optionIds": list(option_ids),
+                             "promptDigest": mobile_pairing.prompt_digest(shown) if digest is None and shown else digest or ""}
     if text:
-        frame["text"] = text
+        inner["text"] = text
     if keys:
-        frame["keys"] = list(keys)
-    payload_text = text if choice in ("text", "options") else " ".join(keys) if choice == "keys" else ""
-    message = mobile_pairing.answer_message_v2(
-        prompt_id, PHONE, DEVICE, choice, list(option_ids), frame["sentAt"], payload_text, digest
-    )
-    frame["sig"] = mobile_pairing.b64url(key.sign(message))
-    return frame
+        inner["keys"] = list(keys)
+    return mobile_sealed_phone.answer(key, PHONE, prompt_id, shown.get("workspace", "alpha"),
+                                      shown.get("paneName", "worker"), inner)
 
 
 MULTI = {
@@ -483,9 +784,9 @@ async def test_a_multi_select_prompt_is_published_with_its_boxes(link, phone_key
     assert link._mobile_seams.answered[0][1] == {"kind": "multi", "options": [1, 3]}
 
 
-async def test_a_v1_answer_cannot_answer_a_multi_select_prompt(link, phone_key) -> None:
+async def test_a_single_option_cannot_answer_a_multi_select_prompt(link, phone_key) -> None:
     published = await _open(link, MULTI)
-    await link._on_mobile_prompt_answer(_answer(phone_key, published["promptId"], "1"))
+    await link._on_mobile_prompt_answer(_answer(phone_key, link, published["promptId"], "1"))
     assert _answer_results(link)[-1]["state"] == "rejected"
     assert link._mobile_seams.answered == []
 
@@ -502,27 +803,28 @@ async def test_v2_option_and_text_answers(link, phone_key) -> None:
     assert [r["state"] for r in _answer_results(link)] == ["delivered", "delivered"]
 
 
-async def test_an_answer_signed_over_another_prompt_is_refused(link, phone_key) -> None:
+async def test_an_answer_to_what_the_phone_showed_before_is_refused(link, phone_key) -> None:
     published = await _open(link, QUESTION)
     stale = mobile_pairing.sha256hex("what the phone showed before")
     frame = _answer_v2(phone_key, link, published["promptId"], "option", ["1"], digest=stale)
     await link._on_mobile_prompt_answer(frame)
-    await link._on_mobile_prompt_answer(dict(frame, promptDigest=stale))
-    assert [(r["state"], r.get("reason")) for r in _answer_results(link)] == [
-        ("rejected", "bad_signature"), ("rejected", "changed"),
-    ]
+    assert [(r["state"], r.get("reason")) for r in _answer_results(link)] == [("rejected", "changed")]
     assert link._mobile_seams.answered == []
 
 
 class FakeTerminals:
     def __init__(self) -> None:
         self.written: list[tuple[str, str]] = []
+        self.noted: list[tuple[str, int]] = []
 
     def live_session_ids_for_pane(self, pane_id):
         return ["t1"] if pane_id == "p1" else []
 
     def write(self, session_id, data):
         self.written.append((session_id, data))
+
+    def note_relayed_input(self, session_id):
+        self.noted.append((session_id, len(self.written)))
         return 0
 
 
@@ -567,20 +869,25 @@ async def test_keys_go_through_even_where_a_permanent_allow_line_shows(link, pho
 
 
 async def test_bad_keys_are_refused(link, phone_key, terminals) -> None:
-    published = await _open(link, UNMAPPED, agent_key="gemini")
-    for keys in (["Ctrl-C"], ["ab"], ["\x03"], ["Enter"] * 33):
+    for n, keys in enumerate((["Ctrl-C"], ["ab"], ["\x03"], ["Enter"] * 33)):
+        published = await _open(link, dict(UNMAPPED, prompt=f"Run migration {n}?"), agent_key="gemini")
         await link._on_mobile_prompt_answer(
             _answer_v2(phone_key, link, published["promptId"], "keys", keys=keys)
         )
-    assert {r["state"] for r in _answer_results(link)} == {"rejected"}
+    assert [r["reason"] for r in _answer_results(link)] == ["bad_request"] * 4
     assert terminals.written == []
 
 
 # ---- replies to the phone -----------------------------------------------------------
 
 
-def _replies(link) -> list[dict]:
+def _reply_frames(link) -> list[dict]:
     return [p for t, p in link.sent if t == "mobile.reply.publish"]
+
+
+def _replies(link) -> list[dict]:
+    """The replies sent, as the phone reads them."""
+    return [mobile_sealed_phone.opened("reply", p, PHONE) for p in _reply_frames(link)]
 
 
 async def test_a_panes_msg_block_to_the_phone_goes_back_to_that_phone(link, phone_key) -> None:
@@ -725,6 +1032,7 @@ async def test_an_empty_multi_select_answer_is_refused(link, phone_key) -> None:
     published = await _open(link, MULTI_FREE)
     await link._on_mobile_prompt_answer(_answer_v2(phone_key, link, published["promptId"], "options", []))
     # The free-text row is not a checkbox: its id is not accepted as one.
+    published = await _open(link, dict(MULTI_FREE, prompt="Again?"))
     await link._on_mobile_prompt_answer(_answer_v2(phone_key, link, published["promptId"], "options", ["3"]))
     assert [r["state"] for r in _answer_results(link)] == ["rejected", "rejected"]
     assert link._mobile_seams.answered == []
@@ -747,6 +1055,7 @@ def _fresh_link(monkeypatch) -> Any:
     fresh._device_id = DEVICE
     fresh._ws = object()
     fresh._authenticated = True
+    fresh._server_mobile_e2e = True
     fresh.sent = []  # type: ignore[attr-defined]
 
     async def fake_carry(msg_type: str, payload: dict) -> dict:
@@ -832,11 +1141,14 @@ async def test_keys_need_the_guard_even_on_a_question(link, phone_key, terminals
     }
     assert terminals.written == []
     # A lone Escape is a refusal, which needs no leave.
+    published = await _open(link, dict(UNMAPPED_QUESTION, prompt="Pick again"), agent_key="gemini")
     await link._on_mobile_prompt_answer(
         _answer_v2(phone_key, link, published["promptId"], "keys", keys=["Escape"])
     )
     assert _answer_results(link)[-1]["state"] == "delivered"
     assert terminals.written == [("t1", "\x1b")]
+    # The window is told right before the key goes in.
+    assert terminals.noted == [("t1", 0)]
 
 
 async def test_any_valid_key_sequence_goes_through(link, phone_key, terminals) -> None:
@@ -896,8 +1208,26 @@ def test_every_detector_pattern_is_masked_until_none_matches() -> None:
         assert any(pattern.search(f"before {s} after") for s in samples), pattern.pattern
     for sample in samples:
         text = f"before {sample} after"
-        masked = server_link._mask_secrets(text)
+        masked = mobile_words.mask(text)
         assert masked != text and server_link.MOBILE_MASK in masked
         for pattern in server_link.MOBILE_SECRET_PATTERNS:
             assert pattern.sub("", masked) == masked, (sample[:12], pattern.pattern)
-    assert server_link._mask_secrets("token: " + _fake(8)) == "token: " + server_link.MOBILE_MASK
+    assert mobile_words.mask("token: " + _fake(8)) == "token: " + server_link.MOBILE_MASK
+
+
+async def test_an_old_question_is_not_answered_once_its_pane_asks_it_again(link, phone_key) -> None:
+    """The pane was restarted by an account switch and asks the same words again."""
+    first = await _open(link, dict(QUESTION, run="term-1"))
+    # Pressed before the next pass took the old question away...
+    link._mobile_seams.info["p1"] = dict(QUESTION, run="term-2")
+    await link._on_mobile_prompt_answer(_answer(phone_key, link, first["promptId"], "2"))
+    assert _answer_results(link)[-1] == {"promptId": first["promptId"], "state": "gone"}
+    # ...and after it: the new question is another prompt, with its own answer.
+    await link._sync_mobile_prompts()
+    second = _published(link)[-1]
+    assert second["promptId"] != first["promptId"]
+    await link._on_mobile_prompt_answer(_answer(phone_key, link, first["promptId"], "1"))
+    assert _answer_results(link)[-1]["state"] == "gone" and link._mobile_seams.answered == []
+    await link._on_mobile_prompt_answer(_answer(phone_key, link, second["promptId"], "2"))
+    [(_pane, _payload, expected)] = link._mobile_seams.answered
+    assert expected["run"] == "term-2"

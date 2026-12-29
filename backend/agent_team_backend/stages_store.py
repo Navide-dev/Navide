@@ -7,11 +7,16 @@ builtin flag, and an embedded list of stages.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import threading
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,6 +30,10 @@ log = logging.getLogger("agent_team_backend.stages")
 PIPELINES_FILE = "pipelines.json"
 STAGES_FILE = "stages.json"  # legacy — only used for migration detection
 _KV_KEY = "pipelines"
+#: {pipeline id: {"at": ms, "of": digest}} of the pipelines an agent was the
+#: last to change. Beside the document, which older versions read.
+_AGENT_EDITS_KEY = "pipeline-agent-edits"
+_agent_editing: ContextVar[bool] = ContextVar("agent_editing", default=False)
 # Pipeline keys that never leave this machine (settings bundle export).
 LOCAL_ONLY_PIPELINE_KEYS = ("source", "credentials")
 
@@ -417,6 +426,27 @@ _SEEDED_KEY = "seeded_builtins"
 _LATER_BUILTINS = (EVOLVE_LANDING_ID,)
 
 
+def _seeded_builtins(doc: dict[str, Any]) -> list[str]:
+    seeded = doc.get(_SEEDED_KEY)
+    return [s for s in seeded if isinstance(s, str)] if isinstance(seeded, list) else []
+
+
+def _missing_later_builtins(doc: dict[str, Any]) -> list[str]:
+    seeded = _seeded_builtins(doc)
+    return [b for b in _LATER_BUILTINS if b not in seeded]
+
+
+def _with_later_builtins(doc: dict[str, Any]) -> None:
+    """Add to *doc* the built-ins it has never had, and record them."""
+    missing = _missing_later_builtins(doc)
+    if not missing:
+        return
+    ids = {p.get("id") for p in doc.get("pipelines", []) if isinstance(p, dict)}
+    if EVOLVE_LANDING_ID in missing and EVOLVE_LANDING_ID not in ids:
+        doc.setdefault("pipelines", []).append(_evolve_landing_entry())
+    doc[_SEEDED_KEY] = _seeded_builtins(doc) + missing
+
+
 def default_evolve_landing_pipeline() -> dict[str, Any]:
     """Seed set of the proposal-landing pipeline: its stages and its graph,
     which ends at a gate only the user passes."""
@@ -650,24 +680,75 @@ class StagesStore:
     def _add_later_builtins(self, doc: dict[str, Any]) -> dict[str, Any]:
         """Add a built-in this document has never had, once. Writes only when
         one is missing from the seeded record, and changes nothing else."""
-        seeded = doc.get(_SEEDED_KEY)
-        seeded = [s for s in seeded if isinstance(s, str)] if isinstance(seeded, list) else []
-        missing = [b for b in _LATER_BUILTINS if b not in seeded]
-        if not missing:
+        if not _missing_later_builtins(doc):
             return doc
         with self._lock:
             fresh = self._db.kv_get(_KV_KEY)
             if isinstance(fresh, dict) and fresh is not doc and fresh != doc:
                 return self._read_doc()
-            ids = {p.get("id") for p in doc.get("pipelines", []) if isinstance(p, dict)}
-            if EVOLVE_LANDING_ID in missing and EVOLVE_LANDING_ID not in ids:
-                doc.setdefault("pipelines", []).append(_evolve_landing_entry())
-            doc[_SEEDED_KEY] = seeded + missing
+            _with_later_builtins(doc)
             self._write_doc(doc)
         return doc
 
-    def _write_doc(self, doc: dict[str, Any]) -> None:
-        self._db.kv_set(_KV_KEY, doc, now=int(time.time()))
+    def _write_doc(self, doc: dict[str, Any], *, roles_only: bool = False) -> None:
+        """``roles_only``: a role was renamed or removed; that is nobody's look at the pipeline."""
+        now = time.time()
+        stored = self._db.kv_get(_KV_KEY)
+        old = {p.get("id"): p for p in stored.get("pipelines", [])} if isinstance(stored, dict) else {}
+        before = {pid: _digest(p) for pid, p in old.items()}
+        # A schedule can name its pipeline: an agent's new name counts, the user's takes nothing back.
+        renamed = {p.get("id") for p in doc.get("pipelines", []) if p.get("name") != old.get(p.get("id"), {}).get("name")}
+        noted = self._agent_marks(before)
+        kept: dict[str, Any] = {}
+        for pipeline in doc.get("pipelines", []):
+            pid, digest = pipeline.get("id"), _digest(pipeline)
+            was = noted.get(pid)
+            was = was if was and was["of"] == before.get(pid) else None
+            if (before.get(pid) == digest and not (_agent_editing.get() and pid in renamed)) or (roles_only and was):
+                kept.update({pid: {**was, "of": digest}} if was else {})
+            elif _agent_editing.get() and not roles_only:
+                kept[pid] = {"at": int(now * 1000), "of": digest}
+        if kept != noted:
+            self._db.kv_set(_AGENT_EDITS_KEY, kept, now=int(now))
+        self._db.kv_set(_KV_KEY, doc, now=int(now))
+
+    def _agent_marks(self, digests: dict[str, str]) -> dict[str, dict[str, Any]]:
+        """What was noted of agents' edits. A note that cannot be read counts as an edit
+        of the pipeline as it is (``digests``), made now: it is written back, so that
+        what the user does next is later. No notes at all is none."""
+        noted = self._db.kv_get(_AGENT_EDITS_KEY)
+        if noted is None:
+            return {}
+        now, marks = time.time(), {}
+        for pid in noted if isinstance(noted, dict) else digests:
+            mark = noted[pid] if isinstance(noted, dict) else None
+            if isinstance(mark, dict) and isinstance(mark.get("of"), str) and type(mark.get("at")) is int:
+                marks[pid] = mark
+            elif pid in digests:
+                marks[pid] = {"at": int(now * 1000), "of": digests[pid]}
+        if marks != noted:
+            self._db.kv_set(_AGENT_EDITS_KEY, marks, now=int(now))
+        return marks
+
+    def agent_edited_at(self, pipeline_id: str | None) -> int:
+        """When (ms) an agent changed the pipeline, or one it runs, if nobody
+        has changed that one since; 0 when none was."""
+        with self._lock:
+            doc = self._read_doc()
+            records = {p.get("id"): p for p in doc.get("pipelines", [])}
+            noted = self._agent_marks({pid: _digest(p) for pid, p in records.items()})
+        todo, seen, latest = [pipeline_id or doc.get("active_pipeline_id")], set(), 0
+        while todo:
+            pid = todo.pop()
+            if pid in seen or pid not in records:
+                continue
+            seen.add(pid)
+            mark = noted.get(pid)
+            if mark and mark["of"] == _digest(records[pid]):
+                latest = max(latest, mark["at"])
+            for node in (records[pid].get("graph") or {}).get("nodes") or []:
+                todo.append((node.get("subpipeline") or {}).get("pipelineId"))
+        return latest
 
     def _get_pipeline(
         self, doc: dict[str, Any], pipeline_id: str | None = None
@@ -732,6 +813,21 @@ class StagesStore:
         return record if isinstance(record, dict) else None
 
     def replace_document(self, incoming: dict[str, Any]) -> dict[str, Any]:
+        doc = self.checked_document(incoming)
+        with self._lock:
+            self._write_doc(doc)
+        return doc
+
+    def document_after_import(self, incoming: dict[str, Any]) -> dict[str, Any]:
+        """The document this store would hold after ``replace_document``,
+        later built-ins included. Writes nothing."""
+        doc = self.checked_document(incoming)
+        _with_later_builtins(doc)
+        return doc
+
+    def checked_document(self, incoming: dict[str, Any]) -> dict[str, Any]:
+        """*incoming* as ``replace_document`` would write it, writing nothing.
+        ValueError when it would refuse it."""
         if not isinstance(incoming, dict):
             raise ValueError("pipelines document must be an object")
         pipelines = incoming.get("pipelines")
@@ -786,8 +882,6 @@ class StagesStore:
         if isinstance(seeded, list):
             # Built-ins the source already had (or had deleted) stay that way here.
             doc[_SEEDED_KEY] = [s for s in seeded if isinstance(s, str)]
-        with self._lock:
-            self._write_doc(doc)
         return doc
 
     def create_imported_pipeline(
@@ -988,7 +1082,7 @@ class StagesStore:
                 if changed:
                     touched.append(pipeline.get("id", ""))
             if touched:
-                self._write_doc(doc)
+                self._write_doc(doc, roles_only=True)
         return touched
 
     def clear_missing_role_references(
@@ -1023,7 +1117,7 @@ class StagesStore:
                 if changed:
                     touched.append(pipeline.get("id", ""))
             if touched:
-                self._write_doc(doc)
+                self._write_doc(doc, roles_only=True)
         return touched
 
     # ── Stage CRUD (pipeline-scoped) ──────────────────────────────────────────
@@ -1236,6 +1330,25 @@ class StagesStore:
         if write:
             self._write_doc(doc)
         return {"pipeline_id": pipeline["id"], "graph": clean, "stages": stages}
+
+
+@contextmanager
+def agent_editing() -> Iterator[None]:
+    """What is written inside is an agent's change, not the user's."""
+    token = _agent_editing.set(True)
+    try:
+        yield
+    finally:
+        _agent_editing.reset(token)
+
+
+def _digest(pipeline: dict[str, Any]) -> str:
+    """Of what a pipeline does: not its name, nor where its boxes are drawn."""
+    graph = pipeline.get("graph")
+    if isinstance(graph, dict):
+        nodes = [{k: v for k, v in n.items() if k != "position"} for n in graph.get("nodes") or [] if isinstance(n, dict)]
+        graph = [nodes, graph.get("edges")]
+    return hashlib.sha256(json.dumps([pipeline.get("stages"), graph], sort_keys=True).encode()).hexdigest()
 
 
 class GraphNonLinearError(ValueError):

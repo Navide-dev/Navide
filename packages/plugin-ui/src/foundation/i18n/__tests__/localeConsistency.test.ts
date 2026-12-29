@@ -44,6 +44,61 @@ const UNTRANSLATED_ALLOWLIST: Record<string, string[]> = JSON.parse(
   readFileSync(resolve('packages/plugin-ui/src/foundation/i18n/__tests__/untranslatedAllowlist.json'), 'utf8')
 )
 
+// The check below on whole phrases: in every language, and a key is let through
+// only here, with the reason. The list above has thousands of single words that
+// are the same in two languages; a sentence was once added to it to pass.
+const PHRASE_WORDS = 3
+const LANGUAGE_NAME = 'a language is listed under its own name'
+const FILE_NAME = 'a file name, a path or an address'
+const FILE_TYPES = 'a list of file name endings'
+const SAMPLE = 'a sample of what is typed or shown in English'
+const PRODUCT = 'the name of a product or a protocol'
+const ENGLISH_PHRASES: Record<string, string> = {
+  'evolve.error.at': 'reads the same in Portuguese',
+  'label.editor-vscode': PRODUCT,
+  'action.push-force-lease': 'named after the git option it runs',
+  'pane.plans.rename-placeholder': FILE_NAME,
+  'settings.appearance.language-es-ES': LANGUAGE_NAME,
+  'settings.appearance.language-pt-BR': LANGUAGE_NAME,
+  'settings.appearance.language-vi-VN': LANGUAGE_NAME,
+  'settings.credentials.roots.placeholder': FILE_NAME,
+  'settings.help.cliAgents.mock.sample.command': SAMPLE,
+  'settings.help.cliAgents.mock.sample.envName': 'the name of an environment variable',
+  'settings.help.codeWorkflow.mock.sample.dirA': FILE_NAME,
+  'settings.help.codeWorkflow.mock.sample.dirB': FILE_NAME,
+  'settings.help.codeWorkflow.mock.sample.message': SAMPLE,
+  'settings.help.codeWorkflow.s8.previewTypes.audio.ext': FILE_TYPES,
+  'settings.help.codeWorkflow.s8.previewTypes.binary.ext': FILE_TYPES,
+  'settings.help.codeWorkflow.s8.previewTypes.font.ext': FILE_TYPES,
+  'settings.help.codeWorkflow.s8.previewTypes.image.ext': FILE_TYPES,
+  'settings.help.codeWorkflow.s8.previewTypes.video.ext': FILE_TYPES,
+  'settings.help.crossPlatform.s1.downloads.linuxAppImage.file': FILE_NAME,
+  'settings.help.crossPlatform.s1.downloads.linuxDeb.file': FILE_NAME,
+  'settings.help.crossPlatform.s1.downloads.macos.file': FILE_NAME,
+  'settings.help.crossPlatform.s1.downloads.winArm.file': FILE_NAME,
+  'settings.help.crossPlatform.s1.downloads.winArm.platform': PRODUCT,
+  'settings.help.crossPlatform.s1.downloads.winX64.file': FILE_NAME,
+  'settings.help.mcp.dirs.provide.arrow': 'only the words CLI and agent, and a name',
+  'settings.help.messaging.s9.troubleshooting.ambiguous.symptom': 'the error text to look up',
+  'settings.help.messaging.s9.troubleshooting.deviceOffline.symptom': 'the error codes to look up',
+  'settings.mcp.cdp-title': PRODUCT,
+  'sshRemote.key-placeholder': 'a path, and a word that is the same in German',
+  'usage.tz-city.America-Sao_Paulo': 'the name of a city',
+  'webhooks.host.placeholder': FILE_NAME
+}
+
+/** The en-US text itself, whatever its spaces: French had its no-break space
+ *  put before the colon of an English sentence. */
+export function isEnglishPhrase(text: string, enText: string): boolean {
+  const joined = (value: string): string => value.replace(/\s+/g, '').toLowerCase()
+  if (joined(text) !== joined(enText)) return false
+  const words = withoutLiterals(enText)
+    .replace(/\{[^{}]*\}/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .match(/[A-Za-z][A-Za-z'’-]*/g)
+  return (words?.length ?? 0) >= PHRASE_WORDS
+}
+
 // Whether an en-US value is a name, path, branch, version or command that a
 // translation keeps as is — not English left behind. Deliberately narrow:
 // anything that could be a word ("save", "Saving…", "Re-detect", "STAGED",
@@ -205,6 +260,14 @@ describe('translated catalogs keep each message working', () => {
           expect(bad, bad.join('\n')).toEqual([])
         })
 
+        it('has no whole English phrase left in place', () => {
+          const bad = [...en].flatMap(([key, enText]) => {
+            const text = translated.get(key)
+            return text !== undefined && !(key in ENGLISH_PHRASES) && isEnglishPhrase(text, enText) ? [key] : []
+          })
+          expect(bad, `same as en-US: ${bad.join(', ')}`).toEqual([])
+        })
+
         if (NEW_LOCALES.includes(locale)) {
           it('leaves no English text in place', () => {
             const allowed = new Set(UNTRANSLATED_ALLOWLIST[locale] ?? [])
@@ -222,6 +285,30 @@ describe('translated catalogs keep each message working', () => {
       })
     }
   }
+})
+
+describe('the whole-phrase check', () => {
+  it('sees an English sentence whatever its spaces, and not a name or a translation', () => {
+    const sentence = 'Not reviewed yet: {names}.'
+    expect(isEnglishPhrase(sentence, sentence)).toBe(true)
+    expect(isEnglishPhrase('Not reviewed yet\u00a0: {names}.', sentence)).toBe(true)
+    expect(isEnglishPhrase('Noch nicht geprüft: {names}.', sentence)).toBe(false)
+    expect(isEnglishPhrase('SSH Remote', 'SSH Remote')).toBe(false)
+    expect(isEnglishPhrase('{one} {two} {three}', '{one} {two} {three}')).toBe(false)
+  })
+
+  it('lets through only keys that still need it', () => {
+    const needed = new Set(
+      localeDirs.flatMap((dir) => {
+        const en = catalog(dir, 'en-US')
+        return localesIn(dir)
+          .filter((name) => name !== 'en-US')
+          .flatMap((locale) => [...catalog(dir, locale)].filter(([key, text]) => isEnglishPhrase(text, en.get(key) ?? '')))
+          .map(([key]) => key)
+      })
+    )
+    expect(Object.keys(ENGLISH_PHRASES).filter((key) => !needed.has(key))).toEqual([])
+  })
 })
 
 describe('every catalog file is a registered language', () => {

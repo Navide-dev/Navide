@@ -73,6 +73,9 @@ RECLAIM_RETRY_S = 3.0
 RECLAIM_TRIES = 10
 _RECLAIM_TRANSIENT = frozenset({"not-idle", "mid-turn"})
 
+#: {trigger id: ms} of when the user last turned it on.
+_TURNED_ON_KEY = "webhook-turned-on"
+
 _SHELL_SYNTAX = re.compile(r"[;&|`<>]|\$\(|\$\{")
 _FIRST_TOKEN = re.compile(r"^\s*(?:'([^']*)'|\"([^\"]*)\"|(\S+))")
 
@@ -199,7 +202,9 @@ class Window(Protocol):
     async def probe(self, workspace: str) -> bool: ...
     async def app_lock(self, workspace: str) -> str: ...
     async def run_active(self, workspace: str) -> bool: ...
-    async def start(self, workspace: str, task: str, pipeline_id: str, taint_detail: str) -> dict[str, Any]: ...
+    async def start(
+        self, workspace: str, task: str, pipeline_id: str, taint_detail: str, **by_agent: bool,
+    ) -> dict[str, Any]: ...
     async def run_status(self, workspace: str) -> dict[str, Any]: ...
     async def pane_awaiting(self, workspace: str, pane_id: str) -> bool: ...
     async def abort(self, workspace: str, reason: str) -> None: ...
@@ -230,11 +235,13 @@ class LiveWindow:
 
         return await asyncio.to_thread(mcp._run_is_active, workspace)
 
-    async def start(self, workspace: str, task: str, pipeline_id: str, taint_detail: str) -> dict[str, Any]:
+    async def start(
+        self, workspace: str, task: str, pipeline_id: str, taint_detail: str, **by_agent: bool,
+    ) -> dict[str, Any]:
         from .mcp_server import server as mcp
 
         return await mcp._start_pipeline_run(
-            mcp._Caller(kind="host"), workspace, task, pipeline_id, taint_detail=taint_detail, origin="webhook",
+            mcp._Caller(kind="host"), workspace, task, pipeline_id, taint_detail=taint_detail, origin="webhook", **by_agent,
         )
 
 
@@ -343,7 +350,11 @@ class WebhookService:
         known_program: Callable[[str, str], bool],
         keystore: webhook_keystore.Keystore | None = None,
         project: Callable[[str], Any] = lambda _workspace: None,
+        agent_edited_at: Callable[[str], int] = lambda _pipeline_id: 0,
     ) -> None:
+        self._agent_edited_at = agent_edited_at
+        #: What was told of the last run not begun, by trigger.
+        self._told: dict[str, dict[str, str] | None] = {}
         self.store, self.db, self.window = store, db, window
         self.keystore = keystore or webhook_keystore.Keystore()
         self._pipeline = pipeline
@@ -485,9 +496,10 @@ class WebhookService:
         self._armed[workspace] = trigger
         before = self._active.get(workspace)
         try:
+            changed = await asyncio.to_thread(self.changed_by_agent, trigger)
             answer = await self.window.start(
                 workspace, webhook_payload.build_task(trigger["name"], text), trigger["pipeline_id"],
-                f'webhook trigger "{trigger["name"]}"',
+                f'webhook trigger "{trigger["name"]}"', **({"by_agent": True} if changed else {}),
             )
             if answer.get("error_code") == "ui_action_timeout" and (
                 workspace in self._adopted or await self._adopted_late(workspace, before)
@@ -501,6 +513,7 @@ class WebhookService:
             self._starting.discard(workspace)
             self._adopted.discard(workspace)
         started = bool(answer.get("ok"))
+        await self._tell_not_started(trigger, answer)
         self.audit([{
             "trigger_id": trigger["id"],
             "outcome": "started" if started else "start-failed",
@@ -511,6 +524,42 @@ class WebhookService:
             if started
             else str(answer.get("error_code") or "start-refused")[:80],
         }])
+
+    def turned_on(self, trigger_id: str, at_ms: int = 0) -> None:
+        """Note when the trigger was turned on: always the user's doing, whom
+        an agent has to ask first (guard_off lists webhook.enable). ``at_ms``:
+        when it asked; a pipeline changed while the user decides is not what
+        they were asked about."""
+        live, now = {t["id"] for t in self.store.list()}, time.time()
+        noted = {k: v for k, v in self._turned_on_at().items() if k in live}
+        self.db.kv_set(_TURNED_ON_KEY, {**noted, trigger_id: at_ms or int(now * 1000)}, now=int(now))
+        self._told.pop(trigger_id, None)
+
+    def _turned_on_at(self) -> dict[str, int]:
+        """When each trigger was last turned on, less what cannot be read: that
+        one counts from when it was made, as one never noted does."""
+        noted = self.db.kv_get(_TURNED_ON_KEY)
+        return {k: v for k, v in noted.items() if type(v) is int} if isinstance(noted, dict) else {}
+
+    def changed_by_agent(self, trigger: dict[str, Any]) -> bool:
+        """Whether an agent was the last to change the pipeline, and the user
+        has not turned the trigger on since. Blocking."""
+        since = self._turned_on_at().get(trigger["id"], trigger["created_at"] * 1000)
+        return self._agent_edited_at(trigger["pipeline_id"]) > since
+
+    async def _tell_not_started(self, trigger: dict[str, Any], answer: dict[str, Any]) -> None:
+        """Once for the same reason, until a run starts or the trigger is turned on again."""
+        from . import scheduler
+
+        about = scheduler.not_started_about(answer, trigger["pipeline_id"])
+        if about and about != self._told.get(trigger["id"]):
+            try:
+                await scheduler.tell_not_started(trigger["name"], trigger["workspace"], about)
+            except Exception:  # noqa: BLE001 - the run is still to be recorded
+                log.exception("webhook: telling of a run not begun failed")
+                return
+        if about or answer.get("ok"):
+            self._told[trigger["id"]] = about
 
     async def _adopted_late(self, workspace: str, before: Any) -> bool:
         """Did run_started adopt a run for this workspace, within LATE_START_S
@@ -802,7 +851,14 @@ class WebhookService:
     async def _awaiting(self, workspace: str, run: dict[str, Any], status: dict[str, Any]) -> bool:
         if status.get("gate"):
             return True
-        panes = self._panes_of(run)
+        # A pane opened ahead for a later stage has no task yet: what it asks
+        # holds nothing up, and the stage at work is not stopped for it.
+        current = max(status.get("current_stage_index") or 0, 0)
+        ahead = {
+            pane.get("pane_id") for pane in status.get("panes") or []
+            if (pane.get("stage_index") or 0) > current and pane.get("kickoff_status") == "none"
+        }
+        panes = [pane for pane in self._panes_of(run) if pane not in ahead]
         return any([await self.window.pane_awaiting(workspace, pane) for pane in panes])
 
     async def _check_run(self, workspace: str, run: dict[str, Any]) -> None:

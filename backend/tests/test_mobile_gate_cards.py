@@ -12,11 +12,14 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from agent_team_backend import change_gate, change_gate_text, mobile_gate_cards, mobile_pairing, mobile_settings
-from agent_team_backend import mobile_settings_lists, server_link, share_links, user_commands
+from agent_team_backend import mobile_settings_lists, server_link, settings_registry, share_links, user_commands
 from agent_team_backend import settings_changes as changes
+from agent_team_backend.guard import runtime as guard
+from agent_team_backend.guard import runtime as guard_runtime
 
+from . import mobile_sealed_phone
 from .test_mobile_settings import (  # noqa: F401 - env, link and phone_key are fixtures
-    DEVICE, OTHER, PHONE, _action_frame, _answer_frame, _sent, _trust, _wording, env, link, phone_key,
+    DEVICE, OTHER, PHONE, _action_frame, _answer_frame, _sent, _trust, env, link, phone_key,
 )
 
 TG = {"channel": "telegram", "chat_id": "42", "lang": "en"}
@@ -76,16 +79,8 @@ def _gate_cards(link) -> list[dict]:
     return [c for c in _sent(link, "mobile.confirm") if c["confirmId"].startswith(mobile_gate_cards.ID_PREFIX)]
 
 
-def _pick_frame(key: Ed25519PrivateKey, card: dict[str, Any], selected: list[str], *,
-                signed: list[str] | None = None) -> dict[str, Any]:
-    sent_at = int(time.time() * 1000)
-    digest = mobile_pairing.confirm_digest(card["title"], card["body"], card["items"], card["expiresAt"],
-                                          _wording(card), card.get("destructive") is True)
-    message = mobile_pairing.confirm_message(card["confirmId"], PHONE, DEVICE, "approve", sent_at, digest,
-                                             selected if signed is None else signed or None)
-    return {"reqId": "c-1", "phoneId": PHONE, "deviceId": DEVICE, "confirmId": card["confirmId"],
-            "decision": "approve", "sentAt": sent_at, "selected": selected,
-            "sig": mobile_pairing.b64url(key.sign(message))}
+def _pick_frame(key: Ed25519PrivateKey, card: dict[str, Any], selected: list[str]) -> dict[str, Any]:
+    return _answer_frame(key, card, "approve", selected=selected)
 
 
 def _result(link) -> dict:
@@ -99,7 +94,7 @@ async def test_a_pending_request_sends_the_window_card_to_every_phone(gate, link
     rid = await _request([])
     [card] = _gate_cards(link)
     words = change_gate_text.window_card(change_gate.requests.get(rid).public(), "en-US")
-    assert card["confirmId"].startswith("gate:") and "phoneId" not in card
+    assert card["confirmId"].startswith("gate:") and card["phoneId"] == PHONE
     assert card["title"] == words["title"]
     assert card["items"] == [{"id": "i0", "label": "\n".join(words["items"][0]["lines"])}]
     assert "selectable" not in card
@@ -111,6 +106,18 @@ async def test_the_card_follows_the_phones_language(gate, link, phone_key) -> No
     rid = await _request([])
     [card] = _gate_cards(link)
     assert card["title"] == change_gate_text.window_card(change_gate.requests.get(rid).public(), "zh-TW")["title"]
+
+
+async def test_the_phone_is_told_the_pane_was_instructed_before_too(gate, link, phone_key, monkeypatch) -> None:
+    monkeypatch.setattr(guard, "master_cached", lambda: True)
+    mobile_settings.set_phone_locale(PHONE, "zh-Hant-TW")
+    user_commands.note_typed("p-1", "tidy the schedule\r")
+    user_commands.injected("p-1", "[Navide MSG] from: peer\nhello", "i-1")
+    out = await change_gate.run(_actor(), "scheduler.delete", "x", [{"id": "job-1", "label": "Nightly build"}],
+                                "/ws", "local", _applier([]))
+    assert out["status"] == "pending_confirmation", out
+    [card] = _gate_cards(link)
+    assert card["body"].split("\n")[0] == change_gate_text.s("instructed_before", "zh-TW")
 
 
 async def test_no_card_without_a_paired_phone(gate, link, env) -> None:
@@ -240,10 +247,11 @@ async def test_any_trusted_phone_may_answer_the_first_wins(gate, link, phone_key
     other = _trust(OTHER, "iPad")
     applied: list = []
     await _request(applied)
-    [card] = _gate_cards(link)
-    await link._mobile_settings.on_confirm_answer(_answer_frame(other, card, "approve", phone_id=OTHER))
+    cards = {c["phoneId"]: c for c in _gate_cards(link)}
+    assert set(cards) == {PHONE, OTHER}
+    await link._mobile_settings.on_confirm_answer(_answer_frame(other, cards[OTHER], "approve", phone_id=OTHER))
     assert _result(link)["state"] == "approved"
-    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "reject", req_id="c-2"))
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, cards[PHONE], "reject", req_id="c-2"))
     assert _result(link)["state"] == "gone" and applied == ["job-1"]
 
 
@@ -257,21 +265,19 @@ async def test_ticked_items_alone_are_carried_out(gate, link, phone_key) -> None
     assert applied == ["job-0", "job-2"]
 
 
-@pytest.mark.parametrize("case", ["v1-signature", "unknown-id", "empty", "repeated"])
+@pytest.mark.parametrize("case", ["unknown-id", "empty", "repeated"])
 async def test_a_bad_selection_is_refused(gate, link, phone_key, case: str) -> None:
     applied: list = []
     rid = await _request(applied, [{"id": f"job-{n}"} for n in range(2)])
     [card] = _gate_cards(link)
     frame = {
-        "v1-signature": lambda: _pick_frame(phone_key, card, ["i0"], signed=[]),
         "unknown-id": lambda: _pick_frame(phone_key, card, ["i9"]),
         "empty": lambda: _pick_frame(phone_key, card, []),
         "repeated": lambda: _pick_frame(phone_key, card, ["i0", "i0"]),
     }[case]()
     await link._mobile_settings.on_confirm_answer(frame)
     result = _result(link)
-    assert result["state"] == "refused" and result["reason"] == (
-        "bad_signature" if case == "v1-signature" else "bad_request")
+    assert (result["state"], result["reason"]) == ("refused", "bad_request")
     assert applied == [] and change_gate.requests.get(rid).status == "pending"
 
 
@@ -288,8 +294,7 @@ async def test_untrusted_and_unsigned_answers_are_refused(gate, link, phone_key)
     [card] = _gate_cards(link)
     stranger = Ed25519PrivateKey.generate()
     await link._mobile_settings.on_confirm_answer(_answer_frame(stranger, card, "approve", phone_id="ph-x"))
-    assert _result(link) == {"phoneId": "ph-x", "reqId": "c-1", "confirmId": card["confirmId"],
-                             "state": "refused", "reason": "bad_signature"}
+    assert _result(link) == {"phoneId": "ph-x", "reqId": "c-1", "state": "refused", "reason": "e2e_required"}
     forged = _answer_frame(Ed25519PrivateKey.generate(), card, "approve")
     await link._mobile_settings.on_confirm_answer(forged)
     assert _result(link)["reason"] == "bad_signature"
@@ -302,7 +307,7 @@ async def test_untrusted_and_unsigned_answers_are_refused(gate, link, phone_key)
 # ── nothing leaks ─────────────────────────────────────────────────────────
 
 
-async def test_a_share_link_never_reaches_the_phone(gate, link, phone_key) -> None:
+async def test_a_share_link_never_reaches_the_phone_while_guard_is_on(gate, link, phone_key) -> None:
     # Built at runtime: a link of the real shape, with a made-up key.
     url = f"{share_links.SHARE_BASE}/s/{'L' * 22}#k={'q' * 43}"
     path = "/Users/someone/ws/.agent-team/plans/secret-plan_abc123.html"
@@ -315,6 +320,46 @@ async def test_a_share_link_never_reaches_the_phone(gate, link, phone_key) -> No
     sent = json.dumps(cards, ensure_ascii=False)
     assert url not in sent and "#k=" not in sent and "q" * 43 not in sent and "L" * 22 not in sent
     assert path not in sent  # item ids stay on the computer
+
+
+@pytest.mark.parametrize("on", [True, False], ids=["guard on", "guard off"])
+async def test_a_phones_card_is_masked_by_guards_switch(gate, link, phone_key, monkeypatch, on) -> None:
+    from agent_team_backend.channels import secret_values
+
+    monkeypatch.setattr(secret_values, "on", lambda: on)
+    value = "Ab3x" + "Y7qLm2Zp9Wd4"  # made up here, not a credential
+    url = f"{share_links.SHARE_BASE}/s/{'L' * 22}"
+    # Apart, as one label with both is longer than a card shows.
+    await _request([], [{"id": "job-1", "label": f'Nightly {{"password": "{value}"}}'}, {"id": "job-2", "label": url}])
+    [card] = _gate_cards(link)
+    sent = json.dumps(card, ensure_ascii=False)
+    assert "Nightly" in sent and (value in sent) is not on and (url in sent) is not on
+
+
+async def test_a_rule_that_reads_as_a_secret_is_masked_on_a_phones_card(gate, link, phone_key) -> None:
+    guard_runtime.store().set_enabled(True)
+    key = "a1B2" * 10  # made up here
+    await _request([], [{"id": "job-1", "label": f"Nightly curl -H 'Authorization: Bearer {key}'"}])
+    [card] = _gate_cards(link)
+    assert "Nightly" in json.dumps(card) and key not in json.dumps(card)
+
+
+@pytest.mark.parametrize("guard_on", [True, False])
+async def test_a_setting_no_phone_decides_sends_no_card_and_no_value(gate, link, phone_key, guard_on: bool) -> None:
+    key = "a1B2" * 10  # made up here
+    rule = "curl -H 'Authorization: " + f"Bearer {key}'"
+    guard_runtime.store().set_enabled(guard_on)
+    await settings_registry.lookup("guard.allow_prefixes").store.write(["ls"])
+    change = changes.audit().add(key="guard.allow_prefixes", old=["ls", "git status", rule], new=["ls"], tier="b", actor=_actor(),
+                                 reason="r", status="applied")
+    out = await changes.reset(change_id=change["id"], actor=_actor(), reason="r", gate_actor=_actor())
+    assert out["status"] == "needs-user", out
+    await link._mobile_settings.drain()
+    # It waits for the user in the window and in their chat; the phone's settings do not list it.
+    assert [rec.kind for rec in change_gate.requests.pending()] == ["setting.set"]
+    assert _sent(link, "mobile.confirm") == []
+    read = [_sent(link, verb) for verb in {verb for verb, _ in link.sent}]  # opened, as the phone reads it
+    assert key not in json.dumps(read, default=str)
 
 
 # ── settings cards are unchanged ──────────────────────────────────────────
@@ -399,9 +444,8 @@ def test_exactly_these_actions_are_destructive() -> None:
     assert marked == DESTRUCTIVE_ACTIONS
 
 
-async def test_only_destructive_actions_are_marked_in_the_signed_catalog(link, phone_key, shares) -> None:
+async def test_only_destructive_actions_are_marked_in_the_catalog(link, phone_key, shares) -> None:
     await link._mobile_settings.on_list({"reqId": "l-1", "phoneId": PHONE, "deviceId": DEVICE, "locale": "en-US"})
-    # _sent checks the catalog's signature before opening it.
     catalog = _sent(link, "mobile.settings.catalog")[-1]
     items = [i for s in catalog["sections"] for g in s["groups"] for i in g["items"]]
     marked = [i["id"] for i in items if "destructive" in i]
@@ -418,12 +462,12 @@ async def test_only_destructive_actions_are_marked_in_the_signed_catalog(link, p
             assert "destructive" not in a
 
 
-async def test_revoke_all_card_is_destructive_and_signed_without_it(link, phone_key, shares) -> None:
+async def test_revoke_all_card_is_destructive_and_answered_without_it(link, phone_key, shares) -> None:
     await link._mobile_settings.on_action(_action_frame(phone_key, "share.revoke_all"))
     card = _sent(link, "mobile.confirm")[-1]
     assert card["destructive"] is True
     assert set(card) == {"confirmId", "title", "body", "items", "expiresAt", "phoneId", "destructive"}
-    # _answer_frame signs the digest of title, body, items and expiresAt alone.
+    # _answer_frame sends the digest of title, body, items and expiresAt alone.
     await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
     assert _result(link)["state"] == "approved" and shares["revoked_all"] == 1
 
@@ -461,7 +505,7 @@ async def _reconnect(link) -> list[dict]:
     before = len(link.sent)
     link._mobile_settings.on_connected()
     await link._mobile_settings.drain()
-    return [p for t, p in link.sent[before:] if t == "mobile.confirm"]
+    return [mobile_sealed_phone.opened_settings("confirm", p) for t, p in link.sent[before:] if t == "mobile.confirm"]
 
 
 async def test_a_reconnect_sends_the_pending_cards_again_only(gate, link, phone_key) -> None:
@@ -590,3 +634,213 @@ def test_shown_text_masks_credentials_before_cutting() -> None:
     assert mobile_gate_cards._shown(f"use {key} now", 200) == f"use {mobile_mask.MASK} now"
     # Cut after masking, and never inside the mask.
     assert mobile_gate_cards._shown(f"use {key} now", 8) == "use …"
+
+
+@pytest.mark.parametrize("written", ['"password": "{}" and more', "password={} and more", "see https://h.example/?token={}"])
+@pytest.mark.parametrize("before", [50, 60, 66, 70, 78])
+async def test_a_name_is_masked_before_it_is_cut(gate, link, phone_key, written: str, before: int) -> None:
+    """The 80 characters a name has end somewhere in the value, and what is left of it is not sent."""
+    value = "Ab3x" + "Y7qLm2Zp9Wd4"  # made up here, not a credential
+    name = ("Nightly build " * 6)[:before - 1] + " " + written.format(value) + " tail" * 6
+    await _request([], [{"id": "job-1", "label": name}])
+    [card] = _gate_cards(link)
+    sent = card["items"][0]["label"]
+    assert "Nightly" in sent and not any(value[i:i + 3] in sent for i in range(len(value) - 2))
+
+
+@pytest.mark.parametrize("name", ["ab-" * 20_000, "Nightly " + "token-" * 10_000, "Nightly build " * 5_000, "n" * 4_000 + " x"])
+def test_only_the_beginning_of_a_very_long_name_is_read(monkeypatch, name: str) -> None:
+    from agent_team_backend import mobile_words
+
+    read: list[int] = []
+    mask = mobile_words.mobile_mask.mask_secrets
+    monkeypatch.setattr(mobile_words.mobile_mask, "mask_secrets", lambda text: (read.append(len(text)), mask(text))[1])
+    with mobile_words.for_a_phone():
+        shown = mobile_words.cut(name, 80)
+    assert read and max(read) <= mobile_words._READ_MAX + 1
+    assert shown is not None and len(shown) <= 80 and shown.endswith("\u2026")
+
+
+@pytest.mark.parametrize("over", [1, 6, 12, 17, 18, 20, 24])
+@pytest.mark.parametrize("written", ["{0}{1}", "token={0}{1}", "password: {0}{1}", '{{"password": "{0} {1}"}}', '{{"password": "{0}\\" {1}"}}',
+                                     "{{'password': '{0} {1}'}}", "https://h.example/?token={0}{1}",
+                                     '5" {{"password": "{0} {1}"}}', '"a" 5" {{"password": "{0} {1}"}}'])
+async def test_no_half_of_a_key_a_very_long_name_is_cut_in_is_on_the_card(gate, link, phone_key, written: str, over: int) -> None:
+    from agent_team_backend import mobile_words
+
+    first, second = "Ab3x" + "Y7qLm2Zp", "Kd8v" + "R5tNc6Hj"  # made up here, not a credential
+    said = written.format(first, second)
+    # What is before it is masked as one, and so the cut is within what the card has room for.
+    filler = "sk-" + "a1B2" * 240 + " "
+    name = filler + "n" * (mobile_words._READ_MAX - len(filler) - over - 1) + " " + said + " tail" * 6
+    assert len(name) > mobile_words._READ_MAX
+    with mobile_words.for_a_phone():
+        shown = mobile_words.cut(name, mobile_words._READ_MAX * 2)
+    await _request([], [{"id": "job-1", "label": name}])
+    for sent in (shown, _gate_cards(link)[0]["items"][0]["label"]):
+        assert first[:3] not in sent and second[:3] not in sent
+
+
+@pytest.mark.parametrize("said", ["ab-" * 20_000, "note " + "token-" * 10_000, "some words " * 5_000, "a line\n" * 5_000])
+@pytest.mark.parametrize("limit", [mobile_gate_cards.LABEL_MAX, mobile_gate_cards.BODY_MAX])
+def test_only_the_beginning_of_a_very_long_card_text_is_read(monkeypatch, said: str, limit: int) -> None:
+    from agent_team_backend import mobile_words
+
+    read: list[int] = []
+    mask = mobile_words.mobile_mask.mask_secrets
+    monkeypatch.setattr(mobile_words.mobile_mask, "mask_secrets", lambda text: (read.append(len(text)), mask(text))[1])
+    shown = mobile_gate_cards._shown(said, limit)
+    assert read and max(read) <= (mobile_words._READ_MAX if limit == mobile_gate_cards.LABEL_MAX else mobile_words._BODY_READ_MAX) + 1
+    assert len(shown) <= limit and shown.endswith("\u2026")
+
+
+@pytest.mark.parametrize("over", [1, 6, 12, 17, 18, 20, 24])
+@pytest.mark.parametrize("written", ["{0}{1}", "token={0}{1}", "--token {0}{1}", "https://me:{0}{1}@h.example/", '{{"password": "{0} {1}"}}',
+                                     '5" {{"password": "{0} {1}"}}', "it's {{'password': '{0} {1}'}}"])
+def test_no_half_of_a_key_a_very_long_text_is_cut_in_is_on_the_card(written: str, over: int) -> None:
+    from agent_team_backend import mobile_words
+
+    first, second = "Ab3x" + "Y7qLm2Zp", "Kd8v" + "R5tNc6Hj"  # made up here, not a credential
+    filler = "sk-" + "a1B2" * 3_990 + " "  # masked as one: the cut is within what the card has room for
+    text = filler + "n" * (mobile_words._BODY_READ_MAX - len(filler) - over - 1) + " " + written.format(first, second) + " tail" * 6
+    assert len(text) > mobile_words._BODY_READ_MAX
+    shown = mobile_gate_cards._shown(text, mobile_gate_cards.BODY_MAX)
+    assert first[:3] not in shown and second[:3] not in shown and shown.endswith("\u2026")
+
+
+@pytest.mark.parametrize("limit", [mobile_gate_cards.LABEL_MAX, mobile_gate_cards.BODY_MAX])
+@pytest.mark.parametrize("cut_at", [60, 150, 300, -30, -12, -3])
+@pytest.mark.parametrize("before", ["", "another"])
+def test_nothing_of_a_private_key_a_long_text_is_cut_in_is_on_the_card(limit: int, cut_at: int, before: str) -> None:
+    from agent_team_backend import mobile_words
+
+    lines = [f"{n}Zq" + "Ab3xY7qLm2Zp" * 5 for n in range(6)]  # made up here, not a key
+    begins, ends = ("-----" + word + " RSA PRIVATE" + " KEY-----" for word in ("BEGIN", "END"))
+    key = "\n".join([begins, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,0A1B", "", *lines, ends])
+    said = f"{begins}\nProc-Type: 4\n{lines[0]}\n{ends if before == 'another' else ''}\n{key}" if before else key
+    at = len(said) - len(key) + cut_at % len(key)  # how much of it is read
+    most = mobile_words.read_max(limit)
+    text = ("a1B2" * 5_000)[:most - at - 1] + " " + said + " tail" * 5_000  # what is before it is masked as one
+    shown = mobile_gate_cards._shown(text, limit)
+    assert shown.endswith("\u2026") and "Zq" not in shown and "DEK" not in shown
+
+
+@pytest.mark.parametrize("limit", [mobile_gate_cards.LABEL_MAX, mobile_gate_cards.BODY_MAX])
+@pytest.mark.parametrize("last", ["", " deploy --api-key {}", " deploy --auth-token={}"])
+def test_a_text_cut_behind_a_masked_word_still_says_it_goes_on(limit: int, last: str) -> None:
+    from agent_team_backend import mobile_words
+    from agent_team_backend.mobile_mask import MASK
+
+    most = mobile_words.read_max(limit)
+    for times in (1, 3):  # what is shown is the same however long the value is
+        value = ("Ab3x" + "Y7qLm2Zp9Wd4") * times  # made up here, not a credential
+        text = ("ab-" * most)[:most - 100] + last.format(value) + " " + "t" * 200  # what is before it is masked as one
+        assert len(text) > most
+        assert mobile_gate_cards._shown(text, limit) == MASK + last.format(MASK) + "\u2026"
+
+
+def test_only_a_text_that_was_cut_says_it_goes_on() -> None:
+    from agent_team_backend.mobile_mask import MASK
+
+    value = "Ab3x" + "Y7qLm2Zp9Wd4"  # made up here, not a credential
+    # Whole, and its value's own last letter is not shown.
+    assert mobile_gate_cards._shown(f"deploy --api-key {value}", 300) == f"deploy --api-key {MASK}"
+    assert mobile_gate_cards._shown(f"deploy --api-key {value}\u2026", 300) == f"deploy --api-key {MASK}"
+    # Cut and masked before: masked again as it is.
+    assert mobile_gate_cards._shown(f"deploy --api-key {MASK}\u2026", 300) == f"deploy --api-key {MASK}\u2026"
+
+
+@pytest.mark.parametrize("said", ["He said \"yes.\" " + "word " * 5_000, "don't " + "word " * 5_000,
+                                  'bash -c "' + "one step && " * 200 + '"', "sh -c '" + "one step; " * 200 + "'"])
+def test_a_quote_that_ends_or_an_apostrophe_takes_nothing_away(said: str) -> None:
+    assert mobile_gate_cards._shown(said, 300) == said[:299] + "\u2026"
+
+
+#: What a word is made of, and what it is followed by: as many names as there may be is the slowest to look at.
+WORST = [(unit, after) for unit in ("a-", "ab-", "token-", "pwd-", "1-", "eyJ-") for after in ("words", "spaces")]
+
+
+def _worst_card(monkeypatch, unit: str, after: str) -> None:
+    """Builds a phone's card with every field as full as it is read, of words as long as they may be:
+    40 items, whose names are masked once before that, the body, and the title, warning and labels."""
+    from agent_team_backend import mobile_words
+
+    word = (unit * 256)[:256] + " "
+    row, body = ((word * 70)[:most] if after == "words" else word.ljust(most)
+                 for most in (mobile_words._READ_MAX, mobile_words._BODY_READ_MAX))
+
+    def window_card(request: dict, lang: str) -> dict:
+        for _ in range(mobile_gate_cards.ITEMS_MAX):
+            change_gate_text.clean(row)
+        labels = ("approve_label", "reject_label", "approve_label_template", "requested_by", "destination", "title")
+        return {"lines": [body], "items": [{"id": str(n), "lines": [row]} for n in range(mobile_gate_cards.ITEMS_MAX)],
+                "warning": {"tone": "danger", "text": row}, **dict.fromkeys(labels, row)}
+
+    monkeypatch.setattr(change_gate_text, "window_card", window_card)
+    mobile_gate_cards.card_words({}, "en")
+
+
+@pytest.mark.parametrize(("unit", "after"), WORST)
+def test_the_worst_card_is_read_in_short_words(monkeypatch, unit: str, after: str) -> None:
+    """What the time goes by: how much is read in all, and how long its longest word is."""
+    import re
+
+    from agent_team_backend import mobile_words
+
+    read: list[str] = []
+    mask = mobile_words.mobile_mask.mask_secrets
+    monkeypatch.setattr(mobile_words.mobile_mask, "mask_secrets", lambda text: (read.append(text), mask(text))[1])
+    _worst_card(monkeypatch, unit, after)
+    assert len(read) == 2 * mobile_gate_cards.ITEMS_MAX + 8
+    assert sum(map(len, read)) <= 87 * (mobile_words._READ_MAX + 1) + mobile_words._BODY_READ_MAX + 1
+    assert max(len(run) for text in read for run in re.findall(r"[A-Za-z0-9_.-]+", text)) == 256
+
+
+@pytest.mark.parametrize(("unit", "after"), WORST)
+def test_time_the_worst_card_takes_under_two_seconds(monkeypatch, unit: str, after: str) -> None:
+    """By the clock: on a busy computer this one may fail while the one above passes."""
+    started, cpu = time.perf_counter(), time.process_time()
+    _worst_card(monkeypatch, unit, after)
+    took, cpu = time.perf_counter() - started, time.process_time() - cpu
+    print(f"{unit} {after}: {took:.3f} s, cpu {cpu:.3f} s")
+    assert took < 2
+
+
+def test_a_very_long_run_on_a_card_is_masked_with_its_value() -> None:
+    value = "Ab3x" + "Y7qLm2Zp9Wd4"  # made up here, not a credential
+    assert mobile_gate_cards._shown(f"run {'ab-' * 86}={value} now", 300) == "run •••••• now"
+    assert mobile_gate_cards._shown(f"run {'a' * 200} now", 300) == f"run {'a' * 200} now"
+
+
+def test_a_long_chinese_text_with_no_space_shows_its_beginning() -> None:
+    said = "\u5148\u8b80\u9019\u4e00\u6bb5\uff0c\u518d\u57f7\u884cnpm\u6307\u4ee4\u3002" * 2_000
+    assert mobile_gate_cards._shown(said, 300) == said[:299] + "\u2026"
+    # Never in the middle of a value a mark stands in.
+    value = "Ab3x" + "\uff0c" + "Y7qLm2Zp9Wd4"  # made up here, not a credential
+    for written in ("token={}", "https://me:{}@example.com/x", '{{"password": "{}"}}', "token = {}", "--token {}"):
+        shown = mobile_gate_cards._shown(("a1B2" * 300)[:980] + " " + written.format(value * 20) + " tail" * 50, 300)
+        assert "Ab3x" not in shown and "Y7qL" not in shown
+
+
+def test_a_name_in_a_window_is_cut_as_before() -> None:
+    from agent_team_backend.change_gate_text import NAME_MAX, clean
+
+    name = "n" * 60 + " password=" + "Ab3x" + "Y7qLm2Zp9Wd4" * 2 + " x"  # made up here
+    assert clean(name) == name[:NAME_MAX - 1] + "\u2026"
+
+
+@pytest.mark.parametrize("said", ["deploy --api-key {} now", "clone https://me:{}@git.example.com/x now", "tool -k {} now"])
+async def test_a_value_a_command_gives_is_masked_on_the_card(gate, link, phone_key, said: str) -> None:
+    value = "Ab3x" + "Y7qLm2Zp9Wd4"  # made up here, not a credential
+    assert mobile_gate_cards._shown(said.format(value), 300) == said.format("••••••")
+    await _request([], [{"id": "job-1", "label": said.format(value), "detail": said.format(value)}])
+    [card] = _gate_cards(link)
+    sent = json.dumps(card, ensure_ascii=False)
+    assert "now" in sent and value[:3] not in sent
+
+
+async def test_an_addresss_port_stays_on_the_card(gate, link, phone_key) -> None:
+    said = "開http://localhost:3000，有問題寄信到me@example.com"
+    await _request([], [{"id": "job-1", "label": said}])
+    [card] = _gate_cards(link)
+    assert card["items"][0]["label"].endswith(said)

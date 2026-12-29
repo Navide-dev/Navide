@@ -749,6 +749,14 @@
  "_SETTING_DONE": {
   "guard.enabled=false": "Guard をオフにしました。エージェントが実行するコマンドは確認されず、プラグインのネットワーク制限と、無人で実行する Webhook の確認も止まります。",
   "guard.commands_enabled=false": "危険なコマンドの確認をオフにしました。エージェントが実行するコマンドは Guard で確認されなくなります。",
+  "guard.recheck_enabled=false": "オフ：変更を始める前に別のメッセージが届いても、もう一度確認しません。",
+  "guard.recheck_enabled=true": "頼んだ変更を始める前に、別のメッセージが届いたとき。",
+  "guard.mask_enabled=false": "オフ：チャットアプリに送るテキストと、スマートフォンに表示される質問、返信、確認カードで、キーとパスワードは隠されません。",
+  "guard.mask_enabled=true": "チャットアプリに送るテキストと、スマートフォンに表示される質問、返信、確認カードで、見分けられるものを隠します。チャットに送れなかったものの記録も同じです。",
+  "guard.review_enabled=false": "オフ：AI レビューにプロジェクトが持ち込む設定が使われます。",
+  "guard.review_enabled=true": "プロジェクトが持ち込む設定は使いません。禁止ルールは除きます。",
+  "guard.git_enabled=false": "オフ：Git の表示中に、プロジェクトが指定したプログラムが実行されることがあります。",
+  "guard.git_enabled=true": "一部のファイルは元の内容のまま表示されます。",
   "agentTeam.yolo=true": "YOLO をオンにしました。今後、どの CLI も権限の確認を求めません。"
  },
  "_LEADS": {
@@ -878,6 +886,7 @@
   "restore": "削除したスケジュールは、24 時間以内ならスケジュールパネルの「削除済み」タブから復元できます。",
   "unasked": "これはあなたの指示ではなく、{pane} からの要求です。",
   "unasked_outside": "これはあなたの指示ではなく、外部ツールからの要求です。",
+  "instructed_before": "以前このペインに指示しましたが、その後ほかの内容が届いたため、これがあなたの依頼かどうか確認できません。",
   "button_only": "これはあなた自身がタップして確認する必要があります。",
   "irreversible": "削除すると元に戻せません。",
   "card_title": "{pane} がこの変更を求めています。実行しますか？",
@@ -886,6 +895,7 @@
   "decided_ok": "実行しました。",
   "decided_no": "キャンセルしました。",
   "spent": "このボタンは使用済みか、期限が切れています。",
+  "expired": "この確認カードは長い間回答がなかったため、無効になりました。まだ必要な場合は、もう一度伝えてください。",
   "press_in_dm": "このカードは bot との個別チャットで押してください。",
   "press_not_listed": "このカードを押せるのは許可リストに登録された人だけです。",
   "wrong_chat": "このカードはこのチャットのものではありません。",
@@ -899,6 +909,11 @@
   "elsewhere_rejected": "この変更はコンピューターで拒否されました。",
   "still_working": "コンピューターで処理中です。完了したら結果をお知らせします。",
   "no_record": "適用しましたが、変更の記録は残っていません。",
+  "read_outside": "このペインは外部のコンテンツを読み込んだ後です。",
+  "plugin_high_risk": "プラグインが高リスクと示した操作です。",
+  "cannot_undo": "元に戻せません",
+  "not_all_kept": "元の内容がすべては残っていないため、元に戻せません。",
+  "last_kept": "変更前の内容は「設定 → メモリ」で元に戻せますが、保持されるのは直前のバージョンだけです。",
   "resend_word": "再送信",
   "security_warning": "🔴 セキュリティ警告：{text}",
   "warn_line": "⚠️ {text}",
@@ -1028,6 +1043,7 @@
  "_BUILTIN_KEEPS_SECRETS": "Navide に組み込まれたプラグインのシークレットは残ります",
  "_BIND_ON_APPROVE": "許可すると、この人のチャットもペイン「{pane}」に紐付けられます（{asker} からの要求）",
  "_RESTART_NOTE": "すでに開いているペインには、再起動したときに反映されます。",
+ "_NOT_SENT_YET": "Navide はまだこれらのデータを受け取っていないため、今は送信しません。",
  "_SETTING_ADDED": "追加：",
  "_APPLICATION_FIELDS": {
   "applicant_type": "申請区分",
@@ -1316,6 +1332,10 @@
    "guard.commands_enabled": "危険なコマンドを確認",
    "agentTeam.yolo": "既定で権限確認をスキップ",
    "agentTeam.cliPermission": "権限確認のスキップ",
+   "guard.recheck_enabled": "別のメッセージが届いたらもう一度確認する",
+   "guard.mask_enabled": "キーとパスワードを隠す",
+   "guard.review_enabled": "AI レビューに自分の設定を使う",
+   "guard.git_enabled": "Git の表示中にプロジェクトのプログラムを実行しない",
    "guard.allow_prefixes": "Guard の許可の例外",
    "agentTeam.limits.arenaMaxCandidates": "アリーナあたりの最大モデル数",
    "agentTeam.resources.autoReclaim": "メモリ不足時にアイドル状態のペインを回収",
@@ -1356,6 +1376,7 @@
    "agentTeam.resumeConcurrency": "同時に再開する数の上限",
    "agentTeam.quotaResetResume": "クォータが戻ったら続行",
    "agentTeam.paneRescue.auto": "停止したペインを自動で復帰",
+   "agentTeam.browser.autoReturn": "使い終わったブラウザを自動でエージェントに戻す",
    "channels.share_open_notify": "共有リンクが開かれたときの通知",
    "quota_failover.policy": "利用枠を使い切ったときのアカウント切り替え",
    "agentTeam.loopFailoverResume": "ループ中に利用枠を使い切ったら、切り替え後すぐに再開する",
@@ -1482,5 +1503,22 @@
    "許可しない",
    ""
   ]
+ },
+ "_FOLDER_START": {
+  "folder.start": [
+   "このフォルダで起動しますか？",
+   "Navide はこのコンピュータのこのフォルダでまだ AI を起動したことがありません。起動すると、AI はここのファイルを読み書きでき、中のプログラムを実行することもあります。",
+   "出どころを信頼できる場合だけ「起動」を押してください。",
+   "起動",
+   "キャンセル",
+   "承認しました。起動しています。"
+  ]
+ },
+ "_FOLDER_KINDS": {
+  "runs": "コマンドを実行します",
+  "address": "接続先を変更します",
+  "tools": "ツールを接続します",
+  "unsure": "中の設定が何をするか確認できません",
+  "none": "認識できる設定は見つかりませんでしたが、ないとは限りません。"
  }
 }

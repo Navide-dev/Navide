@@ -187,7 +187,7 @@ def _v11(cur: sqlite3.Cursor) -> None:
 
 def _v12(cur: sqlite3.Cursor) -> None:
     # Chat messages that did not go out, to be sent again (channels.outbound): the text as it
-    # was going out (already redacted). Never a file, never buttons (a button sent late would
+    # was going out (masked if Guard was on). Never a file, never buttons (a button sent late would
     # answer a question that has moved on).
     cur.execute(
         "CREATE TABLE IF NOT EXISTS channel_outbound ("
@@ -320,14 +320,14 @@ class ChannelStore:
     # --- channel_outbound (channels.outbound) ------------------------------------------
 
     def add_outbound(self, loc: Location, owner: str, text: str, now: float, next_at: float,
-                     expires_at: float) -> int:
+                     expires_at: float, tries: int = 0) -> int:
         """Keep a message's text to send again until ``expires_at``; a message with buttons is
-        never kept."""
+        never kept. ``tries``: below zero for a reply (channels.outbound)."""
         with self._db.transaction() as cur:
             cur.execute(
                 "INSERT INTO channel_outbound (platform, account, chat_id, thread_id, owner, text,"
-                " tries, next_at, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
-                (loc.platform, loc.account, loc.chat_id, loc.thread_id, owner, text, next_at, now, expires_at))
+                " tries, next_at, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (loc.platform, loc.account, loc.chat_id, loc.thread_id, owner, text, tries, next_at, now, expires_at))
             return int(cur.lastrowid or 0)
 
     def due_outbound(self, now: float, limit: int) -> list[dict[str, Any]]:
@@ -340,6 +340,13 @@ class ChannelStore:
 
     def drop_outbound(self, row_id: int) -> None:
         self._exec("DELETE FROM channel_outbound WHERE id = ?", (row_id,))
+
+    def drop_lost_replies(self, loc: Location, now: float, lost: int) -> None:
+        """Forget the replies to ``loc`` that will not be sent (channels.outbound): the chat
+        knows. Those are at ``lost`` tries or below, or still waiting past their time."""
+        self._exec("DELETE FROM channel_outbound WHERE platform = ? AND account = ? AND chat_id = ? AND thread_id = ?"
+                   " AND (tries <= ? OR (tries < 0 AND expires_at <= ?))",
+                   (loc.platform, loc.account, loc.chat_id, loc.thread_id, lost, now))
 
     def outbound_count(self) -> int:
         return int(self._rows("SELECT COUNT(*) AS n FROM channel_outbound")[0]["n"])
@@ -813,13 +820,17 @@ class ChannelStore:
 
     def set_inbound_handed(self, ids: tuple[int, ...], msg_key: str) -> None:
         """Note on each row the msg_key its message was handed to a window under."""
+        self.note_inbound(ids, "handed_key", msg_key)
+
+    def note_inbound(self, ids: tuple[int, ...], key: str, value: Any) -> None:
+        """Add ``key`` to each row's payload, for the replay after a restart."""
         with self._db.transaction() as cur:
             for row_id in ids:
                 row = cur.execute("SELECT payload FROM channel_inbound WHERE id = ?", (row_id,)).fetchone()
                 if row is None:
                     continue
                 payload = json.loads(row[0])
-                payload["handed_key"] = msg_key
+                payload[key] = value
                 cur.execute("UPDATE channel_inbound SET payload = ? WHERE id = ?", (json.dumps(payload), row_id))
 
     def inbound(self, platform: str, account: str) -> list[tuple[int, float, dict[str, Any]]]:

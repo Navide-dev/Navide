@@ -83,6 +83,8 @@ import unicodedata
 from typing import Any
 from urllib.parse import urlparse
 
+from .redact import REDACTED
+
 DEFAULT_LANGUAGE = "zh-TW"
 REASON_MAX = 300
 DESTINATION_MAX = 300
@@ -587,9 +589,9 @@ _CODEX_HEAD_RE = re.compile(r"^would you like to (run|make|grant)\b", re.IGNOREC
 _CODEX_MCP_RE = re.compile(r"^allow (?:the )?[\"“]?([^\s\"”]+)[\"”]? mcp server to run (?:the )?tool\b",
                            re.IGNORECASE)
 #: Where a box's body ends: its question, or its menu.
-_STOP_RE = re.compile(r"^(?:do you want\b|[❯›>]?\s*\d+\.\s|press enter\b)", re.IGNORECASE)
-#: A row of a CLI's menu ("❯ 1. Yes", "  2. No").
-_MENU_ROW_RE = re.compile(r"^[❯›>]?\s*\d+\.\s")
+_STOP_RE = re.compile(r"^(?:do you want\b|[❯›>↑↓]?\s*\d+\.\s|press enter\b)", re.IGNORECASE)
+#: A row of a CLI's menu ("❯ 1. Yes", "  2. No"); "↑" or "↓" when more rows are out of view past it.
+_MENU_ROW_RE = re.compile(r"^[❯›>↑↓]?\s*\d+\.\s")
 _EDIT_TARGET_RE = re.compile(r"do you want to (?:make this edit to|create|overwrite|write to) (.+?)\?", re.IGNORECASE)
 _TOOL_LINE_RE = re.compile(r"^(.+?)\s+-\s+(.+?)(?:\s*\(MCP\))?$")
 _REASON_RE = re.compile(r"^reason:\s*(.+)$", re.IGNORECASE)
@@ -628,11 +630,73 @@ def _prose(line: str) -> bool:
 HOSTS_MAX = 5
 
 
-def _url(text: str) -> str:
+#: A line break with what a box draws and indents around it, and how far to read on past one.
+_FOLDED_RE = re.compile(r"[ \t|\u2500-\u257f]*\n[ \t|\u2500-\u257f]*")
+_READ_ON = 1024
+#: What of an address names its host, sign-in and port included.
+_HOST_RE = re.compile(r"[^/?#]*")
+_HOST_NAME_RE = re.compile(r"(?:localhost|[^\s:@]*\.[^\s:@]*)(?::\d*)?", re.IGNORECASE)
+#: A host of one name, or the start of a longer one a line break cut.
+_ONE_NAME_RE = re.compile(r"[\w-]{1,63}(?::\d{0,5})?")
+#: How a token begins, which no host's name does.
+_TOKEN_HEAD_RE = re.compile(r"gh[pousr]_|github_pat_|glpat-|xox[abeprs]-|(?:AKIA|ASIA)[0-9A-Z]{2}|AIza"
+                            r"|sk-(?:proj-|ant-)?(?=[a-z]*[A-Z0-9])[A-Za-z0-9]{6}")
+#: The rest of a sign-in, over as many lines as it was broken into.
+_SIGN_IN_GOES_ON_RE = re.compile(r"([^\s@'\"`?#]*(?:\n[^\s@'\"`?#]+)*)\n?@")
+_SIGN_IN_ENDS_RE = re.compile(r"[^\s@'\"`/?#]*(?:\n[^\s@'\"`/?#]+)*\n?@")
+
+
+#: A last query value, or a fragment's, whose name says it is a secret.
+_LAST_SECRET_RE = re.compile(r"([?&#;][\w.\[\]-]*(?:token|key|secret|pass\w*|pwd|sig\w*|auth\w*|credential\w*|code)=)[^&#]*$",
+                             re.IGNORECASE)
+
+
+#: The rest of a host's name, and its path: an "@" further on is no sign-in's.
+_HOST_ENDS_RE = re.compile(r"\n[\w-]*(?:\.[\w-]+)*\.[a-z]{2,}(?::\d{1,5})?/", re.IGNORECASE)
+_VERSION_RE = re.compile(r"v?\d+(?:\.\d+){0,2}(?![\w.])")
+
+
+def _sign_in_goes_on(said: str, rest: str) -> bool:
+    """Whether an "@" in ``rest`` ends a sign-in ``said`` began: not one after
+    a "/", as in "/@scope/pkg", or before a version, nor one in a query."""
+    m = _SIGN_IN_GOES_ON_RE.match(rest)
+    return bool(m) and not _VERSION_RE.match(rest, m.end()) and not re.search(r"[?#]", said) and not (said + m.group(1).replace("\n", "")).endswith("/")
+
+
+def _whole_or_hidden(text: str, url: re.Match[str]) -> str:
+    """``url`` as ``text`` has it, or without what a line break cut in it that
+    may be a password or a key: read by itself, a piece of one is not like
+    one. A sign-in leaves the scheme alone, a query value its name."""
+    said = url.group(0)
+    rest = _FOLDED_RE.sub("\n", text[url.end():url.end() + _READ_ON])
+    if not re.match(r"\n[^\n]", rest):
+        return said  # it ends here
+    start = said.index("://") + 3
+    host = _HOST_RE.match(said, start).group(0)
+    named = _HOST_NAME_RE.fullmatch(host)
+    if "@" in host:  # the sign-in is whole
+        return _LAST_SECRET_RE.sub(rf"\1{REDACTED}", said)
+    if start + len(host) < len(said):  # past its host: a password may have a "/"
+        port = re.fullmatch(r"[^:]*(?::\d*)?", host)
+        cut = not named and (not port or _sign_in_goes_on(said, rest))
+    else:
+        # One name is a host's, or its start, when no "@" comes after it and it does not look like a key.
+        name = host.partition(":")[0]
+        key = _TOKEN_HEAD_RE.match(name) or (
+            len(name) >= 16 and re.search(r"\d", name) and re.search(r"[a-z]", name, re.IGNORECASE))
+        one = _ONE_NAME_RE.fullmatch(host) and not key and (
+            ":" not in host and _HOST_ENDS_RE.match(rest) or not _sign_in_goes_on(said, rest))
+        cut = _SIGN_IN_ENDS_RE.match(rest) or not (named or one)
+    return said[:start] + REDACTED if cut else _LAST_SECRET_RE.sub(rf"\1{REDACTED}", said)
+
+
+def _url(text: str, only: str = "", *, masked: bool = True) -> str:
     """The one place ``text`` reaches: its URL when every URL in it is on one
     host, else every distinct host, comma-separated (so no single host can be
-    named as where the command goes)."""
-    urls = [m.group(0).rstrip(".,;:") for m in _URL_RE.finditer(text or "")]
+    named as where the command goes). ``only``: what a line must begin with for
+    a URL on it to count; the other lines tell what a URL was broken into."""
+    urls = [(_whole_or_hidden(text, m) if masked else m.group(0)).rstrip(".,;:") for m in _URL_RE.finditer(text or "")
+            if text.startswith(only, text.rfind("\n", 0, m.start()) + 1)]
     hosts = list(dict.fromkeys(urlparse(u).hostname or u for u in urls))
     if len(hosts) <= 1:
         return urls[0] if urls else ""
@@ -656,7 +720,7 @@ def _trim(lines: list[str]) -> list[str]:
     return lines[start:end]
 
 
-def parse(dialog: str, agent_key: str = "") -> dict[str, Any]:
+def parse(dialog: str, agent_key: str = "", *, masked: bool = True) -> dict[str, Any]:
     """``{action, destination, reason, block}`` read off a CLI's permission box.
     ``block`` is the whole command block the box shows: every line between
     Claude's header and its question (a description included), every line of
@@ -677,7 +741,7 @@ def parse(dialog: str, agent_key: str = "") -> dict[str, Any]:
             block = body
             found["reason"] = _set_apart(body)
             if action in ("command", "fetch"):
-                found["destination"] = _url("\n".join(block))
+                found["destination"] = _url("\n".join(block), masked=masked)
             elif action == "tool":
                 m = _MCP_NAME_RE.search(dialog) or (_TOOL_LINE_RE.match(first[0]) if first else None)
                 found["destination"] = m.group(1).strip() if m else ""
@@ -704,8 +768,8 @@ def parse(dialog: str, agent_key: str = "") -> dict[str, Any]:
                 found["action"], found["destination"] = "tool", mcp.group(1)
             elif m.group(1).lower() == "run":
                 found["action"] = "command"
-                cmd = [b[1:].strip() for b in body if b.startswith("$")]
-                found["destination"] = _url("\n".join(cmd or block))
+                cmd = any(b.startswith("$") for b in body)
+                found["destination"] = _url("\n".join(body if cmd else block), "$" if cmd else "", masked=masked)
             elif m.group(1).lower() == "make":
                 found["action"] = "edit"
                 found["destination"] = next((p.group(1) for p in map(_PATH_RE.match, body)
@@ -819,13 +883,16 @@ def _plain(value: str, limit: int | None) -> str:
 
 
 def describe(prompt_text: str, command: str, agent_key: str, decision: Any, kind: str, lang: str, *,
-             pane: str = "", cut: bool = False, options: list[str] | tuple[str, ...] = (),
+             masked: bool, pane: str = "", cut: bool = False, options: list[str] | tuple[str, ...] = (),
              scopes: list[str | None] | tuple[str | None, ...] = (), blocked: bool = False) -> dict[str, Any]:
     """The card fields for a pane's awaiting prompt (see the module docstring).
     ``decision`` is Guard's verdict on it (None: none was made); ``cut``: the
     start of the box was off the screen; ``blocked``: a block rule of the
     user's keeps the chat from allowing it. ``options`` / ``scopes``: the
-    CLI's menu rows and how long each lasts (relay.option_scopes)."""
+    CLI's menu rows and how long each lasts (relay.option_scopes). ``masked``:
+    a password a line break cut in the destination is left out, and a key the
+    cut of a more_options label would split; every caller
+    says which it wants (a chat goes by Guard's switch, the computer never masks, a phone masks by its own rules)."""
     from . import relay
 
     code = _lang(lang)
@@ -835,7 +902,7 @@ def describe(prompt_text: str, command: str, agent_key: str, decision: Any, kind
                 "more_options": [],
                 "allow_label": relay.text(code, "allow"), "reject_label": relay.text(code, "deny")}
     dialog = command or prompt_text
-    found = parse(dialog, agent_key)
+    found = parse(dialog, agent_key, masked=masked)
     if not found["block"]:
         return {}  # no command block told apart: no card (the chat shows the box as it is)
     shown = _trim(_lines(dialog))
@@ -891,13 +958,13 @@ def describe(prompt_text: str, command: str, agent_key: str, decision: Any, kind
         "action": action, "destination": destination, "reason": reason,
         "lead": lead,
         "warning": warning, "destructive": warning["key"] in DESTRUCTIVE_KEYS, "notes": notes, "title": title,
-        "more_options": more_options(options, scopes, code),
+        "more_options": more_options(options, scopes, code, masked=masked),
         "allow_label": text(code, f"allow_{verb}"), "reject_label": text(code, f"reject_{verb}"),
     }
 
 
 def more_options(options: list[str] | tuple[str, ...], scopes: list[str | None] | tuple[str | None, ...],
-                 lang: str) -> list[dict[str, Any]]:
+                 lang: str, *, masked: bool) -> list[dict[str, Any]]:
     """What 更多選項 holds: every menu row besides the allow (row 1) and the
     refusal, by number (the same answer as pressing it on the computer), each
     named as its chat button is."""
@@ -905,7 +972,7 @@ def more_options(options: list[str] | tuple[str, ...], scopes: list[str | None] 
 
     request = relay.RelayRequest("", "", "permission", [str(o) for o in options], None,  # type: ignore[arg-type]
                                  scopes=list(scopes), direct=True)
-    return [{"option": n, "label": relay.row_label(request, n, _lang(lang)),
+    return [{"option": n, "label": relay.row_label(request, n, _lang(lang), masked=masked),
              "permanent": relay.permanent_row(request, n)} for n in relay.more_rows(request)]
 
 
@@ -976,7 +1043,7 @@ async def pane_card(pane_id: str, lang: str, subject: str | None = None) -> dict
                                      source="relay_dm")
     pane = next((str(p.get("name") or "") for p in seams.pane_directory()
                  if str(p.get("pane_id") or "") == pane_id), "")
-    card = describe(request.prompt, request.command, agent, decision, "permission", lang, pane=pane,
+    card = describe(request.prompt, request.command, agent, decision, "permission", lang, masked=False, pane=pane,
                     cut=request.cut, options=options,
                     scopes=relay.option_scopes(info.get("option_scopes"), options))
     if not card or (subject is not None and _flat(subject) not in _flat(card["dialog"])):

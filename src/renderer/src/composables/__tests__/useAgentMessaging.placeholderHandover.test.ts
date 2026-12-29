@@ -48,6 +48,16 @@ describe('a restore placeholder owns its messaging handle', () => {
     expect(m.registerPane('realized-id', 'claude', 'Anroute-Map')).toBe('Anroute-Map-2')
   })
 
+  it('gives a rebuilt pane the address it had, though its title would now derive another', () => {
+    // Named before a date-like ending stopped being counted up.
+    m.registerPane('first', 'claude', 'Demo-1225')
+    m.registerPane('second', 'claude', 'Demo-1226')
+    m.unregisterPane('second')
+    expect(m.registerPane('second-rebuilt', 'claude', 'Demo-1226')).toBe('Demo-1226')
+    m.unregisterPane('second-rebuilt')
+    expect(m.registerPane('by-title', 'claude', 'Demo-1225')).toBe('Demo-1225-2')
+  })
+
   it('registers the placeholder before it joins the pane list', () => {
     const at = appSource.indexOf('panes.value.push(placeholder)')
     expect(at).toBeGreaterThan(0)

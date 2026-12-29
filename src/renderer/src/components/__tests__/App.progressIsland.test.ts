@@ -51,7 +51,7 @@ describe('progress island — jobs', () => {
   it('counts the backend-restart wave and keeps both of its toasts', () => {
     const body = fn('async function flushPtyLostResumes(')
     expect(body).toContain("progress.start({ label: i18n.global.t('progressIsland.job.backendRestart'), total: plan.resume.length })")
-    expect(body).toContain('job?.update({ done: resumed + failed })')
+    expect(body).toContain('job?.update({ done: resumed + failed + leftToTwin.length })')
     expect(body).toContain("i18n.global.t('pane.terminal.session-resumed', { count: resumed }),\n      { type: 'success' }")
     expect(body).toContain("i18n.global.t('pane.terminal.session-resume-failed', { count: failed }),\n      { type: 'error', duration: 8000 }")
   })

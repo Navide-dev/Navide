@@ -3,7 +3,17 @@ import type { PortResponse, ReactiveValue } from '@navide/plugin-ui/shared'
 import type { ShellCommandOptions } from '../../../../../shared/osplat'
 import type { InjectionKey } from 'vue'
 
+/** A start that waits for the user to allow its folder, or that they refused
+ *  (backend folder_start): the folder, and which of the two. */
+export interface HeldStart { path: string; state: 'waiting' | 'declined' }
+export const HELD_START_CODE = 'FOLDER_NEEDS_CONFIRM'
+
 export interface TerminalSpawnOptions {
+  /** A person asked for this start just now: a folder they refused before is asked about again. */
+  userInitiated?: boolean
+  /** The user opened it by a press of their own: only then does a folder a CLI
+   *  ran in as Guard was switched on become one they work in (folder_start). */
+  openedByHand?: boolean
   quotaTransactionId?: string
   quotaOriginalPaneId?: string
   command: string | string[]
@@ -78,6 +88,8 @@ export interface TerminalSshTarget {
 }
 
 export interface TerminalCreateRequest {
+  userInitiated?: boolean
+  openedByHand?: boolean
   quotaTransactionId?: string
   quotaOriginalPaneId?: string
   paneId: string
@@ -161,6 +173,13 @@ export interface DockAgentMessage {
   kind?: 'ack'
 }
 
+/** What a pane's Formatted view holds, as the backend keeps it (lib/richPaneState). */
+export interface KeptRichInput {
+  text: string
+  in_cli: string
+  formatted: boolean
+}
+
 export interface TerminalDockPort {
   readonly status: ReactiveValue<'starting' | 'connecting' | 'connected' | 'disconnected' | 'error'>
   readonly shell: ReactiveValue<string>
@@ -184,7 +203,11 @@ export interface TerminalDockPort {
    *  reattaching under a new id cannot derive from its own id.
    *  `bypass_dropped` maps one to the command it really runs, when it was asked
    *  to start with a permission bypass and did not get one. */
-  reattach(sessionIds: string[], cols: number, rows: number): Promise<PortResponse<{ alive: string[]; dead: string[]; logs?: Record<string, string>; bypass_dropped?: Record<string, string>; output_idle_ms?: Record<string, number> }>>
+  reattach(sessionIds: string[], cols: number, rows: number): Promise<PortResponse<{ alive: string[]; dead: string[]; rich_inputs?: Record<string, KeptRichInput>; logs?: Record<string, string>; bypass_dropped?: Record<string, string>; profiles?: Record<string, string>; background_tasks?: Record<string, string[]>; output_idle_ms?: Record<string, number> }>>
+  /** Keeps what the pane's Formatted view holds, in the backend's memory, for
+   *  the window that takes the terminal over (`rich_inputs` of its reattach).
+   *  Optional: only a pane of the main window has that view. */
+  keepRichInput?(sessionId: string, kept: KeptRichInput): Promise<PortResponse>
   resize(sessionId: string, cols: number, rows: number): Promise<PortResponse>
   interrupt(sessionId: string): Promise<PortResponse>
   /** `retireRestore`: the user stopped this CLI (an embedded panel's Stop), so
@@ -197,6 +220,9 @@ export interface TerminalDockPort {
   /** Output the backend dropped for a session before the window took it.
    *  Optional: a port without it never reports a loss. */
   onOutputLost?(callback: (payload: { terminal_session_id: string; bytes: number }) => void): () => void
+  /** What became of a folder whose starts wait for the user (HeldStart).
+   *  Optional: a port without it leaves a waiting start to be started again by hand. */
+  onFolderAnswered?(callback: (payload: { path: string; state: string }) => void): () => void
   /** Steps a terminal.create reports while it works. Optional: a port without
    *  it keeps each create on one fixed deadline. */
   onCreateProgress?(callback: (payload: TerminalCreateProgressEvent) => void): () => void

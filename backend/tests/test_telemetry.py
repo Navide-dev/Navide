@@ -59,7 +59,9 @@ class FakeSources:
 
 
 @pytest.fixture
-def made(tmp_path):
+def made(tmp_path, monkeypatch):
+    # These are about what happens once the service exists; section f is about before.
+    monkeypatch.setattr(telemetry, "SERVICE_READY", True, raising=False)
     calls: list[FakeTransport] = []
     transport = FakeTransport()
 
@@ -298,3 +300,278 @@ def test_the_switches_are_registered_off_and_need_confirmation_to_turn_on(key: s
     assert reg.tier_for(spec, False, True) == "b"
     assert reg.tier_for(spec, True, False) == "a"
     assert key in reg.NAMES
+
+
+# ── f. before the service exists ──────────────────────────────────────────
+
+
+class RedirectingTransport(FakeTransport):
+    """Answers every request with a redirect, which the app does not follow."""
+
+    def __init__(self) -> None:
+        super().__init__(status=301)
+
+    async def delete(self, path: str) -> int:
+        self.deletes.append(path)
+        return self.status
+
+
+OLD_ID = "00000000-0000-4000-8000-000000000001"
+NEW_ID = "00000000-0000-4000-8000-000000000002"
+
+
+@pytest.fixture
+async def waiting(tmp_path, monkeypatch, no_sockets):
+    """A maker of instances over one database, each a start of the app, with
+    the real loop and no waiting between its ticks."""
+    monkeypatch.setattr(telemetry, "TICK_S", 0.005)
+    monkeypatch.setattr(telemetry, "CRASH_DELAY_S", 0.005)
+    db = Database(tmp_path / "navide.db")
+    transport = RedirectingTransport()
+    made: list[telemetry.Telemetry] = []
+
+    def start() -> telemetry.Telemetry:
+        service = telemetry.Telemetry(db, transport_factory=lambda: transport, sources=FakeSources(),
+                                      today=lambda: TODAY)
+        made.append(service)
+        service.start()
+        return service
+
+    yield start, transport, db
+    for service in made:
+        await service.stop()
+
+
+async def _connections(transport: FakeTransport) -> int:
+    await asyncio.sleep(0.1)  # some twenty ticks
+    return len(transport.posts) + len(transport.deletes)
+
+
+CRASH = {"kind": "renderer_gone", "reason": "crashed", "exit_code": 1, "code": "main.uncaught"}
+
+
+def test_the_service_does_not_exist_yet() -> None:
+    assert telemetry.SERVICE_READY is False
+
+
+@pytest.mark.parametrize("ready", [False, True])
+def test_the_window_is_told_whether_anything_is_sent(tmp_path, monkeypatch, ready: bool) -> None:
+    monkeypatch.setattr(telemetry, "SERVICE_READY", ready)
+    service = telemetry.Telemetry(Database(tmp_path / "navide.db"), sources=FakeSources(), today=lambda: TODAY)
+    assert service.status()["service_ready"] is ready
+
+
+async def test_turned_on_nothing_connects_and_the_choice_is_kept(waiting) -> None:
+    start, transport, _ = waiting
+    service = start()
+    status = await service.set(usage_enabled=True, crash_enabled=True)
+    service.record_crash(CRASH)
+    assert await _connections(transport) == 0
+    await service.tick()
+    await service.send_crashes()
+    assert await _connections(transport) == 0
+    assert status["usage_enabled"] is True and status["crash_enabled"] is True
+
+
+async def test_turned_off_nothing_connects(waiting) -> None:
+    start, transport, _ = waiting
+    service = start()
+    await service.set(usage_enabled=True, crash_enabled=True)
+    status = await service.set(usage_enabled=False, crash_enabled=False, delete_sent=True)
+    assert await _connections(transport) == 0
+    assert status["usage_enabled"] is False and status["crash_enabled"] is False
+
+
+async def test_deleting_clears_this_computer_and_keeps_only_the_id(waiting) -> None:
+    start, transport, db = waiting
+    db.kv_set(telemetry.SETTINGS_KEY, {"usage_enabled": True, "crash_enabled": True, "install_id": OLD_ID}, now=0)
+    db.kv_set(telemetry.STATE_KEY, {"last_sent": {"kind": "usage", "at": 1, "body": "{}"}}, now=0)
+    service = start()
+    service.record_crash(CRASH)
+    service.preview("usage")
+    assert await service.delete_sent() is False
+    assert await _connections(transport) == 0
+    assert service._crash_queue() == [] and service.state()["outbox"] is None
+    assert service.settings() == {"usage_enabled": True, "crash_enabled": True, "install_id": None}
+    status = service.status()
+    assert status["last_sent"] is None and status["delete_pending"] is True
+    assert db.kv_get(telemetry.DELETES_KEY) == [OLD_ID]
+    assert OLD_ID not in json.dumps([db.kv_get(k) for k in (telemetry.SETTINGS_KEY, telemetry.STATE_KEY, telemetry.CRASH_KEY)])
+
+
+async def test_opened_again_nothing_connects(waiting) -> None:
+    start, transport, _ = waiting
+    first = start()
+    await first.set(usage_enabled=True, crash_enabled=True)
+    first.record_crash(CRASH)
+    await first.stop()
+    second = start()
+    assert await _connections(transport) == 0
+    assert second.settings()["usage_enabled"] is True and second.settings()["crash_enabled"] is True
+
+
+@pytest.mark.parametrize("enabled", [False, True], ids=["switches-off", "switches-on"])
+async def test_a_delete_left_by_an_earlier_version_is_not_sent(waiting, enabled: bool) -> None:
+    start, transport, db = waiting
+    db.kv_set(telemetry.SETTINGS_KEY, {"usage_enabled": enabled, "crash_enabled": enabled}, now=0)
+    db.kv_set(telemetry.STATE_KEY, {"delete_pending": OLD_ID}, now=0)
+    service = start()
+    assert await _connections(transport) == 0
+    assert service.status()["delete_pending"] is True
+
+
+async def _asked_twice(start, db) -> None:
+    """A delete left by an earlier version, and one more asked for before the service."""
+    db.kv_set(telemetry.SETTINGS_KEY, {"usage_enabled": True, "crash_enabled": True, "install_id": NEW_ID}, now=0)
+    db.kv_set(telemetry.STATE_KEY, {"delete_pending": OLD_ID}, now=0)
+    service = start()
+    await service.delete_sent()
+    await service.stop()
+
+
+async def test_one_more_delete_keeps_the_one_that_waits(waiting) -> None:
+    start, transport, db = waiting
+    await _asked_twice(start, db)
+    again = start()
+    assert again._deletes() == [OLD_ID, NEW_ID]
+    await again.delete_sent()  # no id since: nothing to add
+    assert again._deletes() == [OLD_ID, NEW_ID] and await _connections(transport) == 0
+
+
+@pytest.mark.parametrize("enabled", [False, True], ids=["switches-off", "switches-on"])
+@pytest.mark.parametrize("status", [204, 404], ids=["done", "not-there"])
+async def test_the_deletes_that_waited_go_out_first_once_there_is_a_service(
+        waiting, monkeypatch, enabled: bool, status: int) -> None:
+    start, transport, db = waiting
+    await _asked_twice(start, db)
+    db.kv_set(telemetry.SETTINGS_KEY, {"usage_enabled": enabled, "crash_enabled": enabled}, now=0)
+    order: list[str] = []
+    monkeypatch.setattr(transport, "delete", lambda path: _answer(order, path, status))
+    monkeypatch.setattr(transport, "post", lambda path, body: _answer(order, path, 202))
+    monkeypatch.setattr(telemetry, "SERVICE_READY", True)
+    service = start()
+    service._today = lambda: date(2026, 12, 30)  # a full week later: a summary is due as well
+    await _connections(transport)
+    deletes = [f"/installs/{OLD_ID}", f"/installs/{NEW_ID}"]
+    assert order == [*deletes, *(["/usage"] if enabled else [])]
+    assert service._deletes() == [] and service.status()["delete_pending"] is False
+
+
+async def _answer(order: list[str], path: str, status: int) -> int:
+    order.append(path)
+    return status
+
+
+@pytest.mark.parametrize("left", ["a-preview", "a-delete-in-the-list"])
+async def test_where_no_switch_was_ever_on_nothing_connects_even_for_a_delete(waiting, monkeypatch, left: str) -> None:
+    start, transport, db = waiting
+    if left == "a-delete-in-the-list":
+        db.kv_set(telemetry.DELETES_KEY, [OLD_ID], now=0)
+    before = start()
+    if left == "a-preview":
+        before.preview("usage")
+        before.preview("crash")
+        assert before.settings()["install_id"]
+    await before.delete_sent()
+    await before.set(usage_enabled=False, crash_enabled=False, delete_sent=True)
+    monkeypatch.setattr(telemetry, "SERVICE_READY", True)
+    after = start()
+    await after.delete_sent()
+    await after.tick()
+    assert await _connections(transport) == 0
+    assert after._loop_task is None and after.status()["delete_pending"] is False
+
+
+async def test_the_delete_an_earlier_version_left_goes_out_once_and_alone(waiting, monkeypatch) -> None:
+    start, transport, db = waiting
+    db.kv_set(telemetry.STATE_KEY, {"delete_pending": OLD_ID}, now=0)
+    transport.status = 204
+    monkeypatch.setattr(telemetry, "SERVICE_READY", True)
+    service = start()
+    await _connections(transport)
+    assert transport.deletes == [f"/installs/{OLD_ID}"] and transport.posts == []
+    assert service._deletes() == [] and service.state()["delete_pending"] is None
+
+
+async def test_a_switch_an_earlier_version_had_on_counts_after_it_is_turned_off(waiting) -> None:
+    start, transport, db = waiting
+    db.kv_set(telemetry.SETTINGS_KEY, {"usage_enabled": True, "crash_enabled": False, "install_id": OLD_ID}, now=0)
+    service = start()
+    await service.set(usage_enabled=False)
+    await service.delete_sent()  # the window asks for it only then
+    assert service._deletes() == [OLD_ID] and await _connections(transport) == 0
+
+
+async def test_a_delete_the_server_refuses_waits_and_the_others_go(waiting, monkeypatch) -> None:
+    start, transport, db = waiting
+    await _asked_twice(start, db)
+    order: list[str] = []
+    monkeypatch.setattr(transport, "delete", lambda path: _answer(order, path, 503 if path.endswith(OLD_ID) else 204))
+    monkeypatch.setattr(telemetry, "TICK_S", 3600)
+    monkeypatch.setattr(telemetry, "SERVICE_READY", True)
+    service = start()
+    await _connections(transport)
+    assert order == [f"/installs/{OLD_ID}", f"/installs/{NEW_ID}"]
+    assert service._deletes() == [OLD_ID] and service.status()["delete_pending"] is True
+
+
+async def test_with_no_answer_every_delete_that_waits_is_kept(waiting, monkeypatch) -> None:
+    start, transport, db = waiting
+    await _asked_twice(start, db)
+    asked: list[str] = []
+
+    async def offline(path: str) -> int:
+        asked.append(path)
+        raise OSError("offline")
+
+    monkeypatch.setattr(transport, "delete", offline)
+    monkeypatch.setattr(telemetry, "SERVICE_READY", True)
+    service = start()
+    await _connections(transport)
+    assert set(asked) == {f"/installs/{OLD_ID}"} and service._deletes() == [OLD_ID, NEW_ID]
+
+
+@pytest.mark.parametrize("ready, day", [(False, None), (True, "2026-12-21")])
+async def test_a_next_send_day_is_given_only_when_something_will_be_sent(
+        waiting, monkeypatch, ready: bool, day: str | None) -> None:
+    monkeypatch.setattr(telemetry, "SERVICE_READY", ready, raising=False)
+    _, _, db = waiting
+    db.kv_set(telemetry.SETTINGS_KEY, {"usage_enabled": True}, now=0)
+    # Not started: only the answer to the window is asked for.
+    service = telemetry.Telemetry(db, sources=FakeSources(), today=lambda: TODAY)
+    assert service.status()["next_usage_send_day"] == day
+
+
+async def test_what_piled_up_before_the_service_is_never_sent_later(waiting, monkeypatch) -> None:
+    start, transport, db = waiting
+    db.kv_set(telemetry.SETTINGS_KEY, {"usage_enabled": True, "crash_enabled": True, "install_id": OLD_ID}, now=0)
+    db.kv_set(telemetry.STATE_KEY, {"delete_pending": OLD_ID}, now=0)
+    before = start()
+    before.record_crash(CRASH)
+    before.preview("usage")
+    await before.stop()
+
+    transport.status = 202
+    monkeypatch.setattr(telemetry, "SERVICE_READY", True, raising=False)
+    after = start()
+    await _connections(transport)
+    assert transport.posts == [] and set(transport.deletes) == {f"/installs/{OLD_ID}"}
+    assert after.settings()["usage_enabled"] is True and after.settings()["crash_enabled"] is True
+    # The next full week is sent as usual, also after another start.
+    await after.stop()
+    again = start()
+    again._today = lambda: date(2026, 12, 30)
+    await again.send_usage()
+    assert [json.loads(body)["week"] for path, body in transport.posts if path == "/usage"] == ["2026-12-21"]
+
+
+async def test_a_redirect_is_neither_a_send_nor_a_refusal(made) -> None:
+    service, transport, _ = made
+    transport.status = 301
+    await service.set(usage_enabled=True, crash_enabled=True)
+    service.record_crash(CRASH)
+    for _ in range(2):
+        await service.send_usage()
+        await service.send_crashes()
+    assert [path for path, _ in transport.posts] == ["/usage", "/crash"] * 2
+    assert service.status()["last_sent"] is None and service.status()["pending_crash_count"] == 1

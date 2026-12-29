@@ -14,6 +14,7 @@ in-memory read: no credential vault, no Keychain, no switch.
 
 from __future__ import annotations
 
+import sqlite3
 from types import SimpleNamespace
 from typing import Any
 
@@ -119,12 +120,28 @@ _STATE: dict[str, Any] = {
 _WITHHELD = {"liveIdentity", "liveFingerprint", "error", "idempotencyKey", "attribution", "confirmation"}
 
 
+_OWN_SWITCHES = [
+    {"agent_key": "claude", "from_slot": "a", "to_slot": "b", "automatic": 1, "state": "panes-asked", "at": 300.0},
+    {"agent_key": "codex", "from_slot": "s1", "to_slot": "s2", "automatic": 0, "state": "committed", "at": 100.0},
+]
+_ASKED_SWITCHES = [
+    {"id": 1, "created_at": 200.0, "updated_at": 201.0, "source": "manual-ui", "requester": "ui",
+     "agent_key": "claude", "from_profile_id": "b", "from_name": "someone@example.com", "to_profile_id": "a",
+     "to_name": "someone@example.com", "pane_name": None, "reason": "", "status": "switched", "code": None},
+    # failover_notice's copy of the automatic switch above: the same one.
+    {"id": 2, "created_at": 300.5, "updated_at": 300.6, "source": "failover", "requester": "navide",
+     "agent_key": "claude", "from_profile_id": "a", "from_name": "a", "to_profile_id": "b",
+     "to_name": "b", "pane_name": None, "reason": "", "status": "switched", "code": None},
+]
+
+
 class _FakeFailover:
     """quota_failover authority stand-in: state() is the only thing the tool may touch."""
 
     def __init__(self, state: dict[str, Any]) -> None:
         self._state = state
         self.calls = 0
+        self.store = SimpleNamespace(recent_switches=lambda limit: _OWN_SWITCHES[:limit])
 
     def state(self) -> dict[str, Any]:
         self.calls += 1
@@ -142,6 +159,8 @@ class _Untouchable:
 def failover(monkeypatch: pytest.MonkeyPatch) -> _FakeFailover:
     fake = _FakeFailover(_STATE)
     monkeypatch.setattr(backend_app, "quota_failover", fake, raising=False)
+    monkeypatch.setattr(backend_app, "account_switch_log",
+                        SimpleNamespace(list_recent=lambda limit: _ASKED_SWITCHES[:limit]), raising=False)
     monkeypatch.setattr(backend_app, "credential_vault", _Untouchable(), raising=False)
     return fake
 
@@ -205,6 +224,31 @@ async def test_narrows_to_one_vendor(failover: _FakeFailover) -> None:
     assert result["transactions"] == []
     assert [i["id"] for i in result["recentIncidents"]] == ["inc-0"]
     assert [t["id"] for t in result["recentTransactions"]] == ["tx-0"]
+
+
+@pytest.mark.asyncio
+async def test_lists_every_recent_switch_whoever_made_it_by_slot_id_only(failover: _FakeFailover) -> None:
+    result = await plan_mcp.cli_failover_state(_host_ctx())
+
+    assert [(r["source"], r["fromSlotId"], r["toSlotId"], r["status"]) for r in result["recentSwitches"]] == [
+        ("auto", "a", "b", "panes-asked"), ("manual-ui", "b", "a", "switched"), ("failover", "s1", "s2", "committed"),
+    ]
+    assert result["recentSwitches"][0]["at"] == "1970-01-01T00:05:00+00:00"
+    assert "someone@example.com" not in _text(result)
+    codex = await plan_mcp.cli_failover_state(_host_ctx(), agent="codex")
+    assert [r["source"] for r in codex["recentSwitches"]] == ["failover"]
+
+
+@pytest.mark.asyncio
+async def test_unreadable_switch_records_leave_the_rest_of_the_answer(failover: _FakeFailover) -> None:
+    def broken(limit: int) -> list[dict[str, Any]]:
+        raise sqlite3.OperationalError("database is locked")
+
+    failover.store = SimpleNamespace(recent_switches=broken)
+    result = await plan_mcp.cli_failover_state(_host_ctx())
+
+    assert result["recentSwitches"] is None
+    assert result["recentTransactions"]
 
 
 @pytest.mark.asyncio

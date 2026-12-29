@@ -45,7 +45,7 @@ from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
 
 from . import proxy
-from .adapter_runtime import ReceiveLoop, ReconnectNow, download_to, error_text, media_client, send_request
+from .adapter_runtime import ReceiveLoop, ReconnectNow, download_to, error_text, media_client, number_after, refused, send_request
 from .base import (
     STALL_WATCHDOG_S,
     AdapterStatus,
@@ -374,9 +374,9 @@ class DiscordAdapter:
         try:
             resp = await send_request(self._http(), method, path, json=body)
         except ChannelAuthError as exc:
-            raise ChannelSendError(str(exc)) from exc
+            raise ChannelSendError(str(exc), refused=True) from exc
         if resp.status_code >= 400:
-            raise ChannelSendError(error_text(resp))
+            raise ChannelSendError(error_text(resp), refused=refused(resp.status_code))
         return resp
 
     async def send_text(
@@ -395,12 +395,17 @@ class DiscordAdapter:
             ids.append(str(resp.json().get("id") or ""))
         return ids
 
+    def written_after(self, message_id: str, msg: InboundMessage) -> bool | None:
+        """adapter_runtime.OrderedAdapter: an id is a snowflake, its creation time first
+        (https://docs.discord.com/developers/reference#snowflakes)."""
+        return number_after(message_id, msg.message_id)
+
     async def download(self, att: InboundAttachment, dest: Path, max_bytes: int) -> int:
         parts = urlsplit(att.ref)
         if parts.scheme != "https" or parts.hostname not in CDN_HOSTS:
             raise ChannelSendError(f"not a Discord CDN URL: {parts.scheme}://{parts.hostname}")
         async with media_client(self._media_transport) as client:  # no Authorization header
-            return await download_to(client, att.ref, dest, max_bytes)
+            return await download_to(client, att.ref, dest, max_bytes, bot=f"discord[{self.account}]")
 
     async def send_file(self, loc: Location, fh: BinaryIO, filename: str,
                         caption: Caption | None = None) -> list[str]:

@@ -169,4 +169,5 @@ async def test_the_seam_turns_a_permanent_answer_into_allow_permanent(_pane, mon
     window = _Window({"ok": True, "sent": True})
     monkeypatch.setattr(plan_mcp, "_ui_request", window)
     await default_seams().answer("pw", {"kind": "question", "option": 2, "permanent": True})
-    assert window.sent == [{"paneId": "pw", "answer": {"kind": "question", "option": 2}, "allowPermanent": True}]
+    assert window.sent == [{"paneId": "pw", "answer": {"kind": "question", "option": 2}, "allowPermanent": True,
+                            "byUser": True}]

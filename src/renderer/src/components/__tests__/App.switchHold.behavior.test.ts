@@ -4,7 +4,9 @@ import { resolve } from 'node:path'
 import { parse } from 'vue/compiler-sfc'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { createPaidMenuGuard } from '../../lib/paidMenuGuard'
 import { ref } from 'vue'
+import { quotaHoldsMessages, screenShowsLimitMenu } from '../../lib/claudeLimitMenu'
 import {
   createSwitchRestartCoalescer,
   orderSwitchRestarts,
@@ -13,6 +15,7 @@ import {
 } from '../../lib/accountSwitchRestart'
 import { createPaneContinueRegistry } from '../../lib/paneContinueRegistry'
 import { createSwitchPendingHolds } from '../../lib/switchPendingHolds'
+import { createSwitchPendingPanes } from '../../lib/switchPendingPanes'
 import { QUOTA_READING_VETO, detectUsageLimit } from '../../lib/cliUsageLimit'
 import { switchContinueText } from '../../lib/loopFailoverResume'
 import { accountUsageFor } from '../../composables/useUsage'
@@ -33,6 +36,18 @@ function appFunctions(names: string[], scope: Record<string, unknown>) {
   }).outputText
   return new Function(...Object.keys(scope), `${js}\nreturn { ${names.join(',')} }`)(...Object.values(scope)) as Record<string, (...args: any[]) => any>
 }
+
+// What a followed pane waits for is App.switchFollow.behavior's; nothing here has any.
+const nothingToKeep = {
+  newerLeftBehind: async () => false,
+  userDialogShown: () => false, paneHasBackgroundTasks: () => false, switchQuestionOpen: () => false, switchNeedsUser: () => false,
+  switchHoldsDraft: () => false, writingInBox: () => false, switchMayForce: () => false, paneIsDead: () => false, limitMenuShown: () => false,
+  paneTurnActiveAt: new Map(), switchQuietTurn: () => false, paneLastActiveAt: new Map(),
+  // Nor is anything taken along: an agent's switch waits as any other here.
+  switchStaysPut: () => false, switchMovesNow: () => false, leftByTwin: () => false,
+}
+type Rebuild = (id: string, opts: any) => Promise<string | undefined>
+const plainRebuild = (scope: Record<string, unknown>): Rebuild => (id, opts) => (scope.rebuildPaneViaResume as Rebuild)(id, opts)
 
 function harness(opts: {
   panes: Array<Record<string, any>>
@@ -95,7 +110,13 @@ function harness(opts: {
     backend: {},
     messaging: opts.messaging ?? { queuedCountFor: (id: string) => opts.queued?.[id] ?? 0 },
     switchPendingHolds: holds,
+    switchPending: createSwitchPendingPanes({ log: () => {}, attention: () => {} }),
+    logSwitchPane: () => {},
+    ...nothingToKeep,
+    FOLLOW_SWITCH_AGENT: 'claude',
+    switchPaneWaits: (id: string) => opts.busy?.(id) ?? false,
   }
+  scope.rebuildCarrying = plainRebuild(scope)
   let round!: (agentKey: string, req: unknown) => Promise<void>
   scope.switchRestartCoalescer = createSwitchRestartCoalescer((agentKey, req) => round(agentKey, req))
   const fns = appFunctions(['restartAgentPanes', 'switchRestartRound', 'trackSwitchRestart', 'paneLimitOnScreen', 'paneOwnReading', 'paneQuotaReading'], scope)
@@ -177,14 +198,23 @@ describe('messages wait for a pane the switch has not reached yet', () => {
   })
 })
 
+/** A pane too short for all of it shows the end only: the header is above. */
+const LIMIT_MENU = "You've hit your limit · resets 3pm\n ❯ 1. Stop and wait for limit to reset\n   2. Switch to usage credits\n Enter to confirm · Esc to cancel"
+
 describe('the delivery gate', () => {
-  function gate(holds: ReturnType<typeof createSwitchPendingHolds>, key: string | null) {
-    return appFunctions(['deliveryHoldKey'], {
+  function gate(holds: ReturnType<typeof createSwitchPendingHolds>, key: string | null, choosing = false, dialog = false, tail = '') {
+    return appFunctions(['deliveryHoldKey', 'limitMenuShown'], {
       messagingHoldKey: () => key,
       switchPendingHolds: holds,
+      waitsForSessionChoice: () => choosing,
+      acpHandoffRefused: () => false, // no ACP pane here
       hasQueuedModel: () => false,
       panes: ref([{ id: 'p', agentKey: 'claude' }]),
-      quotaHoldsMessages: () => false,
+      quotaHoldsMessages, screenShowsLimitMenu, paidMenuOnScreen: () => false, paidGuard: createPaidMenuGuard({ agentKey: () => 'claude', screens: () => [''], onLeft: () => {} }), userDialogShown: () => dialog, AWAITING_SCREEN_LINES: 25,
+      paneRefs: { p: { readScreenTail: () => tail } },
+      readStartupPrompt: () => null,
+      screenShowsResumeMenu: () => false,
+      screenShowsLoginStep: () => false,
       paneScreenAgentKey: () => undefined,
       paneVisibleScreen: () => '',
       paneAgentSpec: () => ({ acceptsMidTurnInput: true }),
@@ -201,7 +231,28 @@ describe('the delivery gate', () => {
     expect(gate(holds, null)('p')).toBeNull()
   })
 
+  it('holds a pane whose conversation the user has yet to pick, mid-turn too, and says so', () => {
+    const holds = createSwitchPendingHolds()
+    for (const key of [null, 'mid-turn', 'settling']) expect(gate(holds, key, true)('p')).toBe('session-choice')
+    expect(gate(holds, 'gone', true)('p')).toBe('gone')
+    expect(gate(holds, null)('p')).toBeNull()
+    // The two ways in that skip this gate. The pane's own input and the busy state do not ask.
+    expect(source).toContain("=== 'stopped' || waitsForSessionChoice(paneId),")
+    const own = source.slice(source.indexOf('function messagingHoldKey('), source.indexOf('function isPaneIdleForMessaging('))
+    expect(own).not.toContain('waitsForSessionChoice')
+  })
+
+  it('holds a pane too short to show the whole usage-limit menu', () => {
+    expect(gate(createSwitchPendingHolds(), null, false, false, LIMIT_MENU)('p')).toBe('quota')
+  })
+
+  it('holds a pane on a sign-in or payment dialog, and says so', () => {
+    const holds = createSwitchPendingHolds()
+    for (const key of [null, 'mid-turn', 'settling']) expect(gate(holds, key, false, true)('p')).toBe('user-dialog')
+    expect(gate(holds, 'typing', false, true)('p')).toBe('typing')
+  })
+
   it('a push channel does not go around the hold', () => {
-    expect(source).toContain('pushTarget: (paneId) => (panes.value.find((p) => p.id === paneId)?.isLogin || switchPendingHolds.has(paneId) ? null : pushTargetForMessaging(paneId)),')
+    expect(source).toContain('pushTarget: (paneId) => (panes.value.find((p) => p.id === paneId)?.isLogin || switchPendingHolds.has(paneId) || waitsForSessionChoice(paneId) ? null : pushTargetForMessaging(paneId)),')
   })
 })

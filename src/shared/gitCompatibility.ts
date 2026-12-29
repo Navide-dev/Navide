@@ -5,10 +5,12 @@
  * live in the base application so installing or removing the package source
  * never changes the Host build graph.
  */
+export const HOST_GIT_AUTO_COMMIT_KEY = 'agentTeam.git.autoCommit'
+
 export const HOST_GIT_USER_PREFERENCE_KEYS = [
   'agentTeam.git.logScope',
   'agentTeam.git.logOrder',
-  'agentTeam.git.autoCommit',
+  HOST_GIT_AUTO_COMMIT_KEY,
   'agentTeam.gitTopRatio',
   'git-ai-panel-width',
   'git-ai-panel-width.agent',

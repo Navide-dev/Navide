@@ -13,6 +13,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPaidMenuGuard } from '../../lib/paidMenuGuard'
 import { transformWithEsbuild } from 'vite'
 import * as injectEcho from '../../lib/injectEcho'
 import * as injectChunkSend from '../../lib/injectChunkSend'
@@ -93,7 +94,8 @@ async function run(events: Event[], opts: { aboveBefore?: string[] } = {}) {
     displayStatus: 'running',
     cleanBuffer: '',
     readScreenTail: (n: number) => stall.screen.split('\n').slice(-n).join('\n'),
-    readVisibleScreen: () => stall.screen,
+    // The box is empty until the kickoff is pasted.
+    readVisibleScreen: () => (bytes === 1_000 ? stall.screen.replace('[Pasted text #1 +58 lines]', '                          ') : stall.screen),
     terminalSize: () => ({ cols: WIDTH, rows: 40 }),
     isBracketedPasteActive: () => true,
     awaitingKind: null,
@@ -102,6 +104,7 @@ async function run(events: Event[], opts: { aboveBefore?: string[] } = {}) {
     ...injectEcho, ...submitTurnConfirm, ...submitStall, ...injectChunkSend,
     backend,
     paneRefs: { p1: ref },
+    paidGuard: createPaidMenuGuard({ agentKey: () => 'claude', screens: () => [ref.readVisibleScreen?.() ?? ''], onLeft: () => {} }),
     panes: { value: [{ id: 'p1', agentKey: 'claude' }] },
     paneCleanBytes: () => bytes,
     TERMINAL_AGENT_KEY: 'terminal',

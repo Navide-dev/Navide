@@ -401,3 +401,24 @@ async def test_pane_recovery_failure_is_refused_outside_a_main_window(
     got = await _call(h.session(), "panes.recovery_failed", {"text": "1 pane did not come back"})
     assert not got["ok"] and got["error"]["code"] == "FORBIDDEN"
     assert told == []
+
+
+@pytest.mark.asyncio
+async def test_a_recovery_notice_names_the_pane_that_closed(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Neither CLI of a switch started: the closed pane's own chat hears it as well."""
+    from agent_team_backend import channels
+
+    told: list[tuple[str, str, str]] = []
+
+    class Manager:
+        async def notify_panes_not_recovered(self, text: str, workspace: str, *, closed_pane_id: str = "") -> int:
+            told.append((text, workspace, closed_pane_id))
+            return 1
+
+    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    monkeypatch.setattr(app, "is_main_window", lambda session: True)
+    got = await _call(h.session(), "panes.recovery_failed", {"text": "gone", "workspace_path": "/ws", "closed_pane_id": "p1"})
+    assert got["ok"]
+    assert told == [("gone", "/ws", "p1")]

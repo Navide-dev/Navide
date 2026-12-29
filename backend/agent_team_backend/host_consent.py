@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 import weakref
 from typing import Any, Awaitable, Callable
 
@@ -57,6 +58,8 @@ KINDS: frozenset[str] = frozenset({
 #: Kinds that wait for less than ASK_TTL_S. The Host withdraws the card at the
 #: same moment (src/main/plugins/agentConfirm.ts AGENT_CONFIRM_TTL_MS).
 KIND_TTL_S: dict[str, float] = {"plugin.action_confirm": 60}
+#: Allowed, then checked and filled in by the Host: recorded and told only once it says so (``filled``).
+FILLS = frozenset({"plugin.web_credential_use", "plugin.web_credential_use_high"})
 ITEMS_MAX = 50
 #: The risks a plugin may declare for an agentConfirm batch
 #: (packages/plugin-contracts/src/agentConfirm.ts AGENT_CONFIRM_RISKS).
@@ -73,6 +76,8 @@ _refs: dict[tuple[int, str], str] = {}
 #: References a Host withdrew before its ask was handled (each message is its
 #: own task, so the withdraw can overtake the ask).
 _given_up: set[tuple[int, str]] = set()
+#: Asks allowed at once because Guard is off, until their answer is told.
+_allowed: set[str] = set()
 #: Host sessions that ended: an ask still being filed for one is withdrawn as
 #: soon as its card exists, since no answer can reach it.
 _ended: weakref.WeakSet[Any] = weakref.WeakSet()
@@ -148,10 +153,31 @@ async def ask(payload: dict[str, Any]) -> dict[str, Any]:
 
     async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # The Host carries it out once told: nothing to do here.
-        return [{"id": item["id"], "ok": True} for item in items]
+        if filled and payload.get("broke_off") is True:
+            return [{"id": item["id"], "ok": False, "error": change_gate.BROKE_OFF} for item in items]
+        later = {"later": True} if kind in FILLS and not filled else {}
+        return [{"id": item["id"], "ok": True, **later} for item in items]
+
+    filled = str(payload.get("filled") or "")
+    if filled and kind in FILLS:
+        rec = change_gate.requests.get(filled)
+        if rec is not None:
+            await change_gate._carry_out(kind, rec.actor, rec.items, apply, rec.receipt, filled, rec.why, rec.decided_by)
+        elif filled.startswith("unasked-"):
+            off = change_gate.Decision("execute", change_gate.guard_off.WHY, guard_off=True)
+            await change_gate.carry_out(off, actor, kind, targets, apply)
+        else:  # allowed before this backend started
+            log.warning("host_consent: %s was filled in, its request %s is gone: not recorded", kind, filled)
+        return {"filled": True}
 
     decision = await change_gate.authorize(actor, kind, name, targets, workspace, "", apply=apply,
                                            ttl_s=KIND_TTL_S.get(kind, ASK_TTL_S))
+    if decision.decision == "execute":
+        # Guard is off: allowed unasked. The answer goes the usual way, by watch().
+        await change_gate.carry_out(decision, actor, kind, targets, apply)
+        request_id = f"unasked-{uuid.uuid4().hex[:12]}"
+        _allowed.add(request_id)
+        return {"ok": True, "request_id": request_id}
     if decision.decision != "request":
         return {"ok": False, "error_code": "refused", "error": decision.reason}
     return {"ok": True, "request_id": decision.request_id}
@@ -170,12 +196,16 @@ async def _watch(request_id: str, tell: Callable[[str, str], Awaitable[None]]) -
     answer = "none"
     try:
         while True:
+            if request_id in _allowed:
+                answer = "allow"
+                break
             rec = change_gate.requests.get(request_id)
             if rec is None or rec.status in change_gate.FINAL:
                 answer = _ANSWERS.get(rec.status, "none") if rec is not None else "none"
                 break
             await asyncio.sleep(POLL_S)
     finally:
+        _allowed.discard(request_id)
         _watchers.pop(request_id, None)
         _owners.pop(request_id, None)
         for key in [k for k, rid in _refs.items() if rid == request_id]:
@@ -188,7 +218,7 @@ async def _watch(request_id: str, tell: Callable[[str, str], Awaitable[None]]) -
 
 async def ws_ask(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
     """{kind, plugin: {id, name}, workspace?, pane_id?, items: [{id, label, lines?, risk?, destination?}]}
-    -> {ok, request_id}; the answer follows as ``change_gate.host.decided``
+    -> {ok, request_id} ({filled} for one with ``filled``); the answer follows as ``change_gate.host.decided``
     {request_id, answer: "allow" | "deny" | "none"} on the same session."""
     if not getattr(session, "host_authenticated", False):
         await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only the Navide Host can ask this"))
@@ -269,4 +299,5 @@ def _reset_for_test() -> None:
     _owners.clear()
     _refs.clear()
     _given_up.clear()
+    _allowed.clear()
     _ended.clear()

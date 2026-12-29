@@ -19,7 +19,7 @@ const one = block('async function rebuildPaneForAgent(', '\n}\n')
 
 describe('ui.pane.rebuild (cli_rebuild_pane)', () => {
   it('rebuilds through the toolbar path on the named pane, never the focused one', () => {
-    expect(one).toContain('await rebuildPaneViaResume(paneId, { suppressBusyToast: true, forceWhenRunning: opts.force, onReplaced })')
+    expect(one).toContain("await rebuildPaneViaResume(paneId, { suppressBusyToast: true, tellStopped: true, forceWhenRunning: opts.force, byUser: opts.byUser, reopenReason: 'agent-rebuild', onReplaced })")
     expect(action).not.toContain('effectiveFocusPaneId')
     expect(one).not.toContain('effectiveFocusPaneId')
     expect(one).not.toContain('focusPane')

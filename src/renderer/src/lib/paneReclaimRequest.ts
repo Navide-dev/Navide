@@ -29,6 +29,7 @@ const REASONS: Record<ReclaimRefusal, string> = {
   'not-found': 'no pane with this id in this window',
   'gone-after-kill': 'its CLI was stopped, but the pane left the window during the kill, so no resume card was left',
   error: 'the reclaim failed partway; check the pane before retrying',
+  'session-drifted': 'a newer conversation goes on without it',
   'not-realized': 'already reclaimed or closed: it is a click-to-resume placeholder',
   restoring: 'a restore is in flight for it',
   focused: 'the user has it focused',

@@ -3309,6 +3309,56 @@ async def test_a_spawnless_unavailable_keeps_the_short_cooldown(tmp_path, monkey
     assert blocked - before <= us.RATE_LIMIT_COOLDOWN + 1
 
 
+@pytest.mark.parametrize("server_said_wait", [False, True])
+async def test_a_read_dropped_for_a_switch_or_a_sign_in_does_not_put_off_the_next_one(
+    tmp_path, monkeypatch, server_said_wait: bool,
+) -> None:
+    """Its figure is not kept, so the fresh read that was asked for must not
+    wait the full read interval, unless the server itself said to wait."""
+    svc = us.UsageService(cache_path=tmp_path / "usage-cache.json")
+
+    async def landed_just_before(home):
+        svc._switch_epoch += 1  # read in full, not filed yet
+        if server_said_wait:
+            return {**us._snapshot("claude", "rate-limited"), "retryAfterSec": 500}
+        return us._snapshot("claude", "ok", windows=[us._window("session", "Session", 5, None)])
+
+    monkeypatch.setattr(us, "fetch_claude", landed_just_before)
+    _stub_non_claude_fetchers(monkeypatch)
+
+    await svc.poll_once(tmp_path)
+
+    assert (("claude", "__default__") in svc._blocked_until) is server_said_wait
+
+
+async def test_an_account_counts_as_unread_until_a_reading_since_the_start_lands(tmp_path, monkeypatch):
+    """What the file kept is shown as before, but may be of another login."""
+    async def read(home):
+        return answers.pop(0)
+
+    good = us._snapshot("claude", "ok", windows=[us._window("session", "Session", 100, "2099-01-02T00:00:00Z")])
+    answers = [good]
+    monkeypatch.setattr(us, "fetch_claude", read)
+    _stub_non_claude_fetchers(monkeypatch)
+    cache = tmp_path / "usage-cache.json"
+    first = us.UsageService(cache_path=cache)
+    await first.poll_once(tmp_path)
+    assert first.unread == {}
+
+    again = us.UsageService(cache_path=cache)
+    assert again.unread == {("claude", "__default__"): False}
+    assert again.account_snapshots["claude"]["__default__"]["windows"]
+
+    answers = [us._snapshot("claude", "error"), good]
+    await again.poll_once(tmp_path)
+    assert again.unread, "a read that failed shows the old figure"
+    await again.poll_once(tmp_path)
+    assert again.unread == {}
+
+    again.drop_reads("claude", "__default__")
+    assert again.unread == {("claude", "__default__"): True}
+
+
 # ── Switch announcement: making the wait visible ────────────────────────────
 
 
@@ -3924,6 +3974,61 @@ async def test_a_dead_account_login_is_reported_not_skipped(tmp_path, monkeypatc
         ("cli", f"claude:{ended['id']}", "needs-login", "Ended"),
         ("cli", f"claude:{dying['id']}", "needs-login", "Dying"),
     ])
+
+
+@pytest.mark.parametrize(("refused", "login", "state"), [
+    (True, "", "unreadable"),
+    (False, '{"claudeAiOauth": {}}', "ended"),
+    (False, None, "missing"),
+])
+async def test_a_login_the_keychain_does_not_give_is_not_reported_dead(tmp_path, monkeypatch, refused, login, state):
+    """Refusing the Keychain prompt is no sign-out: no notice, and no mark that
+    would keep the account out once it can be read. One whose tokens are gone
+    is told as before; one with no login at all never was."""
+    from agent_team_backend import identity_notice
+    from agent_team_backend.credential_vault import CredentialVault, legacy_claude_keychain_service
+    from tests.keychain_fake import security_g_output
+
+    store = _isolated_store(tmp_path)
+    active = store.create(agent_key="claude", name="Active")
+    other = store.create(agent_key="claude", name="Other")
+    store.set_default("claude", active["id"])
+
+    def security(args, input_text=None):
+        if args[args.index("-s") + 1] != service or (login is None):
+            return 44, ""
+        if "-g" not in args:
+            return 0, '    "mdat"<timedate>="20270101000000Z"\n'
+        return (128, "User canceled the operation.") if refused else (0, security_g_output(login))
+
+    vault = CredentialVault(
+        root=tmp_path / "root", real_home=tmp_path / "home", security_runner=security, platform="darwin")
+    directory = vault.account_dir_path(other["id"])
+    directory.mkdir(parents=True)
+    service = legacy_claude_keychain_service(directory)
+    monkeypatch.setattr(us, "_get_profiles_store", lambda: store)
+    monkeypatch.setattr(us, "_get_credential_vault", lambda: vault)
+
+    async def fake_claude(home):
+        return us._snapshot("claude", "ok", windows=[us._window("session", "Session", 10, None)])
+
+    told: list[tuple] = []
+
+    async def report(kind, subject, status, label="", **kw):
+        if status != identity_notice.OK:
+            told.append((subject, status))
+
+    monkeypatch.setattr(us, "fetch_claude", fake_claude)
+    monkeypatch.setattr(identity_notice, "report", report)
+    _stub_non_claude_fetchers(monkeypatch)
+
+    svc = us.UsageService(cache_path=tmp_path / "usage-cache.json")
+    payload = await svc.poll_once(tmp_path)
+
+    ended = state == "ended"
+    assert told == ([(f"claude:{other['id']}", identity_notice.NEEDS_LOGIN)] if ended else [])
+    assert vault._account_dir_expired_marker(other["id"]).exists() is ended
+    assert (payload["accounts"]["claude"][other["id"]]["status"] == "expired") is ended
 
 
 class _IdentityVault(_RecordingVault):

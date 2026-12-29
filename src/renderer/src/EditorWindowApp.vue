@@ -8,6 +8,7 @@ import { createHostFileAccessPort } from './composables/hostFileAccess'
 import { createHostSettingsPort } from './composables/hostSettingsPort'
 import { revealPath } from './composables/hostShell'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
+import { leftInBox, paidMenuHoldsKeys } from './lib/paidMenuGuard'
 import ExplorerPane from './components/ExplorerPane.vue'
 import WindowControls from './components/WindowControls.vue'
 import SearchPane from './components/SearchPane.vue'
@@ -77,7 +78,7 @@ const initialDiffName = params.get('diff_name') ?? (initialDiffFile.split('/').p
 const initialDiffCommit = params.get('diff_commit') ?? ''
 
 const backend = useBackend()
-const editorPort = createHostEditorPort(backend)
+const editorPort = createHostEditorPort(backend, () => fileWs(activeFile.value ?? {}))
 const gitTransport = createHostGitTransport(backend)
 const fileAccess = createHostFileAccessPort(backend)
 const terminalPort = createHostTerminalDockPort(backend)
@@ -2108,6 +2109,8 @@ if (workspacePath && initialDiffFile) openDiff({ filepath: initialDiffFile, stag
       origin="mini-ide"
       :workspace-path="workspacePath"
       :terminal-port="terminalPort"
+      :paid-menu-on-screen="paidMenuHoldsKeys"
+      :left-in-box="leftInBox"
       :build-context="buildEditorContext"
     />
     </div><!-- end ide-body -->

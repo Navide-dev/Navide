@@ -494,6 +494,41 @@ describe('SyncSettings', () => {
     expect(buttons[0].text()).toBe('Keep This One')
   })
 
+  // remoteUnreadable: the other copy is there but did not open on this device.
+  it('says the other copy cannot be read, not that it was deleted, and offers only "keep this one"', async () => {
+    const { backend } = mockBackend({
+      'sync.conflicts': {
+        ok: true,
+        payload: {
+          conflicts: [{ ...conflict, remote: null, remoteUnreadable: true, masked: { env: { ONLY_HERE: 'local-only' } } }],
+        },
+      },
+    })
+    wrapper = mount(SyncSettings, { props: { backend }, global: { plugins: [i18n] } })
+    await flushPromises()
+
+    const other = wrapper.findAll('.sync-conflict-side')[1]
+    expect(other.text()).toContain('Cannot be read')
+    expect(other.text()).not.toContain('(deleted)')
+    expect(wrapper.find('.sync-secrets').exists()).toBe(false)
+    const buttons = wrapper.findAll('.sync-conflict-side button')
+    expect(buttons.map((b) => b.text())).toEqual(['Keep This One'])
+  })
+
+  it('still offers both answers for a real delete', async () => {
+    const { backend } = mockBackend({
+      'sync.conflicts': {
+        ok: true,
+        payload: { conflicts: [{ ...conflict, remote: null, remoteUnreadable: false }] },
+      },
+    })
+    wrapper = mount(SyncSettings, { props: { backend }, global: { plugins: [i18n] } })
+    await flushPromises()
+
+    expect(wrapper.findAll('.sync-conflict-side')[1].text()).toContain('(deleted)')
+    expect(wrapper.findAll('.sync-conflict-side button').map((b) => b.text())).toEqual(['Keep This One', 'Keep Theirs'])
+  })
+
   // C-3 follow-up: secrets also ride in an MCP record's url (userinfo, query)
   // and args (secret flags, KEY=value, Bearer tokens).
   it('masks secrets in MCP url and args in a conflict preview', async () => {
@@ -640,6 +675,20 @@ describe('SyncSettings', () => {
     expect(row.text()).toContain('paused')
     expect(row.text()).toContain('an hour')
     expect(row.text()).not.toContain('Pulled 0')
+    expect(row.find('.sync-result-error').exists()).toBe(true)
+  })
+
+  it('says MCP was not synced and waits for the next sync, without the error itself', async () => {
+    const { backend, emit } = mockBackend()
+    wrapper = mount(SyncSettings, { props: { backend }, global: { plugins: [i18n] } })
+    await flushPromises()
+
+    emit('sync.result', { scope: 'mcp', ok: false, error: 'internal detail', nextSync: true })
+    await flushPromises()
+
+    const row = wrapper.get('.sync-result')
+    expect(row.text()).toContain('MCP was not synced this time. It will be tried again at the next sync.')
+    expect(row.text()).not.toContain('internal detail')
     expect(row.find('.sync-result-error').exists()).toBe(true)
   })
 
@@ -1073,6 +1122,35 @@ describe('SyncSettings', () => {
       await flushPromises()
       expect(send).toHaveBeenCalledWith('sync.secret_warning.dismiss', { scope: 'prompts', itemId: 'p1' })
       expect(wrapper.find('.sync-secret-warning').exists()).toBe(false)
+    })
+
+    it('asks before an MCP server that may hold a key syncs, and hands back what it showed', async () => {
+      const asked = { scope: 'mcp', itemId: 'odd', label: 'odd', fields: ['args'], digest: 'd1', uploaded: true }
+      const responses: Record<string, unknown> = {
+        'sync.confirmations': { ok: true, payload: { confirmations: [asked, { ...asked, itemId: 'new', label: 'new', uploaded: false }] } },
+        'sync.confirm': { ok: true, payload: {} },
+      }
+      const { backend, send } = mockBackend(responses)
+      wrapper = mount(SyncSettings, { props: { backend }, global: { plugins: [i18n] } })
+      await flushPromises()
+      const rows = wrapper.findAll('.sync-confirmation')
+      expect(rows.map((r) => r.text().includes('The cloud already has this item'))).toEqual([true, false])
+      expect(wrapper.text()).toContain('Confirm before syncing (2)')
+      const before = send.mock.calls.filter(([type]) => type === 'sync.confirmations').length
+      await rows[0].find('button').trigger('click')
+      await flushPromises()
+      expect(send).toHaveBeenCalledWith('sync.confirm', { scope: 'mcp', itemId: 'odd', digest: 'd1' })
+      expect(send.mock.calls.filter(([type]) => type === 'sync.confirmations')).toHaveLength(before + 1)
+    })
+
+    it('lists what needs confirming as soon as a section is switched on', async () => {
+      const { backend, send } = mockBackend()
+      wrapper = mount(SyncSettings, { props: { backend }, global: { plugins: [i18n] } })
+      await flushPromises()
+      const before = send.mock.calls.filter(([type]) => type === 'sync.confirmations').length
+      await wrapper.findAll('button[role="switch"]')[0].trigger('click')
+      await flushPromises()
+      expect(send.mock.calls.filter(([type]) => type === 'sync.confirmations')).toHaveLength(before + 1)
     })
 
     it('re-reads both lists when a round reports', async () => {

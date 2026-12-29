@@ -153,6 +153,48 @@ describe('useChannels', () => {
     ])
   })
 
+  describe('a pane that will not open again, as another has its conversation', () => {
+    const rebinds = (mock: ReturnType<typeof createMockBackend>) => mock.sent.filter((s) => s.type === 'channels.rebind').map((s) => s.payload)
+    const twoChats = { ok: true, bindings: ['p1', 'p2'].map((pane_id, i) => ({ pane_id, platform: 'telegram', account: 'a', chat_id: `-10${i}`, thread_id: '', title: '' })) }
+
+    it('leaves its chat to that one, by the id that one goes by', async () => {
+      const mock = createMockBackend('connected')
+      seed(mock)
+      const store = useChannels(mock.backend)
+      await store.paneJoined('p1', () => ['p2-restored', 'p2']) // before anything is loaded
+      expect(rebinds(mock)).toEqual([{ from_pane_id: 'p1', to_pane_id: 'p2-restored' }])
+    })
+
+    it.each([['p2'], ['p2-restored', 'p2'], ['p2', 'p2-saved']])('never takes the place of a chat that one has (%s)', async (...ids) => {
+      const mock = createMockBackend('connected')
+      seed(mock)
+      mock.setResponse('channels.bindings', twoChats)
+      const store = useChannels(mock.backend)
+      await flush()
+      await store.paneJoined('p1', () => ids)
+      expect(rebinds(mock)).toEqual([])
+    })
+
+    it('leaves the chat where it is when it cannot be moved, and nothing breaks', async () => {
+      const mock = createMockBackend('connected')
+      seed(mock)
+      mock.setResponse('channels.rebind', { ok: false, error: 'busy' })
+      const store = useChannels(mock.backend)
+      await expect(store.paneJoined('p1', () => ['p2'])).resolves.toBeUndefined()
+      expect(rebinds(mock)).toHaveLength(1)
+      expect(store.bindingFor('p1')?.title).toBe('api-refactor')
+    })
+
+    it('with no chat of its own asks for nothing', async () => {
+      const mock = createMockBackend('connected')
+      seed(mock)
+      const store = useChannels(mock.backend)
+      await flush()
+      await store.paneJoined('p7', () => ['p2'])
+      expect(rebinds(mock)).toEqual([])
+    })
+  })
+
   it('still asks the backend when bindings have not loaded yet', () => {
     const mock = createMockBackend('disconnected')
     const store = useChannels(mock.backend)

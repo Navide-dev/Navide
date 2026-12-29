@@ -45,7 +45,7 @@ interface StageRow {
   stageSpan?: number
 }
 
-// ── 1 · The twenty-eight tabs ───────────────────────────────────────────────
+// ── 1 · The twenty-nine tabs ───────────────────────────────────────────────
 const tabs: TabRow[] = [
   { key: 'general', groupKey: 'settings.nav.group.general', groupSpan: 8, navKey: 'settings.nav.general' },
   { key: 'appearance', navKey: 'settings.nav.appearance' },
@@ -55,7 +55,7 @@ const tabs: TabRow[] = [
   { key: 'notifications', navKey: 'settings.nav.notifications' },
   { key: 'voice', navKey: 'settings.nav.voice' },
   { key: 'appLock', navKey: 'settings.nav.appLock' },
-  { key: 'accounts', groupKey: 'settings.nav.group.accountsAgents', groupSpan: 10, navKey: 'settings.nav.accounts' },
+  { key: 'accounts', groupKey: 'settings.nav.group.accountsAgents', groupSpan: 11, navKey: 'settings.nav.accounts' },
   { key: 'localAccounts', navKey: 'settings.nav.localAccounts' },
   { key: 'webCredentials', navKey: 'settings.nav.webCredentials' },
   { key: 'cliAgents', navKey: 'settings.nav.cliAgents' },
@@ -63,6 +63,7 @@ const tabs: TabRow[] = [
   { key: 'taskRouting', navKey: 'taskRouting.nav' },
   { key: 'analyzer', navKey: 'settings.nav.analyzer' },
   { key: 'security', navKey: 'guard.nav' },
+  { key: 'changeLog', navKey: 'changeLog.title' },
   { key: 'webhooks', navKey: 'webhooks.nav' },
   { key: 'channels', navKey: 'channels.nav' },
   { key: 'mcp', groupKey: 'settings.nav.group.integration', groupSpan: 6, navKey: 'settings.nav.mcp' },
@@ -359,7 +360,7 @@ const navLegend = computed(() => mockLegend('nav', ['search', 'groups', 'active'
 const resourceLegend = computed(() => mockLegend('resource', ['totals', 'rows', 'actions']))
 
 // The nav exactly as SettingsModal.vue renders it: five groups,
-// twenty-eight pages, in this order. Labels come from the same `settings.nav.*`
+// twenty-nine pages, in this order. Labels come from the same `settings.nav.*`
 // keys the real nav reads, so renaming a page renames it here.
 //
 // Drawing this is what caught the prose claiming four groups and sixteen
@@ -390,6 +391,7 @@ const settingsGroups = computed(() => [
       { label: t('taskRouting.nav') },
       { label: t('settings.nav.analyzer') },
       { label: t('guard.nav') },
+      { label: t('changeLog.title') },
       { label: t('webhooks.nav') },
       { label: t('channels.nav') },
     ],

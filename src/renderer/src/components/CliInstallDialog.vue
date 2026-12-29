@@ -401,9 +401,9 @@ function signIn(): void {
 
         <!-- Step 2 · Install -------------------------------------------------->
         <template v-else-if="step === 'install'">
-          <h2>{{ $t('cli-install.install-title', { label: progressLabel }) }}</h2>
+          <h2>{{ result?.cancelled ? $t('install-terminal.cancelled') : $t('cli-install.install-title', { label: progressLabel }) }}</h2>
 
-          <section v-if="phase === 'failed'" class="ci-card failed">
+          <section v-if="phase === 'failed' && !result?.cancelled" class="ci-card failed">
             <strong>{{ $t('cli-install.failed-title') }}</strong>
             <pre v-if="failureText" class="ci-error">{{ failureText }}</pre>
             <a

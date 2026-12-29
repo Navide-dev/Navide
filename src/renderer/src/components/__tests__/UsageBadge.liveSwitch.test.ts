@@ -155,8 +155,8 @@ function follow(): AccountFollowActions & { plan: ReturnType<typeof vi.fn>; move
   return { followingCount: () => 0, plan: vi.fn(async () => []), move: vi.fn(async () => {}) }
 }
 
-function pins(fixed = 0): AccountPinActions & { unpinAll: ReturnType<typeof vi.fn>; movePane: ReturnType<typeof vi.fn> } {
-  return { fixedCount: () => fixed, unpinAll: vi.fn(async () => {}), movePane: vi.fn(async () => {}) }
+function pins(fixed = 0, onKey = 0): AccountPinActions & { unpinAll: ReturnType<typeof vi.fn>; movePane: ReturnType<typeof vi.fn> } {
+  return { fixedCount: () => fixed, onKeyCount: () => onKey, unpinAll: vi.fn(async () => {}), movePane: vi.fn(async () => {}) }
 }
 
 // a = live credential; b signed in inside its own dir; c did not.
@@ -166,12 +166,12 @@ const DIRS = {
 }
 
 // The main window provides all of these.
-function mountA(opts: { paneDefault?: string; fixed?: number } = {}) {
+function mountA(opts: { paneDefault?: string; fixed?: number; onKey?: number } = {}) {
   const profiles = makeProfiles({ liveDefault: 'aaaa', paneDefault: opts.paneDefault, dirs: DIRS })
   const switchHandler = vi.fn(async () => ({ ok: true }))
   const act = actions()
   const fol = follow()
-  const pin = pins(opts.fixed ?? 0)
+  const pin = pins(opts.fixed ?? 0, opts.onKey ?? 0)
   const w = mountBadge(profiles.fake, { paneId: 'p1', paneProfileId: 'aaaa' }, {
     actions: act, switchHandler, follow: fol, pins: pin,
   })
@@ -244,6 +244,14 @@ describe('UsageBadge – scheme A: fixed panes and "make all follow"', () => {
     await open(w)
     expect(w.find('.usage-acct-pin-hint').text()).toContain(i18n.global.t('usage.pinned-hint', { count: 3 }))
     expect(w.find('.usage-acct-unpin').text()).toBe(i18n.global.t('usage.unpin-all'))
+  })
+
+  it('offers it for panes that follow but run on an API key, and calls none of them fixed', async () => {
+    const { w, pin } = mountA({ fixed: 0, onKey: 2 })
+    await open(w)
+    expect(w.find('.usage-acct-pin-hint').text()).toBe(i18n.global.t('usage.unpin-all'))
+    await w.find('.usage-acct-unpin').trigger('click')
+    expect(pin.unpinAll).toHaveBeenCalledTimes(1)
   })
 
   it('makes them follow only when the button is clicked', async () => {

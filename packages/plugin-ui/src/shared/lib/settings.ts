@@ -139,6 +139,8 @@ const pending = new Map<string, unknown>()
 
 let backend: Backend | null = null
 let flushTimer: ReturnType<typeof setTimeout> | null = null
+// The batch on its way to the backend, settled either way (see settingsSaved).
+let inFlight: Promise<unknown> = Promise.resolve()
 let stopStatusWatch: (() => void) | null = null
 let offSettingsChanged: (() => void) | null = null
 let backendReady: Promise<void> = Promise.resolve()
@@ -413,7 +415,9 @@ async function flushPending(): Promise<void> {
   for (const [key, value] of pending) updates[key] = value
   pending.clear()
   try {
-    await b.setMany(updates)
+    const sent = b.setMany(updates)
+    inFlight = sent.catch(() => undefined)
+    await sent
     // The batch that carried the migration flag was acked — the store now owns
     // the data, so the legacy localStorage copies can finally be deleted.
     if (MIGRATION_FLAG in updates) removeMigratedLocalCopies()
@@ -425,6 +429,21 @@ async function flushPending(): Promise<void> {
       if (!pending.has(key)) pending.set(key, value)
     }
   }
+}
+
+/** Send `key` now if the debounce still holds it, and wait for the backend to
+ *  have it: for what must not run before a setting takes effect there (an ACP
+ *  pane right after ACP was turned on). True once it is stored; false while it
+ *  cannot be sent (not connected, snapshot not in yet) or the send failed. */
+export async function settingsSaved(key: string): Promise<boolean> {
+  await inFlight
+  if (!pending.has(key)) return true
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer)
+    flushTimer = null
+  }
+  await flushPending()
+  return !pending.has(key)
 }
 
 function removeMigratedLocalCopies(): void {

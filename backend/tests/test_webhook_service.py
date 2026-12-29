@@ -979,6 +979,48 @@ class TestWatchdog:
         await env.service.tick()
         assert "abort" in env.window.calls
 
+    async def test_a_pane_whose_stage_has_not_come_does_not_count(self, watched) -> None:
+        """Opened ahead, it has no task yet: the stage at work goes on."""
+        env, clock = watched.env, watched.clock
+        ahead = {"pane_id": "p", "stage_index": 1, "kickoff_status": "none"}
+        env.window.status.update(current_stage_index=0, panes=[ahead])
+        env.window.awaiting = {"p"}
+        await env.service.tick()
+        clock.now += 3 * 60 * 60
+        await env.service.tick()
+        assert "abort" not in env.window.calls and "awaiting-approval" not in outcomes(env)
+        # Its turn: the wait counts from here.
+        env.window.status["current_stage_index"] = 1
+        await env.service.tick()
+        clock.now += 30 * 60 - 1
+        await env.service.tick()
+        assert "abort" not in env.window.calls
+        clock.now += 1
+        await env.service.tick()
+        assert "approval-timeout" in outcomes(env)
+
+    @pytest.mark.parametrize(("current", "kickoff"), [(-1, "none"), (0, "none"), (-1, "sent")])
+    async def test_a_pane_of_the_first_stage_counts(self, watched, current: int, kickoff: str) -> None:
+        env, clock = watched.env, watched.clock
+        env.window.status.update(
+            current_stage_index=current, panes=[{"pane_id": "p", "stage_index": 0, "kickoff_status": kickoff}])
+        env.window.awaiting = {"p"}
+        await env.service.tick()
+        clock.now += 30 * 60
+        await env.service.tick()
+        assert "abort" in env.window.calls
+
+    async def test_a_later_pane_already_given_its_task_counts(self, watched) -> None:
+        """A reject loop went back a stage while this one still asks."""
+        env, clock = watched.env, watched.clock
+        env.window.status.update(
+            current_stage_index=0, panes=[{"pane_id": "p", "stage_index": 1, "kickoff_status": "sent"}])
+        env.window.awaiting = {"p"}
+        await env.service.tick()
+        clock.now += 30 * 60
+        await env.service.tick()
+        assert "abort" in env.window.calls
+
     async def test_every_new_wait_counts_from_its_own_start(self, watched) -> None:
         env, clock = watched.env, watched.clock
         env.window.awaiting = {"p"}

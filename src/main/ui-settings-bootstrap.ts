@@ -58,6 +58,23 @@ export function resolveBackendDataDir(inputs: BackendDataDirInputs): string {
 }
 
 /**
+ * ui_settings.json as an object, for a caller that must tell "never set" from
+ * "cannot be read": {} only when the file does not exist, else it throws.
+ */
+export function readUiSettingsStrict(filePath: string): Record<string, unknown> {
+  let text: string
+  try {
+    text = readFileSync(filePath, 'utf-8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
+    throw error
+  }
+  const parsed: unknown = JSON.parse(text)
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('ui_settings.json is not an object')
+  return parsed as Record<string, unknown>
+}
+
+/**
  * Read ui_settings.json as text for the bootstrap IPC. Returns '{}' when the
  * file is missing, unreadable, or does not parse to a JSON object — the
  * renderer then falls back to defaults and reconciles over ws later.

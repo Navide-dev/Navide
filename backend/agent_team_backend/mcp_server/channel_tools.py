@@ -29,6 +29,7 @@ from typing import Any
 from mcp.server.fastmcp import Context
 
 from ..channels import agent_requests, redact
+from ..channels.base import Location
 from ..channels.manager import TELEGRAM_DIRECT_KINDS
 from ..channels.pairing import normalize_code
 from ..channels.registry import PLATFORMS, is_platform
@@ -261,12 +262,14 @@ async def channels_bind(
     pass `user_instruction` (the receipt of the user's own instruction, see
     change_request_status) to have it done at once. A group, or a chat
     nobody was let in from, is a card only the user presses, in their
-    direct messages, whatever you pass.
+    direct messages, whatever you pass; pass it anyway, so the card and its
+    outcome reach the user where they asked.
 
     A chat drives one pane at a time: one bound elsewhere is refused. A pane
     holds one chat: binding it to another moves it. The chat is told which
     pane it now drives. Recorded with the caller and shown in Navide.
-    Returns {ok, binding} when bound, or {ok: false, error, error_code}.
+    Returns {ok, binding} when bound, with `already_bound` when it was so
+    before and the user need not be asked, or {ok: false, error, error_code}.
 
     `group_chat_id` (from group_list) binds the chat to that group chat
     instead of a pane: the chat sees the group chat's messages at
@@ -278,7 +281,7 @@ async def channels_bind(
     """
     if group_chat_id:
         return await _bind_group_chat(ctx, group_chat_id, platform, account or DEFAULT_ACCOUNT, chat_id, mode,
-                                      thread_id, title, verbosity, reason)
+                                      thread_id, title, verbosity, reason, user_instruction)
     caller, target, failure = _own_pane(ctx, pane, pane_id, allow_other_workspace=True)
     if failure is not None:
         return failure
@@ -288,6 +291,11 @@ async def channels_bind(
         return dict(_NOT_RUNNING)
     why = _bind_needs_user(manager, platform, account, chat_id, target.cross_workspace)
     if why:
+        # A bind a conversation's branch or a commander holds is another thing: asked as before.
+        held = next((b for b in manager.store.bindings() if b.pane_id == target.pane.pane_id
+                     and not (b.dormant or b.auto or b.commander_id)), None)
+        if _same_bind(held, platform, account, chat_id, thread_id, mode):
+            return _already_bound(manager, held)
         request_target = {
             "platform": platform, "account": account, "chat_id": chat_id, "thread_id": thread_id,
             "mode": mode, "title": title, "verbosity": verbosity, "pane_id": target.pane.pane_id,
@@ -302,7 +310,8 @@ async def channels_bind(
         detail = {"pane": _pane_label(target.pane), **_chat_item(manager, platform, account, chat_id)}
         if local:
             return await _bind_card(caller, "channel.bind_group" if local == _GROUP_WHY else "channel.bind_new_chat",
-                                    request_target, label, detail, target.pane.workspace_path, why, reason)
+                                    request_target, label, detail, target.pane.workspace_path, why, reason,
+                                    user_instruction)
         return await _gated_request(
             caller, "channel.bind", "bind", reason=f"{why} {reason}".strip(), target=request_target,
             label=label, detail=detail, workspace=target.pane.workspace_path, user_instruction=user_instruction,
@@ -362,7 +371,8 @@ async def _group_chat_caller(ctx: Context, group_chat_id: str) -> tuple[Any, dic
 
 
 async def _bind_group_chat(ctx: Context, group_chat_id: str, platform: str, account: str, chat_id: str,
-                           mode: str, thread_id: str, title: str, verbosity: str, reason: str) -> dict[str, Any]:
+                           mode: str, thread_id: str, title: str, verbosity: str, reason: str,
+                           user_instruction: str) -> dict[str, Any]:
     """channels_bind with a group chat as the target: at once on a let-in DM, otherwise
     on the same card only the user presses."""
     try:
@@ -381,6 +391,9 @@ async def _bind_group_chat(ctx: Context, group_chat_id: str, platform: str, acco
     why = _bind_needs_user(manager, platform, account, chat_id, False) or (
         "The group chat is in another workspace." if elsewhere else "")
     if why:
+        held = manager.group_chats.binding_of(group_chat_id)
+        if _same_bind(held, platform, account, chat_id, thread_id, mode):
+            return _already_bound(manager, held)
         request_target = {
             "platform": platform, "account": account, "chat_id": chat_id, "thread_id": thread_id,
             "mode": mode, "title": title, "verbosity": verbosity, "group_chat_id": group_chat_id,
@@ -390,7 +403,7 @@ async def _bind_group_chat(ctx: Context, group_chat_id: str, platform: str, acco
         # Whatever made it the user's (a group, nobody let in yet, another workspace), the card
         # says what binding a group chat lets people see and do.
         return await _bind_card(caller, "channel.bind_group", request_target, f"{name} → {chat['chat']}",
-                                {"group_chat": name, **chat}, "", why, reason)
+                                {"group_chat": name, **chat}, "", why, reason, user_instruction)
     return await _act(ctx, "channels_bind",
                       {"platform": platform, "account": account, "chat_id": chat_id, "group_chat_id": group_chat_id,
                        "group_chat": name},
@@ -587,10 +600,29 @@ async def channels_managed_bot_create(
             "note": "Give the url to the person linked to the managing bot; they press Create in Telegram."}
 
 
+def _same_bind(held: Any, platform: str, account: str, chat_id: str, thread_id: str, mode: str) -> bool:
+    """Whether ``held`` is the very bind asked for: the same bot, chat and topic."""
+    wanted = Location(platform, account, str(chat_id), str(thread_id or ""))
+    return mode == "existing" and held is not None and held.location().key() == wanted.key()
+
+
+def _already_bound(manager: Any, held: Any) -> dict[str, Any]:
+    """``needs_approval`` as the manager's bind answers it: nobody the chat's messages could come from is let in."""
+    kind = next((str(c.get("kind") or "") for c in manager.locations(held.platform, held.account)["locations"]
+                 if str(c.get("chat_id")) == held.chat_id), "")
+    note = "This chat was already bound there: nothing changed and the user was not asked."
+    if manager._chat_usable(held.platform, held.account, held.chat_id, kind):  # noqa: SLF001
+        return _scrub({"ok": True, "already_bound": True, "binding": held.public(), "note": note})
+    return _scrub({"ok": True, "already_bound": True, "needs_approval": True, "binding": held.public(),
+                   "note": f"{note} Nobody in this chat has been let in yet, so what is written there does not "
+                           "reach the pane until the user lets them in."})
+
+
 async def _bind_card(caller: Any, kind: str, target: dict[str, Any], label: str, detail: dict[str, Any],
-                     workspace: str, why: str, reason: str) -> dict[str, Any]:
+                     workspace: str, why: str, reason: str, user_instruction: str) -> dict[str, Any]:
     """A bind that lets people in (a group, or a chat nobody was let in from): a card
-    only the user presses. No instruction carries it out, so none is passed on."""
+    only the user presses. ``user_instruction`` never carries it out (BUTTON_ONLY_KINDS):
+    it says which chat the card and its outcome go to."""
     from agent_team_backend import change_gate
 
     from .toolkit import caller_actor
@@ -604,7 +636,8 @@ async def _bind_card(caller: Any, kind: str, target: dict[str, Any], label: str,
 
     # kind is in change_gate.DM_ONLY_KINDS and BUTTON_ONLY_KINDS.
     decision = await change_gate.authorize(caller_actor(caller), kind, f"{why} {reason}".strip(), [
-        {"id": item_id, "label": label, "workspace": workspace, "detail": detail}], workspace, "", apply=apply)
+        {"id": item_id, "label": label, "workspace": workspace, "detail": detail}], workspace, user_instruction,
+        apply=apply)
     return {**decision.answer(), "why": why}
 
 

@@ -31,10 +31,17 @@ function step(by: number): void {
   if (next >= 0 && next < props.items.length) at.value = next
 }
 
-type View = { url: string; title: string; control: 'agent' | 'user'; state: string }
+type View = {
+  url: string; title: string; control: 'agent' | 'user'; state: string
+  returning?: { cause: 'idle' | 'request'; seconds: number; note?: string }
+}
 const view = ref<View | null>(null)
 const liveSrc = ref('')
 const taken = computed(() => view.value?.control === 'user')
+/** The page is about to go back to the agent by itself. */
+const returning = computed(() => (taken.value ? view.value?.returning : undefined))
+const AGENT_ASKS = /^Agent asks to continue(: )?/
+const askedNote = computed(() => (returning.value?.note ?? '').replace(AGENT_ASKS, ''))
 const host = computed(() => {
   try {
     return view.value?.url ? new URL(view.value.url).host : ''
@@ -61,12 +68,23 @@ function tick(): void {
     if (!disposed && (props.live || taken.value) && windowShown) timer = window.setTimeout(tick, LIVE_MS)
   })
 }
-watch(() => props.live, () => tick())
+watch([() => props.live, taken], () => tick())
 const offWindow = window.agentTeam?.onWindowVisibility?.((visible: boolean) => { windowShown = visible; tick(); place() })
 
 async function control(take: boolean): Promise<void> {
   await window.agentTeam?.paneBrowserControl?.(props.paneId, take)
   await refresh()
+}
+
+async function hold(): Promise<void> {
+  await window.agentTeam?.paneBrowserHold?.(props.paneId)
+  await refresh()
+}
+
+/** Closing the panel hands back a page the person had. */
+function close(): void {
+  if (taken.value) void window.agentTeam?.paneBrowserClosed?.(props.paneId)
+  emit('close')
 }
 
 // The real page in the frame while taken over, nowhere otherwise.
@@ -156,7 +174,7 @@ onBeforeUnmount(() => {
       >
         {{ taken ? $t('preview.browser.give-back') : $t('preview.browser.take-over') }}
       </button>
-      <button type="button" class="bp-x" :aria-label="$t('preview.close')" :title="$t('preview.close')" @click="emit('close')">✕</button>
+      <button type="button" class="bp-x" :aria-label="$t('preview.close')" :title="$t('preview.close')" @click="close()">✕</button>
     </header>
     <div v-if="view" class="bp-tabs"><span class="bp-tab" v-truncate>{{ view.title || host }}</span></div>
     <div v-if="view?.url" class="bp-url" v-truncate>{{ view.url }}</div>
@@ -164,7 +182,15 @@ onBeforeUnmount(() => {
       <img v-if="picture" :src="picture" alt="" class="bp-img" data-testid="preview-browser-picture" />
     </div>
     <footer class="bp-foot">
-      <template v-if="taken">
+      <template v-if="returning">
+        <span class="bp-cap" v-truncate data-testid="preview-browser-returning">{{
+          returning.cause === 'idle' ? $t('preview.browser.returning-idle', { n: returning.seconds })
+          : askedNote ? $t('preview.browser.returning-asked-note', { n: returning.seconds, note: askedNote })
+            : $t('preview.browser.returning-asked', { n: returning.seconds })
+        }}</span>
+        <button type="button" class="bp-btn" data-testid="preview-browser-hold" @click="hold()">{{ $t('preview.browser.hold') }}</button>
+      </template>
+      <template v-else-if="taken">
         <span class="bp-cap" v-truncate>{{ $t('preview.browser.taken-hint') }}</span>
       </template>
       <template v-else-if="live">

@@ -72,6 +72,42 @@ function when(
   return t(`usage.acct-${kind}-at`, { date, time, city: zoneCity(t, te, zone) })
 }
 
+/** The general limits an account has spent. */
+function spentWindows(snap: UsageSnapshot): UsageWindow[] {
+  return snap.windows.filter((w) => HEADLINE_KINDS.has(w.kind) && !w.expired && w.usedPercent >= 100)
+}
+
+/** The latest reset still ahead: every spent limit must reset before the
+ *  account can run again. */
+function latestReset(spent: UsageWindow[], nowMs: number): string | undefined {
+  return spent
+    .map((w) => w.resetsAt)
+    .filter((r): r is string => valid(r) && Date.parse(r) > nowMs)
+    .sort((a, b) => Date.parse(b) - Date.parse(a))[0]
+}
+
+/** Beside the switch button of a used-up account: roughly how long until it
+ *  is back, or only that it is used up when no reset time is known. Null
+ *  while the account can still run. */
+export function usedUpText(
+  snap: UsageSnapshot | undefined,
+  t: Translate,
+  nowMs: number = Date.now()
+): string | null {
+  if (!snap || snap.status !== 'ok') return null
+  const spent = spentWindows(snap)
+  if (spent.length === 0) return null
+  const ahead = latestReset(spent, nowMs)
+  if (!ahead) return t('usage.acct-used-up')
+  const left = Date.parse(ahead) - nowMs
+  const time = left < HOUR_MS
+    ? t('usage.duration-minutes', { n: Math.max(1, Math.ceil(left / 60_000)) })
+    : left < 2 * DAY_MS
+      ? t('usage.duration-hours', { n: Math.round(left / HOUR_MS) })
+      : t('usage.duration-days', { n: Math.round(left / DAY_MS) })
+  return t('usage.acct-used-up-back-in', { time })
+}
+
 export interface AccountResetLine {
   text: string
   tone: 'crit' | 'ok' | ''
@@ -94,12 +130,9 @@ export function accountResetLine(
   if (signedOut) return { text: t('usage.acct-reset-signed-out'), tone: '' }
   if (!snap || snap.status !== 'ok') return null
   const general = snap.windows.filter((w) => HEADLINE_KINDS.has(w.kind))
-  const spent = general.filter((w) => !w.expired && w.usedPercent >= 100)
+  const spent = spentWindows(snap)
   if (spent.length > 0) {
-    const ahead = spent
-      .map((w) => w.resetsAt)
-      .filter((r): r is string => valid(r) && Date.parse(r) > nowMs)
-      .sort((a, b) => Date.parse(b) - Date.parse(a))[0]
+    const ahead = latestReset(spent, nowMs)
     return {
       text: ahead ? when(ahead, 'recovers', t, te, locale, nowMs, zone) : t('usage.acct-used-up'),
       tone: 'crit'

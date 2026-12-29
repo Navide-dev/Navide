@@ -2,20 +2,22 @@
 // "Switch CLI" from the pane menu (0.2.55): pick another CLI (and, for
 // Claude Code, an account) and the backend moves the pane onto it in place,
 // handing the work over (pane_cli_switch.py). Only an account id is sent.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { cliSwitchReason } from '../lib/cliSwitchReason'
+import { ACP_ONLY_AGENT_SPECS } from '../lib/acpOnlyAgents'
 
 type Send = (type: string, payload: Record<string, unknown>, timeoutMs?: number) => Promise<{ ok: boolean; payload: unknown; error: { message: string } | null }>
+type On = (type: string, handler: (payload: unknown) => void) => () => void
 interface Options { agents: { agent_key: string; label: string; installed?: boolean }[]; accounts: { id: string; agent_key: string; name: string }[] }
-interface SwitchAnswer { ok: boolean; error?: string; error_code?: string; restored?: boolean }
+interface SwitchAnswer { ok: boolean; error?: string; error_code?: string; restored?: boolean; still_writing?: boolean; kickoff_status?: string; not_back?: 'asked' | 'itself'; handoff_unsure?: boolean }
 
-const props = defineProps<{ paneId: string; paneName: string; agentKey: string; send: Send }>()
+const props = defineProps<{ paneId: string; paneName: string; agentKey: string; send: Send; on: On }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'done', agentLabel: string): void }>()
 
 const { t } = useI18n()
-/** Asking the old CLI for its notes (up to 90 s) and starting the new one. */
-const SWITCH_TIMEOUT_MS = 240_000
+/** Asking the old CLI for its notes (up to 180 s) and starting the new one. */
+const SWITCH_TIMEOUT_MS = 330_000
 /** The one CLI that can run a single pane on an account other than its live sign-in. */
 const ACCOUNT_AGENT = 'claude'
 
@@ -24,12 +26,22 @@ const options = ref<Options | null>(null)
 const agentKey = ref('')
 const accountId = ref('')
 const busy = ref(false)
+/** The old CLI is writing its handoff: until it is done the switch can be called off. */
+const writing = ref(false)
+onBeforeUnmount(props.on('pane.switch_cli_asking', (raw) => {
+  const ev = raw as { pane_id?: string; asking?: boolean } | null
+  if (ev?.pane_id === props.paneId) writing.value = busy.value && ev.asking === true
+}))
+const cancelling = ref(false)
 const error = ref('')
+/** The switch happened, but the handoff is not (known to be) in. */
+const notice = ref('')
+const NOTICE_OF: Record<string, string> = { waiting: 'handoff-waiting', unverified: 'handoff-unverified', failed: 'handoff-failed' }
 
 onMounted(async () => {
   // Focus inside, so Escape reaches this dialog's handler.
   dialogEl.value?.focus()
-  const resp = await props.send('pane.switch_cli_options', {})
+  const resp = await props.send('pane.switch_cli_options', { pane_id: props.paneId })
   const loaded = resp.payload as Options | null
   if (!resp.ok || !loaded) {
     error.value = t('paneCliSwitch.failed')
@@ -39,7 +51,9 @@ onMounted(async () => {
   agentKey.value = loaded.agents.find((a) => a.agent_key !== props.agentKey && a.installed !== false)?.agent_key ?? ''
 })
 
-const label = (key: string): string => options.value?.agents.find((a) => a.agent_key === key)?.label || key
+// The options list only the terminal CLIs; a pane may be on one Navide runs over ACP only.
+const label = (key: string): string => options.value?.agents.find((a) => a.agent_key === key)?.label
+  || ACP_ONLY_AGENT_SPECS.find((s) => s.agentKey === key)?.label || key
 const accounts = computed(() =>
   agentKey.value === ACCOUNT_AGENT ? (options.value?.accounts ?? []).filter((a) => a.agent_key === ACCOUNT_AGENT) : [],
 )
@@ -61,30 +75,58 @@ function pick(key: string): void {
 async function submit(): Promise<void> {
   if (!canSubmit.value) return
   busy.value = true
+  cancelling.value = false
   error.value = ''
   try {
     const resp = await props.send(
       'pane.switch_cli', { pane_id: props.paneId, agent_key: agentKey.value, account_id: accountId.value }, SWITCH_TIMEOUT_MS,
     )
     const answer = resp.payload as SwitchAnswer | null
+    const noticeKey = NOTICE_OF[answer?.kickoff_status ?? '']
+    if (resp.ok && answer?.ok && noticeKey) {
+      notice.value = t(`paneCliSwitch.${noticeKey}`, { agent: label(agentKey.value) })
+      return
+    }
     if (resp.ok && answer?.ok) {
       emit('done', label(agentKey.value))
       return
     }
-    const reason = cliSwitchReason(answer?.error_code)
+    if (answer?.not_back) {
+      // The CLI it was moved to is still there; asked for, that is the one it was on.
+      const [old, now] = answer.not_back === 'asked' ? [agentKey.value, props.agentKey] : [props.agentKey, agentKey.value]
+      notice.value = t(answer.handoff_unsure ? 'paneCliSwitch.not-back-unsure' : 'paneCliSwitch.not-back', { old: label(old), agent: label(now) })
+      return
+    }
+    if (answer?.error_code === 'switch-cancelled') {
+      emit('close')
+      return
+    }
+    const reason = cliSwitchReason(answer?.still_writing ? 'still-writing' : answer?.error_code, label(props.agentKey))
     error.value = answer?.restored ? t('paneCliSwitch.restored', { agent: label(props.agentKey), reason }) : t('paneCliSwitch.refused', { reason })
   } catch {
     error.value = t('paneCliSwitch.refused', { reason: cliSwitchReason(undefined) })
   } finally {
-    busy.value = false
+    busy.value = writing.value = false
   }
+}
+
+/** Closes the dialog. While the old CLI is still being waited for, calls the switch off
+ *  first: the answer to it closes the dialog. */
+async function cancel(): Promise<void> {
+  if (!busy.value) {
+    emit('close')
+    return
+  }
+  if (!writing.value || cancelling.value) return
+  cancelling.value = true
+  await props.send('pane.switch_cli_cancel', { pane_id: props.paneId }).catch(() => null)
 }
 
 function onKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape') return
   e.preventDefault()
   e.stopPropagation()
-  if (!busy.value) emit('close')
+  void cancel()
 }
 </script>
 
@@ -93,7 +135,8 @@ function onKeydown(e: KeyboardEvent): void {
     <div ref="dialogEl" class="pcs-dialog" role="dialog" aria-modal="true" :aria-label="t('paneCliSwitch.title', { name: paneName })" tabindex="-1">
       <h2 class="pcs-title">{{ t('paneCliSwitch.title', { name: paneName }) }}</h2>
       <p class="pcs-sub">{{ t('paneCliSwitch.current', { agent: label(props.agentKey) }) }}</p>
-      <template v-if="options">
+      <p v-if="notice" class="pcs-text" data-testid="pane-cli-switch-notice">{{ notice }}</p>
+      <template v-else-if="options">
         <h3 class="pcs-h">{{ t('commander.swap.to') }}</h3>
         <div class="pcs-chips" role="radiogroup">
           <button
@@ -119,10 +162,11 @@ function onKeydown(e: KeyboardEvent): void {
         <p class="pcs-text">{{ t('paneCliSwitch.how', { agent: label(agentKey) }) }}</p>
       </template>
       <p v-else-if="!error" class="pcs-muted">{{ t('commander.swap.loading') }}</p>
+      <p v-if="writing" class="pcs-text" data-testid="pane-cli-switch-writing">{{ t('paneCliSwitch.writing', { agent: label(props.agentKey) }) }}</p>
       <p v-if="error" class="pcs-error" data-testid="pane-cli-switch-error">{{ error }}</p>
       <footer class="pcs-foot">
-        <button type="button" class="pcs-btn" :disabled="busy" @click="emit('close')">{{ t('commander.swap.cancel') }}</button>
-        <button type="button" class="pcs-btn pcs-btn--primary" data-testid="pane-cli-switch-submit" :disabled="!canSubmit" @click="submit">
+        <button type="button" class="pcs-btn" :disabled="busy && (!writing || cancelling)" data-testid="pane-cli-switch-cancel" @click="cancel">{{ notice ? t('notifyBar.close') : t('commander.swap.cancel') }}</button>
+        <button v-if="!notice" type="button" class="pcs-btn pcs-btn--primary" data-testid="pane-cli-switch-submit" :disabled="!canSubmit" @click="submit">
           {{ busy ? t('commander.swap.working') : t('commander.swap.submit', { agent: label(agentKey) }) }}
         </button>
       </footer>

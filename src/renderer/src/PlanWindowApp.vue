@@ -19,6 +19,7 @@ import { useNotify } from '@navide/plugin-ui/foundation'
 import { resolvePlanStore, type PlanCtx, type WriteResult } from './composables/planStore'
 import { sanitizePlanSectionHtml } from './editor/planRuntime'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
+import { leftInBox, paidMenuHoldsKeys } from './lib/paidMenuGuard'
 import { recordDiagnostic, setDiagnosticSink } from './lib/uiDiagnostics'
 import { reportErrorToasts } from './lib/errorToastLedger'
 import PlansPane from './editor/PlansPane.vue'
@@ -653,6 +654,8 @@ onUnmounted(() => {
       origin="plan-window"
       :workspace-path="workspacePath"
       :terminal-port="terminalPort"
+      :paid-menu-on-screen="paidMenuHoldsKeys"
+      :left-in-box="leftInBox"
       :build-context="buildPlanContext"
     />
     </div>

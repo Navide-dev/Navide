@@ -139,3 +139,15 @@ def test_a_resumed_session_reads_the_account_of_the_pane_that_ran_each_turn(
         assert history.profile_for_session("sess-2", "pane-solo", 200.0) == "acct-c"
     finally:
         db.close()
+
+
+def test_a_session_unbound_from_a_pane_stays_unbound_after_a_restart(db: Database) -> None:
+    history = PaneAccountHistory(db)
+    history.pin("pane-1", "acct-a", ts=1000.0)
+    history.pin("pane-2", "acct-b", ts=2000.0)
+    history.bind_session("s", "pane-1")
+    history.bind_session("s", "pane-2")
+    history.unbind_session("s", "pane-2")
+    for store in (history, PaneAccountHistory(db)):
+        assert store.session_bindings() == {"s": {"pane-1"}}
+        assert store.profile_for_session("s", "pane-1", 3000.0) == "acct-a"

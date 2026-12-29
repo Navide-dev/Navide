@@ -27,6 +27,8 @@ from agent_team_backend import ws_handlers
 from agent_team_backend.roles_store import ROLES_FILE, RolesStore
 from agent_team_backend.stages_store import PIPELINES_FILE, StagesStore
 
+from .settings_import_support import confirmed_import
+
 
 class _Session:
     """Minimal stand-in for app.Session — the handlers only send on it."""
@@ -193,48 +195,44 @@ class TestResetClearsDanglingReferences:
 
 
 class TestBundleImportClearsDanglingReferences:
-    async def test_import_blanks_slots_the_new_role_set_dropped(self, wired):
+    async def test_import_blanks_slots_the_new_role_set_dropped(self, wired, monkeypatch):
         session = _Session()
         await ws_handlers.settings_bundle_import(
             session,
             "1",
             "settings.bundle.import",
-            {
-                "bundle": {
-                    "roles": [
-                        {
-                            "key": "pm",
-                            "label": "Product Manager",
-                            "one_line": "",
-                            "system_prompt": "kept",
-                        }
-                    ]
-                }
-            },
+            confirmed_import(monkeypatch, {
+                "roles": [
+                    {
+                        "key": "pm",
+                        "label": "Product Manager",
+                        "one_line": "",
+                        "system_prompt": "kept",
+                    }
+                ]
+            }),
         )
 
         assert session.last["ok"] is True
         # "pm" survived the import; "qa" and "backend" did not.
         assert _role_keys_in(wired.stages, wired.pipeline_id) == ["pm", "", ""]
 
-    async def test_import_broadcasts_the_cleaned_stages(self, wired):
+    async def test_import_broadcasts_the_cleaned_stages(self, wired, monkeypatch):
         session = _Session()
         await ws_handlers.settings_bundle_import(
             session,
             "1",
             "settings.bundle.import",
-            {
-                "bundle": {
-                    "roles": [
-                        {
-                            "key": "pm",
-                            "label": "Product Manager",
-                            "one_line": "",
-                            "system_prompt": "kept",
-                        }
-                    ]
-                }
-            },
+            confirmed_import(monkeypatch, {
+                "roles": [
+                    {
+                        "key": "pm",
+                        "label": "Product Manager",
+                        "one_line": "",
+                        "system_prompt": "kept",
+                    }
+                ]
+            }),
         )
         changed = [
             e for e in wired.events
@@ -243,7 +241,7 @@ class TestBundleImportClearsDanglingReferences:
         ]
         assert changed
 
-    async def test_a_document_only_bundle_is_cleaned_too(self, wired):
+    async def test_a_document_only_bundle_is_cleaned_too(self, wired, monkeypatch):
         """A bundle with no roles at all still imports slots that may name keys
         this machine has never had — the cleanup gate used to ask only whether
         roles were applied, so this combination walked straight past it."""
@@ -264,13 +262,13 @@ class TestBundleImportClearsDanglingReferences:
             session,
             "1",
             "settings.bundle.import",
-            {"bundle": {"pipelines_document": incoming_doc}},
+            confirmed_import(monkeypatch, {"pipelines_document": incoming_doc}),
         )
 
         assert session.last["ok"] is True
         assert _role_keys_in(wired.stages, "imported") == ["", "pm"]
 
-    async def test_cleanup_runs_after_the_pipelines_document_lands(self, wired):
+    async def test_cleanup_runs_after_the_pipelines_document_lands(self, wired, monkeypatch):
         """A bundle carrying both parts must be cleaned against the document it
         imported, not the one it replaced — the roles branch runs first, so a
         cleanup wired there would miss the incoming slots entirely."""
@@ -291,19 +289,17 @@ class TestBundleImportClearsDanglingReferences:
             session,
             "1",
             "settings.bundle.import",
-            {
-                "bundle": {
-                    "roles": [
-                        {
-                            "key": "pm",
-                            "label": "Product Manager",
-                            "one_line": "",
-                            "system_prompt": "kept",
-                        }
-                    ],
-                    "pipelines_document": incoming_doc,
-                }
-            },
+            confirmed_import(monkeypatch, {
+                "roles": [
+                    {
+                        "key": "pm",
+                        "label": "Product Manager",
+                        "one_line": "",
+                        "system_prompt": "kept",
+                    }
+                ],
+                "pipelines_document": incoming_doc,
+            }),
         )
 
         assert session.last["ok"] is True

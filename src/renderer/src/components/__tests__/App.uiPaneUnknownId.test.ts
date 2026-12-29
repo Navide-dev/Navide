@@ -29,6 +29,7 @@ const ACTIONS = [
   'ui.pane.open',
   'ui.pane.interrupt',
   'ui.pane.reconnectMcp',
+  'ui.pane.chooseConversation',
   'ui.pane.setModel',
   'ui.pane.listModels',
   'ui.pane.sendKeys',
@@ -54,7 +55,7 @@ describe('pane actions refuse an unknown pane id with a code', () => {
     const body = command('ui.pane.close')
     const guard = body.indexOf("unknownPaneIdError('ui.pane.close', paneId)")
     expect(guard).toBeGreaterThan(-1)
-    expect(guard).toBeLessThan(body.indexOf('await onKill(paneId)'))
+    expect(guard).toBeLessThan(body.indexOf('await closePane(paneId)'))
   })
 
   it('ui.messaging.settleRead checks before settling, and answers only what it settled', () => {

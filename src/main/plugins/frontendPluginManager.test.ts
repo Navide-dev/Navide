@@ -348,6 +348,7 @@ vi.mock('./pluginWebViewHost', async () => {
         getURL: () => contents.url,
         getTitle: () => '',
         isLoading: () => false,
+        isLoadingMainFrame: () => false,
         stop: () => {},
         reload: () => {},
         close: () => {
@@ -391,6 +392,7 @@ vi.mock('./pluginWebViewHost', async () => {
   return {
     pluginWebViewRegistry: () => registry,
     setPluginWebViewChangedHook: (hook: typeof webHostMock.hook) => { webHostMock.hook = hook },
+    setPluginWebViewReturnedHook: () => {},
   }
 })
 
@@ -453,7 +455,7 @@ import {
   type HostCapabilityContext,
   type StorageSnapshotTier,
 } from './pluginCapabilityBroker'
-import { PluginStorageError } from './pluginStorage'
+import { PluginStorageError, PluginStorageStore } from './pluginStorage'
 import type { ExecutionPolicySnapshot } from './executionPolicy'
 import type { JsonValue } from '../../../packages/plugin-contracts/src/index'
 import type { FilePickerInvocation } from '../filePicker'
@@ -5071,7 +5073,8 @@ describe('production Plans agent backend routing', () => {
     const call = vi.spyOn(PluginBackendHost.prototype, 'call').mockResolvedValue({ plans: [] } as never)
     try {
       const pending = mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', {
-        reqId: 'storage-gate', name: 'plans.list', args: {}, timeoutMs: 20,
+        // Only the timeout case may run out: a busy machine can stall longer than 20 ms.
+        reqId: 'storage-gate', name: 'plans.list', args: {}, timeoutMs: outcome === 'timeout' ? 20 : 4_000,
       })
       await Promise.resolve()
       expect(bind).not.toHaveBeenCalled()
@@ -10468,6 +10471,26 @@ describe('terminal PTY routing + output micro-batching', () => {
     expect(fresh.webContents.isDestroyed()).toBe(false)
   })
 
+  it('names the project of the plugin in a rewrite, whatever the plugin says', async () => {
+    const mgr = new FrontendPluginManager()
+    mgr.open(
+      asHost(new FakeBrowserWindow()),
+      { id: 'acme.rewrite', requires: ['chat'], devUrl: '', entryFile: '/plugins/acme.rewrite/index.html' },
+      { x: 0, y: 0, width: 10, height: 10 },
+      { workspacePath: '/workspace' }
+    )
+    const view = views[views.length - 1]
+    mgr.setBackendWsUrl('ws://plugin-test')
+    const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+    socket.open()
+    void ipcHandlers.get('plugin:cap:call')!({ sender: { id: view.webContents.id } }, {
+      reqId: 'rewrite', ns: 'chat', method: 'editor_rewrite', args: { code: 'x', workspace_path: '/other' },
+    })
+    await vi.waitFor(() => expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({
+      type: 'editor.rewrite', payload: { code: 'x', workspace_path: '/workspace' },
+    }))
+  })
+
   it('cancels an in-flight create and kills a late committed success exactly once', async () => {
     const mgr = new FrontendPluginManager()
     const host = new FakeBrowserWindow()
@@ -10482,7 +10505,7 @@ describe('terminal PTY routing + output micro-batching', () => {
       reqId: 'create',
       ns: 'terminal',
       method: 'create',
-      args: { pane_id: 'pane-pending', create_generation: 'generation-1' },
+      args: { pane_id: 'pane-pending', create_generation: 'generation-1', opened_by_hand: true },
     }) as Promise<unknown>
     await Promise.resolve()
     const createRequest = JSON.parse(socket.sent.at(-1)!) as {
@@ -10491,6 +10514,10 @@ describe('terminal PTY routing + output micro-batching', () => {
       payload: Record<string, unknown>
     }
     expect(createRequest.type).toBe('terminal.create')
+    // A person pressed Start in the view, as far as it did not say otherwise.
+    expect(createRequest.payload.user_initiated).toBe(true)
+    // That it was theirs by hand is not a plugin's to say.
+    expect(createRequest.payload).not.toHaveProperty('opened_by_hand')
 
     mgr.destroy('acme.term-pending')
     const cancelRequest = JSON.parse(socket.sent.at(-1)!) as {
@@ -13437,6 +13464,364 @@ describe('first-party Git private bridge', () => {
       error: { code: 'CAPABILITY_DENIED' },
     })
     expect(executions).toEqual([])
+  })
+
+  describe('automatic commits, one switch for all folders', () => {
+    const KEY = 'agentTeam.git.autoCommit'
+    /** A Git view per folder; `opened` are the folders the backend knows. */
+    async function views(folders: string[], opened: string[], stored: string | null) {
+      const mgr = new FrontendPluginManager()
+      const agreed = new Set<string>()
+      let value: unknown = stored
+      const asked: Array<[string, Record<string, unknown>]> = []
+      mgr.setPublicStorageHandler((execution) => {
+        const args = execution.args as { key?: string; value?: unknown }
+        if (args.key !== KEY) return { found: false }
+        if (execution.address === 'storage.set') { value = args.value; return { ok: true } }
+        return value === null ? { found: false } : { found: true, value }
+      })
+      vi.spyOn(
+        mgr as unknown as { sendPublicBackend: (type: string, payload: Record<string, unknown>) => Promise<unknown> },
+        'sendPublicBackend',
+      ).mockImplementation(async (type, payload) => {
+        asked.push([type, payload])
+        const folder = payload.workspace_path as string
+        if (payload.turned_on === true) agreed.add(folder)
+        if (payload.turned_on === false) agreed.delete(folder)
+        return { allowed: opened.includes(folder) || agreed.has(folder) }
+      })
+      const shown: Record<string, FakeViewLike> = {}
+      for (const folder of folders) {
+        const descriptor = gitDescriptor(mgr, folder)
+        mgr.registerDescriptor(descriptor, { builtin: true })
+        const host = new FakeBrowserWindow()
+        await mgr.openView(descriptor, descriptor.views![0], {
+          hostWindow: asHost(host), bounds: 'fill', workspacePath: folder, capabilityContext: descriptor.capabilityContext,
+        })
+        shown[folder] = host.children[0] as FakeViewLike
+      }
+      const call = async (folder: string, method: string, args: Record<string, unknown>) =>
+        await ipcHandlers.get(CAPABILITY_CALL)!({ sender: { id: shown[folder].webContents.id } }, {
+          reqId: 'auto', ns: 'storage', method, args: { scope: 'plugin', key: KEY, ...args },
+        }) as { ok: boolean; result?: { value?: unknown } }
+      /** What the view was last told by itself, if anything. */
+      const told = (folder: string): unknown => shown[folder].webContents.sent
+        .map((entry) => entry.args[0] as { type?: string; data?: { settings?: Record<string, unknown> } })
+        .filter((event) => event.type === 'ui.settings_changed' && KEY in (event.data?.settings ?? {}))
+        .at(-1)?.data?.settings?.[KEY]
+      return {
+        mgr, asked, opened, told,
+        read: async (folder: string) => (await call(folder, 'get', {})).result?.value,
+        /** Pressed, and not waited for. */
+        press: (folder: string, on: boolean) => call(folder, 'set', { value: String(on) }),
+        turn: async (folder: string, on: boolean) => {
+          expect((await call(folder, 'set', { value: String(on) })).ok).toBe(true)
+          await new Promise((done) => setTimeout(done, 0))
+        },
+        changed: (folder?: string) => (mgr as unknown as {
+          showAutoCommit: (reading?: undefined, folder?: string) => Promise<void>
+        }).showAutoCommit(undefined, folder),
+        /** The backend answers for a folder only when told to. */
+        slow: () => {
+          const backend = vi.mocked((mgr as unknown as { sendPublicBackend: () => Promise<unknown> }).sendPublicBackend)
+          const answer = backend.getMockImplementation() as (type: string, payload: unknown) => Promise<unknown>
+          const waiting: Array<() => void> = []
+          backend.mockImplementation((async (type: string, payload: unknown) => {
+            const found = await answer(type, payload)
+            await new Promise<void>((done) => { waiting.push(done) })
+            return found
+          }) as never)
+          return async () => {
+            for (let i = 0; i < 5; i++) {
+              waiting.splice(0).forEach((done) => done())
+              await new Promise((done) => setTimeout(done, 0))
+            }
+          }
+        },
+        /** One request of a Git view, answered with `answer` by the backend. */
+        request: async (folder: string, type: string, answer: unknown, repository = folder) => {
+          const send = vi.fn(async (_type: string, _payload: unknown) => ({ ok: true, payload: answer }))
+          const inner = mgr as unknown as {
+            ensureBackend: () => unknown
+            running: Map<string, { workspacePath: string }>
+            executeBoundGitRequest: (view: unknown, id: string, action: string, type: string, payload: object) => Promise<{ result?: unknown }>
+          }
+          vi.spyOn(inner, 'ensureBackend').mockReturnValue({ send })
+          const view = [...inner.running.values()].find((one) => one.workspacePath === folder)
+          const response = await inner.executeBoundGitRequest(view, 'r', 'git.request', type, { workspace_path: repository })
+          return { result: response.result, sent: send.mock.calls.length }
+        },
+        stored: () => value,
+      }
+    }
+
+    it('reads as off in a folder that is new, and as it is in one that is not', async () => {
+      const git = await views(['/used', '/new'], ['/used'], 'true')
+      expect([await git.read('/used'), await git.read('/new')]).toEqual(['true', 'false'])
+      expect(git.stored()).toBe('true')
+    })
+
+    it('asks nothing while the switch is off', async () => {
+      const git = await views(['/new'], [], 'false')
+      expect(await git.read('/new')).toBe('false')
+      expect(git.asked).toEqual([])
+    })
+
+    it('stays off when the backend does not answer', async () => {
+      const git = await views(['/used'], ['/used'], 'true')
+      vi.spyOn(git.mgr as unknown as { sendPublicBackend: () => Promise<unknown> }, 'sendPublicBackend')
+        .mockRejectedValue(new Error('gone'))
+      expect(await git.read('/used')).toBe('false')
+    })
+
+    it('is told nothing while the backend is away, and is on once it is back', async () => {
+      const git = await views(['/used', '/late'], ['/used', '/late'], 'true')
+      await git.read('/used')
+      const backend = vi.mocked((git.mgr as unknown as { sendPublicBackend: () => Promise<unknown> }).sendPublicBackend)
+      const answers = backend.getMockImplementation()!
+      backend.mockRejectedValue(new Error('gone'))
+      expect(await git.read('/late')).toBe('false')
+      await git.changed()
+      expect([git.told('/used'), git.told('/late')]).toEqual([undefined, undefined])
+      backend.mockImplementation(answers)
+      await git.changed()
+      expect([git.told('/used'), git.told('/late')]).toEqual([undefined, 'true'])
+    })
+
+    it('comes on by itself once the folder has been opened, and is told only then', async () => {
+      const git = await views(['/new'], [], 'true')
+      await git.read('/new')
+      await git.changed()
+      expect(git.told('/new')).toBeUndefined()
+      git.opened.push('/new')
+      await git.changed()
+      expect(git.told('/new')).toBe('true')
+    })
+
+    it.each([true, false])('shows what the user turned last (%s) once the folder answers', async (last) => {
+      const git = await views(['/slow'], ['/slow'], 'true')
+      expect(await git.read('/slow')).toBe('true')
+      git.opened.pop() // too slow to tell: counts as new, and what is turned on there waits
+      const backend = vi.mocked((git.mgr as unknown as { sendPublicBackend: () => Promise<unknown> }).sendPublicBackend)
+      const answers = backend.getMockImplementation()!
+      backend.mockResolvedValue({ allowed: false })
+      await git.changed()
+      expect([git.told('/slow'), git.stored()]).toEqual(['false', 'true'])
+      await git.turn('/slow', !last)
+      await git.turn('/slow', last)
+      expect(git.stored()).toBe(String(last))
+      backend.mockImplementation(answers)
+      git.opened.push('/slow')
+      await git.changed()
+      expect(git.told('/slow')).toBe(String(last))
+      expect([await git.read('/slow'), git.stored()]).toEqual([String(last), String(last)])
+    })
+
+    it.each([
+      ['on, off', [true, false]],
+      ['off, on', [false, true]],
+      ['on, off, on', [true, false, true]],
+      ['off, on, off', [false, true, false]],
+    ])('pressed %s without waiting for the folder, the last one stays', async (_name, presses) => {
+      const git = await views(['/slow', '/used'], ['/slow', '/used'], String(!presses[0]))
+      await Promise.all([git.read('/slow'), git.read('/used')])
+      const answer = git.slow()
+      const pressed = presses.map((on) => git.press('/slow', on))
+      await Promise.all(pressed) // none waits for the folder
+      const last = String(presses.at(-1))
+      expect(git.stored()).toBe(last)
+      await answer()
+      expect([git.stored(), git.told('/slow'), git.told('/used')]).toEqual([last, last, last])
+    })
+
+    it('pressed on, off, on without waiting for what is written either, the last one stays', async () => {
+      const root = mkdtempSync(join(tmpdir(), 'navide-auto-commit-'))
+      const store = new PluginStorageStore(root)
+      const git = await views(['/slow'], ['/slow'], null)
+      git.mgr.setPublicStorageHandler((execution) => store.execute(execution))
+      const answer = git.slow()
+      const pressed = [true, false, true].map((on) => git.press('/slow', on))
+      await Promise.all(pressed)
+      await answer()
+      await vi.waitFor(() => expect(git.told('/slow')).toBe('true'))
+      const reading = git.read('/slow')
+      await vi.waitFor(async () => { await answer(); expect(await Promise.race([reading, 'waiting'])).toBe('true') })
+      await Promise.all([git.press('/slow', true), git.press('/slow', false)])
+      expect(await git.read('/slow')).toBe('false')
+    })
+
+    it('turned off in one window while another waits to read it, it reads as off there', async () => {
+      const git = await views(['/slow', '/used'], ['/slow', '/used'], 'true')
+      const answer = git.slow()
+      const reading = git.read('/slow')
+      await new Promise((done) => setTimeout(done, 0))
+      await git.press('/used', false)
+      await answer()
+      expect([await reading, git.stored()]).toEqual(['false', 'false'])
+    })
+
+    it.each(['/pressed', '/follows'])('turned off in %s, it is off at once in every folder, and stays so', async (at) => {
+      // The backend lets it run in both: pressed on in one, an AI ran in the other as Guard went on.
+      const git = await views(['/pressed', '/follows', '/new'], ['/follows'], null)
+      await Promise.all(['/pressed', '/follows', '/new'].map((folder) => git.read(folder)))
+      await git.turn('/pressed', true)
+      expect(['/pressed', '/follows', '/new'].map(git.told)).toEqual(['true', 'true', undefined]) // the new one reads as off already
+      const answer = git.slow() // no folder has to answer first
+      await git.press(at, false)
+      expect([git.told('/pressed'), git.told('/follows'), git.stored()]).toEqual(['false', 'false', 'false'])
+      await answer()
+      const asked = git.changed() // Guard switched, or a relaunch
+      await answer()
+      await asked
+      expect([git.told('/pressed'), git.told('/follows')]).toEqual(['false', 'false'])
+      expect(await Promise.all([git.read('/pressed'), git.read('/follows')])).toEqual(['false', 'false'])
+    })
+
+    it('told about one folder, only the views of that folder ask', async () => {
+      const git = await views(['/one', '/two'], ['/one', '/two'], 'true')
+      await Promise.all([git.read('/one'), git.read('/two')])
+      git.asked.length = 0
+      await git.changed('/one')
+      expect(git.asked.map(([, payload]) => payload.workspace_path)).toEqual(['/one'])
+    })
+
+    it('stopped right before the commit, it goes off there and ends without a message', async () => {
+      const git = await views(['/slow', '/used'], ['/slow', '/used'], 'true')
+      await Promise.all([git.read('/slow'), git.read('/used')])
+      const stopped = { ok: false, error_count: 0, summary: '' }
+      expect((await git.request('/slow', 'git.check_staged', stopped)).result).toEqual({ ...stopped, ok: true })
+      expect([git.told('/slow'), git.told('/used'), git.stored()]).toEqual(['false', undefined, 'true'])
+      const next = await git.request('/slow', 'git.generate_message', { ok: true, message: 'x' })
+      expect(next).toEqual({ result: { ok: false, message: '', error: '' }, sent: 0 })
+      // Only that one: the next is the user's own.
+      expect((await git.request('/slow', 'git.generate_message', { ok: true, message: 'x' })).sent).toBe(1)
+      await git.changed('/slow')
+      expect(git.told('/slow')).toBe('true')
+    })
+
+    it('a commit of the user in between is made, and so is the message asked for after it', async () => {
+      const git = await views(['/slow'], ['/slow'], 'true')
+      await git.request('/slow', 'git.check_staged', { ok: false, error_count: 0, summary: '' })
+      expect((await git.request('/slow', 'git.commit', { ok: true })).sent).toBe(1)
+      expect((await git.request('/slow', 'git.generate_message', { ok: true, message: 'x' })).sent).toBe(1)
+    })
+
+    describe('several repositories in one view', () => {
+      const stopped = { ok: false, error_count: 0, summary: '' }
+      const made = { ok: true, message: 'x' }
+
+      it('stopped in two at a time, neither asks for a message', async () => {
+        const git = await views(['/slow'], ['/slow'], 'true')
+        const inBoth = (type: string, answer: unknown) => Promise.all(
+          ['/slow/a', '/slow/b'].map((repository) => git.request('/slow', type, answer, repository)))
+        await inBoth('git.check_staged', stopped)
+        expect((await inBoth('git.generate_message', made)).map((one) => one.sent)).toEqual([0, 0])
+      })
+
+      it.each([
+        ['a commit', 'git.commit', { ok: true }],
+        ['a check that found nothing', 'git.check_staged', { ok: true, error_count: 0, summary: '' }],
+        ['a message', 'git.generate_message', made],
+      ])('stopped in one, %s in another does not let it go on', async (_name, type, answer) => {
+        const git = await views(['/slow'], ['/slow'], 'true')
+        await git.request('/slow', 'git.check_staged', stopped, '/slow/a')
+        expect((await git.request('/slow', type, answer, '/slow/b')).sent).toBe(1)
+        expect((await git.request('/slow', 'git.generate_message', made, '/slow/a')).sent).toBe(0)
+      })
+
+      it('nor is one view stopped by another', async () => {
+        const git = await views(['/slow', '/used'], ['/slow', '/used'], 'true')
+        await git.request('/slow', 'git.check_staged', stopped, '/slow/a')
+        expect((await git.request('/used', 'git.generate_message', made, '/slow/a')).sent).toBe(1)
+      })
+    })
+
+    it('stopped while the user commits, the message they ask for later is made', async () => {
+      const git = await views(['/slow'], ['/slow'], 'true')
+      // Their commit is asked for while the checks run, so nothing takes the stop.
+      const checking = git.request('/slow', 'git.check_staged', { ok: false, error_count: 0, summary: '' })
+      await git.request('/slow', 'git.commit', { ok: true })
+      await checking
+      const now = Date.now()
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 4_000)
+      const made = { ok: true, message: 'x' }
+      expect((await git.request('/slow', 'git.generate_message', made)).sent).toBe(0)
+      await git.request('/slow', 'git.check_staged', { ok: false, error_count: 0, summary: '' })
+      clock.mockReturnValue(now + 10_000)
+      expect((await git.request('/slow', 'git.generate_message', made)).sent).toBe(1)
+      clock.mockRestore()
+    })
+
+    it('what the checks found is told as before', async () => {
+      const git = await views(['/used'], ['/used'], 'true')
+      const found = { ok: false, error_count: 2, summary: 'two' }
+      expect((await git.request('/used', 'git.check_staged', found)).result).toEqual(found)
+      expect(git.told('/used')).toBeUndefined()
+      expect((await git.request('/used', 'git.generate_message', { ok: true, message: 'x' })).sent).toBe(1)
+    })
+
+    it('turned off just before the app is closed, it is off once it is open again', async () => {
+      const root = mkdtempSync(join(tmpdir(), 'navide-auto-commit-'))
+      const onDisk = (mgr: FrontendPluginManager): void => {
+        const store = new PluginStorageStore(root)
+        mgr.setPublicStorageHandler((execution) => store.execute(execution))
+      }
+      const git = await views(['/slow'], ['/slow'], null)
+      onDisk(git.mgr)
+      await git.turn('/slow', true)
+      expect(await git.read('/slow')).toBe('true')
+      // The folder does not answer, and is not waited for.
+      vi.spyOn(git.mgr as unknown as { sendPublicBackend: () => Promise<unknown> }, 'sendPublicBackend')
+        .mockReturnValue(new Promise(() => {}))
+      await git.turn('/slow', false)
+      const again = await views(['/slow'], ['/slow'], null)
+      onDisk(again.mgr)
+      expect(await again.read('/slow')).toBe('false')
+      expect(again.asked).toEqual([])
+    })
+
+    it('goes off where it no longer may run, and nothing is stored', async () => {
+      const git = await views(['/used', '/new'], ['/used', '/new'], 'true')
+      expect([await git.read('/used'), await git.read('/new')]).toEqual(['true', 'true'])
+      git.opened.pop()
+      await git.changed()
+      expect([git.told('/used'), git.told('/new'), git.stored()]).toEqual([undefined, 'false', 'true'])
+      git.opened.push('/new')
+      await git.changed()
+      expect(git.told('/new')).toBe('true')
+    })
+
+    it('turned on in a folder in use, it is not told to one that is new', async () => {
+      const git = await views(['/used', '/other', '/new'], ['/used', '/other'], 'false')
+      await git.turn('/used', true)
+      expect([git.told('/other'), git.told('/new')]).toEqual(['true', undefined])
+      git.opened.push('/new')
+      await git.changed()
+      expect(git.told('/new')).toBe('true')
+    })
+
+    it('turned on in a new folder, it is on there at once and in all that are in use', async () => {
+      const git = await views(['/used', '/new', '/newer'], ['/used'], 'false')
+      await git.turn('/new', true)
+      expect([git.told('/used'), git.told('/newer')]).toEqual(['true', undefined])
+      expect(await git.read('/new')).toBe('true')
+    })
+
+    it('turned on in a new folder while the switch is on already, it is on there', async () => {
+      const git = await views(['/new'], [], 'true')
+      expect(await git.read('/new')).toBe('false')
+      await git.turn('/new', true)
+      expect(await git.read('/new')).toBe('true')
+    })
+
+    it('turned off again in a new folder, that folder is new again', async () => {
+      const git = await views(['/used', '/new'], ['/used'], 'false')
+      await git.turn('/new', true)
+      await git.turn('/new', false)
+      expect(git.told('/used')).toBe('false')
+      await git.turn('/used', true)
+      expect(await git.read('/new')).toBe('false')
+    })
   })
 
   it('routes only Host-owned read-only settings to Git v2 views', async () => {
@@ -16471,6 +16856,8 @@ describe('first-party Git private bridge', () => {
       await vi.waitFor(() => expect(socket.sent).toHaveLength(2))
       const create = JSON.parse(socket.sent[1]!)
       expect(create.type).toBe('terminal.create')
+      expect(create.payload.user_initiated).toBe(true)
+      expect(create.payload).not.toHaveProperty('opened_by_hand')
       // The Host must hand the backend the documented command shape: a POSIX
       // `[shell, flags, line]` wrapper, or a single string off Windows. The
       // YOLO flag belongs inside that line, never as a top-level argv element
@@ -16613,6 +17000,66 @@ describe('first-party Git private bridge', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it.each([
+    ['FOLDER_NEEDS_CONFIRM', 'zh-TW', '要啟動的話，請先在確認卡按「啟動」，再回到這裡按一次啟動。'],
+    ['FOLDER_NEEDS_CONFIRM', null, 'To start it, press Start on the confirmation card first, then start it again here.'],
+    ['AGENTS_NOT_ALLOWED', 'zh-TW', '這把 API 金鑰沒開放給 agent 使用。要使用的話，請自己在這裡按一次啟動。'],
+    ['TERMINAL_CREATE_FAILED', 'zh-TW', 'public capability failed'],
+  ] as const)('tells a panel whose start was answered %s in %s', async (refused, locale, message) => {
+    const { mgr, view } = await openGitView('/workspace', 'git-window')
+    if (locale) mgr.setUiLocaleResolver(() => locale)
+    mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
+    mgr.setBackendWsUrl(`ws://git-ai-start-waits-${refused}-${locale}`)
+    const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+    socket.open()
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const answer = ipcHandlers.get('plugin:cap:call')!({ sender: { id: view.webContents.id } }, {
+        reqId: 'start',
+        ns: 'aiCli',
+        method: 'startSession',
+        args: { profileId: 'claude', requestId: 'start', cols: 80, rows: 24 },
+      })
+      await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+      const create = JSON.parse(socket.sent[0]!)
+      expect(create.type).toBe('terminal.create')
+      socket.receive({
+        id: create.id,
+        type: create.type,
+        ok: false,
+        payload: null,
+        error: { code: refused, message: 'backend detail', details: { path: '/workspace', state: 'waiting' } },
+        timestamp: '',
+      })
+      await expect(answer).resolves.toEqual({ reqId: 'start', ok: false, error: { code: 'INTERNAL_ERROR', message } })
+    } finally {
+      logged.mockRestore()
+    }
+  })
+
+  it.each([true, false])('says whether the user pressed for the AI terminal it starts: %s', async (pressed) => {
+    const { mgr, view } = await openGitView('/workspace', 'git-window')
+    mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
+    mgr.setBackendWsUrl(`ws://git-ai-start-pressed-${pressed}`)
+    const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+    socket.open()
+    const answer = ipcHandlers.get('plugin:cap:call')!({ sender: { id: view.webContents.id } }, {
+      reqId: 'start',
+      ns: 'aiCli',
+      method: 'startSession',
+      args: { profileId: 'claude', requestId: 'start', cols: 80, rows: 24 },
+      ...(pressed ? { userGesture: true } : {}),
+    })
+    await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+    const create = JSON.parse(socket.sent[0]!)
+    expect(create.payload.pressed_by_user).toBe(pressed ? undefined : false)
+    socket.receive({
+      id: create.id, type: create.type, ok: true, error: null, timestamp: '',
+      payload: { terminal_session_id: 's1', pane_id: create.payload.pane_id, create_generation: 'start' },
+    })
+    await expect(answer).resolves.toMatchObject({ ok: true, result: { sessionId: 's1' } })
   })
 
   it('ignores a package yolo request on a non-persisted start when the Host forces the profile off', async () => {

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   hasDetectedCodexSession,
   markerTurnActionFor,
+  markerTurnOver,
   screenShowsBlockingDialog,
   screenShowsHookTrustPrompt
 } from '../sessionMarkerTurn'
@@ -192,5 +193,25 @@ describe('screenShowsHookTrustPrompt', () => {
     expect(screenShowsHookTrustPrompt('Do you trust the contents of this folder?')).toBe(false)
     expect(screenShowsHookTrustPrompt('> Ask Codex to do anything')).toBe(false)
     expect(screenShowsHookTrustPrompt('')).toBe(false)
+  })
+})
+
+describe('markerTurnOver: Navide has sent something else since', () => {
+  const SENT = Date.parse('2026-12-26T10:00:05.400Z')
+  const end = (timestamp?: string) => ({ event_type: 'turn_complete', timestamp, text: 'Shall I push it?' })
+
+  it('the next turn to end is that one, reply to the marker or not', () => {
+    expect(markerTurnOver(end('2026-12-26T10:00:09Z'), SENT)).toBe(true)
+    expect(markerTurnOver(end(''), SENT)).toBe(true) // a Stop hook carries no time
+    expect(markerTurnOver(end(), SENT)).toBe(true)
+  })
+
+  it('but one that ended before it was sent is still the marker’s', () => {
+    expect(markerTurnOver(end('2026-12-26T10:00:05Z'), SENT)).toBe(false)
+  })
+
+  it('nothing else ends it, nor any turn while nothing was sent', () => {
+    expect(markerTurnOver({ event_type: 'agent_active' }, SENT)).toBe(false)
+    expect(markerTurnOver(end('2026-12-26T10:00:09Z'), undefined)).toBe(false)
   })
 })

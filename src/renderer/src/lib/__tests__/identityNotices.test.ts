@@ -45,13 +45,13 @@ function fakeBackend() {
 }
 
 function fakeNotify() {
-  const list: { id: number; message: string; action?: { label: string; run: () => void } }[] = []
+  const list: { id: number; message: string; action?: { label: string; run: () => void }; onClose?: () => void }[] = []
   let seq = 0
   return {
     list,
     toasts: { get value() { return list } },
-    toast: vi.fn((message: string, opts: { action?: { label: string; run: () => void } }) => {
-      list.push({ id: ++seq, message, action: opts.action })
+    toast: vi.fn((message: string, opts: { action?: { label: string; run: () => void }; onClose?: () => void }) => {
+      list.push({ id: ++seq, message, action: opts.action, onClose: opts.onClose })
     }),
     dismissToast: vi.fn((id: number) => {
       const i = list.findIndex((t) => t.id === id)
@@ -155,6 +155,46 @@ describe('installIdentityNotices', () => {
     backend.handlers.get('identity.notice')!({ key: 'marketplace:r', kind: 'marketplace', status: 'expiring', days: 2 })
     backend.handlers.get('identity.notice')!({ key: 'marketplace:r', kind: 'marketplace', status: 'expired' })
     expect(notify.list.map((x) => x.message)).toEqual(['identity.notice.marketplace-expired'])
+  })
+
+  const EXPIRING = { key: 'cli:claude:p-1:expiry', kind: 'cli', status: 'expiring', label: 'Work', days: 7, stage: '7' }
+
+  it('tells the backend when the user closes a CLI login end, and only that kind', () => {
+    const backend = fakeBackend()
+    const notify = fakeNotify()
+    installIdentityNotices(backend, notify, t, vi.fn())
+    const notice = backend.handlers.get('identity.notice')!
+    notice(EXPIRING)
+    notice({ key: 'cli:claude:p-2', kind: 'cli', status: 'needs-login', label: 'Home' })
+    notice({ key: 'marketplace:r', kind: 'marketplace', status: 'expiring', days: 2 })
+    expect(notify.list.map((x) => !!x.onClose)).toEqual([true, false, false])
+    notify.list[0].onClose!()
+    expect(backend.sent).toEqual([{ type: 'identity.dismiss', payload: { key: EXPIRING.key, stage: '7' } }])
+  })
+
+  it('closes the card in both windows and keeps the days-left mark', () => {
+    const windows = [0, 1].map(() => {
+      const backend = fakeBackend()
+      const notify = fakeNotify()
+      installIdentityNotices(backend, notify, t, vi.fn())
+      backend.handlers.get('identity.notice')!(EXPIRING)
+      return { backend, notify }
+    })
+    expect(windows.map((w) => w.notify.list.length)).toEqual([1, 1])
+    for (const w of windows) w.backend.handlers.get('identity.notice_dismissed')!({ key: EXPIRING.key })
+    expect(windows.map((w) => w.notify.list.length)).toEqual([0, 0])
+    expect(loginDaysLeft('claude', 'p-1')).toBe(7)
+  })
+
+  it('shows no card for one already closed, but marks the account; the next stage shows', () => {
+    const backend = fakeBackend()
+    const notify = fakeNotify()
+    installIdentityNotices(backend, notify, t, vi.fn())
+    backend.handlers.get('identity.notice')!({ ...EXPIRING, dismissed: true })
+    expect(notify.list).toEqual([])
+    expect(loginDaysLeft('claude', 'p-1')).toBe(7)
+    backend.handlers.get('identity.notice')!({ ...EXPIRING, days: 2, stage: '2' })
+    expect(notify.list).toHaveLength(1)
   })
 
   it('stops listening when stopped', () => {

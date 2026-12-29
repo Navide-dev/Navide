@@ -208,7 +208,7 @@ const gates = ref<Record<string, UpdateGate>>({})
 const GATE_POLL_MS = 3_000
 let gateTimer: ReturnType<typeof setInterval> | null = null
 /** Per CLI updated from this guide: what Verify reports. */
-const updateResults = ref<Record<string, { label: string; from: string; to: string; error: string }>>({})
+const updateResults = ref<Record<string, { label: string; from: string; to: string; error: string; cancelled: boolean }>>({})
 
 function updatable(entry: CliHealthEntry): boolean {
   return !!entry.latest_version && !!entry.update_plan?.command
@@ -264,11 +264,11 @@ async function updateEntry(entry: CliHealthEntry): Promise<void> {
     message.value = t('cli-health.update-failed', { error: result.error || 'unknown' })
     return
   }
-  await verifyUpdate(entry, from, result.ok ? '' : result.error || 'unknown')
+  await verifyUpdate(entry, from, result.ok ? '' : result.error || 'unknown', !!result.cancelled)
 }
 
 /** Go to Verify and detect again; report the version before and after. */
-async function verifyUpdate(entry: CliHealthEntry, from: string, error: string): Promise<void> {
+async function verifyUpdate(entry: CliHealthEntry, from: string, error: string, cancelled: boolean): Promise<void> {
   stepIndex.value = steps.indexOf('verify')
   checking.value = true
   try {
@@ -281,7 +281,7 @@ async function verifyUpdate(entry: CliHealthEntry, from: string, error: string):
     const after = health.value.entries.find((item) => item.agent_key === entry.agent_key)
     updateResults.value = {
       ...updateResults.value,
-      [entry.agent_key]: { label: entry.label, from, to: primaryOf(after)?.version || '', error },
+      [entry.agent_key]: { label: entry.label, from, to: primaryOf(after)?.version || '', error, cancelled },
     }
   } catch (e) {
     message.value = t('cli-health.recheck-failed', { error: e instanceof Error ? e.message : String(e) })
@@ -449,7 +449,8 @@ async function dismiss(): Promise<void> {
                 data-testid="cli-health-update-result"
               >
                 <strong>{{ result.label }}</strong>
-                <span v-if="result.error" class="ch-warning">{{ $t('cli-health.update-failed', { error: result.error }) }}</span>
+                <span v-if="result.cancelled">{{ $t('install-terminal.cancelled') }}</span>
+                <span v-else-if="result.error" class="ch-warning">{{ $t('cli-health.update-failed', { error: result.error }) }}</span>
                 <span v-else-if="result.to && result.to !== result.from" class="ch-updated">
                   ✓ {{ $t('cli-health.update-updated', { from: result.from || $t('cli-health.unknown-version'), to: result.to }) }}
                 </span>

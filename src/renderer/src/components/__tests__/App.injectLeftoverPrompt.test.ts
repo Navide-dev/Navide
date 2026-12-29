@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPaidMenuGuard } from '../../lib/paidMenuGuard'
 import { transformWithEsbuild } from 'vite'
 import * as injectEcho from '../../lib/injectEcho'
 import * as injectChunkSend from '../../lib/injectChunkSend'
@@ -15,6 +16,7 @@ import { clearLeftoverPrompt } from '../../lib/claudeComposer'
 import { leftoverToast, LEFTOVER_TOAST_MS } from '../../lib/leftoverToast'
 import { leftoverStash, LEFTOVER_PER_PANE } from '../../lib/leftoverStash'
 import { composerClearKeys } from '../../lib/cliCoordination'
+import { screenShowsLimitMenu } from '../../lib/claudeLimitMenu'
 
 const appSource = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
 
@@ -40,13 +42,15 @@ async function loadInjectText(scope: Record<string, unknown>) {
 
 const fixture = readFileSync(join(__dirname, '../../lib/__tests__/fixtures/claude-2.1.327-prompt.txt'), 'utf8')
 const RESTORED = 'Run the release dry run and report back'
+/** A pane too short for all of it shows the end only: the header is above. */
+const LIMIT_MENU = "You've hit your limit · resets 3pm\n ❯ 1. Stop and wait for limit to reset\n   2. Switch to usage credits\n Enter to confirm · Esc to cancel"
 const withBox = (text: string): string => fixture.replace(/^❯.*$/m, `❯ ${text.split('\n').join('\n  ')}`)
 const ENVELOPE = '[Navide MSG] from: Navide指揮 run the release dry run'
 
 const COLS = 72
 const MESSAGE = '[Navide] from Navide指揮: the CI run is green'
 
-async function run(opts: { agentKey: string; box: string; times?: number; draft?: string; lastSubmitted?: string; injectedAt?: number; writeText?: (t: string) => Promise<void> }) {
+async function run(opts: { agentKey: string; box: string; times?: number; draft?: string; lastSubmitted?: string; injectedAt?: number; dialog?: boolean; tail?: string; label?: string; writeText?: (t: string) => Promise<void> }) {
   const writes: string[] = []
   let screen = withBox(opts.box)
   const backend = {
@@ -68,7 +72,7 @@ async function run(opts: { agentKey: string; box: string; times?: number; draft?
     sessionId: 's1',
     displayStatus: 'idle',
     cleanBuffer: '',
-    readScreenTail: () => '',
+    readScreenTail: () => opts.tail ?? '',
     readVisibleScreen: () => screen,
     draftText: () => opts.draft ?? '',
     lastSubmittedPrompt: () => opts.lastSubmitted ?? '',
@@ -91,9 +95,11 @@ async function run(opts: { agentKey: string; box: string; times?: number; draft?
     navigator: { clipboard: { writeText: opts.writeText ?? (async () => {}) } },
     backend,
     paneRefs: { p1: ref },
+    paidGuard: createPaidMenuGuard({ agentKey: () => 'claude', screens: () => [ref.readVisibleScreen?.() ?? ''], onLeft: () => {} }),
     panes: { value: [{ id: 'p1', agentKey: opts.agentKey, messagingName: 'worker' }] },
     paneScreenAgentKey: (p: { agentKey: string } | undefined) => p?.agentKey,
     paneClearUpdatePrompt: async () => 'none',
+    userDialogShown: () => opts.dialog === true, screenShowsLimitMenu, AWAITING_SCREEN_LINES: 25,
     paneCleanBytes: () => 1_000,
     TERMINAL_AGENT_KEY: 'terminal',
     agentUsesBracketedPaste: () => true,
@@ -111,11 +117,12 @@ async function run(opts: { agentKey: string; box: string; times?: number; draft?
     paneTurnCompleteAt: new Map(),
     paneLastActiveAt: new Map(),
   })
+  const evidence: Record<string, unknown> = {}
   for (let i = 0; i < (opts.times ?? 1); i++) {
     screen = withBox(opts.box)
-    await injectText('s1', MESSAGE, 'agent-msg', true)
+    await injectText('s1', MESSAGE, opts.label ?? 'agent-msg', true, undefined, evidence)
   }
-  return { writes, recordDiagnostic, toast, insertText }
+  return { writes, recordDiagnostic, toast, insertText, evidence }
 }
 
 describe('injectText into a Claude Code box that already holds text', () => {
@@ -131,6 +138,21 @@ describe('injectText into a Claude Code box that already holds text', () => {
     expect(r.writes.slice(0, clears.length)).toEqual(clears)
     expect(r.writes[clears.length]).toBe(MESSAGE)
     expect(r.recordDiagnostic).toHaveBeenCalledWith(expect.objectContaining({ code: 'inject.cleared-leftover', paneId: 'p1' }))
+  })
+
+  it('types nothing into the usage-limit menu of a pane too short to show all of it', async () => {
+    const r = await run({ agentKey: 'claude', box: '', tail: LIMIT_MENU })
+    expect(r.writes).toEqual([])
+    expect(r.evidence.limitMenu).toBe(true)
+  })
+
+  it('types nothing of another pane into a sign-in or payment dialog, and sends it back to its queue', async () => {
+    const r = await run({ agentKey: 'claude', box: '', dialog: true })
+    expect(r.writes).toEqual([])
+    expect(r.evidence.limitMenu).toBe(true)
+    // What the user sends from the window is theirs to send.
+    const own = await run({ agentKey: 'claude', box: '', dialog: true, label: 'continue-button' })
+    expect(own.writes[0]).toBe(MESSAGE)
   })
 
   it('tells the person, keeps their prompt, and Restore pastes it back without Enter', async () => {

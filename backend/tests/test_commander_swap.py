@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import stat
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -288,3 +289,30 @@ async def test_swap_messages_are_main_window_only(message):
     session = Session()
     await commander_ws.HANDLERS[message](session, "id", message, {"id": "x", "agent_key": "codex"})
     assert session.sent[-1]["error"]["code"] == "FORBIDDEN"
+
+
+@pytest.mark.parametrize(("error_code", "code"), [("agents-not-allowed", "AGENTS_NOT_ALLOWED"), ("vendor-mismatch", "BAD_REQUEST")])
+async def test_the_window_is_told_when_agents_may_not_use_the_key(tmp_path, monkeypatch, error_code, code):
+    _, svc, c = commander_on_p1(tmp_path)
+    before, sent = svc.store.get(c.id), []
+
+    async def refuse(*_a: Any) -> dict[str, Any]:
+        return {"ok": False, "error": "refused", "error_code": error_code}
+
+    async def main_window(*_a: Any) -> bool:
+        return False
+
+    async def send_json(payload: dict[str, Any]) -> None:
+        sent.append(payload)
+
+    async def swap(service_, commander_id: str, **kw: Any) -> dict[str, Any]:
+        return await real(service_, commander_id, open_pane=refuse, vendors=lambda: LABELS, **kw)
+
+    real = commander_swap.swap
+    monkeypatch.setattr(commander_swap, "swap", swap)
+    monkeypatch.setattr(commander_ws, "_refuse_unless_main", main_window)
+    monkeypatch.setattr(commander_ws, "_svc", lambda: svc)
+    await commander_ws.commander_swap_cli(SimpleNamespace(send_json=send_json), "id", "commander.swap_cli",
+                                          {"id": c.id, "agent_key": "codex"})
+    assert sent[-1]["error"]["code"] == code and "refused" in sent[-1]["error"]["message"]
+    assert svc.store.get(c.id) == before

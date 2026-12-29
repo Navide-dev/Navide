@@ -43,6 +43,8 @@ def _reset_path_probe_cache(monkeypatch):
     """
     monkeypatch.setattr(onboarding_deps, "_path_refreshed_at", None)
     monkeypatch.setattr(onboarding_deps, "_path_probe_answered", False)
+    # The order an ordinary backend puts PATH in; the isolated one has its own test.
+    monkeypatch.delenv("AGENT_TEAM_ISOLATED_HOME", raising=False)
 
 
 @pytest.fixture(autouse=True)

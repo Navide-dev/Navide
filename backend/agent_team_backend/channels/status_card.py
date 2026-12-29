@@ -208,7 +208,7 @@ def _home_safe(value: str) -> str:
 def one_line(value: str, limit: int) -> str:
     """Redacted whole, home shortened, then cut: a cut first could split a secret
     where redaction no longer recognises it."""
-    flat = " ".join(_home_safe(redact.redact_text(str(value or ""))).split())
+    flat = " ".join(_home_safe(redact.redact_outgoing(str(value or ""))).split())
     return flat if len(flat) <= limit else flat[:limit - 1] + "…"
 
 

@@ -12,8 +12,8 @@
 // App.vue cannot be mounted here (backend/terminal/settings/onboarding
 // lifecycles all start on mount), so these are source-text assertions in the
 // style of the other App.* tests.
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { basename, resolve, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const appSource = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
@@ -79,4 +79,16 @@ describe('pane close persists for every non-pipeline origin', () => {
     const restoreFn = appSource.slice(appSource.indexOf('function restoreWorkspacePanes'))
     expect(restoreFn.slice(0, 4000)).toContain("spawn_status === 'spawned'")
   })
+})
+
+// backend/tests/test_entries_to_an_api_key.py checks what App.vue says in each
+// record it writes; a second file that writes one would go unchecked there.
+it('writes the record of a pane in App.vue and in no other file', () => {
+  const root = resolve(process.cwd(), 'src/renderer/src')
+  const files = readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter((file) => /\.(vue|ts)$/.test(file) && !file.split(sep).includes('__tests__'))
+  expect(files.length).toBeGreaterThan(500)
+  expect(files
+    .filter((file) => /['"`](manual_pane\.spawn|pipeline\.slot_spawn)['"`]/.test(readFileSync(resolve(root, file), 'utf8')))
+    .map((file) => basename(file))).toEqual(['App.vue'])
 })

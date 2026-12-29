@@ -29,6 +29,8 @@ _remove_stuck: Callable[[], None] | None = None
 _remove_confirmation: Callable[[], None] | None = None
 # transaction id -> the chat requests asking about it.
 _asked: dict[str, list[str]] = {}
+# incident id -> the chats told that its panes went on by an API key.
+_told_on_key: dict[str, set[str]] = {}
 
 
 def account_name(app: Any, agent_key: str, profile_id: str) -> str:
@@ -63,7 +65,7 @@ def chat_name(app: Any, agent_key: str, profile_id: str) -> tuple[str, bool]:
 async def on_commit(event: dict[str, Any]) -> None:
     if not event.get("automatic"):
         return
-    from . import app
+    from . import api_key_accounts, app
 
     agent_key = str(event.get("agentKey") or "")
     from_id = str(event.get("fromSlotId") or _DEFAULT_SLOT_ID)
@@ -93,11 +95,31 @@ async def on_commit(event: dict[str, Any]) -> None:
     if manager is None:
         return
     pane_ids = event.get("paneIds")
+    on_key = not needs_login and api_key_accounts.is_api_key(app.cli_profiles_store.get(to_id))
     await manager.notify_failover_switch(
         agent_key=agent_key, pane_ids=[str(p) for p in pane_ids] if isinstance(pane_ids, list) else [],
         from_id=from_id, from_label=from_chat, from_builtin=from_builtin,
         to_id=to_id, to_label=to_chat, to_builtin=to_builtin, needs_login=needs_login,
+        **({"on_key": True} if on_key else {}),
     )
+
+
+def panes_moved(incident: Any, pane_ids: list[str], *, paid: bool) -> None:
+    """The panes of a run are reopened on another account without a switch
+    (api_key_accounts.take_over, quota_failover._move_to_current): tell their
+    chats once when that one charges, and again only after a subscription
+    account took them."""
+    from .channels import get_manager
+    from .quota_failover import _listener_done
+
+    if not paid:
+        _told_on_key.pop(incident.id, None)
+        return
+    manager = get_manager()
+    if manager is not None:
+        asyncio.ensure_future(manager.notify_on_key(
+            agent_key=incident.agent_key, pane_ids=pane_ids, told=_told_on_key.setdefault(incident.id, set()),
+        )).add_done_callback(_listener_done)
 
 
 def _duration(seconds: float) -> str:
@@ -105,16 +127,28 @@ def _duration(seconds: float) -> str:
     return f"{minutes // 60}h{minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
 
 
-async def on_stuck(event: dict[str, Any]) -> None:
+def _follows(agent_key: str, pane_id: str) -> bool:
+    """Whether the pane still moves by itself once it is free: a claude pane
+    known not to be fixed to its account. False when that cannot be told."""
+    from .mcp_server.pane_accounts import _account_dir_profile
+
+    account, fixed = _account_dir_profile(pane_id)
+    return agent_key == "claude" and bool(account) and not fixed
+
+
+async def on_stuck(event: dict[str, Any]) -> float | None:
     """A stopped continuation is still open (or just expired): tell the chats,
-    so an incident nobody saw in the window does not sit for hours."""
+    so an incident nobody saw in the window does not sit for hours. Returns the
+    seconds until those that just heard another notice may hear it."""
     from datetime import datetime
 
+    from . import app
     from .channels import get_manager
 
     manager = get_manager()
-    if manager is None:
-        return
+    about = event["about"]
+    if manager is None or not about:
+        return None
     expires_in = ""
     raw = event.get("expiresAt")
     if isinstance(raw, str) and raw:
@@ -123,18 +157,63 @@ async def on_stuck(event: dict[str, Any]) -> None:
             expires_in = _duration(left)
         except ValueError:
             expires_in = ""
+    agent_key = str(event.get("agentKey") or "")
     pane_ids = event.get("paneIds")
+    pane_ids = [str(p) for p in pane_ids] if isinstance(pane_ids, list) else []
+    # The panes on the account this run is about: only their chats read which pane
+    # it names, not the chat of a pane on another spent account.
+    own = set(pane_ids)
+    if event.get("outgoingSlotId") not in about:
+        pane_ids = []
+    accounts = []
+    for account in event.get("accounts") or []:
+        label, builtin = await asyncio.to_thread(chat_name, app, agent_key, account["slotId"])
+        accounts.append({"label": label, "builtin": builtin, "resets_at": str(account["resetsAt"] or ""),
+                         "pane_ids": account["paneIds"], "round": str(account.get("round") or "")})
+        if account["slotId"] == event.get("outgoingSlotId"):
+            own.update(account["paneIds"])
+        if account["slotId"] in about:
+            pane_ids = sorted({*pane_ids, *account["paneIds"]})
+    where = {"at": float(event["at"]), "held": bool(event.get("held")),
+             "accounts": accounts, "first_pane": str(event.get("firstPaneId") or ""),
+             "spent_round": str(event.get("round") or ""), "capped": bool(event.get("capped")),
+             "force": bool(event.get("force")), "joined": bool(event.get("joined"))}
+    if event.get("spent"):
+        first = not event.get("reminders")
+        await manager.notify_quota_spent(
+            agent_key=agent_key, pane_ids=pane_ids, resets_at=str(event.get("resetsAt") or ""),
+            # A chat waiting on a pane that ran out hears it from its own run,
+            # which says nothing while no reset is known.
+            told_pane_ids=[str(p) for p in event.get("reportedPaneIds") or []]
+            if first and event.get("resetsAt") else [],
+            **where,
+        )
+        return manager.spent_notice_wait(agent_key, where["at"])
     blocked = event.get("blockedPane")
     held = event.get("heldPane")
+    current = str(event.get("currentSlotId") or _DEFAULT_SLOT_ID)
+    names = [await asyncio.to_thread(chat_name, app, agent_key, slot_id)
+             for slot_id in (str(event.get("targetSlotId") or current), current)]
+    unread = [str(slot_id) for slot_id in event.get("heldSlotIds") or []]
+    # One is named, first one the user can remove; the next stop names the next.
+    key_held = next((slot_id for slot_id in unread if slot_id != _DEFAULT_SLOT_ID), unread[0] if unread else "")
     await manager.notify_failover_stuck(
-        agent_key=str(event.get("agentKey") or ""),
-        pane_ids=[str(p) for p in pane_ids] if isinstance(pane_ids, list) else [],
+        target=names[0], current=names[1], all_spent=bool(event.get("allSpent")),
+        back_at=event.get("backAt") if isinstance(event.get("backAt"), str) else None,
+        key_held=await asyncio.to_thread(chat_name, app, agent_key, key_held) if key_held else None,
+        key_held_builtin=key_held == _DEFAULT_SLOT_ID, key_held_why=str(event.get("heldWhy") or ""),
+        agent_key=agent_key,
+        pane_ids=pane_ids,
         reason=str(event.get("reason") or "unknown"),
         minutes=max(0, int(event.get("stoppedForSec") or 0) // 60),
         expires_in=expires_in, final=bool(event.get("final")),
         blocked_pane=blocked if isinstance(blocked, dict) else None,
         held_pane=held if isinstance(held, dict) else None,
+        held_follows=isinstance(held, dict) and _follows(agent_key, str(held.get("paneId") or "")),
+        busy_panes=event.get("busyPanes") or [], own_panes=own, given_up_at=event.get("givenUpAt"),
+        **where,
     )
+    return manager.spent_notice_wait(agent_key, where["at"])
 
 
 async def on_confirmation(event: dict[str, Any]) -> None:

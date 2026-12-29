@@ -54,7 +54,7 @@ async def test_a_long_diff_goes_as_its_head_and_a_redacted_file(env: Env, tmp_pa
 
     env.tg.send_file = send_file  # type: ignore[attr-defined]
     secret = "sk-" + "b" * 40
-    monkeypatch.setattr(redact, "redact_text", lambda text: text.replace(secret, "[redacted]"))
+    monkeypatch.setattr(redact, "redact_outgoing", lambda text: text.replace(secret, "[redacted]"))
     workspace = _repo(tmp_path / "ws")
     (workspace / "a.txt").write_text("".join(f"line {i}\n" for i in range(2000)) + secret + "\n")
     env.m._seams.pane_workspace = lambda pane_id: str(workspace)  # noqa: SLF001
@@ -65,6 +65,44 @@ async def test_a_long_diff_goes_as_its_head_and_a_redacted_file(env: Env, tmp_pa
     assert "+line 1999" in body and "[redacted]" in body and secret not in body
     assert "完整內容在附件" in "".join(t for _, t in env.tg.sent[-2:])
     assert all(len(t) <= mgr_mod.DIFF_TEXT_MAX + 200 for _, t in env.tg.sent[-1:])
+
+
+async def test_files_left_out_are_counted_once(env: Env, tmp_path, monkeypatch) -> None:
+    answers = {
+        True: {"ok": True, "diff": "", "left_out": ["a", "b"]},
+        False: {"ok": True, "diff": "diff --git a/d b/d\n+d\n", "left_out": ["b", "c"]},
+    }
+
+    async def diff_all(folder: str, staged: bool = False) -> dict:
+        return answers[staged]
+
+    monkeypatch.setattr("agent_team_backend.git_service.diff_all", diff_all)
+    env.m._seams.pane_workspace = lambda pane_id: str(tmp_path)  # noqa: SLF001
+    await env.inbound("/diff")
+    lines = env.tg.sent[-1][1].splitlines()
+    assert "1 個檔案" in lines[0] and "3 個" in lines[1] and "+d" in lines
+    answers[False] = {"ok": True, "diff": "", "left_out": ["c"]}
+    await env.inbound("/diff")
+    assert "沒有可以看的變更" in env.tg.sent[-1][1] and "3 個" in env.tg.sent[-1][1]
+
+
+async def test_inner_repositories_not_looked_into_are_named(env: Env, tmp_path, monkeypatch) -> None:
+    answers = {
+        True: {"ok": True, "diff": ""},
+        False: {"ok": True, "diff": "diff --git a/d b/d\n+d\n", "not_looked": ["in\nner", *"abcdef"]},
+    }
+
+    async def diff_all(folder: str, staged: bool = False) -> dict:
+        return answers[staged]
+
+    monkeypatch.setattr("agent_team_backend.git_service.diff_all", diff_all)
+    env.m._seams.pane_workspace = lambda pane_id: str(tmp_path)  # noqa: SLF001
+    await env.inbound("/diff")
+    lines = env.tg.sent[-1][1].splitlines()
+    assert lines[1] == "有子專案沒有檢查：in?ner, a, b, c, d (+2)。它們還沒提交的修改不會顯示在這裡。" and "+d" in lines
+    answers[False] = {"ok": True, "diff": "", "not_looked": ["inner"]}
+    await env.inbound("/diff")
+    assert env.tg.sent[-1][1] == "沒有可以看的變更。有子專案沒有檢查：inner。"
 
 
 def test_the_command_is_in_the_bot_menu() -> None:

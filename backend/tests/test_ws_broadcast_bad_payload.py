@@ -79,10 +79,10 @@ async def test_an_unexpected_send_error_does_not_drop_a_live_window() -> None:
     session = app_module.Session(sock)  # type: ignore[arg-type]
     app_module._SESSIONS.add(session)
     try:
-        await app_module.broadcast({"type": "first"})
-        await app_module.broadcast({"type": "second"})
+        await app_module.broadcast({"type": "first", "payload": {}})
+        await app_module.broadcast({"type": "second", "payload": {}})
         assert session in app_module._SESSIONS
-        assert sock.sent == [{"type": "second"}]
+        assert sock.sent == [{"type": "second", "payload": {}}]
     finally:
         app_module._SESSIONS.discard(session)
 

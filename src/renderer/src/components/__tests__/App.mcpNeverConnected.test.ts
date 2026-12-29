@@ -41,7 +41,7 @@ describe('a pane whose Navide tools never connected', () => {
     const fn = appSource.slice(at, appSource.indexOf('\n}\n', at))
     expect(fn).toContain("if (paneRefs[paneId]?.displayStatus !== 'idle')")
     expect(fn).toContain("'pane.terminal.mcp-reconnect-busy'")
-    expect(fn).toContain('await rebuildPaneViaResume(paneId, { freshWhenNoTranscript: true })')
+    expect(fn).toContain('await rebuildPaneViaResume(paneId, { freshWhenNoTranscript: true, byUser: true })')
     // Never opens the interactive /mcp menu: only its non-interactive form.
     expect(fn).not.toMatch(/sendInput/)
   })

@@ -4,8 +4,11 @@
 from __future__ import annotations
 
 import contextlib
+from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from agent_team_backend.channels import manager as mgr_mod
 from agent_team_backend.channels.base import Location
@@ -127,3 +130,70 @@ async def test_a_direct_chat_whose_sender_is_unknown_hears_nothing(env: Env, mon
     env.store.add_allow("discord", "7", "me", 1)
     assert await env.m.notify_plan_in_review("pane-x", title="Beta", summary="", html=b"",
                                              stem="beta") == 0
+
+
+# ── the PDF shows a mask where the plan's text showed a secret ────────────
+
+GITHUB = "gh" + "p_" + "FAKEexample0000" * 2 + "FAKE00"
+SIGN_IN = "https://me:" + "fake-password-0000" + "@git.example.com/a/b.git"
+QUERY = "https://example.com/cb?token=" + "fake-value-0000"
+
+
+class _Page(HTMLParser):
+    """The text a page shows, and its tags."""
+
+    def __init__(self, html: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self.shown = ""
+        self.tags: list[str] = []
+        self.feed(html)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append(tag)
+
+    def handle_endtag(self, tag):
+        self.tags.append("/" + tag)
+
+    def handle_data(self, data):
+        self.shown += data
+
+
+async def _printed(env: Env, monkeypatch, html: str) -> str:
+    """The page a plan's review hands to the printer."""
+    pages: list[str] = []
+
+    async def send_file(loc, fh, filename, caption=None):
+        return ["f"]
+
+    @contextlib.asynccontextmanager
+    async def converted(data, root, host, timeout, preview=False):
+        pages.append(data.decode("utf-8"))
+        yield SimpleNamespace(path=None, size=0, failure="error", pages=0, preview=None)
+
+    env.tg.send_file = send_file  # type: ignore[attr-defined]
+    monkeypatch.setattr(mgr_mod.pdf, "converted", converted)
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "7", "me", "direct", False, 1, "7")  # noqa: SLF001
+    env.store.bind("pane-dm", Location("telegram", "default", "7", "", "me"), verbosity="replies")
+    await env.m.notify_plan_in_review("pane-dm", title="Beta", summary="", html=html.encode(), stem="beta")
+    return pages[0]
+
+
+@pytest.mark.parametrize(("source", "shown"), [
+    (f"<p>Use {GITHUB} here</p>", "Use <redacted> here"),
+    (f"<p>git clone {SIGN_IN}</p>", "git clone https://me:<redacted>@git.example.com/a/b.git"),
+    (f"<p>Open {QUERY} now</p>", "Open https://example.com/cb?token=<redacted> now"),
+    (f"<pre><code>git clone {SIGN_IN}\n  echo {GITHUB}</code></pre>",
+     "git clone https://me:<redacted>@git.example.com/a/b.git\n  echo <redacted>"),
+    # Written out already, by the plan itself: once is enough.
+    (f"<p>&lt;redacted&gt; and {GITHUB} &amp; more</p>", "<redacted> and <redacted> & more"),
+], ids=["text", "sign-in", "query", "code", "written-already"])
+async def test_the_page_shows_a_mask_where_a_secret_was(env: Env, monkeypatch, source: str, shown: str) -> None:
+    page = _Page(await _printed(env, monkeypatch, source))
+    assert page.shown == shown
+    assert page.tags == _Page(source).tags
+
+
+async def test_a_plan_without_a_secret_is_printed_as_it_is(env: Env, monkeypatch) -> None:
+    source = "<!doctype html><p title='a > b'>1 < 2 &amp; <b>x</b> <redacted></p><script>if (a < b) {}</script>"
+    assert await _printed(env, monkeypatch, source) == source

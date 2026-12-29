@@ -66,7 +66,7 @@ vi.mock('@xterm/addon-fit', () => ({
 }))
 
 import { useTerminal } from '../useTerminal'
-import { agentTurnActivityAt, messagingGateStatus } from '../../../../lib/agentMessaging'
+import { agentTurnActivityAt, isRecordOfEndedTurn, messagingGateStatus } from '../../../../lib/agentMessaging'
 
 // 0.2.38 (plan d351f1 n9): after cli_interrupt or the menu's Interrupt, a turn
 // the agent started on its own (Stop hook feedback, a schedule, a delivered
@@ -218,6 +218,123 @@ describe('agent.activity -> STOP badge (App.vue wiring)', () => {
     const { result, scope } = await stoppedPane('agent')
     userRecord(result, Date.now() - 11_000 + 200)
     expect(result.isStopped.value).toBe(true)
+    scope.stop()
+  })
+})
+
+// 0.2.60 phone run: the next turn alone does not always lift the STOP. Its user
+// record falls in the settle window, and a reply without tool calls is one more
+// record, which the Stop hook outruns: read after the turn's end it is history,
+// however long the turn took. A person's message going in lifts it instead.
+describe('useTerminal — a person\'s message lifts an agent\'s STOP', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.clearAllMocks()
+    localStorage.clear()
+    captured.dataHandler = undefined
+  })
+
+  async function interrupted(by: 'agent' | 'user') {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000_000)
+    const mock = createMockBackend()
+    mock.setResponse('terminal.create', { terminal_session_id: 'sess-1', pid: 42 })
+    mock.setResponse('terminal.interrupt', { ok: true })
+    const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend))
+    result.mount(document.createElement('div'))
+    const spawning = result.spawn({ command: 'bash', cwd: '/tmp', skipReattach: true })
+    await vi.advanceTimersByTimeAsync(200)
+    await spawning
+    mock.emit('terminal.output', { terminal_session_id: 'sess-1', data: 'line: agent output\r\n' })
+    await vi.advanceTimersByTimeAsync(200)
+    await result.interrupt(by)
+    return { result, scope }
+  }
+
+  /** App.vue's agent_active and Stop-hook handling of a reply with no tool calls. */
+  async function textOnlyTurn(result: Awaited<ReturnType<typeof interrupted>>['result'], ms: number): Promise<void> {
+    result.markAgentTurnStart(Date.now()) // the message's own user record
+    await vi.advanceTimersByTimeAsync(ms)
+    const reply = new Date(Date.now()).toISOString()
+    await vi.advanceTimersByTimeAsync(50)
+    const hookEnd = Date.now()
+    result.markTurnComplete()
+    if (!isRecordOfEndedTurn(reply, hookEnd, { agentKey: 'claude' })) {
+      result.markAgentTurnStart(agentTurnActivityAt(reply, Date.now()))
+    }
+  }
+
+  it.each([1_000, 5_000, 60_000])('a turn of %i ms: stuck by its records alone, lifted by the message', async (ms) => {
+    const { result, scope } = await interrupted('agent')
+    await vi.advanceTimersByTimeAsync(300)
+    const startedAt = Date.now()
+    await textOnlyTurn(result, ms)
+    expect(result.displayStatus.value).toBe('stopped')
+    expect(result.liftAgentStop(startedAt)).toBe(true)
+    expect(result.displayStatus.value).toBe('idle')
+    expect(result.stopHeldForUser.value).toBe(false)
+    scope.stop()
+  })
+
+  it('never lifts a STOP the user pressed, badge or hold', async () => {
+    const { result, scope } = await interrupted('user')
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(result.liftAgentStop(Date.now())).toBe(false)
+    expect(result.displayStatus.value).toBe('stopped')
+    result.markAgentTurnStart(Date.now())
+    expect(result.liftAgentStop(Date.now())).toBe(false)
+    expect(result.stopHeldForUser.value).toBe(true)
+    scope.stop()
+  })
+
+  it('never lifts one the user pressed over an agent\'s, nor one restored from disk', async () => {
+    const { result, scope } = await interrupted('agent')
+    await vi.advanceTimersByTimeAsync(300)
+    await result.interrupt('user')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(result.liftAgentStop(Date.now())).toBe(false)
+    result.isStopped.value = false
+    result.isStopped.value = true
+    expect(result.liftAgentStop(Date.now())).toBe(false)
+    expect(result.isStopped.value).toBe(true)
+    scope.stop()
+  })
+
+  it('leaves a STOP that came while the message was going in', async () => {
+    const { result, scope } = await interrupted('agent')
+    expect(result.liftAgentStop(Date.now() - 200)).toBe(false)
+    expect(result.isStopped.value).toBe(true)
+    scope.stop()
+  })
+
+  it('the user presses STOP right after a lift: both stored copies echo back, and it still holds', async () => {
+    const { result, scope } = await interrupted('agent')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(result.liftAgentStop(Date.now())).toBe(true)
+    await result.interrupt('user')
+    // TerminalPane's setStopped, for the lift's pane.stopped and then the STOP's.
+    for (const stopped of [false, true]) {
+      result.isStopped.value = stopped
+      if (!stopped) result.stopHeldForUser.value = false
+    }
+    expect(messagingGateStatus(
+      result.displayStatus.value, result.liveStatus.value, result.stoppedBy.value, result.stopHeldForUser.value,
+    )).toBe('stopped')
+    expect(result.liftAgentStop(Date.now() + 1)).toBe(false)
+    scope.stop()
+  })
+
+  it('the cut-off turn\'s tail still lifts nothing before the message, and stops nothing after it', async () => {
+    const { result, scope } = await interrupted('agent')
+    result.markAgentTurnStart(Date.now() + 200)
+    expect(result.isStopped.value).toBe(true)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(result.liftAgentStop(Date.now())).toBe(true)
+    result.noteInterruptEvidence()
+    result.markAgentTurnStart(Date.now())
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(result.displayStatus.value).toBe('idle')
+    expect(result.stopHeldForUser.value).toBe(false)
     scope.stop()
   })
 })

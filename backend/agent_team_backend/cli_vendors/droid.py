@@ -634,6 +634,7 @@ SPEC = VendorSpec(
     live_file_resolver=lambda home: _droid_credential_file(home),
     slot_file="auth.v2.blob",
     login_home_secret_file=(DROID_AUTH_FILES[0],),
+    login_home_conversations=(("sessions",),),
     login_home_env=DROID_HOME_ENV,
     identity_from_secret=identity_from_secret,
     api_key=ApiKeyDelivery(method=API_KEY_ENV, env_vars=("FACTORY_API_KEY",)),

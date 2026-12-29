@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   autoReclaimBlockedBy,
+  heldIdleMs,
   createReclaimSkipLog,
   idleReclaimSwitchOn,
   reclaimSkipLevel,
@@ -21,6 +22,7 @@ import {
   forcedReclaimBlockedBy,
   chatForcedReclaimBlockedBy,
   reclaimBlockedBy,
+  stageReclaimBlockedBy,
   reclaimDraftHeld,
   RECLAIM_NOW_THRESHOLD_MS,
   type ReclaimCandidate,
@@ -449,6 +451,27 @@ describe('focusedReclaimBlockedBy', () => {
   })
 })
 
+// 0.2.60: a newer conversation goes on without the pane.
+describe('a pane a newer conversation went on without', () => {
+  const pane = idleForHours({ sessionDrifted: true })
+
+  it('is kept by the three reclaims nobody asked for', () => {
+    expect(focusedReclaimBlockedBy(pane, THRESHOLD, 0, NOW)).toBe('session-drifted')
+    expect(autoReclaimBlockedBy(pane, 10, NOW)).toBe('session-drifted')
+    expect(stageReclaimBlockedBy(pane, NOW)).toBe('session-drifted')
+    expect(stageReclaimBlockedBy(idleForHours(), NOW)).toBeNull()
+    // A stage's pane is judged as before otherwise.
+    expect(stageReclaimBlockedBy(idleForHours({ focused: true, sessionDrifted: true }), NOW)).toBe('focused')
+  })
+
+  it('goes when the user, a tool or a chat asks for it', () => {
+    expect(reclaimBlockedBy(pane, RECLAIM_NOW_THRESHOLD_MS, NOW)).toBeNull()
+    expect(namedReclaimBlockedBy(pane, NOW)).toBeNull()
+    expect(forcedReclaimBlockedBy(pane, NOW)).toBeNull()
+    expect(chatForcedReclaimBlockedBy(pane, NOW)).toBeNull()
+  })
+})
+
 // Memory auto-reclaim (plan mac-1129_572d9a, S2): the backend decides when, the
 // window decides which. Every pane the user may still be using is kept, each
 // for its own reason, however long it has been quiet.
@@ -671,8 +694,48 @@ describe('reclaimDraftHeld — unsent text kept however long ago it was typed', 
     expect(held({ draft: 'draft not sent', box: '' })).toBe(false)
   })
 
-  it('does not hold when the box shows something other than the tracked text', () => {
-    expect(held({ draft: 'draft not sent', box: 'something else entirely' })).toBe(false)
+  it.each([
+    ['words around a collapsed paste', 'look at this and fix it', 'look at [Pasted text #1 +12 lines] and fix it'],
+    ['words around a paste, nothing tracked', '', 'look at [Pasted text #1 +12 lines]'],
+    ['a paste a narrow pane clips', '', 'look at [Pasted text #1 +1'],
+    ['an image alone', '', '[Image #1]'],
+    ['a line edited in the middle', 'draft not sent', 'draft surely not se nt'],
+  ])('holds %s, just typed or long ago', (_what, draft, box) => {
+    for (const ago of [30_000, 20 * 60_000, 5 * HOUR]) {
+      expect(held({ draft, box, lastKeyAt: NOW - ago })).toBe(true)
+    }
+    const pane = idleForHours({ hasDraft: held({ draft, box }) })
+    expect(reclaimBlockedBy(pane, THRESHOLD, NOW)).toBe('has-draft')
+  })
+
+  type Runs = [text: string, style: string][]
+  const SUGGESTION: Runs = [['❯ ', ''], ['r', 'color:#000'], ['un the tests', 'opacity:0.5']]
+  const LINE: Runs = [['─'.repeat(20), '']]
+  const drawn = (...rows: Runs[]) => () => [LINE, ...rows].map((runs) => ({ runs: runs.map(([text, style]) => ({ text, style })) }))
+
+  it('after a reload, holds a line typed before it but not a suggestion of the CLI', () => {
+    const after = (...rows: Runs[]) => held({ box: 'run the tests', lastKeyAt: 0, reattached: true, styledRows: drawn(...rows) })
+    expect(after([['❯ run the tests', '']])).toBe(true)
+    expect(after(SUGGESTION)).toBe(false)
+    // Its first line left blank.
+    expect(after([['❯ ', '']], [['  run the tests', '']])).toBe(true)
+    // What is under the box is not in it.
+    expect(after(SUGGESTION, LINE, [['  ? for shortcuts', '']])).toBe(false)
+    // Its last line is a lone ">", which is no prompt.
+    expect(after([['❯ run the tests', '']], [['  >', '']], LINE)).toBe(true)
+  })
+
+  it('does not take a suggestion of the CLI for a tracked line it no longer reads as', () => {
+    const now = (draft: string, ...rows: Runs[]) => held({ draft, box: 'run the tests', styledRows: drawn(...rows) })
+    // Answers to menus pile up in the tracker, and nothing clears them.
+    expect(now('yyy', SUGGESTION)).toBe(false)
+    expect(now('run all the tests', [['❯ run the tests', '']])).toBe(true)
+    expect(held({ draft: 'run all the tests', box: 'run the tests', styledRows: () => [] })).toBe(true) // the rows cannot be read
+  })
+
+  it('does not hold a line the CLI put back that nobody typed here', () => {
+    expect(held({ draft: '', box: 'something else entirely' })).toBe(false)
+    expect(held({ draft: 'y', box: 'something else entirely' })).toBe(false)
   })
 
   it('holds a tracked draft when no input box can be read (other CLIs)', () => {
@@ -683,6 +746,14 @@ describe('reclaimDraftHeld — unsent text kept however long ago it was typed', 
     expect(held({ draft: 'draft not sent', box: null, lastKeyAt: NOW - 4 * HOUR + 60_000 })).toBe(true)
     expect(held({ draft: 'draft not sent', box: null, lastKeyAt: NOW - 4 * HOUR })).toBe(false)
     expect(held({ draft: 'draft not sent', box: null, lastKeyAt: 0 })).toBe(false)
+  })
+
+  it('keeps holding it for a reclaim that gives old drafts no limit', () => {
+    const old = { lastKeyAt: NOW - 90 * HOUR, keepOld: true }
+    expect(held({ draft: 'draft not sent', box: null, ...old })).toBe(true)
+    // The box still decides where it can be read, and an answer is no draft.
+    expect(held({ draft: 'draft not sent', box: '', ...old })).toBe(false)
+    expect(held({ draft: 'y', box: null, ...old })).toBe(false)
   })
 
   it('does not hold a single-key answer the CLI consumed', () => {
@@ -717,5 +788,20 @@ describe('the timed sweep after the window loads', () => {
 
   it('runs once a threshold has passed', () => {
     expect(idleSweepHeldAfterLoad(LOADED, THRESHOLD, LOADED + THRESHOLD)).toBe(false)
+  })
+})
+
+describe('heldIdleMs: panes an automatic reclaim leaves longer', () => {
+  const MIN = 60_000
+
+  it('gives a chat-bound pane an hour and one that just talked to a pane half an hour', () => {
+    expect(heldIdleMs(true, null, NOW)).toBe(60 * MIN)
+    expect(heldIdleMs(true, NOW - MIN, NOW)).toBe(60 * MIN)
+    expect(heldIdleMs(false, NOW - 29 * MIN, NOW)).toBe(30 * MIN)
+  })
+
+  it('leaves everything else to the time the user set', () => {
+    expect(heldIdleMs(false, null, NOW)).toBe(0)
+    expect(heldIdleMs(false, NOW - 30 * MIN, NOW)).toBe(0)
   })
 })

@@ -22,8 +22,12 @@
  * own output, a file it printed) are not the menu.
  */
 
-export const LIMIT_MENU_RE = /hit your .{0,40}limit.{0,200}?Stop and wait for limit to reset.{0,300}?Enter to confirm · Esc to cancel$/
-const FOOTER_RE = /Enter to confirm · Esc to cancel\s*$/
+import { claudeComposerText } from './claudeComposer'
+import { screenShowsPaidMenu } from './paneAnswerKeys'
+import { codexComposerText } from './richComposerReaders'
+
+export const LIMIT_MENU_RE = /hit your .{0,40}limit.{0,200}?Stop and wait for limit to reset.{0,300}?[Ee]nter to confirm · [Ee]sc to cancel$/
+const FOOTER_RE = /[Ee]nter to confirm · [Ee]sc to cancel\s*$/
 /** The menu, header to footer, is about nine lines. */
 const MENU_BLOCK_LINES = 14
 
@@ -37,13 +41,57 @@ export function screenShowsLimitMenu(screen: string): boolean {
   return LIMIT_MENU_RE.test(collapse(lines.slice(-MENU_BLOCK_LINES)))
 }
 
+const DIALOG_FOOTER_RE = /\b(?:enter|return) to (?:confirm|continue|select|submit|open)\b|\besc to (?:cancel|exit|close|go back)\b/i
+const CODE_PROMPT_RE = /\bpaste\b.{0,30}\bcode\b/i
+const PICKED_ROW_RE = /^\s*(?:│\s*)?[❯>]\s*\d+\.\s/
+
+/** Some other dialog is the live thing on Claude's screen: it ends in a
+ *  dialog's footer, or it has no input box and shows a menu's marked row or
+ *  asks for a sign-in code. Told by shape, not by wording, so a dialog nobody
+ *  listed counts too. The limit menu is not one; a question reads as one, and
+ *  is told apart by the caller. */
+export function screenShowsUserDialog(screen: string): boolean {
+  if (screenShowsLimitMenu(screen)) return false
+  const lines = screen.split('\n').filter((line) => line.trim() !== '').slice(-MENU_BLOCK_LINES)
+  if (lines.slice(-2).some((line) => DIALOG_FOOTER_RE.test(line))) return true
+  if (claudeComposerText(screen) !== null) return false
+  return lines.some((line) => PICKED_ROW_RE.test(line)) || lines.slice(-4).some((line) => CODE_PROMPT_RE.test(line))
+}
+
+const SIGN_IN_WORDS = /\b(?:sign|log)[ -]?in(?:to)?\b|\bapi[ -]?key\b|\baccount with subscription\b/i
+const CODEX_SIGN_IN_PAGE = /\bsign(?:ing)?[ -]?in(?:to)?\b|\blog(?:ging)?[ -]?in(?:to)?\b|\bapi[ -]?key\b|\b(?:device|one-time) code\b/i
+const ENDS_ON_CODE_PROMPT_RE = /\bpaste\b.{0,30}\bcode\b.{0,60}[:>]\s*$/i
+const LIST_ROW_RE = /^\s*(?:│\s*)?([❯›>❭]?)\s*\d+[.)]?\s+\S/
+
+/** The live thing on screen asks how to sign in, or for a sign-in code: a list
+ *  with a marked row that ends the screen and speaks of it, whatever the CLI.
+ *  `permission`: a permission box is drawn, so only the rows count, and not the
+ *  command that a row repeats. */
+export function screenAsksSignIn(agentKey: string, screen: string, permission = false): boolean {
+  if (agentKey === 'claude' && claudeComposerText(screen) !== null) return false
+  const lines = screen.split('\n').filter((line) => line.trim() !== '').slice(-MENU_BLOCK_LINES)
+  if (lines.slice(-4).some((line) => (agentKey === 'claude' ? CODE_PROMPT_RE : ENDS_ON_CODE_PROMPT_RE).test(line))) return true
+  // Codex's pages for a key or a device code have no list, and no input box either; one can come up under a box answered before.
+  const under = permission ? lines.findLastIndex((line) => /No, and tell Codex what to do differently/.test(line)) + 1 : 0
+  if (agentKey === 'codex' && codexComposerText(screen) === null && CODEX_SIGN_IN_PAGE.test(lines.slice(under).join(' '))) return true
+  const rows = lines.flatMap((line, at) => (LIST_ROW_RE.test(line) ? [at] : []))
+  const marked = lines.findLastIndex((line) => LIST_ROW_RE.exec(line)?.[1])
+  // An input box under the list, or more than a few lines, means it is over.
+  return rows.length > 1 && marked >= 0 && lines.length - 1 - rows[rows.length - 1] <= 4
+    && !lines.slice(marked + 1).some((line) => /^\s*(?:│\s*)?[❯›>❭]/.test(line)) && SIGN_IN_WORDS.test((permission
+      ? rows.map((at) => lines[at].replace(/\bask again for .*/i, ''))
+      : lines.slice(Math.max(0, rows[0] - 4))).join(' '))
+}
+
 /** Whether a queued message waits instead of being typed: Claude's limit
- *  menu is the live thing on screen. Its rows are numbered, so a message
+ *  menu, or any CLI's menu with a paid row (screenShowsPaidMenu; a plain shell
+ *  only prints one), is the live thing on screen. Its rows are numbered, so a message
  *  starting with "3" would pick "Switch to usage credits". Only the menu on
  *  screen holds: the quota flag alone is a reading that can be wrong, and a
  *  hold on it would keep every message, a chat user's too, until the reset. */
 export function quotaHoldsMessages(input: { agentKey: string; screen: string }): boolean {
-  return input.agentKey === 'claude' && screenShowsLimitMenu(input.screen)
+  return (input.agentKey === 'claude' && screenShowsLimitMenu(input.screen))
+    || (input.agentKey !== 'terminal' && screenShowsPaidMenu(input.screen))
 }
 
 /** The key that leaves the menu: its own cancel, never a choice. */

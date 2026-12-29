@@ -220,7 +220,8 @@ const RETRYABLE = new Set(['busy', 'locked'])
 /**
  * Rebuild the chosen panes onto the new account, one at a time. Idle ones go
  * first; a busy pane is waited for (polled) until it is free, so no work and
- * no half-typed input is cut off. `resolve` maps a chosen id to the pane's
+ * no half-typed input is cut off. The panes share one wait: none holds up
+ * another that is free, and `timeoutMs` is for all of them. `resolve` maps a chosen id to the pane's
  * id now — a rebuild elsewhere replaces ids — or null when it is gone.
  * `rebuild` resolves undefined on success, "busy"/"locked" to be retried, or
  * another failure token. Returns the failed pane ids with their reasons.
@@ -239,40 +240,28 @@ export async function runFollowSwitchBatch(
   const pollMs = deps.pollMs ?? 2000
   const timeoutMs = deps.timeoutMs ?? 30 * 60_000
   const failures: Array<{ id: string; reason: string }> = []
-  const ordered = [...ids.filter((id) => !deps.isBusy(id)), ...ids.filter((id) => deps.isBusy(id))]
-  for (const chosen of ordered) {
-    let waited = 0
-    for (;;) {
+  let left = [...ids.filter((id) => !deps.isBusy(id)), ...ids.filter((id) => deps.isBusy(id))]
+  for (let waited = 0; ; waited += pollMs) {
+    const held: Array<{ id: string; reason: string }> = []
+    for (const chosen of left) {
       const id = deps.resolve(chosen)
       if (id === null) {
         failures.push({ id: chosen, reason: 'missing-pane' })
-        break
-      }
-      if (deps.isBusy(id)) {
-        if (waited >= timeoutMs) {
-          failures.push({ id: chosen, reason: 'busy' })
-          break
-        }
-        await deps.sleep(pollMs)
-        waited += pollMs
         continue
       }
-      let outcome: string | undefined
+      let outcome: string | undefined = 'busy'
       try {
-        outcome = await deps.rebuild(id)
+        if (!deps.isBusy(id)) outcome = await deps.rebuild(id)
       } catch (error) {
         outcome = error instanceof Error ? error.message : String(error)
       }
-      if (outcome !== undefined && RETRYABLE.has(outcome) && waited < timeoutMs) {
-        await deps.sleep(pollMs)
-        waited += pollMs
-        continue
-      }
-      if (outcome !== undefined) failures.push({ id: chosen, reason: outcome })
-      break
+      if (outcome !== undefined) (RETRYABLE.has(outcome) ? held : failures).push({ id: chosen, reason: outcome })
     }
+    if (held.length === 0) return failures
+    if (waited >= timeoutMs) return [...failures, ...held]
+    left = held.map((h) => h.id)
+    await deps.sleep(pollMs)
   }
-  return failures
 }
 
 type SwitchHandler<R extends { ok: boolean; needsLogin?: boolean }> = (agentKey: string, profileId: string | null) => Promise<R>

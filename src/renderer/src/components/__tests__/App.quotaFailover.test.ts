@@ -52,11 +52,11 @@ describe('quota failover wiring: prepare readiness', () => {
 
   it('is a turn boundary judged by the messaging hold, never silence', () => {
     expect(body).toContain('messagingHoldKey(paneId)')
-    expect(body).toContain("if (hold !== null && !onLimitMenu) return { ready: false, reason: 'busy' }")
+    expect(body).toContain("if (quotaPaneHold(paneId, takesAlong) !== null && !onLimitMenu && !questionGoes) return { ready: false, reason: 'busy' }")
   })
 
   it('refuses a pane parked on a permission box or holding unsent input, and waits on a busy one', () => {
-    expect(body).toContain("if (status === 'awaiting' && !onLimitMenu) return { ready: false, reason: 'permission-pending' }")
+    expect(body).toContain("if (!questionGoes && ((status === 'awaiting' && !onLimitMenu) || (userDialogShown(paneId) && !paneOnPaidLimitMenu(paneId)))) return { ready: false, reason: 'permission-pending' }")
     // Only the flag AND the live limit menu on screen make a pane restartable.
     expect(body).toContain('paneParkedOnLimitMenu(pane.usageLimitAt, screen)')
     expect(body).toContain("return { ready: false, reason: 'input-pending' }")
@@ -65,21 +65,32 @@ describe('quota failover wiring: prepare readiness', () => {
 
   it('a restart switch runs the rebuild preflight: vendor resumes by id, rebuild gate, session on disk', () => {
     expect(body).toContain("if (!spec?.resumeArgs) return { ready: false, reason: 'not-resumable' }")
-    expect(body).toContain("if (!sessionId) return { ready: false, reason: 'no-session' }")
-    expect(body).toContain('sessionId = paneResumeSessionId(pane)')
-    expect(body).toContain("if (!paneCanRebuild(pane)) return { ready: false, reason: 'not-resumable' }")
+    expect(body).toContain("if (!sessionId) return { ready: false, reason: later ? 'resume-unknown' : 'no-session' }")
+    expect(body).toContain('const sessionId = picked || paneResumeSessionId(pane) || null')
+    expect(body).toContain("if (!paneCanRebuild(pane) && !unused) return { ready: false, reason: later ? 'resume-unknown' : 'not-resumable' }")
     expect(body).toContain('await canResumeSession(pane.agentKey, pane.workspacePath, sessionId)')
-    expect(body).toContain("if (onDisk !== true) return { ready: false, reason: onDisk === false ? 'no-session' : 'not-resumable' }")
+    expect(body).toContain("if (onDisk === null && pane.agentKey === FOLLOW_SWITCH_AGENT) return { ready: false, reason: 'resume-unknown' }")
+    // Claude's panes are asked about together; one that cannot be resumed now stays behind alone.
+    expect(body).toContain('await resumableOnce(pane, opts.transactionId)')
+    expect(functionBody('resumableOnce')).toContain('canResumeSession(p.agentKey, p.workspacePath, id, { timeoutMs })')
+    expect(body).toContain("if (onDisk !== true && !fresh && pane.agentKey === 'claude') return { ready: false, reason: 'session-drifted' }")
+    expect(body).toContain("if (onDisk !== true && !fresh) return { ready: false, reason: onDisk === false ? 'no-session' : 'not-resumable' }")
     // The probe is async; a pane that started working meanwhile is busy again.
-    expect(body).toContain("if (messagingHoldKey(paneId) !== null && !onLimitMenu) return { ready: false, reason: 'busy' }")
+    expect(body).toContain("if (quotaPaneHold(paneId, takesAlong) !== null && !onLimitMenu && !quotaQuestionGoes(paneId)) return { ready: false, reason: 'busy' }")
   })
 })
 
 describe('quota failover wiring: commit', () => {
   it('restarts through the resume rebuild with the continue button lit and no forced kill', () => {
     const body = functionBody('quotaRestartPane')
-    expect(body).toContain('rebuildPaneViaResume(pane.paneId, {')
-    expect(body).toContain('offerContinue: true')
+    // Kept as `attempt`, so that a pane another restart left as it was is asked
+    // for once more with the same options; every rebuild takes all of `restart`.
+    expect(body).toContain('let attempt = (): Promise<string | undefined> => rebuild(pane.paneId, {\n    ...restart,\n')
+    expect(body).toContain('let failure = await attempt()')
+    expect(body.match(/\brebuild\((?:pane\.paneId|id), \{\s*\.\.\.restart,/g)).toHaveLength(3)
+    expect(body.match(/\brebuild\(/g)).toHaveLength(3)
+    expect(body).toContain('takesAlong ? rebuildCarrying(id, opts, account, { whole }) : rebuildPaneViaResume(id, opts)')
+    expect(body).toContain('offerContinue: !pane.fresh')
     expect(body).not.toContain('forceWhenRunning')
     expect(body).toContain('onReplaced')
     // The settle names the new PTY and the session it came back on.
@@ -128,7 +139,7 @@ describe('quota failover wiring: commit', () => {
     // through lib/accountSwitchRestart. An ordinary rebuild still relies on
     // the CLI's own resume reprint (unchanged).
     expect(appSource.match(/preserveScrollback: true/g)).toHaveLength(2)
-    expect(functionBody('restartAgentPanes')).toContain('await restartPaneForAccountSwitch(paneId, agentKey, {')
+    expect(functionBody('restartAgentPanes')).toContain('restartPaneForAccountSwitch(paneId, agentKey, {')
     const rebuild = functionBody('rebuildPaneViaResume')
     const serialized = rebuild.indexOf('serializeScrollback')
     const killed = rebuild.indexOf('await onKill(paneId, { markRemoved: false, force: true, keepInList: true })')
@@ -142,8 +153,10 @@ describe('quota failover wiring: commit', () => {
     // so work or typing that started during the wait stops the restart.
     expect(rebuild).toContain('scrollbackHandoff = (await serialize?.()) ?? \'\'')
     // A forced restart (forceWhenRunning: the switch the user forced) is the
-    // one caller that does not stop here.
-    const rejudged = rebuild.indexOf("if (!opts?.forceWhenRunning && messagingHoldKey(paneId) !== null) return 'busy'", serialized)
+    // one caller that does not stop here. A quota restart asks what its
+    // readiness asked (quotaRestartHeld), through heldBeforeKill.
+    const rejudged = rebuild.indexOf("if (opts?.heldBeforeKill?.()) return 'busy'", serialized)
+    expect(functionBody('quotaRestartPane')).toContain('heldBeforeKill: () => quotaRestartHeld(pane.paneId, takesAlong)')
     expect(rejudged).toBeGreaterThan(serialized)
     expect(rejudged).toBeLessThan(killed)
     // No term.clear anywhere on this path, and the handoff is display only.

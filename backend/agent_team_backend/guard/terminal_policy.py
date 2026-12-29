@@ -4,9 +4,10 @@ A plain terminal (agent key ``terminal``) is the user's login shell: whatever
 reaches it runs with the user's privileges, and it has none of the CLI tool
 hooks the rest of Guard works through. So text an agent, an MCP client or a
 SPAWN block would type into one is checked here, on the backend, before it is
-written to the PTY — and refused outright, whatever the Guard switch says
-(the same stance as the chat-relay veto): the person who could approve it is
-not the one typing it.
+written to the PTY — and refused outright while Guard's master switch is on:
+the person who could approve it is not the one typing it. With Guard off
+nothing is refused, as in an agent's own pane; a line held for the user
+(a prefill) stays theirs either way (ws_handlers).
 
 The check is deterministic, like classify(): the line is split into segments
 (``;`` ``&&`` ``||`` ``|`` ``&``, newlines, ``$( )`` and backticks), every
@@ -615,7 +616,7 @@ _EXEMPT_PAIR_WINDOW_S = 30.0
 def enforce(
     text: str, *, workspace: str, pane_id: str, via: str, prefill: bool = False, audit_exempt: bool = True
 ) -> Refusal | None:
-    """check_with_store(), and when it refuses: an audit row and a
+    """None with Guard off. Else check_with_store(), and when it refuses: an audit row and a
     guard.decision event (the window shows it as a notice on that pane).
     ``via`` names the path that tried to type it (cli_send, cli_open_agent,
     agent_msg.route, terminal.input). Bookkeeping never overturns a refusal,
@@ -637,6 +638,8 @@ def enforce(
 
     log = logging.getLogger(__name__)
     try:
+        if not runtime.store().master_enabled():
+            return None
         refusal = check_with_store(text, workspace=workspace)
     except Exception as err:  # noqa: BLE001 - fail closed: this is a shell
         log.warning("guard: terminal check failed; refusing: %s", err, exc_info=True)

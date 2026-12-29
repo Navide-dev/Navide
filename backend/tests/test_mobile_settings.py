@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,8 +22,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from agent_team_backend import agent_messaging, app, credentials_scan, mobile_pairing, mobile_settings, prompt_skills
-from agent_team_backend import mobile_settings_lists, server_link, webhook_triggers, webhook_ws
+from agent_team_backend import agent_messaging, app, credentials_scan, mobile_e2e, mobile_pairing, mobile_settings, prompt_skills
+from agent_team_backend import change_gate, mobile_settings_lists, server_link, webhook_triggers, webhook_ws
 from agent_team_backend import settings_changes as changes
 from agent_team_backend import settings_registry as reg
 from agent_team_backend.agent_message_log import AgentMessageLog
@@ -33,6 +34,9 @@ from agent_team_backend.guard.terminal_policy import CATEGORY_IDS, DEFAULT_OFF
 from agent_team_backend.mcp_server import auth as mcp_auth
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.ui_settings import UiSettingsStore
+from tests.gate_hooks_support import gate_hooks  # noqa: F401 — a fixture
+
+from . import mobile_sealed_phone
 
 DEVICE = "dev-mine"
 PHONE = "ph-1"
@@ -99,7 +103,7 @@ def test_a_destructive_card_signs_as_the_vectors(case: dict[str, Any]) -> None:
     i = case["inputs"]
     card = mobile_settings.Card(confirm_id=i["confirmId"], title=i["title"], body=i["body"], items=i["items"],
                                 expires_at=i["expiresAt"], destructive=True)
-    assert card.payload()["destructive"] is True
+    assert card.content()["destructive"] is True
     assert card.digest() == case["confirmDigest"]
     message = mobile_pairing.confirm_message(
         i["confirmId"], i["phoneId"], i["deviceId"], i["decision"], i["sentAt"], card.digest(), i.get("selected"))
@@ -110,8 +114,7 @@ def test_a_destructive_card_signs_as_the_vectors(case: dict[str, Any]) -> None:
 
 def test_a_card_says_destructive_only_when_it_is() -> None:
     card = mobile_settings.Card(confirm_id="c", title="t", body="b", items=[], expires_at=1)
-    assert "destructive" not in card.payload()
-    assert set(card.payload()) == {"confirmId", "title", "body", "items", "expiresAt"}
+    assert set(card.content()) == {"title", "body", "items"}
 
 
 # ── fixtures ──────────────────────────────────────────────────────────────
@@ -173,6 +176,7 @@ def _trust(phone_id: str, name: str = "Pixel") -> Ed25519PrivateKey:
     key = Ed25519PrivateKey.generate()
     raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     mobile_pairing.add_trusted(phone_id, name, mobile_pairing.b64url(raw), mobile_pairing.new_pairing_id())
+    mobile_sealed_phone.pin(phone_id, key)
     return key
 
 
@@ -187,6 +191,7 @@ def link(env, monkeypatch):
     link._device_id = DEVICE
     link._ws = object()
     link._authenticated = True
+    link._server_mobile_e2e = True
     link.sent = []  # type: ignore[attr-defined]
     link.replies = {}  # type: ignore[attr-defined]
 
@@ -209,45 +214,54 @@ def link(env, monkeypatch):
             card.timer.cancel()
 
 
-VIEW_VERBS = ("mobile.settings.catalog", "mobile.settings.values", "mobile.settings.changed")
-
-
-def _opened(verb: str, frame: dict) -> dict:
-    """A signed view as the phone shows it: the signature checked against this
-    computer's pairing key first, then the body opened over the envelope."""
-    assert set(frame) == {"body", "sig", "deviceId", "phoneId", *(("reqId",) if verb != VIEW_VERBS[2] else ())}
-    message = mobile_pairing.settings_view_message(verb, frame["deviceId"], frame["phoneId"], frame.get("reqId", ""),
-                                                   frame["body"])
-    desktop = Ed25519PublicKey.from_public_bytes(mobile_pairing.desktop_key_raw())
-    desktop.verify(mobile_pairing.from_b64url(frame["sig"]), message)  # raises on mismatch
-    return {**{k: v for k, v in frame.items() if k not in ("body", "sig")}, **json.loads(frame["body"])}
+SEALED_VERBS = tuple(f"mobile.{k}" for k, d in mobile_e2e.SETTINGS_KINDS.items() if d == mobile_e2e.D2P)
 
 
 def _sent(link, verb: str) -> list[dict]:
+    """What was sent, each card and settings frame as its phone reads it. How a
+    card ended comes as a sealed answer result: it is shown here with the
+    ``mobile.confirm.cleared`` it belongs to, not among the answers."""
+    if verb == "mobile.confirm.cleared":
+        return _ended(link)
     frames = [p for t, p in link.sent if t == verb]
-    return [_opened(verb, f) for f in frames] if verb in VIEW_VERBS else frames
+    if verb not in SEALED_VERBS:
+        return frames
+    opened = [mobile_sealed_phone.opened_settings(verb.removeprefix("mobile."), f) for f in frames]
+    return [f for f in opened if f.get("state") != "cleared"]
+
+
+def _ended(link) -> list[dict]:
+    """Each card taken off, with the outcome its phone was told before that."""
+    told: dict[str, str] = {}
+    ended = []
+    for verb, frame in link.sent:
+        if verb == "mobile.confirm.answer.result":
+            read = mobile_sealed_phone.opened_settings("confirm.answer.result", frame)
+            if read["state"] == "cleared":
+                assert read["reqId"] == read["confirmId"]
+                told[read["confirmId"]] = read["reason"]
+        elif verb == "mobile.confirm.cleared":
+            assert set(frame) == {"confirmId"}
+            outcome = told.get(frame["confirmId"])
+            ended.append({**frame, **({"outcome": outcome} if outcome else {})})
+    return ended
 
 
 def _set_frame(key: Ed25519PrivateKey, item_id: str, value_json: str, *, req_id: str = "r-1",
-               row_id: str = "", phone_id: str = PHONE, **overrides: Any) -> dict[str, Any]:
-    frame = {"reqId": req_id, "phoneId": phone_id, "deviceId": DEVICE, "id": item_id, "rowId": row_id,
-             "valueJson": value_json, "sentAt": int(time.time() * 1000)}
-    frame.update(overrides)
-    message = mobile_pairing.settings_set_message(
-        frame["reqId"], frame["phoneId"], frame["deviceId"], frame["id"], frame["rowId"], frame["sentAt"],
-        frame["valueJson"])
-    frame.setdefault("sig", mobile_pairing.b64url(key.sign(message)))
-    return frame
+               row_id: str = "", phone_id: str = PHONE, **where: Any) -> dict[str, Any]:
+    return mobile_sealed_phone.ask(key, "settings.set", {"id": item_id, "rowId": row_id, "valueJson": value_json},
+                                   phone_id=phone_id, req_id=req_id, **where)
 
 
 def _action_frame(key: Ed25519PrivateKey, action_id: str, *, req_id: str = "a-1", row_id: str = "",
                   args_json: str = "{}") -> dict[str, Any]:
-    frame = {"reqId": req_id, "phoneId": PHONE, "deviceId": DEVICE, "actionId": action_id, "rowId": row_id,
-             "argsJson": args_json, "sentAt": int(time.time() * 1000)}
-    message = mobile_pairing.settings_action_message(
-        req_id, PHONE, DEVICE, action_id, row_id, frame["sentAt"], args_json)
-    frame["sig"] = mobile_pairing.b64url(key.sign(message))
-    return frame
+    return mobile_sealed_phone.ask(key, "settings.action",
+                                   {"actionId": action_id, "rowId": row_id, "argsJson": args_json},
+                                   phone_id=PHONE, req_id=req_id)
+
+
+def _get_frame(key: Ed25519PrivateKey, ids: list[str], *, req_id: str = "g-1", **where: Any) -> dict[str, Any]:
+    return mobile_sealed_phone.ask(key, "settings.get", {"ids": ids}, phone_id=PHONE, req_id=req_id, **where)
 
 
 def _wording(card: dict[str, Any]) -> dict[str, Any]:
@@ -256,13 +270,13 @@ def _wording(card: dict[str, Any]) -> dict[str, Any]:
 
 
 def _answer_frame(key: Ed25519PrivateKey, card: dict[str, Any], decision: str, *, phone_id: str = PHONE,
-                  req_id: str = "c-1") -> dict[str, Any]:
-    sent_at = int(time.time() * 1000)
+                  req_id: str = "c-1", **more: Any) -> dict[str, Any]:
     digest = mobile_pairing.confirm_digest(card["title"], card["body"], card["items"], card["expiresAt"],
                                           _wording(card), card.get("destructive") is True)
-    message = mobile_pairing.confirm_message(card["confirmId"], phone_id, DEVICE, decision, sent_at, digest)
-    return {"reqId": req_id, "phoneId": phone_id, "deviceId": DEVICE, "confirmId": card["confirmId"],
-            "decision": decision, "sentAt": sent_at, "sig": mobile_pairing.b64url(key.sign(message))}
+    return mobile_sealed_phone.ask(
+        key, "confirm.answer",
+        {"confirmId": card["confirmId"], "decision": decision, "confirmDigest": digest, **more},
+        phone_id=phone_id, req_id=req_id)
 
 
 async def _value(key: str) -> Any:
@@ -355,8 +369,7 @@ async def test_an_untrusted_phone_gets_no_catalog(link) -> None:
 
 
 async def test_get_rereads_some_items(link, phone_key) -> None:
-    await link._mobile_settings.on_get({"reqId": "g-1", "phoneId": PHONE, "deviceId": DEVICE,
-                                        "ids": ["agentTeam.resources.alerts", "nope"]})
+    await link._mobile_settings.on_get(_get_frame(phone_key, ["agentTeam.resources.alerts", "nope"]))
     values = _sent(link, "mobile.settings.values")[-1]
     assert values["items"] == [{"id": "agentTeam.resources.alerts", "value": True, "writable": True}]
 
@@ -397,13 +410,15 @@ async def test_the_same_value_is_unchanged(link, phone_key) -> None:
 async def test_a_bad_frame_is_refused(link, phone_key, mutate: str) -> None:
     ms = link._mobile_settings
     if mutate == "bad_signature":
-        frame = _set_frame(phone_key, "agentTeam.resources.alerts", "false", sig=mobile_pairing.b64url(b"x" * 64))
+        frame = {**_set_frame(phone_key, "agentTeam.resources.alerts", "false"),
+                 "sig": mobile_pairing.b64url(b"x" * 64)}
         want = "bad_signature"
     elif mutate == "stale":
-        frame = _set_frame(phone_key, "agentTeam.resources.alerts", "false", sentAt=int(time.time() * 1000) - 10 * 60_000)
+        frame = _set_frame(phone_key, "agentTeam.resources.alerts", "false",
+                           sent_at=int(time.time() * 1000) - 10 * 60_000)
         want = "stale"
     elif mutate == "wrong_device":
-        frame = _set_frame(phone_key, "agentTeam.resources.alerts", "false", deviceId="someone-else")
+        frame = _set_frame(phone_key, "agentTeam.resources.alerts", "false", device_id="someone-else")
         want = "bad_signature"
     else:
         await ms.on_set(_set_frame(phone_key, "agentTeam.resources.alerts", "true"))
@@ -414,6 +429,19 @@ async def test_a_bad_frame_is_refused(link, phone_key, mutate: str) -> None:
     assert await _value("agentTeam.resources.alerts") is True
 
 
+#: Guard's own switch, and that of every protection under it.
+GUARD_KEYS = changes.MAIN_WINDOW_ONLY
+
+
+@pytest.mark.parametrize("key", [key for key in GUARD_KEYS if key != "guard.enabled"])
+async def test_a_switch_under_guard_is_not_on_the_phone(link, phone_key, key: str) -> None:
+    assert mobile_settings.item_by_id(key) is None
+    await link._mobile_settings.on_set(_set_frame(phone_key, key, "false"))
+    assert _results(link)[-1]["state"] == "refused"
+    assert await _value(key) is True
+    assert changes.requests.pending() == [] and _sent(link, "mobile.confirm") == []
+
+
 async def test_guard_is_never_switched_from_a_phone(link, phone_key) -> None:
     await link._mobile_settings.on_set(_set_frame(phone_key, "guard.enabled", "false"))
     assert _results(link)[-1] == {"phoneId": PHONE, "reqId": "r-1", "state": "refused", "reason": "read_only"}
@@ -421,8 +449,9 @@ async def test_guard_is_never_switched_from_a_phone(link, phone_key) -> None:
     assert changes.requests.pending() == [] and _sent(link, "mobile.confirm") == []
 
 
-async def test_settings_changes_refuses_guard_from_a_phone_actor_too(env) -> None:
-    out = await changes.propose("guard.enabled", False, actor={"kind": "phone", "phoneId": PHONE}, reason="x")
+@pytest.mark.parametrize("key", GUARD_KEYS)
+async def test_settings_changes_refuses_guard_from_a_phone_actor_too(env, key: str) -> None:
+    out = await changes.propose(key, False, actor={"kind": "phone", "phoneId": PHONE}, reason="x")
     assert out["error_code"] == "settings_human_only"
 
 
@@ -501,7 +530,7 @@ async def test_an_answer_is_bound_to_the_card(link, phone_key) -> None:
     forged = _answer_frame(phone_key, {**card, "title": "something else"}, "approve")
     await link._mobile_settings.on_confirm_answer(forged)
     assert _sent(link, "mobile.confirm.answer.result")[-1] == {
-        "phoneId": PHONE, "reqId": "c-1", "confirmId": card["confirmId"], "state": "refused", "reason": "bad_signature"}
+        "phoneId": PHONE, "reqId": "c-1", "confirmId": card["confirmId"], "state": "refused", "reason": "changed"}
     await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
     # One answer per card: a second one is a replay or gone.
     await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve", req_id="c-2"))
@@ -512,11 +541,15 @@ async def test_an_agents_request_goes_to_every_phone(link, phone_key, env) -> No
     other_key = _trust(OTHER, "iPad")
     out = await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
     assert out["status"] == "needs-user"
-    card = _sent(link, "mobile.confirm")[-1]
-    assert "phoneId" not in card and "lead" in card["body"]
-    await link._mobile_settings.on_confirm_answer(_answer_frame(other_key, card, "approve", phone_id=OTHER))
+    cards = {c["phoneId"]: c for c in _sent(link, "mobile.confirm")}
+    assert set(cards) == {PHONE, OTHER} and all("lead" in c["body"] for c in cards.values())
+    assert cards[PHONE]["confirmId"] != cards[OTHER]["confirmId"]
+    await link._mobile_settings.on_confirm_answer(_answer_frame(other_key, cards[OTHER], "approve", phone_id=OTHER))
     assert await _value("quota_failover.policy") == "auto"
-    assert _sent(link, "mobile.confirm.cleared")[-1]["outcome"] == "approved"
+    # Every phone's card goes, not just the one that was answered.
+    cleared = {c["confirmId"]: c["outcome"] for c in _sent(link, "mobile.confirm.cleared")}
+    assert cleared == {cards[OTHER]["confirmId"]: "approved", cards[PHONE]["confirmId"]: "decided_elsewhere"}
+    assert link._mobile_settings.cards == {}
 
 
 async def test_an_agents_card_follows_the_phones_language(link, phone_key) -> None:
@@ -661,10 +694,10 @@ async def test_a_dispatch_is_recorded_for_its_phone(link, phone_key, monkeypatch
     link._mobile_seams = Seams()
     agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
     sent_at = int(time.time() * 1000)
-    message = mobile_pairing.dispatch_message("m-1", PHONE, DEVICE, "alpha", "worker", "queue", sent_at, "hi")
-    await link._on_mobile_dispatch({"msgKey": "m-1", "phoneId": PHONE, "deviceId": DEVICE, "workspace": "alpha",
-                                    "paneName": "worker", "text": "hi", "mode": "queue", "sentAt": sent_at,
-                                    "sig": mobile_pairing.b64url(phone_key.sign(message))})
+    header = mobile_e2e.Header("dispatch", DEVICE, PHONE, "m-1", "alpha", "worker", sent_at, "queue")
+    await link._on_mobile_dispatch(mobile_sealed_phone.seal(
+        phone_key, {"msgKey": "m-1", "phoneId": PHONE, "deviceId": DEVICE, "workspace": "alpha",
+                    "paneName": "worker", "mode": "queue", "sentAt": sent_at}, header, {"text": "hi"}))
     assert link._mobile_dispatch_state(PHONE, "m-1") == {"msgKey": "m-1", "state": "delivered"}
     assert link._mobile_dispatch_state(OTHER, "m-1") == {"msgKey": "m-1", "state": "unknown"}
 
@@ -672,37 +705,70 @@ async def test_a_dispatch_is_recorded_for_its_phone(link, phone_key, monkeypatch
 # ── what only the main window decides never reaches a phone ───────────────
 
 
-async def test_an_agents_guard_request_sends_no_card(link, phone_key) -> None:
-    out = await changes.propose("guard.enabled", False, actor={"kind": "pane", "pane": "lead"}, reason="r")
+@pytest.mark.parametrize("key", GUARD_KEYS)
+async def test_an_agents_guard_request_sends_no_card(link, phone_key, key: str) -> None:
+    out = await changes.propose(key, False, actor={"kind": "pane", "pane": "lead"}, reason="r")
     assert out["status"] == "needs-user"
     # The permission bypass is tier b now; on the phone it is only shown.
     yolo = await changes.propose("agentTeam.yolo", False, actor={"kind": "pane", "pane": "lead"}, reason="r")
     assert yolo.get("status") in ("needs-user", "unchanged", "applied"), yolo
     assert _sent(link, "mobile.confirm") == []
-    assert {r["key"] for r in changes.requests.pending()} <= {"guard.enabled", "agentTeam.yolo"}
+    assert {r["key"] for r in changes.requests.pending()} <= {key, "agentTeam.yolo"}
 
 
-async def test_a_forged_phone_answer_to_a_guard_request_is_refused(link, phone_key) -> None:
-    await changes.propose("guard.enabled", False, actor={"kind": "pane", "pane": "lead"}, reason="r")
+@pytest.mark.parametrize("key", GUARD_KEYS)
+async def test_a_forged_phone_answer_to_a_guard_request_is_refused(link, phone_key, key: str) -> None:
+    await changes.propose(key, False, actor={"kind": "pane", "pane": "lead"}, reason="r")
     approval_id = changes.requests.pending()[0]["approval_id"]
     # A card the computer never sent, bound to the Guard request.
     card = mobile_settings.Card(confirm_id="forged", title="t", body="b", items=[],
-                                expires_at=int(time.time() * 1000) + 60_000, approval_id=approval_id)
+                                expires_at=int(time.time() * 1000) + 60_000, approval_id=approval_id, phone_id=PHONE)
     link._mobile_settings.cards[card.confirm_id] = card
-    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card.payload(), "approve"))
+    await link._mobile_settings.on_confirm_answer(_answer_frame(
+        phone_key, {"confirmId": card.confirm_id, "expiresAt": card.expires_at, **card.content()}, "approve"))
     assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "refused"
     assert changes.requests.get(approval_id)["status"] == "pending"
-    assert await _value("guard.enabled") is True
+    assert await _value(key) is True
 
 
+@pytest.mark.parametrize("key", GUARD_KEYS)
 @pytest.mark.parametrize("decider", [changes.DECIDER_PHONE, changes.DECIDER_CHAT])
-async def test_only_the_main_window_decides_a_main_window_only_setting(env, decider: str) -> None:
-    await changes.propose("guard.enabled", False, actor={"kind": "pane", "pane": "lead"}, reason="r")
+async def test_only_the_main_window_decides_a_main_window_only_setting(env, decider: str, key: str) -> None:
+    await changes.propose(key, False, actor={"kind": "pane", "pane": "lead"}, reason="r")
     approval_id = changes.requests.pending()[0]["approval_id"]
     out = await changes.decide(approval_id, True, decider=decider)
     assert out["error_code"] == "main-window-only"
     assert changes.requests.get(approval_id)["status"] == "pending"
     assert (await changes.decide(approval_id, True))["status"] == "completed"
+
+
+@pytest.mark.parametrize("ready", [False, True])
+async def test_turning_statistics_on_is_asked_in_the_window_only_which_says_nothing_is_sent_yet(
+        link, phone_key, env, monkeypatch, ready: bool) -> None:
+    from agent_team_backend import telemetry
+
+    monkeypatch.setattr(telemetry, "SERVICE_READY", ready)
+    changes.requests.file(key="telemetry.usage_enabled", value=True, previous=False, reason="r",
+                          requester={"kind": "pane", "pane": "lead"})
+    [record] = changes.requests.pending()
+    await changes._announce_request(record)
+    # As in 0.2.59: statistics are not among the phone's settings, so no card goes to it.
+    assert _sent(link, "mobile.confirm") == []
+    asked = [e for e in env.window_events if e["type"] == changes.REQUEST_EVENT]
+    assert asked[-1]["payload"]["not_sent_yet"] is not ready
+
+
+async def test_statistics_an_agent_asks_for_through_the_gate_send_the_phone_no_card(
+        link, phone_key, env, gate_hooks, monkeypatch) -> None:
+    monkeypatch.setattr(change_gate, "request_listeners", [server_link._on_gate_request])
+    out = await changes.propose("telemetry.usage_enabled", True, actor={"kind": "pane", "pane": "lead"}, reason="r",
+                                gate_actor={"kind": "pane", "pane_id": "p-41", "workspace": "/ws"})
+    assert out["status"] == "needs-user", out
+    [asked] = change_gate.requests.pending()  # the gate's own request, which could send a card too
+    assert (asked.kind, asked.window) == ("setting.set", False)
+    await link._mobile_settings.drain()
+    assert _sent(link, "mobile.confirm") == []
+    assert [e["payload"]["key"] for e in env.window_events if e["type"] == changes.REQUEST_EVENT] == ["telemetry.usage_enabled"]
 
 
 async def test_a_refused_card_withdraws_the_phones_own_request(link, phone_key, env) -> None:
@@ -723,11 +789,12 @@ async def test_a_refused_card_withdraws_the_phones_own_request(link, phone_key, 
 
 async def test_a_hanging_relay_does_not_hold_up_propose_or_decide(link, phone_key, monkeypatch) -> None:
     monkeypatch.setattr(changes, "listeners", [server_link._on_settings_event])
-    stuck = asyncio.Event()
+    at_relay, stuck = asyncio.Event(), asyncio.Event()
     real_carry = link._carry
 
     async def hanging_carry(msg_type: str, payload: dict) -> dict:
         if msg_type.startswith("mobile.confirm"):
+            at_relay.set()
             await stuck.wait()
         return await real_carry(msg_type, payload)
 
@@ -735,6 +802,9 @@ async def test_a_hanging_relay_does_not_hold_up_propose_or_decide(link, phone_ke
     out = await asyncio.wait_for(
         changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r"), 1)
     assert out["status"] == "needs-user"
+    # The card has to be on its way: one decided before that is not sent at all
+    # (35270cedf, test_a_request_decided_before_its_card_left_sends_none).
+    await asyncio.wait_for(at_relay.wait(), 5)
     out = await asyncio.wait_for(changes.decide(out["approval_id"], True), 1)
     assert out["status"] == "completed"
     assert await _value("quota_failover.policy") == "auto"
@@ -744,6 +814,25 @@ async def test_a_hanging_relay_does_not_hold_up_propose_or_decide(link, phone_ke
     card = _sent(link, "mobile.confirm")[-1]
     assert _sent(link, "mobile.confirm.cleared")[-1] == {"confirmId": card["confirmId"],
                                                          "outcome": "decided_elsewhere"}
+
+
+async def test_a_request_decided_before_its_card_left_sends_none(link, phone_key, monkeypatch) -> None:
+    monkeypatch.setattr(changes, "listeners", [server_link._on_settings_event])
+    real_load, let_go = mobile_pairing.load_trusted, threading.Event()
+
+    def slow_load(*args: Any) -> list[dict[str, Any]]:
+        assert let_go.wait(5)
+        return real_load(*args)
+
+    monkeypatch.setattr(mobile_pairing, "load_trusted", slow_load)
+    try:
+        out = await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
+        assert out["status"] == "needs-user" and link._mobile_settings._carding == {out["approval_id"]}
+        assert (await changes.decide(out["approval_id"], True))["status"] == "completed"
+    finally:
+        let_go.set()
+    await link._mobile_settings.drain()
+    assert _sent(link, "mobile.confirm") == [] and _sent(link, "mobile.confirm.cleared") == []
 
 
 async def test_a_card_push_is_retried_after_a_dropped_link(link, phone_key, monkeypatch) -> None:
@@ -763,7 +852,7 @@ async def test_a_card_push_is_retried_after_a_dropped_link(link, phone_key, monk
     assert len(link._mobile_settings.cards) == 1
 
 
-async def test_a_resend_retry_never_follows_the_cards_cleared(link, monkeypatch) -> None:
+async def test_a_resend_retry_never_follows_the_cards_cleared(link, phone_key, monkeypatch) -> None:
     # The resend's first try fails; clear runs during the backoff. The retry
     # must not put the card back on a phone that was already told it is gone.
     monkeypatch.setattr(mobile_settings, "PUSH_BACKOFF_S", (0.05,))
@@ -785,8 +874,9 @@ async def test_a_resend_retry_never_follows_the_cards_cleared(link, monkeypatch)
     await asyncio.wait_for(first_failed.wait(), 1)
     await ms.clear(card, "expired")
     await asyncio.wait_for(resend, 1)
+    await ms.drain()
     verbs = [t for t, _ in link.sent if t.startswith("mobile.confirm")]
-    assert verbs == ["mobile.confirm", "mobile.confirm.cleared"]
+    assert verbs == ["mobile.confirm", "mobile.confirm.answer.result", "mobile.confirm.cleared"]
 
 
 async def test_a_phone_that_loses_the_race_hears_gone_not_its_own_answer(link, phone_key, monkeypatch) -> None:
@@ -808,26 +898,24 @@ async def test_a_phone_that_loses_the_race_hears_gone_not_its_own_answer(link, p
     assert await _value("quota_failover.policy") == "notify"
 
 
-# ── signed views ──────────────────────────────────────────────────────────
+# ── sealed views ──────────────────────────────────────────────────────────
 
 
-async def test_a_tampered_view_fails_verification(link, phone_key) -> None:
+async def test_a_view_is_read_only_as_the_answer_it_is(link, phone_key) -> None:
     await link._mobile_settings.on_list({"reqId": "l-1", "phoneId": PHONE, "deviceId": DEVICE})
-    frame = dict([p for t, p in link.sent if t == "mobile.settings.catalog"][-1])
-    frame["body"] = frame["body"].replace('"tier":"c"', '"tier":"a"', 1)
-    with pytest.raises(Exception):
-        _opened("mobile.settings.catalog", frame)
-    # The same body under another verb or request is not the same view either.
     honest = [p for t, p in link.sent if t == "mobile.settings.catalog"][-1]
-    with pytest.raises(Exception):
-        _opened("mobile.settings.catalog", {**honest, "reqId": "l-2"})
+    assert mobile_sealed_phone.opened_settings("settings.catalog", honest)["sections"]
+    # Under another request, or at another time, it does not open.
+    for changed in ({"reqId": "l-2"}, {"at": honest["at"] + 1}):
+        with pytest.raises(AssertionError, match="bad_signature"):
+            mobile_sealed_phone.opened_settings("settings.catalog", {**honest, **changed})
 
 
 @pytest.mark.parametrize("lang", sorted(prompt_skills.LANGUAGES))
-async def test_the_signed_catalog_fits_the_relay(link, phone_key, lang: str) -> None:
+async def test_the_sealed_catalog_fits_the_relay(link, phone_key, lang: str) -> None:
     await link._mobile_settings.on_list({"reqId": "l-1", "phoneId": PHONE, "deviceId": DEVICE, "locale": lang})
     raw = [p for t, p in link.sent if t == "mobile.settings.catalog"][-1]
-    # Measured with non-ASCII escaped too (\\uXXXX), the larger of the two.
+    assert "e2e" in raw and "error" not in mobile_sealed_phone.opened_settings("settings.catalog", raw)
     assert len(json.dumps(raw).encode()) < mobile_settings.CATALOG_MAX_BYTES
 
 
@@ -847,7 +935,7 @@ def test_this_computer_signs_a_view_as_the_vectors_do(monkeypatch) -> None:
         assert signed == case["signature"]
 
 
-async def test_each_phone_gets_its_own_signed_change(link, phone_key) -> None:
+async def test_each_phone_gets_its_own_sealed_change(link, phone_key) -> None:
     _trust(OTHER, "iPad")
     ms = link._mobile_settings
     await ms.push_changes()  # baseline
@@ -855,10 +943,11 @@ async def test_each_phone_gets_its_own_signed_change(link, phone_key) -> None:
     await ms.push_changes()
     raw = [p for t, p in link.sent if t == "mobile.settings.changed"]
     assert sorted(f["phoneId"] for f in raw) == sorted([PHONE, OTHER])
-    assert raw[0]["body"] == raw[1]["body"] and raw[0]["sig"] != raw[1]["sig"]
-    # A view replayed to the other phone does not verify there.
-    with pytest.raises(InvalidSignature):
-        _opened("mobile.settings.changed", {**raw[0], "phoneId": raw[1]["phoneId"]})
+    one, two = _sent(link, "mobile.settings.changed")
+    assert one["items"] == two["items"] and one["rev"] == two["rev"]
+    # A view replayed to the other phone does not open there.
+    with pytest.raises(AssertionError):
+        mobile_sealed_phone.opened_settings("settings.changed", raw[0], raw[1]["phoneId"])
 
 
 def test_rev_never_goes_back_across_a_restart(env, phone_key, monkeypatch) -> None:
@@ -1370,41 +1459,45 @@ async def test_the_window_rejecting_first_beats_a_phone_mid_answer(link, phone_k
     await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
     approval_id = changes.requests.pending()[0]["approval_id"]
     card = _sent(link, "mobile.confirm")[-1]
-    real_check = link._mobile_settings._check
+    real_open = link._mobile_settings._open
 
-    async def window_meanwhile(*args: Any, **kwargs: Any) -> str:
+    async def window_meanwhile(*args: Any) -> dict[str, Any] | None:
+        inner = await real_open(*args)
         assert (await changes.decide(approval_id, False))["status"] == "rejected"
-        return await real_check(*args, **kwargs)
+        return inner
 
-    monkeypatch.setattr(link._mobile_settings, "_check", window_meanwhile)
+    monkeypatch.setattr(link._mobile_settings, "_open", window_meanwhile)
     await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
     assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "gone"
     assert _sent(link, "mobile.confirm.cleared") == [{"confirmId": card["confirmId"], "outcome": "decided_elsewhere"}]
     assert await _value("quota_failover.policy") == "notify"
 
 
-async def test_two_phones_answering_one_card_at_once_one_wins(link, phone_key, monkeypatch) -> None:
+async def test_two_phones_answering_one_request_at_once_one_wins(link, phone_key, monkeypatch) -> None:
     _slow_apply(monkeypatch)
     other_key = _trust(OTHER, "iPad")
     await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
     approval_id = changes.requests.pending()[0]["approval_id"]
-    card = _sent(link, "mobile.confirm")[-1]
+    cards = {c["phoneId"]: c for c in _sent(link, "mobile.confirm")}
     await asyncio.gather(
-        link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve")),
-        link._mobile_settings.on_confirm_answer(_answer_frame(other_key, card, "reject", phone_id=OTHER)),
+        link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, cards[PHONE], "approve")),
+        link._mobile_settings.on_confirm_answer(_answer_frame(other_key, cards[OTHER], "reject", phone_id=OTHER)),
     )
     await link._mobile_settings.drain()
     status = changes.requests.get(approval_id)["status"]
     answers = {r["phoneId"]: r["state"] for r in _sent(link, "mobile.confirm.answer.result")}
-    cleared = _sent(link, "mobile.confirm.cleared")
-    assert len(cleared) == 1
+    cleared = {c["confirmId"]: c["outcome"] for c in _sent(link, "mobile.confirm.cleared")}
+    assert len(_sent(link, "mobile.confirm.cleared")) == 2
+    mine, theirs = cards[PHONE]["confirmId"], cards[OTHER]["confirmId"]
     if status == "completed":
         assert answers == {PHONE: "approved", OTHER: "gone"}
-        assert cleared[0]["outcome"] == "approved" and await _value("quota_failover.policy") == "auto"
+        assert cleared == {mine: "approved", theirs: "decided_elsewhere"}
+        assert await _value("quota_failover.policy") == "auto"
     else:
         assert status == "rejected"
         assert answers == {PHONE: "gone", OTHER: "rejected"}
-        assert cleared[0]["outcome"] == "rejected" and await _value("quota_failover.policy") == "notify"
+        assert cleared == {mine: "decided_elsewhere", theirs: "rejected"}
+        assert await _value("quota_failover.policy") == "notify"
 
 
 async def test_a_claimed_request_is_not_withdrawn(env) -> None:
@@ -1455,13 +1548,17 @@ async def test_a_signed_unpair_removes_the_phone_like_the_window_does(link, phon
     _trust(OTHER)
     mobile_pairing._write_senders({"mobile:a": {"phoneId": PHONE, "lastMsgKeys": {}},
                                    "mobile:b": {"phoneId": OTHER, "lastMsgKeys": {}}})
-    for card in (_held_card("mine", PHONE), _held_card("theirs", OTHER), _held_card("all", "")):
+    for card in (_held_card("mine", PHONE), _held_card("theirs", OTHER)):
         link._mobile_settings.cards[card.confirm_id] = card
     await link._on_mobile_unpair(_unpair_frame(phone_key))
     assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == [OTHER]
     assert list(mobile_pairing.load_senders()) == ["mobile:b"]
-    assert sorted(link._mobile_settings.cards) == ["all", "theirs"]
-    assert link.sent == [("mobile.devices.revoke", {"phoneId": PHONE}), ("mobile.unpair.ack", {"phoneId": PHONE})]
+    await link._mobile_settings.drain()
+    assert list(link._mobile_settings.cards) == ["theirs"]
+    # The relay counts the removed phone's cards until it is told they are gone.
+    assert [m for m in link.sent if m[0] != "mobile.confirm.cleared"] == [
+        ("mobile.devices.revoke", {"phoneId": PHONE}), ("mobile.unpair.ack", {"phoneId": PHONE})]
+    assert _sent(link, "mobile.confirm.cleared") == [{"confirmId": "mine"}]  # no key to seal the outcome with now
     assert [e.get("type") for e in announced] == ["p2p.mobile.changed"]
 
 
@@ -1586,10 +1683,11 @@ async def test_an_unpair_frame_reaches_its_handler(link, phone_key, announced) -
 
 
 async def test_removing_a_phone_in_the_window_drops_its_held_cards(link, phone_key, announced) -> None:
-    for card in (_held_card("mine", PHONE), _held_card("all", "")):
+    for card in (_held_card("mine", PHONE), _held_card("theirs", OTHER)):
         link._mobile_settings.cards[card.confirm_id] = card
     assert (await link.revoke_mobile_device(PHONE))["ok"] is True
-    assert list(link._mobile_settings.cards) == ["all"]
+    await link._mobile_settings.drain()
+    assert list(link._mobile_settings.cards) == ["theirs"]
 
 
 # ── read-only states ──────────────────────────────────────────────────────

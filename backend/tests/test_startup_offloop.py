@@ -89,6 +89,12 @@ def test_startup_builds_plugin_mcp_tools_and_cli_hooks_off_the_loop() -> None:
         assert name not in direct, f"{name} still runs on the loop"
 
 
+def test_startup_removes_what_a_cut_off_run_left() -> None:
+    assert "cli_stdin_prompt.remove_left_over" in {
+        _dotted(c.args[0]) for c in _startup_calls() if _dotted(c.func) == "asyncio.to_thread" and c.args
+    }
+
+
 def test_startup_keeps_the_order_of_the_offloaded_steps() -> None:
     # Same order as before the move: tools before the MCP server snapshots the
     # registry; the hooks pass after both carriers are registered.

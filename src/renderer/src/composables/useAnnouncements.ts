@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, type ComputedRef, type Ref } from 'vue'
+import { computed, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { settingsGet, settingsSet } from '@navide/plugin-ui/shared'
 import { WHATS_NEW, cmpSemver, pickText } from '../lib/whatsNew'
@@ -151,7 +151,7 @@ export interface QuotaCandidateOffer {
 
 /** Why the backend left a slot out: its Candidate.excluded value, or the
  *  finer-grained reasons of the pure ranker. */
-export type QuotaExcludedReason = ExclusionReason | 'exhausted' | 'same-account'
+export type QuotaExcludedReason = ExclusionReason | 'exhausted' | 'same-account' | 'api-key-auto-off'
 
 export interface QuotaExcludedOffer {
   label: string
@@ -178,6 +178,8 @@ export interface QuotaIncidentNotice {
   untrusted?: boolean
   /** The exhausted account, already labelled. */
   sourceLabel: string
+  /** The account still in use, where that is not the one that ran out. */
+  activeLabel?: string
   /** The account switched (or being switched) to, once one is chosen. */
   targetLabel?: string
   affected: { workspaces: number; panes: number }
@@ -1107,10 +1109,11 @@ function quotaReadKey(notice: QuotaIncidentNotice): string {
 /** i18n with an English fallback for keys the locale files do not carry yet:
  *  vue-i18n prints the raw key for a missing one, and a status line reading
  *  "announce.quota.status.ready" is worse than English. The fallback set is
- *  what the locale files are expected to grow (see QUOTA_I18N_KEYS). */
-function tq(key: string, fallback: string, params: Record<string, string | number> = {}): string {
+ *  what the locale files are expected to grow (see QUOTA_I18N_KEYS). A value
+ *  the backend sent that neither has words for is printed as it came. */
+function tq(key: string, fallback: string | undefined, params: Record<string, string | number> = {}): string {
   if (i18n.global.te(key)) return i18n.global.t(key, params)
-  return fallback.replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? ''))
+  return (fallback ?? key.slice(key.lastIndexOf('.') + 1)).replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? ''))
 }
 
 const QUOTA_STATUS_FALLBACK: Record<QuotaIncidentStatus, string> = {
@@ -1125,8 +1128,8 @@ const QUOTA_STATUS_FALLBACK: Record<QuotaIncidentStatus, string> = {
   unreconciled: '{agent}: an account switch was not reconciled',
 }
 
-/** Sentences for the backend's Incident.reason values. Keyed by the enum
- *  verbatim; an unlisted value is printed as-is. */
+/** Sentences for the backend's Incident.reason values, keyed by the enum
+ *  verbatim. quotaReasonText reads them. */
 const QUOTA_REASON_FALLBACK: Record<string, string> = {
   // notify-stopped
   unsupported: '{agent} has no account switching yet.',
@@ -1141,8 +1144,8 @@ const QUOTA_REASON_FALLBACK: Record<string, string> = {
   'folder-login-takeover': 'Panes moved to another subscription account.',
   'folder-login-takeover-unrecorded': 'The move to the other subscription account could not be recorded, so nothing moved.',
   'folder-login-takeover-failed': 'The move to the other subscription account failed. Nothing moved. It still counts toward the automatic switch limit.',
-  auto_budget_exhausted: 'Automatic switches are at least 10 minutes apart. Switch manually or try again in a few minutes.',
-  'chained-exhaustion': '{target} ran out as well. Nothing else was tried.',
+  auto_budget_exhausted: 'The account was just switched. It is tried again automatically within 10 minutes.',
+  'chained-exhaustion': '{target} ran out as well.',
   'current-usable': 'The active account still has quota, so it was not switched.',
   'pane-unowned': 'A pane in this switch belongs to no open window.',
   'pane-no-session': 'A pane has no session to resume, so nothing was switched.',
@@ -1176,10 +1179,11 @@ const QUOTA_REASON_FALLBACK: Record<string, string> = {
   'target-signed-out': '{target} is not signed in.',
   'target-expired': '{target}\'s sign-in has expired.',
   'target-login-pending': '{target} is still signing in.',
-  'swap-failed': 'Switching to {target} failed; {source} is still active. Nothing else was tried.',
+  'swap-failed': 'Switching to {target} failed; {source} is still in use.',
+  'swap-failed-next': 'Switching to {target} failed; another account is tried next.',
   'default-persist-failed': 'Credentials were switched but the default could not be saved; check Settings before continuing.',
   'resume-failed': 'Switched to {target}, but resuming failed. Panes keep their state; nothing was replayed.',
-  'target-exhausted': '{target} is out of quota too. Nothing else was tried.',
+  'target-exhausted': '{target} ran out as well.',
   'quota-unconfirmed': 'Switched to {target}, but no reading confirmed its quota within 120 s. Later readings only update this row.',
   'manual-switch': 'A manual switch took over.',
   'policy-changed': 'Automatic switching was turned off during the switch.',
@@ -1193,6 +1197,36 @@ const QUOTA_REASON_FALLBACK: Record<string, string> = {
   'usage-window-disagrees': 'The account\'s own reading does not show the quota as spent, so nothing was switched.',
   'no-declared-detector': '{agent} declares no exhaustion signal, so this text only informs.',
   'text-did-not-match': 'The text did not match {agent}\'s declared exhaustion signal, so nothing was switched.',
+}
+
+/** A refused switch's code arrives lower-cased ("stale_incident"). With its
+ *  underscores as hyphens, these say what a listed reason already says. */
+const QUOTA_REASON_ALIAS: Record<string, string> = {
+  'stale-incident': 'incident-closed',
+  'stale-epoch': 'stale-state',
+  'auto-disabled': 'policy-changed',
+  'login-in-progress': 'login-pending',
+  'unreconciled-state': 'unreconciled',
+}
+
+/** Reasons a run ended on that say nothing of whether an account was
+ *  switched: another run took its place (and may have switched), or it was
+ *  closed after waiting (its quota may be back). The row adds no sentence. */
+const QUOTA_REASON_UNSAID = new Set(['superseded', 'stuck-expired'])
+
+const QUOTA_STUCK_PLAIN = '{agent} ran out of quota and no account was switched. Switch accounts manually.'
+
+/** The sentence for an Incident.reason, never the code. One with no sentence
+ *  of its own is a switch that was refused: a run that stopped on it says no
+ *  account was switched. Any other says nothing, since the account of a switch
+ *  the user asked for may not have run out. */
+function quotaReasonText(reason: string, params: Record<string, string | number>, stopped: boolean): string | null {
+  const dashed = reason.replace(/_/g, '-')
+  const key = [reason, dashed, QUOTA_REASON_ALIAS[dashed]].find(
+    (k) => k && (k in QUOTA_REASON_FALLBACK || i18n.global.te(`announce.quota.reason.${k}`)),
+  )
+  if (!key) return stopped && !QUOTA_REASON_UNSAID.has(dashed) ? tq('announce.quota.stuck-plain', QUOTA_STUCK_PLAIN, params) : null
+  return tq(`announce.quota.reason.${key}`, QUOTA_REASON_FALLBACK[key], params)
 }
 
 const QUOTA_CAUSE_FALLBACK: Record<FailureCause, string> = {
@@ -1223,6 +1257,7 @@ const QUOTA_EXCLUDED_FALLBACK: Record<QuotaExcludedReason, string> = {
   exhausted: 'a limit has not reset',
   tried: 'already tried this round',
   'wrong-scope': 'different authentication scope',
+  'api-key-auto-off': 'automatic switching is off',
 }
 
 /** The locale keys the quota rows read, for the integration step that adds
@@ -1238,6 +1273,7 @@ export const QUOTA_I18N_KEYS: Readonly<Record<string, string>> = Object.freeze({
   'announce.quota.candidate-detail': '{label} — {tier} · {detail}',
   'announce.quota.excluded-line': '{label} — {reason}',
   'announce.quota.reset-expected': '{source} is expected back around {time} (not verified). No automatic switch back.',
+  'announce.quota.recovered': '{agent}: {source} has quota again',
   'announce.quota.actions-withdrawn': 'These options are no longer current.',
   'announce.quota.untrusted': 'Not verified: no switch was started.',
   'announce.quota.not-switched': '{count} pane(s) not switched: their credential comes from the environment.',
@@ -1287,9 +1323,11 @@ function quotaActionsFor(notice: QuotaIncidentNotice): QuotaAnnouncementAction[]
   return actions
 }
 
-function quotaItems(): Announcement[] {
+/** `rows` lists one incident, or nothing when it cannot be listed: the others,
+ *  some of them waiting on a decision, are still shown. */
+function quotaItems(rows: (source: string, build: () => Announcement[]) => Announcement[]): Announcement[] {
   const notices = [...quotaIncidents.value.values()].sort((a, b) => b.updatedAt - a.updatedAt)
-  return notices.map((notice) => {
+  return notices.flatMap((notice) => rows('quota', () => {
     const params = { agent: notice.agentLabel, source: notice.sourceLabel, target: notice.targetLabel ?? '' }
     const highlights: string[] = [
       tq('announce.quota.scope', QUOTA_I18N_KEYS['announce.quota.scope'], {
@@ -1316,11 +1354,15 @@ function quotaItems(): Announcement[] {
       )
     }
     const notes: string[] = []
+    const stopped = notice.status === 'notify-stopped'
     if (notice.untrusted) {
       notes.push(tq('announce.quota.untrusted', QUOTA_I18N_KEYS['announce.quota.untrusted']))
     }
-    if (notice.reason) {
-      notes.push(tq(`announce.quota.reason.${notice.reason}`, QUOTA_REASON_FALLBACK[notice.reason] ?? notice.reason, params))
+    if (notice.reason === 'left-on-spent') {
+      notes.push(tq('announce.quota.stuck-plain', QUOTA_STUCK_PLAIN, params))
+    } else if (notice.reason) {
+      const text = quotaReasonText(notice.reason, { ...params, source: notice.activeLabel ?? notice.sourceLabel }, stopped)
+      if (text) notes.push(text)
     }
     if (notice.resetExpectedAt) {
       notes.push(
@@ -1331,7 +1373,8 @@ function quotaItems(): Announcement[] {
       )
     }
     if (notice.blockedReason) {
-      notes.push(tq(`announce.quota.reason.${notice.blockedReason}`, QUOTA_REASON_FALLBACK[notice.blockedReason] ?? notice.blockedReason, params))
+      const text = quotaReasonText(notice.blockedReason, params, stopped)
+      if (text) notes.push(text)
       notes.push(tq('announce.quota.blocked', QUOTA_I18N_KEYS['announce.quota.blocked']))
     }
     if (notice.notSwitchedPanes) {
@@ -1341,18 +1384,21 @@ function quotaItems(): Announcement[] {
       notes.push(tq('announce.quota.actions-withdrawn', QUOTA_I18N_KEYS['announce.quota.actions-withdrawn']))
     }
     const actions = quotaActionsFor(notice)
-    return {
+    return [{
       id: quotaAnnouncementId(notice.incidentId),
       kind: 'quota' as const,
-      title: tq(`announce.quota.status.${notice.status}`, QUOTA_STATUS_FALLBACK[notice.status], params),
+      // The account came back by itself: there is no target to name.
+      title: notice.status === 'ready' && notice.reason === 'outgoing-recovered' && !notice.targetLabel
+        ? tq('announce.quota.recovered', QUOTA_I18N_KEYS['announce.quota.recovered'], params)
+        : tq(`announce.quota.status.${notice.status}`, QUOTA_STATUS_FALLBACK[notice.status], params),
       highlights,
       note: notes.length > 0 ? notes.join(' ') : undefined,
       createdAt: notice.observedAt,
       read: quotaReadMarks.value.get(notice.incidentId) === quotaReadKey(notice),
       actions: actions.length > 0 ? actions : undefined,
       quota: notice,
-    }
-  })
+    }]
+  }))
 }
 
 /** Insert or update the row for `notice.incidentId`. An update older than
@@ -1410,23 +1456,38 @@ const items: ComputedRef<Announcement[]> = computed(() => {
   // Read the locale so a language switch re-localizes the whole feed.
   const locale = i18n.global.locale.value
   const seen = new Set(readIds.value)
+  // A source that throws must not take the feed down with it, nor the window that reads it.
+  const unshown = new Set<string>()
+  const rows = (source: string, build: () => Announcement[]): Announcement[] => {
+    try {
+      return build()
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error(`[announcements] ${source} could not be listed`, err)
+      unshown.add(source)
+      return []
+    }
+  }
+  const quota = quotaItems(rows)
   const merged = [
-    ...convenienceItems(seen),
-    ...pluginAgentItems(),
-    ...pluginStagedItems(),
-    ...pluginSwitchItems(),
-    ...shareItems(),
-    ...evolveItems(),
-    ...pauseItems(),
-    ...schedulerItems(),
-    ...schedulerNotSentItems(),
-    ...backendRestartItems(),
-    ...backendItems(),
-    ...updateItems(updateSource.value?.state.value ?? null),
-    ...releaseItems(locale, appVersion.value),
-  ].map((item) => ({ ...item, read: seen.has(item.id) }))
+    ...rows('convenience', () => convenienceItems(seen)),
+    ...rows('pluginAgent', () => pluginAgentItems()),
+    ...rows('pluginStaged', () => pluginStagedItems()),
+    ...rows('pluginSwitch', () => pluginSwitchItems()),
+    ...rows('share', () => shareItems()),
+    ...rows('evolve', () => evolveItems()),
+    ...rows('pause', () => pauseItems()),
+    ...rows('scheduler', () => schedulerItems()),
+    ...rows('schedulerNotSent', () => schedulerNotSentItems()),
+    ...rows('backendRestart', () => backendRestartItems()),
+    ...rows('backend', () => backendItems()),
+    ...rows('update', () => updateItems(updateSource.value?.state.value ?? null)),
+    ...rows('release', () => releaseItems(locale, appVersion.value)),
+  ]
+  // The id names what failed, so a different failure is unread again.
+  if (unshown.size > 0) merged.unshift({ id: `unshown:${[...unshown].sort().join('+')}`, kind: 'update', title: i18n.global.t('announce.unshown'), highlights: [], read: false })
   // Quota rows first: they are the only ones that ask for a decision now.
-  return [...quotaItems(), ...merged]
+  return [...quota, ...merged.map((item) => ({ ...item, read: seen.has(item.id) }))]
 })
 
 const unreadCount = computed(() => items.value.filter((item) => !item.read).length)
@@ -1441,6 +1502,18 @@ function markRead(id: string): void {
   if (readIds.value.includes(id)) return
   persist([...readIds.value, id])
 }
+
+// The line that says some notices could not be shown is read per failure: once
+// it is gone, or names something else, its old read mark goes, so the same
+// failure coming back is unread again.
+watch(
+  () => items.value.find((item) => item.id.startsWith('unshown:'))?.id,
+  (shown) => {
+    const kept = readIds.value.filter((id) => !id.startsWith('unshown:') || id === shown)
+    if (kept.length !== readIds.value.length) persist(kept)
+  },
+  { flush: 'sync' },
+)
 
 function markAllRead(): void {
   const unread = items.value.filter((item) => !item.read).map((item) => item.id)

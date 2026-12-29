@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { terminalFontSize, useTerminal, type ClipboardFailureReason } from '@navide/terminal'
-import { agentProfileFor, REMOTE_AGENT_KEY } from '@navide/plugin-shell'
+import { agentProfileFor, agentUsesBracketedPaste, commandHasHiddenCharacters, formatWithheldCommandForDisplay, REMOTE_AGENT_KEY } from '@navide/plugin-shell'
 import { useNotify, useTheme } from '@navide/plugin-ui/foundation'
 import { useLocalizedConfirm } from '../composables/useLocalizedConfirm'
 import type { TerminalDockPort } from '@navide/terminal'
+import type { KeptRichInput } from '../platform/terminal/ports/terminalDock'
 import type { useCliProfiles } from '../composables/useCliProfiles'
 import { extractDropPaths, escapeDraggedPath, stabilizeDroppedPaths } from '../lib/drop'
 import { CLI_CONTEXT_MIME, PANE_BATCH_MIME, PANE_ID_MIME, resolveCliDropSources, writeCliPaneDragPayload } from '@navide/terminal'
@@ -48,8 +49,11 @@ import RestoredPanePlaceholder from './RestoredPanePlaceholder.vue'
 import AgentControlPanel from './agent/AgentControlPanel.vue'
 import RichOutputView from './RichOutputView.vue'
 import ChangeRequestCard from './ChangeRequestCard.vue'
+import NewerConversationCard from './NewerConversationCard.vue'
+import type { PaneConversation } from '../lib/newerConversations'
 import type { ChangeRequestActions, ChangeRequestEntry } from '../composables/useChangeRequests'
 import { richViewPanes } from '../lib/richViewPanes'
+import { richPaneState } from '../lib/richPaneState'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { locateTurnRows, rowForTurnIndex, turnIndexAtRow } from '../lib/richScrollAnchor'
@@ -59,6 +63,7 @@ import { agentConsoleKey } from '../composables/useAgentConsole'
 import type { AgentPaneInfo } from '../lib/agentIdentity'
 import type { Role } from '../data/roles'
 import { roleDisplayLabel } from '../lib/roleLabel'
+import type { SwitchPendingState } from '../lib/switchPendingPanes'
 import { SSH_MCP_CLIS, SSH_TERMINAL, sshTargetLabel, type SshRemoteTarget } from '../composables/useSshRemotePrefs'
 import { useSshReconnect } from '../composables/useSshReconnect'
 import { clearSwitchInterrupted, switchInterruptedMark } from '../composables/useSwitchInterrupted'
@@ -129,6 +134,10 @@ interface Props {
   /** Runtime-only login-expired badge — lit when the pane's CLI reported an
    *  expired login; clicking it asks App.vue to re-send the login command. */
   loginExpired?: boolean
+  /** The pane's other conversations (lib/newerConversations): the badge, the
+   *  card, and the "⋯" item. Undefined hides all three. Callbacks, not emits,
+   *  for the reason given at openCliUpdate. */
+  conversation?: PaneConversation
   /** Runtime-only: the pane's CLI has been up for minutes without ever
    *  reaching Navide's tool server (backend mcp_connect_watch). */
   mcpNeverConnected?: boolean
@@ -184,6 +193,22 @@ interface Props {
    *  restore with `--resume`: the CLI reloaded its transcript but is parked at
    *  the prompt, so whatever it was doing is never picked up on its own. */
   continueAvailable?: boolean
+  /** Set when a restore withheld this pane's stored custom command: the original
+   *  line, held so the pane can show the user what was not run and let them copy
+   *  it. Shown, never run. Undefined hides the notice. */
+  restoreWithheldCommand?: string
+  /** The record-store check could not reach the store ('unknown'), so the notice
+   *  offers a retry rather than treating the command as foreign. */
+  restoreWithheldRetryable?: boolean
+  /** A retry is in flight: the retry button is disabled while this is set. */
+  restoreWithheldRetrying?: boolean
+  /** Re-run the record-store check (App.vue retryWithheldCommand). Callback prop,
+   *  like restoreWithheldDismiss. */
+  restoreWithheldRetry?: () => void
+  /** The user dismissed the withheld-command notice — App.vue clears the held
+   *  command so the banner closes. A callback prop (like switchCli), not an
+   *  emit, to keep the emits list — and the on* props it maps to — unchanged. */
+  restoreWithheldDismiss?: () => void
   /** Set when a restore resumed this pane after the last quit cut its turn
    *  off: the Formatted view marks that turn. */
   relaunchInterrupted?: { resumedAt: number; continued: boolean }
@@ -191,12 +216,17 @@ interface Props {
   cliProfiles: ReturnType<typeof useCliProfiles>
   /** The CLI account this pane was started on (its restore pin). */
   profileId?: string
+  /** The account its CLI was last reported on; a following pane has no profileId. */
+  accountId?: string
   /** Whether this pane follows the account (moves with an account switch) or
    *  is fixed to its account's own config dir. Undefined hides the toggle:
    *  App.vue offers it only to claude panes once some account runs on its own
    *  config dir. A string, not a boolean: Vue reads an absent boolean prop as
    *  false. */
   accountFollow?: 'follow' | 'fixed'
+  /** An account switch has not reached this pane yet (or stopped its
+   *  background work); `press` acts on it. */
+  switchPending?: { state: SwitchPendingState; account: string; press: () => void }
   workspacePath?: string
   /** Resolves the addresses offered by this pane's @-mention menu (self
    *  excluded), with the group and status words already translated by the host.
@@ -277,6 +307,9 @@ const emit = defineEmits<{
   (e: 'toggle-readback'): void
   (e: 'rebuild'): void
   (e: 'rebuild-clean'): void
+  /** Restart was pressed: onto its conversation (`resumes`) or anew. `refused`:
+   *  on a folder they had said no to. */
+  (e: 'restart', resumes: boolean, refused: boolean): void
   (e: 'rename', name: string): void
   (e: 'context-menu', ev: MouseEvent): void
   (e: 'reorder-drop', draggedPaneId: string): void
@@ -295,8 +328,9 @@ const emit = defineEmits<{
    *  instead of waiting for the scheduled quota reset. */
   (e: 'loop-resume-now'): void
   /** Login-expired badge clicked — App.vue sends the CLI's login command into
-   *  this pane and clears the badge. */
-  (e: 'fix-login'): void
+   *  this pane and clears the badge. Or the newer-conversation badge clicked:
+   *  on one line, as Vue's types fail on more signatures than these. */
+  (e: 'fix-login' | 'session-drift'): void
   /** Quota badge clicked and the confirm accepted — App.vue clears the pane's
    *  quota flag and resumes a loop that was parked on that limit. */
   (e: 'usage-limit-dismiss'): void
@@ -395,6 +429,12 @@ function onOpenFileFailure(filepath: string): void {
   })
 }
 
+/** The pane's CLI by name, as the Switch CLI chip shows it. */
+const cliLabel = computed(() => {
+  const spec = agentProfileFor(props.agentKey)
+  return spec ? cliName(spec) : (props.agentKey ?? '')
+})
+
 function onUnofficialCli(): void {
   const spec = agentProfileFor(props.agentKey)
   const cli = spec ? cliName(spec) : (props.agentKey ?? '')
@@ -447,12 +487,14 @@ const terminal = useTerminal(props.paneId, props.terminalPort, {
   agentProfileFor: (key) => agentProfileFor(
     key === REMOTE_AGENT_KEY ? (props.remote?.cli ?? props.sshRemote?.cli ?? key) : key),
 })
+// A CLI taken back after a window reload is not reported again: the reattach names its account.
+const runsOnAccount = computed(() => terminal.attachedProfileId?.value || props.accountId || props.profileId)
 // Reattached terminals can keep the backend's old pane id. Actions must use
 // that same backend-owned identity, just like the resource usage projection.
 const cliRiskPaneId = computed(() => cliRisk?.paneIdByKey.value.get(terminal.sessionId.value) ?? props.paneId)
 const cliRiskState = computed(() => cliRisk?.cliRisksByPaneId.value.get(cliRiskPaneId.value))
 /** Spawns the "Analyze with CLI" pane through the same command MCP ui_invoke uses. */
-const spawnCliRiskAnalysis: CliRiskAnalysisSpawn = (request) => invokeCommand('ui.pane.create', request)
+const spawnCliRiskAnalysis: CliRiskAnalysisSpawn = (request) => invokeCommand('ui.pane.create', { ...request, byUser: true })
 const { theme } = useTheme()
 watch(theme, () => terminal.updateXtermTheme())
 
@@ -505,6 +547,16 @@ watch(() => props.isPreparing, (isPrep) => {
 // Notification hook (markNeedsInput) raises AWAITING, which the PTY stream
 // alone cannot tell apart from a finished turn.
 const displayStatus = terminal.displayStatus
+const SWITCH_PENDING_TEXT: Record<SwitchPendingState, string> = {
+  queued: 'cli-account.pending-queued',
+  'waiting-turn': 'cli-account.pending-turn',
+  background: 'cli-account.pending-background',
+  'needs-user': 'cli-account.pending-needs-user',
+  failed: 'cli-account.pending-failed',
+  'no-resume': 'cli-account.pending-no-resume',
+  'newer-conversation': 'cli-account.pending-newer-conversation',
+  'background-stopped': 'cli-account.pending-background-stopped',
+}
 
 // 'idle' and 'awaiting' both look like a quiet pane but mean opposite things —
 // done versus blocked on you — so each explains itself on hover. The badge no
@@ -550,6 +602,37 @@ const showContinueButton = computed<boolean>(
     displayStatus.value === 'idle' &&
     (terminal.lastUserKeyAt?.value ?? 0) === 0
 )
+
+// A restore withheld this pane's stored command: show it so the user knows what
+// was not run, and let them copy the original. Shown, never run — so this is a
+// plain banner (same pane-level placement as the disconnected/spawn banners),
+// not an input affordance, and it is not gated by the pane's surface so every
+// pane kind (plain terminal and every CLI vendor) shows it the same way.
+const showWithheldCommand = computed<boolean>(() => !!props.restoreWithheldCommand)
+// A store that could not be reached ('unknown') reads as "couldn't check, retry",
+// not the foreign-command note.
+const withheldNoteKey = computed<string>(() =>
+  props.restoreWithheldRetryable ? 'pane.restoreWithheld.note-retry' : 'pane.restoreWithheld.note'
+)
+const withheldCommandDisplay = computed<string>(() =>
+  props.restoreWithheldCommand ? formatWithheldCommandForDisplay(props.restoreWithheldCommand) : ''
+)
+
+async function copyWithheldCommand(): Promise<void> {
+  const command = props.restoreWithheldCommand
+  if (!command) return
+  try {
+    await navigator.clipboard.writeText(command)
+    // The copy is the original line. If it carries hidden/control characters
+    // (invisible, or auto-running on paste), warn rather than report a plain copy.
+    const key = commandHasHiddenCharacters(command)
+      ? 'pane.restoreWithheld.copied-warning'
+      : 'pane.restoreWithheld.copied'
+    notifyToast(i18n.global.t(key), { type: commandHasHiddenCharacters(command) ? 'error' : 'info' })
+  } catch {
+    notifyToast(i18n.global.t('pane.restoreWithheld.copy-failed'), { type: 'error' })
+  }
+}
 
 // ── Remote container pane ────────────────────────────────────────────────────
 const remoteCliLabel = computed<string>(() => {
@@ -666,7 +749,53 @@ const richTurns = inject(richTurnsKey, null)
 const richSupported = computed(
   () => !!richTurns && (recordsScreenTurns(props) || RICH_OUTPUT_VENDORS.has(props.agentKey ?? ''))
 )
-const richMode = ref(false)
+// A pane that took another's place shows the view that one showed.
+const richMode = ref(richPaneState.showsFormatted(props.paneId))
+/** The person pressed the toggle, so the view may take the keyboard. */
+let richByHand = false
+watch(richMode, (on) => {
+  richByHand = on
+  richPaneState.setFormatted(props.paneId, on)
+}, { flush: 'sync' })
+// The backend keeps a copy with the terminal, for the window this one's CLI goes
+// on in: this page reloaded, or a window the pane is moved to.
+const RICH_KEEP_MS = 300
+let richToKeep: KeptRichInput | null = null
+let richKeepTimer: ReturnType<typeof setTimeout> | undefined
+function keepRichNow(): void {
+  clearTimeout(richKeepTimer)
+  richKeepTimer = undefined
+  const id = terminal.sessionId.value
+  if (!richToKeep || !id) return
+  void props.terminalPort.keepRichInput?.(id, richToKeep).catch(() => {}) // sent again once connected
+  richToKeep = null
+}
+function noteRich(): void {
+  const draft = richPaneState.forNextWindow(props.paneId)
+  richToKeep = { text: draft?.text ?? '', in_cli: draft?.inCli ?? '', formatted: richPaneState.showsFormatted(props.paneId) }
+  clearTimeout(richKeepTimer)
+  richKeepTimer = setTimeout(keepRichNow, RICH_KEEP_MS)
+}
+const stopHearingRich = richPaneState.onChange(props.paneId, noteRich)
+watch(() => terminal.sessionId.value, (id) => {
+  if (!id) return
+  const kept = terminal.attachedRichInput?.value
+  if (kept) {
+    terminal.attachedRichInput.value = null
+    richPaneState.setDraft(props.paneId, { text: kept.text, inCli: kept.in_cli })
+    richMode.value = kept.formatted
+    richByHand = false
+  } else if (richMode.value || richPaneState.draft(props.paneId)) noteRich() // a CLI of its own, which holds none of it
+}, { immediate: true })
+watch(() => props.terminalPort.status.value, (now, was) => {
+  if (now === 'connected' && was !== 'connected' && (richMode.value || richPaneState.draft(props.paneId))) noteRich()
+})
+window.addEventListener('beforeunload', keepRichNow)
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', keepRichNow)
+  stopHearingRich()
+  keepRichNow()
+})
 const richTurnList = computed(() => richTurns?.turnsFor(props.paneId) ?? [])
 const richTop = ref(0)
 let richHeaderObserver: ResizeObserver | null = null
@@ -685,12 +814,21 @@ watch(
         richHeaderObserver.observe(headerRef.value)
       }
     })
-  }
+  },
+  { immediate: true }
 )
 onBeforeUnmount(() => richHeaderObserver?.disconnect())
 // Change cards sit over the top of the terminal, right under the header,
 // whose height varies with its sub line, so it is measured.
 const changeTop = ref(0)
+/** Bottom of the pane's name in the header: in a short pane the cards go up over the rest of it. */
+const changeNameBottom = ref(0)
+function measureChangeRoom(host: HTMLElement): void {
+  changeTop.value = host.offsetTop
+  const header = headerRef.value
+  const name = header?.querySelector('.title, .title-edit')
+  changeNameBottom.value = header && name ? Math.ceil(name.getBoundingClientRect().bottom - header.getBoundingClientRect().top) : 0
+}
 let changeHeaderObserver: ResizeObserver | null = null
 watch(
   () => !!props.changeRequests?.length,
@@ -701,9 +839,9 @@ watch(
     void nextTick(() => {
       const host = containerRef.value
       if (!host) return
-      changeTop.value = host.offsetTop
+      measureChangeRoom(host)
       if (typeof ResizeObserver !== 'undefined' && headerRef.value) {
-        changeHeaderObserver = new ResizeObserver(() => (changeTop.value = host.offsetTop))
+        changeHeaderObserver = new ResizeObserver(() => measureChangeRoom(host))
         changeHeaderObserver.observe(headerRef.value)
       }
     })
@@ -750,12 +888,15 @@ provide(paneInputKey, {
   paneId: props.paneId,
   agentKey: computed(() => props.agentKey ?? ''),
   displayStatus: computed(() => String(displayStatus.value ?? '')),
+  awaitingKind: terminal.awaitingKind,
   typeKeys: (data) => terminal.typeKeys(data),
   answerKeys: (data) => terminal.answerKeys(data),
   typeNewline: () => terminal.typeNewline(),
   insertText: (text, opts) => terminal.insertText(text, opts),
+  pastesLinesAsOne: () => terminal.isBracketedPasteActive() || agentUsesBracketedPaste(props.agentKey),
   interrupt: () => terminal.interrupt(),
   stop: () => props.stopPane?.(),
+  takesKeyboard: () => richByHand || (!!props.isFocus && (!document.activeElement || document.activeElement === document.body)),
   draftText: () => terminal.draftText(),
   readScreenTail: (maxLines) => terminal.readScreenTail(maxLines),
   readVisibleScreen: () => terminal.readVisibleScreen(),
@@ -776,6 +917,7 @@ provide(paneInputKey, {
   continueAvailable: showContinueButton,
   continueResume: () => emit('continue-resume'),
   canSwitchCli: computed(() => !!props.switchCli),
+  cliLabel,
   switchCli: () => props.switchCli?.(),
 })
 
@@ -923,6 +1065,11 @@ onMounted(() => {
 onBeforeUnmount(() => foldObserver?.disconnect())
 const headerFolded = computed(() => paneNarrow.value && !agentView.value)
 
+// One of these marks at a time, the first that holds: the conversation (picked or
+// to be picked), a CLI that never printed, then the account not switched yet.
+const conversationMark = computed(() => !!props.conversation?.badge && !agentView.value)
+const needsYouMark = computed(() => !!terminal.silentStart?.value && !conversationMark.value)
+
 const moreBtnRef = ref<HTMLElement | null>(null)
 const moreMenuRef = ref<HTMLElement | null>(null)
 const moreMenuPos = ref<{ right: number; top: number } | null>(null)
@@ -985,9 +1132,11 @@ const hasHints = computed(() => {
     || !!props.loginExpired
     || !!switchInterrupted.value
     || !!accountCopied.value
+    || !!props.conversation?.badge
     || !!props.mcpNeverConnected
     || (props.exitCode != null && ended)
     || (props.stuckSince != null && !ended)
+    || !!terminal.silentStart?.value
     || (!!props.staleConfig?.length && !ended)
     || !!props.updateAvailable
     || !!props.usageLimitHit
@@ -1050,19 +1199,26 @@ const commanderIdentityLine = computed(() => {
   return parts.join(' · ')
 })
 
-/** The failed-start card's Restart, through App's own rebuild so the pane's
- *  startup steps run again: onto its conversation when it has one to resume,
+/** The failed-start card's Restart, through App's own rebuild so the pane's startup steps run again: onto its conversation when it has one to resume,
  *  otherwise a clean start (the same path a remote pane's Reconnect takes). */
 function restartFailedSpawn(): void {
-  if (props.rebuildVisible && props.canRebuild) emit('rebuild')
-  else emit('rebuild-clean')
+  emit('restart', !!props.rebuildVisible && !!props.canRebuild, false)
+}
+/** The same for a folder the user had refused. */
+function restartRefused(): void {
+  emit('restart', !!props.rebuildVisible && !!props.canRebuild, true)
 }
 
 defineExpose({
   toggleAgentPanel,
+  runsOnAccount,
   spawn: terminal.spawn,
   spawnRetry: terminal.spawnRetry,
   spawnGaveUp: terminal.spawnGaveUp,
+  silentStart: terminal.silentStart,
+  startHeld: terminal.startHeld,
+  startHeldNow: terminal.startHeldNow,
+  declineHeldStart: terminal.declineHeldStart,
   retrySpawn: terminal.retrySpawn,
   createParkedNow: terminal.createParkedNow,
   interrupt: terminal.interrupt,
@@ -1076,6 +1232,7 @@ defineExpose({
   noteInterruptEvidence: terminal.noteInterruptEvidence,
   stopHeldForUser: terminal.stopHeldForUser,
   markAgentTurnStart: terminal.markAgentTurnStart,
+  liftAgentStop: terminal.liftAgentStop,
   awaitingKind: terminal.awaitingKind,
   startingStartedAt: terminal.startingStartedAt,
   startingAgeMs: terminal.startingAgeMs,
@@ -1085,8 +1242,15 @@ defineExpose({
   // the transcript that PTY is really writing to.
   attachedOutputLogFile: terminal.attachedOutputLogFile,
   attachedBypassDropped: terminal.attachedBypassDropped,
+  attachedProfileId: terminal.attachedProfileId,
   // True once this pane took back a PTY that outlived a window reload.
   reattached: terminal.reattached,
+  reattachedAt: terminal.reattachedAt,
+  screenKnownAt: terminal.screenKnownAt,
+  awaitsRedraw: terminal.awaitsRedraw,
+  endedByTwin: terminal.endedByTwin,
+  endedWithTwin: terminal.endedWithTwin,
+  letGo: terminal.letGo,
   error: terminal.error,
   lastCommand: terminal.lastCommand,
   cleanBuffer: terminal.cleanBuffer,
@@ -1099,8 +1263,11 @@ defineExpose({
   hasDraft: terminal.hasDraft,
   draftText: terminal.draftText,
   noteLineSubmitted: terminal.noteLineSubmitted,
+  inputKnownEmpty: terminal.inputKnownEmpty,
+  unsentPrompt: terminal.unsentPrompt,
   // The prompt last sent with Enter, for Restore (lib/claudeComposer.ts).
   lastSubmittedPrompt: terminal.lastSubmittedPrompt,
+  lastSubmittedAt: terminal.lastSubmittedAt,
   lastUserKeyAt: terminal.lastUserKeyAt,
   // What the CLI on the other end actually asked for, for injectText's guards.
   isBracketedPasteActive: terminal.isBracketedPasteActive,
@@ -1117,13 +1284,17 @@ defineExpose({
   releaseNeedsInputHold: terminal.releaseNeedsInputHold,
   awaitingHeld: terminal.awaitingHeld,
   noteAnswerKeys: terminal.noteAnswerKeys,
+  lastAnswerKeysAt: terminal.lastAnswerKeysAt,
   permissionWaitLive: terminal.permissionWaitLive,
+  markTurnInterrupted: terminal.markTurnInterrupted,
   markQuestion: terminal.markQuestion,
   clearQuestion: terminal.clearQuestion,
   markDeliveredPending: terminal.markDeliveredPending,
   clearDeliveredPending: terminal.clearDeliveredPending,
   noteBackgroundTasks: terminal.noteBackgroundTasks,
   hasLiveBackgroundTasks: terminal.hasLiveBackgroundTasks,
+  hasTrackedBackgroundTasks: terminal.hasTrackedBackgroundTasks,
+  trackedBackgroundTaskIds: terminal.trackedBackgroundTaskIds,
   markBufferPosition: terminal.markBufferPosition,
   recleanBuffer: terminal.recleanBuffer,
   flushPendingClean: terminal.flushPendingClean,
@@ -1556,6 +1727,15 @@ onMounted(() => {
           @click.stop="clearAccountCopied(paneId)"
         >{{ accountCopied.account ? $t('pane.terminal.account-copied-badge', { account: accountCopied.account }) : $t('pane.terminal.account-copied-badge-other') }}</span>
         <span
+          v-if="conversation?.badge"
+          v-truncate
+          class="session-drift-inline"
+          role="button"
+          data-testid="conversation-badge"
+          :title="conversation.badge === 'newer' ? $t('pane.newer.badge-tooltip') : undefined"
+          @click.stop="emit('session-drift')"
+        >{{ $t(conversation.badge === 'chosen' ? 'pane.newer.chosen-badge' : 'pane.newer.title') }}</span>
+        <span
           v-if="mcpNeverConnected"
           v-truncate
           class="mcp-never-connected-inline"
@@ -1576,6 +1756,12 @@ onMounted(() => {
           class="stuck-inline"
           :title="$t('pane.terminal.stuck-tooltip', { minutes: PANE_STUCK_AFTER_MS / 60_000 })"
         >{{ $t('pane.terminal.stuck-badge', { minutes: PANE_STUCK_AFTER_MS / 60_000 }) }}</span>
+        <span
+          v-if="needsYouMark"
+          v-truncate
+          class="stuck-inline"
+          :title="$t('rescue.problem.hung-busy')"
+        >{{ $t('rescue.panel.needs-you') }}</span>
         <span
           v-if="staleConfig?.length && displayStatus !== 'exited' && displayStatus !== 'error'"
           v-truncate
@@ -1684,9 +1870,10 @@ onMounted(() => {
           :pane-id="paneId"
           :pane-profile-id="profileId"
           :pane-follow="accountFollow"
+          :pane-account-id="accountFollow && runsOnAccount"
           @toggle-pane-follow="emit('toggle-account-follow')"
         />
-        <ApiKeyPaneChip v-if="agentKey" :cli-profiles="cliProfiles" :profile-id="profileId" />
+        <ApiKeyPaneChip v-if="agentKey" :cli-profiles="cliProfiles" :profile-id="runsOnAccount" />
         <span
           v-if="accountFollow === 'fixed'"
           class="account-pin-indicator"
@@ -1695,10 +1882,21 @@ onMounted(() => {
           :title="$t('account-follow.pinned-indicator-tooltip')"
           :aria-label="$t('account-follow.pinned-indicator-label')"
         >📌</span>
+        <button
+          v-if="switchPending && !conversationMark && !needsYouMark"
+          type="button"
+          class="account-pending-indicator"
+          data-testid="account-pending-indicator"
+          :data-state="switchPending.state"
+          :title="$t(SWITCH_PENDING_TEXT[switchPending.state], { account: switchPending.account })"
+          @click.stop="switchPending.press()"
+          @dblclick.stop
+        >{{ $t(switchPending.state === 'background-stopped' ? 'cli-account.pending-stopped-label' : 'cli-account.pending-label') }}</button>
         <ComposerChip
           v-if="switchCli"
-          :label="$t('paneCliSwitch.button')"
+          :label="cliLabel"
           :title="$t('paneCliSwitch.button-tooltip')"
+          :aria-label="$t('paneCliSwitch.title', { name: cliLabel })"
           interactive
           data-testid="pane-switch-cli"
           @click.stop="switchCli()"
@@ -1836,6 +2034,14 @@ onMounted(() => {
               @click="fromMoreMenu(() => richViewRef?.reload())"
             >{{ $t('pane.rich.reload') }}</button>
             <button
+              v-if="conversation"
+              type="button"
+              class="more-menu-item"
+              role="menuitem"
+              data-testid="more-menu-switch-conversation"
+              @click="fromMoreMenu(conversation.switchTo)"
+            >{{ $t('pane.newer.switch') }}</button>
+            <button
               type="button"
               class="more-menu-item"
               role="menuitemcheckbox"
@@ -1901,7 +2107,21 @@ onMounted(() => {
       :turns="richTurnList"
       :pane-id="paneId"
       @mousedown.left="emit('set-focus')"
-    />
+    >
+      <!-- The title bar's account badge again, first under the input box. -->
+      <template #meta-start>
+        <UsageBadge
+          v-if="agentKey && !agentView && !remote && !sshRemote"
+          :agent-key="agentKey"
+          :cli-profiles="cliProfiles"
+          :pane-id="paneId"
+          :pane-profile-id="profileId"
+          :pane-follow="accountFollow"
+          :pane-account-id="accountFollow && runsOnAccount"
+          @toggle-pane-follow="emit('toggle-account-follow')"
+        />
+      </template>
+    </RichOutputView>
     <!-- Sibling of .xterm-host, never inside it (xterm owns that subtree). -->
     <AgentControlPanel
       v-if="agentView"
@@ -1918,17 +2138,30 @@ onMounted(() => {
     <div
       v-if="changeRequests?.length && changeRequestActions"
       class="pane-change-requests"
-      :style="{ top: changeTop + 'px' }"
+      :style="{ '--change-top': changeTop + 'px', '--change-name-bottom': changeNameBottom + 'px' }"
       data-testid="pane-change-requests"
     >
-      <ChangeRequestCard
-        v-for="entry in changeRequests"
-        :key="entry.request.request_id"
-        :entry="entry"
-        :actions="changeRequestActions"
-        variant="pane"
-      />
+      <div class="pane-change-list">
+        <ChangeRequestCard
+          v-for="entry in changeRequests"
+          :key="entry.request.request_id"
+          :entry="entry"
+          :actions="changeRequestActions"
+          variant="pane"
+        />
+      </div>
     </div>
+    <NewerConversationCard
+      v-if="conversation?.card"
+      :key="conversation.card.entry.current.session_id"
+      :pane-id="paneId"
+      :card="conversation.card"
+      :running="conversation.running"
+      @choose="conversation.choose"
+      @keep="conversation.keep"
+      @more="conversation.more"
+      @close="conversation.close"
+    />
     <!-- Backend down: a frozen pane is indistinguishable from a thinking CLI,
          and keystrokes are refused while it shows (see inputTransportReady).
          Deliberately a banner, not a cover: the history stays readable and
@@ -1936,6 +2169,19 @@ onMounted(() => {
     <div v-if="disconnectedNotice" class="disconnected-banner" role="status" aria-live="polite">
       <span class="disconnected-dot" />
       <span class="disconnected-text" v-truncate>{{ disconnectedNotice }}</span>
+    </div>
+    <!-- A restore withheld this pane's stored command (a fresh start brought in a
+         command Navide did not compose). It is shown, never run: a plain banner,
+         same sibling-of-.xterm-host placement as the banners above, and NOT gated
+         by the pane's surface so every pane kind shows it the same way. -->
+    <div v-if="showWithheldCommand" class="withheld-command" role="status" data-copy-skip data-testid="restore-withheld-command">
+      <p class="withheld-command-note">{{ $t(withheldNoteKey) }}</p>
+      <pre class="withheld-command-text" data-testid="restore-withheld-command-text">{{ withheldCommandDisplay }}</pre>
+      <div class="withheld-command-actions">
+        <button v-if="restoreWithheldRetryable" type="button" class="primary" data-testid="restore-withheld-retry" :disabled="restoreWithheldRetrying" @click.stop="restoreWithheldRetry?.()">{{ $t('pane.restoreWithheld.retry') }}</button>
+        <button type="button" :class="{ primary: !restoreWithheldRetryable }" data-testid="restore-withheld-copy" @click.stop="copyWithheldCommand">{{ $t('pane.restoreWithheld.copy') }}</button>
+        <button type="button" data-testid="restore-withheld-dismiss" @click.stop="restoreWithheldDismiss?.()">{{ $t('pane.restoreWithheld.dismiss') }}</button>
+      </div>
     </div>
     <!-- Remote container pane: its CLI ended (usually the ssh link). Same
          sibling-of-.xterm-host placement as the banner above. -->
@@ -1999,6 +2245,18 @@ onMounted(() => {
         <button type="button" class="primary" data-testid="spawn-restart" @click.stop="restartFailedSpawn">{{ $t('pane.terminal.spawn-restart') }}</button>
       </div>
     </div>
+    <div v-if="terminal.startHeld?.value?.state === 'waiting'" class="disconnected-banner" role="status" aria-live="polite" data-testid="start-waiting">
+      <span class="disconnected-dot" />
+      <span class="disconnected-text" v-truncate>{{ $t('pane.terminal.start-waiting') }}</span>
+    </div>
+    <div v-else-if="terminal.startHeld?.value" class="remote-disconnected" role="status" data-testid="start-declined">
+      <div class="remote-disc-head">
+        <strong>{{ $t('pane.terminal.start-declined') }}</strong>
+      </div>
+      <div class="remote-actions">
+        <button type="button" class="primary" data-testid="start-again" @click.stop="restartRefused">{{ $t('pane.terminal.spawn-restart') }}</button>
+      </div>
+    </div>
     <!-- Optional-chained: the pane's tests stub useTerminal with partial objects. -->
     <div
       v-if="terminal.optionSelectHint?.value"
@@ -2027,7 +2285,7 @@ onMounted(() => {
       </div>
     </div>
     <RestoredPanePlaceholder
-      v-if="restoring && displayStatus !== 'exited' && displayStatus !== 'error'"
+      v-if="restoring && !terminal.startHeld?.value && displayStatus !== 'exited' && displayStatus !== 'error'"
       class="restoring-overlay"
       :pane-id="paneId"
       :title="title"
@@ -2423,6 +2681,7 @@ onMounted(() => {
   border-color: var(--attention-fg);
 }
 .switch-interrupted-inline,
+.session-drift-inline,
 .account-copied-inline {
   font-size: var(--font-3xs);
   font-weight: 600;
@@ -2437,6 +2696,7 @@ onMounted(() => {
   cursor: pointer;
 }
 .switch-interrupted-inline:hover,
+.session-drift-inline:hover,
 .account-copied-inline:hover {
   border-color: var(--attention-fg);
 }
@@ -2516,6 +2776,18 @@ onMounted(() => {
   line-height: 1;
   cursor: default;
 }
+.account-pending-indicator {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--font-3xs);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: default;
+}
+.account-pending-indicator[data-state^='background'] { cursor: pointer; }
 /* Beside the quota badge, with the follow-switch flag on: reopen the pane
    on another account. Quieter than the badge it sits next to. */
 .remote-badge {
@@ -2556,8 +2828,14 @@ onMounted(() => {
   position: absolute;
   left: 12px;
   right: 12px;
-  bottom: 12px;
-  z-index: 6;
+  /* Clears the grid's layout bar (App.vue), which floats over this corner. */
+  bottom: 48px;
+  /* A short pane's card reaches over the header, up to the pane's name, and
+     scrolls; z-index 10 puts it over the header's corner buttons. */
+  max-height: calc(100% - 48px - 34px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  z-index: 10;
   padding: 10px 12px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md, 8px);
@@ -2573,10 +2851,22 @@ onMounted(() => {
 .remote-login-note { margin: 6px 0 0; color: var(--text-secondary); }
 .remote-login-title { display: block; }
 .remote-login-steps { margin: 6px 0 0; padding-left: 18px; }
-.remote-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+/* Held at the bottom of the card while the rest scrolls; over its padding, so
+   that nothing shows under the buttons. */
+.remote-actions,
+.withheld-command-actions {
+  position: sticky;
+  bottom: -10px;
+  display: flex;
+  justify-content: flex-end;
+  gap: min(8px, 3%);
+  margin: 8px 0 -10px;
+  padding-bottom: 10px;
+  background: var(--bg-base);
+}
 .remote-actions button {
   min-height: 26px;
-  padding: 0 10px;
+  padding: 0 min(10px, 3%);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   background: var(--bg-subtle);
@@ -2584,6 +2874,48 @@ onMounted(() => {
   cursor: pointer;
 }
 .remote-actions button.primary { background: var(--accent-emphasis, var(--accent-focus)); border-color: transparent; color: var(--text-on-emphasis); }
+.withheld-command {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  /* Clears the grid's layout bar (App.vue), which floats over this corner. */
+  bottom: 48px;
+  max-height: calc(100% - 48px - 34px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  z-index: 10;
+  padding: 10px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-base);
+  box-shadow: var(--shadow-modal);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+.withheld-command-note { margin: 0; color: var(--text-primary); }
+.withheld-command-text {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  max-height: 126px; /* cuts a line in half, so a longer command shows there is more */
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+}
+.withheld-command-actions button {
+  min-height: 26px;
+  padding: 0 min(10px, 3%);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.withheld-command-actions button.primary { background: var(--accent-emphasis, var(--accent-focus)); border-color: transparent; color: var(--text-on-emphasis); }
 .usage-limit-switch {
   font-size: var(--font-3xs);
   font-weight: 600;
@@ -2800,6 +3132,7 @@ onMounted(() => {
 .pane:not(.pane-agent) .header-hints > .login-expired-inline,
 .pane:not(.pane-agent) .header-hints > .switch-interrupted-inline,
 .pane:not(.pane-agent) .header-hints > .account-copied-inline,
+.pane:not(.pane-agent) .header-hints > .session-drift-inline,
 .pane:not(.pane-agent) .header-hints > .mcp-never-connected-inline,
 .pane:not(.pane-agent) .header-hints > .exit-fault-inline,
 .pane:not(.pane-agent) .header-hints > .stuck-inline,
@@ -3042,18 +3375,34 @@ onMounted(() => {
   align-items: center;
   padding: 0 10px;
 }
-/* Change cards over the top of the terminal area; several stack and scroll. */
+/* Change cards over the top of the terminal area; several stack and scroll.
+   They never go past the bottom of the pane, where their buttons are: in a
+   short one they go up over the header, down to the pane's name. */
 .pane-change-requests {
   position: absolute;
-  left: 8px;
-  right: 8px;
+  inset: 0 8px;
   z-index: 10;
   display: flex;
   flex-direction: column;
+  pointer-events: none;
+}
+/* The header's height, given up before the cards give up any of theirs. */
+.pane-change-requests::before {
+  content: '';
+  flex: 0 100000 var(--change-top);
+  min-height: var(--change-name-bottom);
+}
+.pane-change-list {
+  display: flex;
+  flex-direction: column;
   gap: 6px;
-  max-height: 60%;
+  min-height: 0;
+  max-height: max(60%, 160px);
+  /* Clears the grid's layout bar (App.vue), which floats over the corner. */
+  margin-bottom: 44px;
   overflow-y: auto;
   padding-top: 6px;
+  pointer-events: auto;
 }
 /* Sits over the top of the terminal area rather than covering it: the
    scrollback stays readable and selectable while the backend is away. */

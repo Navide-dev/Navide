@@ -126,4 +126,26 @@ describe('useTerminal — kill reports a refusal', () => {
     expect(remembered()).toContain('sess-1')
     scope.stop()
   })
+
+  it('a pane whose CLI another pane ended reads ended, and stays so', async () => {
+    const mock = createMockBackend()
+    const { result, scope } = await spawned(mock)
+    result.noteBackgroundTasks('start', ['build'])
+    result.endedByTwin(true)
+    expect(result.status.value).toBe('exited')
+    expect(result.endedWithTwin.value).toBe(true)
+    expect(result.hasTrackedBackgroundTasks()).toBe(false) // or a change of account waits for it for good
+    scope.stop()
+  })
+
+  it('lets go of a CLI that runs on in another pane without ending it', async () => {
+    const mock = createMockBackend()
+    const { result, scope } = await spawned(mock)
+    result.letGo()
+    await result.kill()
+    expect(result.sessionId.value).toBe('')
+    expect(mock.sent.some((s) => s.type === 'terminal.kill')).toBe(false)
+    expect(remembered()).toContain('sess-1') // the other pane finds it again after a reload
+    scope.stop()
+  })
 })

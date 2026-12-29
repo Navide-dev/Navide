@@ -21,6 +21,8 @@ let notificationsSupported = true
 const dockSetBadge = vi.fn()
 const appFocus = vi.fn()
 const setWindowDockTileBadge = vi.fn()
+const beep = vi.fn()
+let audioDevices = ''
 
 const fakeWin = {
   isDestroyed: () => false,
@@ -34,6 +36,11 @@ const fakeWin = {
 
 vi.mock('./dock-tile-badge', () => ({
   setWindowDockTileBadge: (...args: unknown[]) => setWindowDockTileBadge(...args),
+}))
+
+vi.mock('./notify-sound', async (original) => ({
+  ...(await original<typeof import('./notify-sound')>()),
+  readAudioDevices: async () => audioDevices,
 }))
 
 // index.ts runs the Linux keyring preflight at import; never spawn dbus-send here.
@@ -91,7 +98,8 @@ vi.mock('electron', () => {
       defaultSession: { webRequest: { onHeadersReceived: () => {} } },
       fromPartition: () => ({}),
     },
-    shell: { openExternal: () => Promise.resolve(), showItemInFolder: () => {} },
+    shell: { openExternal: () => Promise.resolve(), showItemInFolder: () => {}, beep: () => beep() },
+    systemPreferences: { getMediaAccessStatus: () => 'not-determined' },
     Menu: { setApplicationMenu: () => {}, buildFromTemplate: () => ({ popup: () => {} }) },
   }
 })
@@ -192,5 +200,19 @@ describe('window:notify / window:setBadgeCount IPC', () => {
     setBadge({ sender: 'sender' }, 5)
     expect(dockSetBadge).not.toHaveBeenCalled()
     expect(setWindowDockTileBadge).not.toHaveBeenCalled()
+  })
+
+  it('plays the system alert, for an app window only, when the output device also records', async () => {
+    setPlatformId('darwin')
+    audioDevices = JSON.stringify({ SPAudioDataType: [{ _items: [
+      { coreaudio_default_audio_output_device: 'spaudio_yes', coreaudio_device_input: 2 },
+    ] }] })
+    const instead = ipcListeners.get('window:notify-sound-instead') as unknown as (
+      event: { sender: unknown; senderFrame: unknown }, kind: unknown) => Promise<boolean>
+    const sender = { getType: () => 'window' }
+    expect(await instead({ sender, senderFrame: { parent: {} } }, 'done')).toBe(false)
+    expect(beep).not.toHaveBeenCalled()
+    expect(await instead({ sender, senderFrame: { parent: null } }, 'done')).toBe(true)
+    expect(beep).toHaveBeenCalledTimes(1)
   })
 })

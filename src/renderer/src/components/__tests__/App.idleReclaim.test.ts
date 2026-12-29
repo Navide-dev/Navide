@@ -323,6 +323,13 @@ describe('reclaim a whole workspace from the sidebar', () => {
   })
 })
 
+describe('a pane awaiting another pane\'s reply', () => {
+  it('is left out of the timed sweep; the backend keeps its own list for a round (reply_wait.py)', () => {
+    const sweep = block('function idleSweepDue(', '/** Why the memory auto-reclaim keeps')
+    expect(sweep).toContain('if (blocked === null && !messaging.awaitingReply(pane.id)) due.push(pane.id)')
+  })
+})
+
 // Settings → Resource limits: the timed sweep honors "also reclaim the focused
 // pane after N hours" (focusedReclaimBlockedBy), read from the shared limits
 // composable so a change in Settings takes effect on the next sweep.
@@ -349,15 +356,39 @@ describe('automatic reclaims and background work', () => {
     expect(fn.indexOf("code: 'reclaim.deferred'")).toBeLessThan(fn.indexOf('await reclaimIdlePane(paneId)'))
   })
 
+  it('asks about the terminal the pane shows, whichever pane id it is filed under', () => {
+    expect(autoFn()).toContain('terminal_session_id: shown,')
+  })
+
+  it('keeps a pane whose terminal another pane shows too', () => {
+    const fn = autoFn()
+    const shared = fn.indexOf('if (shown && panes.value.some((p) => p.id !== paneId && (paneRefs[p.id]?.sessionId as unknown) === shown)) {')
+    expect(shared).toBeGreaterThan(-1)
+    expect(fn.slice(shared)).toMatch(/^.*\n\s*recordDiagnostic\(\{ level: 'warn', code: 'reclaim\.deferred', paneId, .*\n\s*return false\n/)
+    expect(shared).toBeLessThan(fn.indexOf('await reclaimIdlePane(paneId)'))
+  })
+
   it('records what was still alive when it does reclaim', () => {
     expect(autoFn()).toContain("code: 'reclaim.done'")
     expect(autoFn()).toContain('describeProcesses(probe.alive, probe.alive_count)')
   })
 
   it('is what the timed sweep, the memory auto-reclaim and a finished stage use', () => {
-    expect(block('async function sweepIdlePanes(', '/** Panes the user could reclaim')).toContain("autoReclaimIdlePane(paneId, 'idle-sweep')")
-    expect(block('async function autoReclaimPanes(', '/** The reclaimable count per workspace')).toContain("autoReclaimIdlePane(paneId, 'memory-auto-reclaim')")
+    expect(block('async function sweepIdlePanes(', '/** Panes the user could reclaim')).toContain("autoReclaimIdlePane(paneId, 'idle-sweep', undefined, stillBlocked)")
+    expect(block('async function autoReclaimPanes(', '/** The reclaimable count per workspace')).toContain('autoReclaimIdlePane(paneId, source, held, judge)')
     expect(block('async function reclaimCompletedStagePanes(', 'let _idleReclaimTimer')).toContain("autoReclaimIdlePane(paneId, 'pipeline-stage')")
+  })
+
+  // 0.2.59 Q37: the backend says when the pane sent a message nothing answered.
+  it('keeps a pane waiting on an answer, except a finished pipeline stage, one asked for from a chat, or a round while memory is short', () => {
+    const fn = autoFn()
+    expect(fn).toContain("const takesWaiting = source === 'pipeline-stage' || source === 'chat-reclaim' || (source === 'memory-auto-reclaim' && probe?.memory_short)")
+    expect(fn).toContain('if (probe?.awaiting_reply && !takesWaiting) {')
+    expect(block('async function autoReclaimPanes(', '/** The reclaimable count per workspace'))
+      .toContain("const source = reason.startsWith('chat:') ? 'chat-reclaim' : 'memory-auto-reclaim'")
+    expect(fn.indexOf('probe?.awaiting_reply')).toBeLessThan(fn.indexOf('await reclaimIdlePane(paneId)'))
+    expect(fn).toContain("held?.('awaiting-reply')")
+    expect(fn).toContain('held?.(hold)')
   })
 
   it('leaves a reclaim the user asked for alone', () => {
@@ -426,6 +457,19 @@ describe('the memory auto-reclaim records why it kept a pane', () => {
   it('logs the panes it leaves off the candidate list', () => {
     const fn = block("registerCommand('ui.pane.autoReclaimCandidates'", "registerCommand('ui.pane.autoReclaim',")
     expect(fn).toContain('noteAutoReclaimSkip(p, blocked, idleMinutes, now)')
+  })
+
+  // 0.2.59 Q10: the chat's reclaim answer names what was kept and why.
+  it('answers with the panes it kept and why, placeholders left out', () => {
+    const list = block("registerCommand('ui.pane.autoReclaimCandidates'", "registerCommand('ui.pane.autoReclaim',")
+    expect(list).toContain("if (blocked !== null && blocked !== 'not-realized') {")
+    expect(list).toContain('skipped.push({ paneId: p.id, name: paneNotifyLabel(p) || p.id.slice(0, 8), reason: blocked })')
+    expect(list).toContain('    skipped,\n  }')
+    const run = block("registerCommand('ui.pane.autoReclaim',", '// Where a pane sits')
+    expect(run).toContain('return { reclaimed: names, skipped }')
+    const fn = block('async function autoReclaimPanes(', '/** The reclaimable count per workspace')
+    expect(fn).toContain("if (blocked !== 'not-realized') skipped.push({ paneId, name, reason: blocked })")
+    expect(fn).toContain('return { names, skipped }')
   })
 
   it('logs a pane it judges again and keeps', () => {
@@ -557,5 +601,22 @@ describe('the backend reclaim-now actions', () => {
     expect(fn).toContain('reclaimRequestPaneIds(args)')
     expect(fn).toContain('await reclaimPanesNow(ids, false, outcome)')
     expect(fn).toContain('reclaimed: outcome.reclaimed.map(')
+  })
+})
+
+// Panes bound to a chat, or in touch with another pane, are left longer by the
+// timed sweep and the live-CLI limit (lib/idleReclaim.ts heldIdleMs).
+describe('panes the automatic reclaims leave longer', () => {
+  const longer = 'Math.max(idleReclaimThresholdMs(idleReclaimMinutes.value), paneHeldIdleMs(pane, now))'
+
+  it('never shortens the time the user set, in both looks of the timed sweep', () => {
+    expect(block('function paneReclaimable(', '\n}\n')).toContain(longer)
+    expect(block('function idleSweepDue(', '\n}\n')).toContain(`const thresholdMs = ${longer}`)
+  })
+
+  it('tells the backend which candidates are held, and keeps them on the list', () => {
+    const fn = block("registerCommand('ui.pane.autoReclaimCandidates'", "registerCommand('ui.pane.autoReclaim',")
+    expect(fn).toContain('held: now - candidate.lastTouchedAt < paneHeldIdleMs(p, now)')
+    expect(fn).toContain('return blocked === null\n')
   })
 })

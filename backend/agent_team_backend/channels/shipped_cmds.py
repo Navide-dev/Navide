@@ -11,7 +11,7 @@ email addresses are shortened and registered secrets are redacted.
 from __future__ import annotations
 
 from .. import share_scan
-from . import quick_menu, redact
+from . import quick_menu, redact, secret_values
 
 COMMAND = "/shipped"
 DEFAULT_WINDOW = "今天"
@@ -31,7 +31,10 @@ def parse_command(body: str, identity: str = "") -> str | None:
 
 
 def mask(text: str) -> str:
-    """Everything a pushed list must not carry, removed."""
+    """Everything a pushed list must not carry, removed; while Guard is off,
+    what every chat text still has masked, and email addresses."""
+    if not secret_values.on():
+        return redact.redact_outgoing(redact.mask_emails(text))
     masked = share_scan.scan(text, kind="text").text
     return redact.redact_text(redact.mask_emails(masked))
 

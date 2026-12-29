@@ -182,6 +182,9 @@ async def test_the_open_seam_is_a_throttled_message_open(monkeypatch: pytest.Mon
     monkeypatch.setattr(mcp, "_open_placeholder", fake_open)
     assert await group_chat_ws._open("pc") is True
     assert calls == [("pc", {"throttle": True})]
+    # The user named it: opened also while another pane runs its conversation.
+    assert await group_chat_ws._open("pc", True) is True
+    assert calls[1] == ("pc", {"throttle": True, "even_if_running": True})
 
 
 # ── 0.2.59: private briefs and addressed notes ────────────────────────────

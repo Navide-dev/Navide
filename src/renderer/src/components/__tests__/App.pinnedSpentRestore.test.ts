@@ -54,7 +54,7 @@ describe('a fixed pane on a spent account, already flagged', () => {
     const release = vi.fn()
     const fns = appFunctions(['checkPaneUsageLimit', 'accountReadingSpent', 'paneQuotaReading'], {
       accountUsageFor: () => reading(opts.used), readingIsCurrent, judgeReading, quotaSemanticsFor, usageLimitDue,
-      paneAccountFixed: () => opts.fixed, releaseExhaustedPin: release,
+      paneAccountFixed: () => opts.fixed, releaseExhaustedPin: release, reportErroredTurn: () => {},
       clearPaneUsageLimit: vi.fn(), resumeAfterQuotaReset: vi.fn(async () => {}),
     })
     fns.checkPaneUsageLimit(pane, '', 0, {})
@@ -86,11 +86,15 @@ describe('the usage-window report says whether the window releases the pin', () 
 })
 
 describe('restoring a placeholder pinned to a spent account', () => {
-  function restore(opts: { used: number; mode?: string }) {
+  function restore(opts: { used: number; mode?: string; active?: string }) {
     const following = new Set<string>()
     const accountFollow = { has: (id: string) => following.has(id), add: (id: string) => following.add(id) }
     const dirSignedIn = () => true
-    const fns = appFunctions(['releaseSpentPinOnRestore', 'accountReadingSpent'], {
+    const fns = appFunctions(['releaseSpentPinOnRestore', 'accountReadingSpent', 'claudeKeyActive'], {
+      cliProfilesApi: {
+        defaultProfileId: () => opts.active ?? null,
+        profilesForAgent: () => [{ id: 'login', authKind: undefined }, { id: 'key', authKind: 'api-key' }],
+      },
       FOLLOW_SWITCH_AGENT: 'claude', restoreReleasesSpentPin, isAccountFixed, accountFollow,
       followDirSignedIn: dirSignedIn, accountUsageFor: () => reading(opts.used), readingIsCurrent, judgeReading,
       quotaSemanticsFor, quotaFailover: { state: { value: { policy: { mode: opts.mode ?? 'auto' } } } },
@@ -112,6 +116,7 @@ describe('restoring a placeholder pinned to a spent account', () => {
       accountPickedSpawns: new Set(), panes: ref([pane]), accountResolvedPanes: new Set(),
       cliProfilesApi: { defaultProfileId: () => null }, DEFAULT_SLOT_ID: '__default__',
       accountSubstitutionNotice, accountSubstitutedToast: vi.fn(), accountResolvedLate: new Map(), ACCOUNT_PICK_LATE_MS: 30_000,
+      keyNoticesDue: new Map(),
     })
     handler({ pane_id: 'p-new', profile_id: '__default__', requested_profile_id: '' })
     expect(pane.profileId).toBe('__default__')
@@ -120,6 +125,11 @@ describe('restoring a placeholder pinned to a spent account', () => {
   it('keeps the pin when the account has quota, or when the policy is not automatic', () => {
     expect(restore({ used: 20 })).toEqual({ released: false, pin: '071de940' })
     expect(restore({ used: 100, mode: 'notify' })).toEqual({ released: false, pin: '071de940' })
+  })
+
+  it('keeps the pin while the active account is an API key: the pane does not start to charge by itself', () => {
+    expect(restore({ used: 100, active: 'key' })).toEqual({ released: false, pin: '071de940' })
+    expect(restore({ used: 100, active: 'login' }).released).toBe(true)
   })
 
   it('clears the spent account\'s limit on the pane it opens', () => {

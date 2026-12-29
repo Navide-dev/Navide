@@ -7,11 +7,19 @@
 // Collapsed until the first scan starts: an unscanned section has nothing to
 // show but the header, and expanding an empty body would just push the
 // process table up for no reason.
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
-import { STALE_DAY_OPTIONS, type StorageGroup, type StorageItem, type useStorageUsage } from '../composables/useStorageUsage'
+import {
+  STALE_DAY_OPTIONS,
+  type PaneTempProject,
+  type PaneTempRow,
+  type StorageGroup,
+  type StorageItem,
+  type useStorageUsage,
+} from '../composables/useStorageUsage'
 import { formatBytes } from '../lib/formatBytes'
+import { relativeTime } from '../lib/relativeTime'
 
 const props = defineProps<{
   storage: ReturnType<typeof useStorageUsage>
@@ -40,6 +48,12 @@ watch(
     if (freed !== null || error || warning || scanError) open.value = true
   }
 )
+watch(
+  () => props.storage.paneTempFreed.value !== null || !!props.storage.paneTempCleanupError.value,
+  (finished) => {
+    if (finished) open.value = true
+  }
+)
 
 /** Item copy is keyed by backend id; unknown ids degrade to the raw id. */
 function itemLabel(id: string): string {
@@ -59,11 +73,75 @@ function groupLabel(group: StorageGroup): string {
   return t(`resource.storage.group.${group.id}`)
 }
 
-/** Share of the scanned total per group, for the proportion bar. */
-function groupShare(group: StorageGroup): string {
-  const total = props.storage.report.value?.totalBytes ?? 0
+/** Share of the scanned total, for the proportion bar. */
+function share(bytes: number): string {
+  const total = props.storage.totalBytes.value
   if (total <= 0) return '0%'
-  return `${((group.totalBytes / total) * 100).toFixed(1)}%`
+  return `${((bytes / total) * 100).toFixed(1)}%`
+}
+
+// ── The panes' temporary folders: a project per row, its panes under it ─────
+
+interface PaneTempLine {
+  id: string
+  project: PaneTempProject | null
+  row: PaneTempRow | null
+  /** Indented under its project. */
+  nested: boolean
+}
+const projectId = (project: PaneTempProject): string => `paneTempProject:${project.path}`
+const cleanableRows = (project: PaneTempProject): PaneTempRow[] => project.rows.filter((r) => r.cleanable)
+const cleanableIds = (project: PaneTempProject): string[] => cleanableRows(project).map((r) => r.id)
+
+const paneTempLines = computed<PaneTempLine[]>(() => {
+  const report = props.storage.paneTemp.value
+  if (!report) return []
+  const bySize = <T extends { bytes: number }>(list: T[]): T[] => [...list].sort((a, b) => b.bytes - a.bytes)
+  const lines = bySize(report.projects).flatMap((project): PaneTempLine[] => [
+    { id: projectId(project), project, row: null, nested: false },
+    ...(props.storage.isExpanded(projectId(project))
+      ? bySize(project.rows).map((row) => ({ id: row.id, project: null, row, nested: true }))
+      : []),
+  ])
+  if (report.unassigned) lines.push({ id: report.unassigned.id, project: null, row: report.unassigned, nested: false })
+  return lines
+})
+const showPaneTemp = computed(
+  () =>
+    paneTempLines.value.length > 0 ||
+    props.storage.paneTempBusy.value ||
+    props.storage.paneTempFreed.value !== null ||
+    !!props.storage.paneTempCleanupError.value ||
+    !!props.storage.paneTempError.value ||
+    !!props.storage.paneTemp.value?.pending ||
+    !!props.storage.paneTemp.value?.unsupported
+)
+
+/** Right of the group's name; empty where there is no size to tell. */
+const paneTempSize = computed(() => {
+  if (props.storage.paneTempCleaning.value) return t('resource.storage.cleaning')
+  if (props.storage.paneTempScanning.value) return t('resource.storage.scanning')
+  const report = props.storage.paneTemp.value
+  return !report || (report.unsupported && !report.totalBytes) ? '' : formatBytes(report.totalBytes)
+})
+
+function paneTempLabel(line: PaneTempLine): string {
+  if (line.project) return line.project.name
+  if (line.row?.kind === 'pane') return line.row.name || t('resource.storage.pane-temp.unnamed')
+  return t(`resource.storage.pane-temp.${line.nested ? 'other' : 'unassigned'}`)
+}
+function paneTempDetail(line: PaneTempLine): string {
+  if (line.project) {
+    if (line.project.missing) return t('resource.storage.pane-temp.project-missing')
+    const bytes = cleanableRows(line.project).reduce((sum, r) => sum + r.bytes, 0)
+    return bytes ? t('resource.storage.pane-temp.cleanable', { size: formatBytes(bytes) }) : ''
+  }
+  const row = line.row!
+  if (row.kind === 'other') return t('resource.storage.pane-temp.folders', { count: row.folderCount })
+  if (row.status === 'uncommitted' || row.status === 'unpushed') return t(`resource.storage.pane-temp.why.${row.status}`)
+  if (!row.lastUsedAt) return ''
+  const { unit, count } = relativeTime(row.lastUsedAt, Date.now())
+  return t('resource.storage.pane-temp.last-used', { ago: t(`time.ago-${unit}`, { count }) })
 }
 </script>
 
@@ -87,7 +165,7 @@ function groupShare(group: StorageGroup): string {
             ? t('resource.storage.scan-failed', { message: storage.scanError.value })
             : storage.report.value
               ? t('resource.storage.summary', {
-                  used: formatBytes(storage.report.value.totalBytes),
+                  used: formatBytes(storage.totalBytes.value),
                   safe: formatBytes(storage.safeCleanableBytes.value),
                 })
               : t('resource.storage.unscanned') }}
@@ -168,12 +246,21 @@ function groupShare(group: StorageGroup): string {
             :key="group.id"
             class="su-bar-seg"
             :data-group="group.id"
-            :style="{ width: groupShare(group) }"
+            :style="{ width: share(group.totalBytes) }"
+          />
+          <span
+            v-if="storage.paneTemp.value?.totalBytes"
+            class="su-bar-seg"
+            data-group="paneTemp"
+            :style="{ width: share(storage.paneTemp.value.totalBytes) }"
           />
         </div>
         <div class="su-legend">
           <span v-for="group in storage.report.value.groups" :key="group.id" class="su-legend-item" :data-group="group.id">
             <i class="su-swatch" aria-hidden="true" />{{ groupLabel(group) }} {{ formatBytes(group.totalBytes) }}
+          </span>
+          <span v-if="storage.paneTemp.value?.totalBytes" class="su-legend-item" data-group="paneTemp">
+            <i class="su-swatch" aria-hidden="true" />{{ t('resource.storage.group.paneTemp') }} {{ formatBytes(storage.paneTemp.value.totalBytes) }}
           </span>
         </div>
 
@@ -238,6 +325,87 @@ function groupShare(group: StorageGroup): string {
           </div>
         </div>
 
+        <div v-if="showPaneTemp" class="su-group" data-group="paneTemp">
+          <div class="su-pane-temp-top">
+            <div class="su-group-head">
+              <span>{{ t('resource.storage.group.paneTemp') }}</span>
+              <span class="su-group-size">{{ paneTempSize }}</span>
+            </div>
+            <p v-if="storage.paneTempFreed.value !== null" class="su-result">
+              {{ t('resource.storage.freed', { size: formatBytes(storage.paneTempFreed.value) }) }}
+              <span v-if="storage.paneTempFailures.value.length" class="su-result-failed">
+                {{ t('resource.storage.failed-items', { count: storage.paneTempFailures.value.length }) }}
+              </span>
+            </p>
+            <p v-if="storage.paneTempCleanupError.value" class="su-error" role="alert">
+              {{ storage.paneTempCleanupError.value }}
+            </p>
+          </div>
+          <ul v-if="storage.paneTempFailures.value.length" class="su-failures">
+            <li v-for="f in storage.paneTempFailures.value" :key="f.itemId">{{ f.label ?? f.itemId }} — {{ f.error }}</li>
+          </ul>
+          <p v-if="storage.paneTempError.value" class="su-error" role="alert">
+            {{ t('resource.storage.scan-failed', { message: storage.paneTempError.value }) }}
+          </p>
+          <p v-else-if="storage.paneTemp.value?.unsupported" class="su-pane-temp-pending" data-part="unsupported">
+            {{ t('resource.storage.pane-temp.unsupported') }}
+          </p>
+          <p v-else-if="storage.paneTemp.value?.pending && !storage.paneTempScanning.value" class="su-pane-temp-pending">
+            {{ t('resource.storage.pane-temp.pending') }}
+          </p>
+          <div
+            v-for="line in paneTempLines"
+            :key="line.id"
+            class="su-item"
+            :class="{ 'su-item-nested': line.nested, 'su-item-locked': line.row && !line.row.cleanable }"
+            :data-item-id="line.id"
+          >
+            <div class="su-item-main">
+              <input
+                v-if="line.project ? cleanableIds(line.project).length : line.row?.cleanable"
+                class="su-check"
+                type="checkbox"
+                :checked="line.project ? cleanableIds(line.project).every(storage.isSelected) : storage.isSelected(line.id)"
+                :indeterminate="!!line.project && !cleanableIds(line.project).every(storage.isSelected) && cleanableIds(line.project).some(storage.isSelected)"
+                :disabled="storage.cleaning.value || storage.scanning.value || storage.paneTempBusy.value"
+                :aria-label="paneTempLabel(line)"
+                @change="line.project ? storage.toggleAll(cleanableIds(line.project)) : storage.toggleSelected(line.id)"
+              />
+              <span v-else class="su-check-spacer" aria-hidden="true"></span>
+              <div class="su-item-text">
+                <div class="su-item-title">
+                  <span class="su-item-label">{{ paneTempLabel(line) }}</span>
+                  <span v-if="line.project" class="su-locked">
+                    {{ line.project.missing
+                      ? t('resource.storage.pane-temp.status.unknown')
+                      : t('resource.storage.pane-temp.panes', { count: line.project.rows.filter((r) => r.kind === 'pane').length }) }}
+                  </span>
+                  <span v-else-if="line.row" :class="line.row.cleanable ? 'su-risk su-risk-safe' : 'su-locked'" data-part="status">
+                    {{ t(`resource.storage.pane-temp.status.${line.row.status}`) }}
+                  </span>
+                </div>
+                <div v-if="paneTempDetail(line)" class="su-item-desc">{{ paneTempDetail(line) }}</div>
+              </div>
+              <div class="su-item-meta">
+                <span class="su-size">{{ formatBytes((line.project ?? line.row)!.bytes) }}</span>
+                <span class="su-count">
+                  {{ line.row && !line.row.complete
+                    ? t('resource.storage.pane-temp.incomplete')
+                    : t('resource.storage.files', { count: (line.project ?? line.row)!.fileCount }) }}
+                </span>
+              </div>
+              <button type="button" class="su-btn su-paths-toggle" @click="storage.toggleExpanded(line.id)">
+                {{ storage.isExpanded(line.id)
+                  ? t('resource.storage.hide-paths')
+                  : t(line.project ? 'resource.storage.pane-temp.expand' : 'resource.storage.show-paths') }}
+              </button>
+            </div>
+            <ul v-if="line.row && storage.isExpanded(line.id)" class="su-paths">
+              <li v-for="p in line.row.paths" :key="p">{{ storage.collapseHome(p) }}</li>
+            </ul>
+          </div>
+        </div>
+
         <div v-if="storage.report.value.errors.length" class="su-warnings">
           <div class="su-warnings-title">{{ t('resource.storage.errors-title') }}</div>
           <ul>
@@ -257,9 +425,13 @@ function groupShare(group: StorageGroup): string {
         <p v-if="storage.confirmHasDanger.value" class="su-confirm-danger">
           {{ t('resource.storage.confirm-danger') }}
         </p>
+        <template v-if="storage.pendingConfirm.value.some((i) => i.handledBy === 'paneTemp')">
+          <p data-part="confirm-ignored">{{ t('resource.storage.pane-temp.confirm-ignored') }}</p>
+          <p data-part="confirm-shared">{{ t('resource.storage.pane-temp.confirm-shared') }}</p>
+        </template>
         <ul class="su-confirm-list">
           <li v-for="item in storage.pendingConfirm.value" :key="item.id" :data-confirm-id="item.id">
-            <span>{{ itemLabel(item.id) }}</span>
+            <span>{{ item.label ?? itemLabel(item.id) }}</span>
             <span class="su-size">{{ formatBytes(item.bytes) }}</span>
           </li>
         </ul>
@@ -436,6 +608,8 @@ function groupShare(group: StorageGroup): string {
 .su-legend-item[data-group='cliHomes'] .su-swatch { background: var(--warning-fg); }
 .su-bar-seg[data-group='workspaces'],
 .su-legend-item[data-group='workspaces'] .su-swatch { background: var(--success-fg); }
+.su-bar-seg[data-group='paneTemp'],
+.su-legend-item[data-group='paneTemp'] .su-swatch { background: var(--done-fg); }
 
 .su-group { margin-top: 8px; }
 .su-group-head {
@@ -458,6 +632,18 @@ function groupShare(group: StorageGroup): string {
   border-bottom: 1px solid var(--border-muted);
 }
 .su-item-locked { opacity: 0.55; }
+.su-item-nested { padding-left: 26px; }
+/* Stays in view, so what a cleanup did can be read from far down the list. */
+.su-pane-temp-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-subtle);
+}
+.su-pane-temp-pending {
+  margin: 4px 0 6px;
+  color: var(--text-secondary);
+}
 .su-item-danger .su-item-label { color: var(--danger-fg); }
 .su-item-main {
   display: flex;

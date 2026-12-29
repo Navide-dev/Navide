@@ -5,7 +5,7 @@ What the phone sends and expects. JSON text frames over one WebSocket.
 ## Pairing
 
 1. The desktop shows a QR code:
-   `navide://pair?v=1&d=<desktopId>&k=<desktopKey>&n=<desktopNonce>&c=<code>&name=<computer name>`
+   `navide://pair?v=1&d=<desktopId>&k=<desktopKey>&n=<desktopNonce>&c=<code>&p=<mobileProtocol>&name=<computer name>`
    `desktopKey` is the desktop's Ed25519 public key (base64url). The code is
    single use and expires within minutes. The QR carries no credential.
    `name` (optional, URL-encoded, at most 64 characters) is the computer's
@@ -16,6 +16,13 @@ What the phone sends and expects. JSON text frames over one WebSocket.
    space, trims both ends, cuts it to 64 code points (Unicode scalar values),
    trims the end again, and falls back to the id when it is empty. It is not part of the code, proof or any
    signature; the six digits are still the check.
+   `p` is the computer's `mobileProtocol` (see "Version handshake"), a whole
+   number from 1 to 1000 in ASCII digits, first sent by desktop Navide 0.2.60.
+   App 1.0.0 needs `2` or more. When `p` is missing, malformed or lower, the
+   phone contacts nobody: it sends no code, key or name, and tells the user to
+   update Navide on the computer and scan again. `p` proves nothing, anyone can
+   write it: every check below stays as it is, and so does the version check on
+   `mobile.pair.approved`.
 2. The phone sends
    `{type:"mobile.pair.redeem", codeHash, proof, desktopId, phoneKey, phoneNonce, deviceName}`.
    The pairing code itself never leaves the phone: `codeHash` is the hex
@@ -151,14 +158,28 @@ another one gets `not_found` or `gone`.
 
 The phone apps (iOS and Android, one shared version from 1.0.0) ship on their
 own schedule; the computer side ships with desktop Navide. Compatibility is
-decided by one integer, never by comparing version strings.
+decided by one integer; the version string is read only when a computer sends
+no integer (see "How the phone compares").
 
 - `mobileProtocol`: an integer the computer side raises whenever a phone
-  needs something new from it. The first value is `1`, shipped with desktop
-  Navide 0.2.59. It is not this document's "v1"/"v2", which name feature sets.
-- `navideVersion`: the desktop Navide version, e.g. `"0.2.59"`. Shown to the
-  user only; never compared. It is the `clientVersion` the computer already
+  needs something new from it. No release sent `1`: desktop Navide 0.2.60 is
+  the first to send it, with `2`. It is not this document's "v1"/"v2", which name feature sets.
+- `navideVersion`: the desktop Navide version, e.g. `"0.2.60"`. Shown to the
+  user, and compared only when `mobileProtocol` is missing. It is the `clientVersion` the computer already
   sends in `auth.hello`, under the name the phone sees.
+
+What each `mobileProtocol` value says about the computer:
+
+| Value | Meaning |
+|-------|---------|
+| `1` | It handles the phone's frames. Confirmation cards and settings may still travel unsealed. |
+| `2` | As `1`, and confirmation cards and settings are sealed as in "Sealed cards and settings": their content is never sent in the clear. |
+
+A phone that takes cards and settings only sealed can tell by `2` that this
+computer has them for it. App 1.0.0 asks for the computer's settings only from
+`2` on; below that, or without this value, it does not ask, and says that Navide on the computer needs
+an update for them. It also needs `2` in the QR code to pair (`p` in "Pairing");
+everywhere else it asks for at least `1`.
 
 Where they travel:
 
@@ -167,7 +188,7 @@ Where they travel:
   `mobileProtocol`, an integer 1–1000. A malformed value counts as absent
   (dropped, the connection is not refused). Unlike `clientVersion`, a hello
   without `mobileProtocol` clears the stored value: a computer moved back to
-  a version before 0.2.59 must not still look like it supports 1, and every
+  a version before 0.2.60 must not still look like it supports any, and every
   version that knows the field sends it on every hello.
 - Session: the relay builds `mobile.roster` itself and adds both, when it has
   them, to each computer's entry:
@@ -186,16 +207,20 @@ Where they travel:
   phone when a computer reconnects (as for `mobile.phone.locale`). Each row of
   `mobile.devices.list` also carries the phone's last `appVersion` and
   `mobileProtocol`, so a computer can show them while the phone is offline.
-  This is for display only: computers never refuse an older phone.
+  This is for display only: computers never refuse an older phone. Not
+  provided yet: desktops ignore `mobile.phone.version` and show no app version.
 
 How the phone compares:
 
 - Each app build has a constant `MIN_MOBILE_PROTOCOL` (1 for app 1.0.0) and
-  the desktop version that first shipped it (`"0.2.59"`), for the notice
-  text only.
-- A computer is too old when its `mobileProtocol` is missing or lower than
-  `MIN_MOBILE_PROTOCOL`. Missing counts as too old: every desktop before
-  0.2.59 lacks the field, and app 1.0.0 needs what 0.2.59 brings. The one
+  the minimum desktop version (`"0.2.60"`, the first that sends the field).
+- A computer is too old when its `mobileProtocol` is lower than
+  `MIN_MOBILE_PROTOCOL`, or when it has none and its `navideVersion` is lower
+  than the minimum desktop version. 0.2.59 has the phone frames but sends
+  confirmation cards and settings unsealed and does not send the field: it is
+  too old, and its QR code has no `p`. With neither value, or a version that
+  cannot be read, the computer is not too old either: only what is sure to
+  fail is refused. The one
   exception is a computer that is offline in the roster (status
   `disconnected`) with no `mobileProtocol`: the relay may simply not have
   seen it since it learned the field, so the phone shows it as offline only
@@ -209,15 +234,15 @@ How the phone compares:
 - In a session, a too-old computer stays paired and the phone shows, for
   that computer only, that it needs an update. Until then the phone does not
   send it work, prompt answers, setting changes or share-link requests.
-  This takes nothing away: desktops before 0.2.59 have no code that handles
-  these frames, so they would fail silently; the phone says so plainly
-  instead.
+  Desktops before 0.2.59 have no code that handles these frames, so they
+  would fail silently; the phone says so plainly instead. App 1.0.0 is the
+  first release, so no phone in use loses a computer it was paired with.
   Viewing goes on as before (roster, pane status), and removing the computer
   (`mobile.unpair`) always works, so an old computer can still be removed.
   Agent widgets are not affected: they come through the phone's Navide Cloud
   account, not through that computer.
 - The phone decides again on every `mobile.pair.approved` and every
-  `mobile.roster`; once a roster shows a `mobileProtocol` high enough, the
+  `mobile.roster`; once a roster shows a computer that is not too old, the
   notice goes away by itself. A pairing refused as too old is not retried:
   the user scans again after updating.
 - The notice says what to do ("Update Navide on your computer", naming the
@@ -265,8 +290,9 @@ delivery record for the message. The phone shows the state it gets; only
 ### Prompts and approvals (A5)
 
 `{type:"mobile.prompt", deviceId, workspace, paneName, promptId, kind, title, body, options:[{id,label}], allowText, multiSelect, allowKeys}`
-— `kind` `"permission"` or `"question"`; text has secrets masked; a missing
-flag means false. `multiSelect`: the options are checkboxes (pick one or more,
+— `kind` `"permission"` or `"question"`; while Guard and its masking are both on,
+the text has common forms of secrets masked (not every kind is recognized) and
+share links cut; a missing flag means false. `multiSelect`: the options are checkboxes (pick one or more,
 then send). `allowKeys`: the phone may send raw keys when no option fits. All
 open prompts are sent again after `mobile.ready`.
 `{type:"mobile.prompt.cleared", deviceId, promptId}` removes one.
@@ -298,8 +324,9 @@ byte for byte. The computer keeps the card exactly as sent to each phone and
 rebuilds the digest from that copy.
 
 `card.subject` is the command or dialog text the card summarises. Every card
-text is masked with the same function as the prompt body before it is sent
-and before the digest is taken. The phone drops the card and shows the plain
+text is masked with the same function as the prompt body (common forms of
+secrets, while Guard and its masking are both on; not every kind is recognized) before it is sent and before the digest
+is taken. The phone drops the card and shows the plain
 prompt unless the normalized subject is contained in the normalized body;
 normalizing strips box-drawing characters (U+2500–U+257F) and whitespace from
 both ends of each line, then collapses every whitespace run to one space.
@@ -325,9 +352,11 @@ moreOptions [{id `2`, label `這個專案不再問`}], the suffix is
 and the digest
 `003e17d9b590224eaa0662f73941f4b1fdb3b3c9c5f3d8923fd482133b7107b1`.
 
-The computer sends `card` only when the relay's `auth.hello` reply on that
-connection said `promptCard: 1` (an older relay drops `card`), at most 10
-`notes`, and only for a permission prompt whose options are
+The computer sends `card` only when the prompt goes sealed (the relay never
+sees it) or the relay's `auth.hello` reply on that connection said
+`promptCard: 1` (an older relay drops a plain `card`), and only when the
+prompt with it still fits the sealed size limit; at most 10 `notes`, and only
+for a permission prompt whose options are
 `y` first and `n` last (the allow and the refusal; a prompt the phone may
 only refuse has none), and `moreOptions` only with a card, each id one of
 the prompt's options. A prompt without a card has neither key, so its frame
@@ -354,6 +383,7 @@ without a `replyId` gets `{type:"error", code:"bad_request"}`.
 
 `{type:"mobile.quota", deviceId, items:[{agentKey, label, percent, resetsAt}]}`
 (`percent` 0–100 used, `resetsAt` ms or null), after `mobile.ready` and on change.
+Not provided yet: no desktop sends its quota, so this frame does not arrive.
 
 `{type:"mobile.event", event}` and `{type:"mobile.events.list"}` →
 `{type:"mobile.events", events:[…]}`, each event
@@ -362,8 +392,8 @@ without a `replyId` gets `{type:"error", code:"bad_request"}`.
 ### Push
 
 `{type:"mobile.push.register", pushToken, platform:"ios"|"android"}` →
-`{type:"mobile.push.registered"}`. A push carries only the pane name and the
-kind of event, in `data`:
+`{type:"mobile.push.registered"}`. A push carries the pane name, the kind of
+event, the workspace name and the device id, in `data`:
 `{kind:"awaiting"|"completed"|"dispatch"|"reply", awaitingKind?, eventKind?, state?, deviceId, workspace, paneName}`.
 A new confirmation card (Settings) is pushed once with `data` `{kind:"confirm", deviceId}` only.
 `mobile.push.register` may carry `locale` (`"zh-TW"` or `"en-US"`) for the push text.
@@ -387,8 +417,8 @@ ciphertext length only. The full rules are in plan 0-2-59_56ea32 (sections 1,
   `mobileE2e:1` and every connection sends
   `mobile.desktop.encKey.publish {encKey, encKeyAt, sig}` (signing key, over
   `navide/mobile-e2e/v1/enc-key/desktop\n{deviceId}\n{encKey}\n{encKeyAt}`).
-  A server without the verb answers `UNKNOWN_TYPE`; the computer then keeps
-  the plaintext format.
+  To a server that did not say `mobileE2e:1`, or that answers `UNKNOWN_TYPE`,
+  the computer sends no prompt and no reply.
 - **Pinning.** Once a side has checked the other's key it is `e2ePinned`:
   plaintext from that peer is refused (`plaintext_downgrade`) and a missing
   or bad key update keeps the pinned key. A new key needs a strictly later
@@ -407,14 +437,91 @@ ciphertext length only. The full rules are in plan 0-2-59_56ea32 (sections 1,
   recipient's clock is refused as `bad_signature`; within that it is taken,
   and its replay entry is kept from `max(now, at)`.
 - **Publishing.** `mobile.prompt.publish` becomes `{promptId, workspace,
-  paneName, kind, at, e2e:{phoneId: …}, plain?, plainFor?}` once a phone has a
-  pinned key, with the masked plaintext only for the phones that never
-  registered one; with none, the computer sends the plaintext format above.
-  `mobile.reply.publish` carries `e2e` instead of `text` for a pinned phone.
-  Text is masked (`mobile-mask-v1.json`), then cut, then sealed.
+  paneName, kind, at, e2e:{phoneId: …}}`, with a copy for each phone that has a
+  pinned key; a phone without one gets nothing, and with no such phone nothing
+  is sent. `mobile.reply.publish` carries `e2e` instead of `text`. The computer
+  never sends the plaintext formats above, and refuses a plaintext dispatch or
+  answer with `e2e_required`.
+  While Guard and its masking are both on, common forms of secrets in the text
+  are masked (`mobile-mask-v1.json`; not every kind is recognized); then it is
+  cut, then sealed.
 - **New reasons.** `e2e_stale_key` (unknown `kid`: resend once under the same
   `msgKey` or `promptId`), `e2e_open_failed`, `e2e_required` (from 0.2.60),
   `plaintext_downgrade`.
+
+### Sealed cards and settings
+
+Confirmation cards and settings use the same seal, keys and pinning. Byte for
+byte: `apps/docs/mobile/vectors/mobile-e2e-settings-v1.json`. A frame's kind
+is its `type` without `mobile.`; `e2e` holds one copy, for one phone.
+
+| Kind | Beside `e2e` | Inner JSON |
+|------|--------------|------------|
+| `confirm` | `confirmId, expiresAt, phoneId, at` | `title, body, items`, and when the card has them `selectable, destructive, noticeOnly` and the confirm-wording fields |
+| `confirm.answer.result` | `phoneId, reqId, at` | `confirmId?, state, reason?, sealed?`; how a card ended: `confirmId, state, reason, pad` |
+| `settings.catalog` | `deviceId, phoneId, reqId, at` | `rev, sections`, or `error` alone |
+| `settings.values` | `deviceId, phoneId, reqId, at` | `rev, items`, or `error` alone |
+| `settings.changed` | `deviceId, phoneId, at` | `rev, items` |
+| `settings.set.result` | `phoneId, reqId, at` | `state, value?, confirmId?, reason?, message?` |
+| `settings.action.result` | `phoneId, reqId, at` | `state, confirmId?, reason?, message?, sealed?` |
+| `confirm.answer` | `reqId, deviceId, sentAt, sig` | `confirmId, decision, confirmDigest, selected?` |
+| `settings.get` | `reqId, deviceId, sentAt, sig` | `ids` |
+| `settings.set` | `reqId, deviceId, sentAt, sig` | `id, rowId, valueJson` |
+| `settings.action` | `reqId, deviceId, sentAt, sig` | `actionId, rowId, argsJson` |
+
+The frames shown in "Settings (v2)" below list both parts together; on the
+wire they are split as in this table. `mobile.settings.list` carries no
+content and stays as it is. The relay takes `phoneId` off what it hands a
+phone and adds `phoneId`, sometimes `locale`, to what it hands the computer.
+
+How a card ended is content. The computer first sends it sealed, as a
+`mobile.confirm.answer.result` whose `reqId` is the card's `confirmId` and
+whose sealed part is `{confirmId, state: "cleared", reason, pad}`: `reason` is
+`approved`, `rejected`, `expired` or `decided_elsewhere`, and `pad` is spaces
+that bring `reason` and `pad` to 17 characters together, so that the length
+does not tell them apart. Then it sends `mobile.confirm.cleared` with
+`confirmId` alone, which takes the card off the relay. The second goes out
+even when the first could not be sealed or sent; the outcome is never sent in
+the clear. A phone ignores an `outcome` on `mobile.confirm.cleared`. It takes
+the two in either order, and without the sealed one it says that it is not
+sure how the card ended.
+
+- **AAD.** The usual ten lines. The id line is `confirmId` for `confirm`, `""`
+  for `settings.changed` and `reqId` otherwise; workspace and pane name are
+  `""`; the last line is `expiresAt` in decimal for `confirm`, else `""`.
+- **Plaintext beside it.** Any inner field of its kind (or the former `body`
+  and `sig` of a view) next to `e2e` refuses the frame with
+  `plaintext_downgrade`. Other unknown fields are ignored.
+- **Sizes.** The inner JSON is at most 190 KiB for the catalog and 11 KiB for
+  the rest. A catalog or values over it answers `{error:"too_large"}`; a
+  result keeps its true `state` and leaves out `value` and `message` (the
+  phone then shows the value it sent); a card stays on the computer, and one
+  the phone itself asked for is `refused` with `failed`; a change is split,
+  each frame with a higher `rev` of its own.
+- **One card per phone.** Every phone gets its own `confirmId`. When one phone
+  decides, its card is cleared with the outcome and the others' with
+  `decided_elsewhere`. A phone ignores a `cleared` for a `confirmId` it does
+  not know. After a reconnect or a new phone key the open cards are sealed and
+  sent again under the same `confirmId`; a phone whose key comes late gets a
+  card for each request still waiting.
+- **No key.** To a phone without a pinned key, or through a server without
+  `mobileE2e:1`, no card and no change is sent. A request it waits on is not
+  carried out and is answered unsealed, by a code alone:
+  `{type, deviceId, reqId, state:"refused", reason}` for the results and
+  `{type, deviceId, reqId, error}` for the views, with `e2e_required` or
+  `plaintext_downgrade`. The relay can forge this answer, even after the
+  computer did what was asked, so the phone never shows it as "not done",
+  never sends again by itself, and lets a sealed answer to the same `reqId`
+  replace it.
+- **Checks on the computer.** Sealed at all, format, `kid`, signature, opening;
+  then the fields; for an answer, the card (`gone`), its phone
+  (`bad_signature`), `selected` and `confirmDigest` (`changed`); then the
+  clock and the replay key. `settings.get` changes nothing: its clock is
+  checked, a repeat is not. A failure is answered sealed: `state:"refused"`
+  and `reason`, or `error` for a view. An answer that did not open is refused
+  without a `confirmId`; the phone matches it by `reqId`. On
+  `e2e_stale_key` the phone seals again and resends once under the same
+  `reqId`.
 
 ## Settings (v2)
 
@@ -478,6 +585,11 @@ and its `rowId`; the list's own `id` with `rowId` `""` sets the row order. `unit
 each row's values are in its `values`, keyed by the field's own `id` (without
 the list's prefix).
 
+While Guard and its masking are both on, credentials and share links in names, titles and
+descriptions are masked; ids, option values and model names are not. A name
+that comes back with the mask (or a cut link) still in it is refused with
+`invalid_value`, whatever Guard says by then, so the real one is never lost.
+
 `{type:"mobile.settings.get", reqId, deviceId, ids:[id]}` →
 `{type:"mobile.settings.values", reqId, deviceId, rev, items:[{id, value, writable, rows?}]}`
 re-reads some items (at most 50 ids).
@@ -488,46 +600,31 @@ whenever a value changes anywhere (the window, an agent, another phone).
 `rev` increases with every change; a phone that sees a gap, or reconnects,
 sends `mobile.settings.list` again. The catalog is not pushed unasked.
 
-### Signed views
+### Views
 
-The relay forwards the catalog and values without checking them, so the
-computer signs what the phone will show. `mobile.settings.catalog`,
-`mobile.settings.values` and `mobile.settings.changed` carry, instead of
-their other fields, `body` and `sig`:
+`mobile.settings.catalog`, `mobile.settings.values` and
+`mobile.settings.changed` are sealed for the phone that receives them (see
+"Sealed cards and settings"), so what the phone shows comes from this computer
+and no other. `rev` never goes back, across restarts of the computer too (it
+is at least the computer's clock in milliseconds).
 
-- `body` is the frame's content as JSON text: `{rev, sections}` for the
-  catalog, `{rev, items}` for values and changed.
-- `sig` is the computer's Ed25519 signature (the key from the pairing link,
-  base64url) over
-  `navide/mobile-settings-view/v1, verb, deviceId, phoneId, reqId, sha256hex(body)`
-  joined with `\n`, where `verb` is the frame's `type`, `phoneId` is the
-  receiving phone's own id and `reqId` is `""` for `changed`. `body` is hashed
-  exactly as received.
-- `rev` never goes back, across restarts of the computer too (it is at least
-  the computer's clock in milliseconds).
-
-The phone verifies `sig` (with its own `phoneId`) before parsing `body`, and
-drops a frame that fails. It takes a catalog or values only as the answer to
-a `reqId` it is still waiting for, and a `changed` only when its `rev` is
-higher than any `rev` it has taken from that computer. Labels,
-`confirmText`, options and read-only state are shown only from a verified
-`body`; when nothing verified is at hand the settings of that computer are not
-shown, only "Can't confirm this computer's settings" (zh-TW
+The phone drops a view that does not open. It takes a catalog or values only
+as the answer to a `reqId` it is still waiting for, and a `changed` only when
+its `rev` is higher than any `rev` it has taken from that computer. Labels,
+`confirmText`, options and read-only state are shown only from an opened view;
+when there is none at hand the settings of that computer are not shown, only
+"Can't confirm this computer's settings" (zh-TW
 「無法確認這台電腦的設定內容」). The key is the one the phone pinned when it
 paired, never one sent later.
 
 ### Changing a setting
 
-Phone → `{type:"mobile.settings.set", reqId, deviceId, id, rowId, valueJson, sentAt, sig}`
+Phone → `{type:"mobile.settings.set", reqId, deviceId, id, rowId, valueJson, sentAt}`
 
 - `valueJson` is the new value as JSON text (`true`, `30`, `"auto"`,
   `null`, `["r2","r1"]` for a new row order); `rowId` is `""` outside a list.
   Examples: `{id:"cli_profiles.label", rowId:"r1", valueJson:"\"Work\""}` renames
   row r1; `{id:"cli_profiles", rowId:"", valueJson:"[\"r2\",\"r1\"]"}` reorders.
-- `sig` is over
-  `navide/mobile-settings-set/v1, reqId, phoneId, deviceId, id, rowId, sentAt, sha256hex(valueJson)`.
-  `valueJson` (and `argsJson` below) is hashed exactly as sent, never
-  re-serialized: `"中"` and `"\u4e2d"` hash differently.
 
 Reply: `{type:"mobile.settings.set.result", reqId, state, value?, confirmId?, reason?}`
 
@@ -550,9 +647,8 @@ appears in the window's change history and can be undone there.
 
 ### Actions
 
-Phone → `{type:"mobile.settings.action", reqId, deviceId, actionId, rowId, argsJson, sentAt, sig}`
-(`argsJson` `"{}"` unless the action says otherwise), `sig` over
-`navide/mobile-settings-action/v1, reqId, phoneId, deviceId, actionId, rowId, sentAt, sha256hex(argsJson)`.
+Phone → `{type:"mobile.settings.action", reqId, deviceId, actionId, rowId, argsJson, sentAt}`
+(`argsJson` `"{}"` unless the action says otherwise).
 
 Reply: `{type:"mobile.settings.action.result", reqId, state, confirmId?, reason?, message?}`
 with `state` `done`, `started` (a result follows as `mobile.settings.changed`),
@@ -569,7 +665,7 @@ share feature already allows (plans, reports and the like), with title, kind
 and modification time only, never content. Its `argsJson` is
 `{"target":<a choice's value>,"replyKey":"<base64url X25519 public key>"}`.
 `replyKey` is a key pair the phone makes for this one request; being in
-`argsJson`, it is covered by `sig`.
+`argsJson`, it is sealed and signed with it.
 
 The link holds the key that opens the share, so it never crosses the relay
 in the clear. The frame that reports the link made (`action.result` with
@@ -608,8 +704,8 @@ link passed every check above.
 A card is what the user's private chat would get with buttons:
 `{type:"mobile.confirm", deviceId, confirmId, title, body, items:[{id, label}], expiresAt}`.
 `items` are the changes, each worded as `Setting: old → new`. All open cards are
-sent again after `mobile.ready`; `{type:"mobile.confirm.cleared", deviceId, confirmId, outcome}`
-(`outcome` `approved`, `rejected`, `expired`, `decided_elsewhere`) removes one.
+sent again after `mobile.ready`; `{type:"mobile.confirm.cleared", deviceId, confirmId}`
+removes one; how it ended comes sealed before it ("Sealed cards and settings" above).
 A card can be decided in the window on the computer too; the first decision wins.
 Each time the computer's link to the server comes back, it sends every card
 still open again under the same `confirmId`, and a card for each request filed
@@ -625,17 +721,18 @@ Two kinds of card share this frame, told apart by `confirmId`:
   `title`, `body` and the items are the window card's words in the phone's
   language (`body` is the lines above and below the items, joined with
   `\n`); each item is `{id:"i0"|"i1"|…, label}`, the label the item's lines
-  joined with `\n`. Sent to every trusted phone (no `phoneId`); when the
-  trusted phones reported different languages (`mobile.phone.locale`), each
-  gets its own card instead (its own `confirmId`, with `phoneId`) in its
-  language, and an answer counts only on the card its phone was sent. A card that
+  joined with `\n`. Every trusted phone with a key gets its own; when they
+  reported different languages (`mobile.phone.locale`), each in its own
+  language. An answer counts only on the card its phone was sent. A card that
   changes what the computer trusts (pairing, devices, keys…), one kept to the
   window, one kept to a direct chat, and one with more than 40 items are not
-  sent; they stay in the window and the chat. Share links and secrets in the
-  words are cut or masked before sending: a link never reaches the phone.
-  When the request is decided in the window or in a chat, the phones get
-  `mobile.confirm.cleared` with `decided_elsewhere`, or `expired` when it
-  lapsed. A change card with more than one item carries `selectable:true`:
+  sent; they stay in the window and the chat. While Guard and its
+  masking are both on, share links in the words are cut and common forms of
+  secrets are masked before sending; not every kind is recognized. Secrets in
+  what a setting changes from and to are masked whatever Guard says.
+  When the request is decided in the window or in a chat, the phones are told
+  `decided_elsewhere` (sealed, then `mobile.confirm.cleared`), or `expired`
+  when it lapsed. A change card with more than one item carries `selectable:true`:
   the phone may let the user untick items before approving.
 
 `destructive:true` (either kind of card) marks a card whose approval runs a
@@ -657,13 +754,13 @@ it, either decision, is refused with `read_only`. Today every such kind is
 also kept to a direct chat, so no such card is sent yet. Display only, like
 `destructive`: not in `confirmDigest` or any signed message.
 
-Phone → `{type:"mobile.confirm.answer", reqId, deviceId, confirmId, decision, sentAt, sig, selected?}`
-with `decision` `"approve"` or `"reject"`, `sig` over
-`navide/mobile-confirm/v1, confirmId, phoneId, deviceId, decision, sentAt, confirmDigest`,
+Phone → `{type:"mobile.confirm.answer", reqId, deviceId, confirmId, decision, sentAt, confirmDigest, selected?}`
+with `decision` `"approve"` or `"reject"` and
 `confirmDigest = sha256hex(title + "\n" + body + "\n" + items.map(id + "\t" + label).join("\n") + "\n" + expiresAt)`.
 `expiresAt` is written in decimal milliseconds; with no items the joined part
 is empty and both newlines stay (`title\nbody\n\nexpiresAt`).
-The computer rebuilds the digest from the card it sent and refuses any other.
+The computer rebuilds the digest from the card it sent and refuses any other
+with `changed`.
 
 When the card carries any of `warning`, `approveLabel`, `rejectLabel`,
 `approveLabelTemplate`, `requestedBy` or `destination`, the input gains
@@ -696,13 +793,7 @@ so their digest is as before.
 
 `selected` (only on a `selectable` card, only with `"approve"`): the item ids
 to carry out, at least one, no repeats, each one of the card's. Left out,
-every item is approved. With it, `sig` is over
-`navide/mobile-confirm/v2, confirmId, phoneId, deviceId, decision, sentAt, confirmDigest, selected.join(",")`
-(ids in the order sent). Anything else is refused with `bad_request`.
-
-Test vectors for the three signatures:
-`apps/android/app/src/test/resources/settings-signing-vectors.json`, made by
-the reference `apps/mobile/src/features/settings/signing.ts` with a fake seed.
+every item is approved. Anything else is refused with `bad_request`.
 
 Reply: `{type:"mobile.confirm.answer.result", reqId, confirmId, state, reason?}`
 with `state` `approved`, `rejected`, `gone` (already decided or expired) or
@@ -721,7 +812,7 @@ an empty `items`.
 
 ### Checks on every signed frame
 
-As for dispatch and answers: the signature by the phone's pairing key,
+As for dispatch and answers: the seal's signature by the phone's pairing key,
 `deviceId` this computer, `sentAt` within five minutes of the computer's
 clock, and the replay key (`settings:<phoneId>:<reqId>` for set and action,
 `confirm:<phoneId>:<confirmId>` for an answer) never seen before. One answer

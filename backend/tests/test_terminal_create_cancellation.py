@@ -323,6 +323,58 @@ async def test_cancel_while_the_spawn_runs_off_loop_still_kills_the_child() -> N
     assert "CREATE_CANCELLED" in codes
 
 @pytest.mark.asyncio
+async def test_a_new_pty_is_claimed_before_its_folder_is_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What an unclaimed PTY prints is dropped (app._active_emit), so nothing may
+    be awaited between the spawn and the claim. The folder record still comes
+    after the process exists and before the window hears of it."""
+    from agent_team_backend import folder_start
+
+    session = make_session()
+    seen: list[tuple[bool, bool]] = []
+
+    def started(_seen: Any, _memory: Any, terminal_id: str = "", _agent: str = "") -> bool:
+        acked = any(m.get("id") == "create-request" for m in session.websocket.sent)  # type: ignore[attr-defined]
+        seen.append((app._PTY_OWNERS.get(terminal_id) is session, acked))
+        return False
+
+    monkeypatch.setattr(folder_start, "started", started)
+    await app.handle_message(session, create_message())
+
+    assert seen == [(True, False)]
+    assert session.websocket.sent[-1]["ok"] is True  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_cancel_while_the_folder_is_recorded_leaves_no_child_and_no_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend import folder_start
+
+    session = make_session()
+    recording = threading.Event()
+    release = threading.Event()
+
+    def started(*_args: Any) -> bool:
+        recording.set()
+        release.wait(timeout=5)
+        return False
+
+    monkeypatch.setattr(folder_start, "started", started)
+    create_task = asyncio.create_task(app.handle_message(session, create_message()))
+    assert await asyncio.to_thread(recording.wait, 2)
+    cancel_task = asyncio.create_task(app.handle_message(session, cancel_message()))
+    await asyncio.sleep(0.05)
+    release.set()
+    await asyncio.wait_for(asyncio.gather(create_task, cancel_task), timeout=5)
+
+    assert ("term-1", True) in session.terminals.killed  # type: ignore[attr-defined]
+    assert session.terminals._sessions == {}  # type: ignore[attr-defined]
+    assert "term-1" not in app._PTY_OWNERS
+    codes = [(m.get("error") or {}).get("code") for m in session.websocket.sent]  # type: ignore[attr-defined]
+    assert "CREATE_CANCELLED" in codes
+
+
+@pytest.mark.asyncio
 async def test_repeated_cancel_is_idempotent() -> None:
     session = make_session()
 

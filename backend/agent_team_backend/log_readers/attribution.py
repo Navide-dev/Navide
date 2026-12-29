@@ -72,6 +72,8 @@ class SessionBinding:
     workspace_path: str
     stage_id: str | None = None
     session_file: str = ""
+    # The pane that held the session on a guess until now, and lost it to this one.
+    released_pane: str = ""
 
 
 @dataclass
@@ -127,6 +129,14 @@ class Attribution:
         self._session_owner: dict[str, str] = {}  # session_id → pane_id (ephemeral)
         self._unbound_markers: dict[str, str] = {}  # session_marker → pane_id (Codex/Antigravity)
         self._announced_session_keys: set[str] = set()
+        # Conversations a pane let go of. The closed pane's record still names its
+        # conversation, so being the only pane without one is no claim to it: both
+        # would open on one terminal. An explicit id or a marker still binds it.
+        self._released_session_ids: set[str] = set()
+        # Sessions a pane holds only for being the one candidate in the folder. A
+        # pane whose own hook names one takes it, unless its holder's hook did too.
+        self._guessed_session_ids: set[str] = set()
+        self._hook_named: dict[str, str] = {}  # session_id → pane_id whose hook named it
         self._lock = Lock()
         # Called (outside the lock) with the pane id whenever a live
         # registration is dropped — the pane account history closes its open
@@ -332,6 +342,7 @@ class Attribution:
             if explicit_session_id:
                 self._session_owner[explicit_session_id] = pane_id
                 reg.claimed_session_ids.add(explicit_session_id)
+                self._guessed_session_ids.discard(explicit_session_id)
             elif session_marker:
                 self._unbound_markers[session_marker] = pane_id
         log.debug("registered pane=%s vendor=%s cwd=%s baseline=%d files marker=%s",
@@ -387,6 +398,12 @@ class Attribution:
             reg = self._panes.get(pane_id)
             return reg.slot_key if reg else ""
 
+    def buckets_for(self, pane_id: str) -> tuple[str, str, str] | None:
+        """(by_pane key, stage, group) the sink counts ``pane_id``'s usage under."""
+        with self._lock:
+            reg = self._panes.get(pane_id)
+            return (reg.slot_key or reg.pane_id, reg.stage_id or "", reg.group_id) if reg else None
+
     def set_pane_group(self, pane_id: str, group_id: str) -> bool:
         """Re-point a live pane's run-group attribution. Only usage attributed
         from now on is credited to `group_id`; buckets already recorded stay
@@ -407,6 +424,9 @@ class Attribution:
                         if self._session_owner.get(sid) == pane_id]
             for sid in released:
                 del self._session_owner[sid]
+            self._released_session_ids.update(released)
+            self._guessed_session_ids.difference_update(released)
+            self._hook_named = {s: p for s, p in self._hook_named.items() if p != pane_id}
             # A released session is announced again to the pane that claims it
             # next — a rebuild resuming it under a new pane id. Left in place,
             # that pane's bind returned None and it was never tracked.
@@ -744,7 +764,7 @@ class Attribution:
             if key in self._announced_session_keys:
                 return None
             owner = self._session_owner.get(usage.session_id)
-            if owner is not None:
+            if owner is not None or usage.session_id in self._released_session_ids:
                 return None
             candidates = [
                 reg for reg in self._panes.values()
@@ -848,23 +868,59 @@ class Attribution:
         fired inside the pane and carried its spawn token. Claude Code can change
         the session id under a live pane (/login, /clear), and a pane that already
         claimed a session is never a first-claim candidate again, so nothing else
-        would ever bind the new id. Never takes a session another pane owns;
+        would ever bind the new id. Never takes a session another pane owns, but
+        for one that pane was only guessed to be on (``released_pane`` names it);
         returns None when nothing new was claimed."""
         if not session_id:
             return None
         with self._lock:
             reg = self._panes.get(pane_id)
-            if reg is None or reg.vendor != vendor or session_id in self._session_owner:
+            holder = self._session_owner.get(session_id, "")
+            if reg is None or reg.vendor != vendor or holder == pane_id \
+                    or (holder and session_id not in self._guessed_session_ids):
                 return None
+            if holder:
+                self._guessed_session_ids.discard(session_id)
+                if (held_by := self._panes.get(holder)) is not None:
+                    held_by.claimed_session_ids.discard(session_id)
             self._session_owner[session_id] = pane_id
             reg.claimed_session_ids.add(session_id)
             binding = SessionBinding(
                 pane_id=pane_id, resume_id=session_id,
                 workspace_path=reg.workspace_path, stage_id=reg.stage_id,
-                session_file=session_file,
+                session_file=session_file, released_pane=holder,
             )
-        log.info("bound %s session=%s → pane=%s via its spawn token", vendor, session_id, pane_id)
+        log.info("bound %s session=%s → pane=%s via its spawn token%s", vendor, session_id, pane_id,
+                 f" (was guessed for pane={holder})" if holder else "")
         return binding
+
+    def note_hook_session(self, pane_id: str, session_id: str) -> bool:
+        """A hook carrying ``pane_id``'s spawn token named ``session_id``: when the
+        pane holds it, or comes to, that is no guess. True the first time it names
+        the one the pane holds."""
+        if not pane_id or not session_id:
+            return False
+        with self._lock:
+            if pane_id not in self._panes:
+                return False
+            held = self._session_owner.get(session_id) == pane_id
+            first = held and (self._hook_named.get(session_id) != pane_id or session_id in self._guessed_session_ids)
+            self._hook_named[session_id] = pane_id
+            if held:
+                self._guessed_session_ids.discard(session_id)
+            return first
+
+    def heard_from(self, pane_id: str) -> bool:
+        """Whether a hook of this pane ever came: only then does none naming a session say anything."""
+        with self._lock:
+            return pane_id in self._hook_named.values()
+
+    def is_guessed(self, session_id: str) -> bool:
+        return session_id in self._guessed_session_ids
+
+    def open_to_claim(self, session_id: str) -> bool:
+        """Whether no pane holds ``session_id``, or one does on a guess only."""
+        return self.pane_for_session(session_id)[0] is None or session_id in self._guessed_session_ids
 
     def bound_session_ids(self) -> frozenset[str]:
         """Every session id a pane has claimed (the session archive leaves these alone)."""
@@ -1003,6 +1059,8 @@ class Attribution:
                 return reg.pane_id, reg.stage_id, reg.slot_key or None
 
         # Try to claim with a freshly-spawned pane
+        if usage.session_id in self._released_session_ids:
+            return None, None, None
         file_path = Path(usage.file_path)
         candidates = [
             reg for reg in self._panes.values()
@@ -1024,6 +1082,8 @@ class Attribution:
         reg = candidates[0]
         self._session_owner[usage.session_id] = reg.pane_id
         reg.claimed_session_ids.add(usage.session_id)
+        if self._hook_named.get(usage.session_id) != reg.pane_id:
+            self._guessed_session_ids.add(usage.session_id)
         return reg.pane_id, reg.stage_id, reg.slot_key or None
 
     def _cwd_matches(self, pane_cwd: str, usage: TokenUsage, pane_id: str = "") -> bool:

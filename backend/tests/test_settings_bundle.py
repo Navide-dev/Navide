@@ -443,6 +443,27 @@ def test_a_user_instruction_file_round_trips(settings, mcp_store, skills, home):
     assert target.read_text(encoding="utf-8") == "shared\n"
 
 
+@pytest.mark.parametrize("data", [b"caf\xe9 rules\n", b"x" * (native_memory.FILE_SIZE_LIMIT + 1)],
+                         ids=["not-utf8", "too-large"])
+def test_an_instruction_file_this_machine_cannot_read_is_skipped(settings, mcp_store, skills, home, data):
+    """Not called new: there is a file, and the import does not replace it."""
+    target = home / ".claude" / "CLAUDE.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    bundle = _bundle({"memory": {".claude/CLAUDE.md": {"text": "shared\n"}}})
+
+    row = settings_bundle.preview_import(bundle)[0]
+    outcome = settings_bundle.apply_import(bundle, {"memory": [".claude/CLAUDE.md"]})
+
+    assert (row["action"], row["code"]) == ("skip", "unreadable-here")
+    assert outcome["results"][0]["action"] == "skip"
+    assert target.read_bytes() == data
+
+    target.unlink()
+    [row] = settings_bundle.preview_import(bundle)
+    assert row["action"] == "create" and "code" not in row
+
+
 def test_an_instruction_file_this_machine_does_not_keep_is_skipped(settings, mcp_store, skills):
     bundle = _bundle({"memory": {"somewhere/else.md": {"text": "hi"}}})
 

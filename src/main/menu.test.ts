@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { MenuItemConstructorOptions } from 'electron'
 import { normalizePlatformId, platformId, setPlatformId, type PlatformId } from '../shared/osplat'
 import { setTerminalSelection, forgetTerminalSelection } from './terminal-selection-cache'
+import { SUPPORTED_LOCALES } from './hostLocale'
 
 // The platform to restore after a test that switched it: whatever this file
 // saw when it loaded — the host, or an injection from a vitest setup file.
@@ -363,8 +364,8 @@ describe('installApplicationMenu', () => {
   })
 
   it('translates the Developers submenu with every item in each table', () => {
-    for (const locale of ['ja-JP', 'zh-TW'] as const) {
-      expect(Object.keys(MENU_STRINGS[locale].developers).sort()).toEqual(Object.keys(MENU_STRINGS['en-US'].developers).sort())
+    for (const locale of SUPPORTED_LOCALES) {
+      expect(Object.keys(MENU_STRINGS[locale]?.developers ?? {}).sort()).toEqual(Object.keys(MENU_STRINGS['en-US'].developers).sort())
     }
     setPlatformId('linux')
     installApplicationMenu(hooks, [], 'zh-TW')

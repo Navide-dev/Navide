@@ -34,7 +34,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, BinaryIO, Callable, Protocol
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 
@@ -55,7 +55,10 @@ from .base import (
 )
 from . import proxy, redact, relay
 from .inbound import chat_hash
-from .adapter_runtime import READY_STABLE_S, cancel_and_wait, download_to, media_client
+from .adapter_runtime import (
+    READY_STABLE_S, DownloadError, cancel_and_wait, download_error, download_in_tries, download_once,
+    download_refused, media_client, number_after, refused,
+)
 from .report import Caption
 from .text import TEXT_LIMITS, chunk_text, is_telegram_parse_error, markdown_to_telegram_html
 
@@ -488,6 +491,7 @@ class TelegramAdapter:
         # in, read at each session; set by the manager. None: zh-TW.
         self.command_language: Callable[[], str] | None = None
         self.bot_id = self._token.split(":", 1)[0]
+        self._limited_until = 0.0  # monotonic: Telegram asked for no more calls before this
         self._client: httpx.AsyncClient | None = None
         self._transport: httpx.AsyncBaseTransport | None = None  # tests swap in a fake network
         # Nothing from Telegram has come back since the last network failure (or since start):
@@ -869,11 +873,17 @@ class TelegramAdapter:
             ids.append(str(result.get("message_id", "")))
         return ids
 
-    async def edit_text(self, loc: Location, message_id: str, text: str) -> None:
+    def written_after(self, message_id: str, msg: InboundMessage) -> bool | None:
+        """adapter_runtime.OrderedAdapter: Telegram orders a chat's messages by id
+        (https://core.telegram.org/api/updates); ``date`` has whole seconds only."""
+        return number_after(message_id, msg.message_id.rpartition(":")[2])
+
+    async def edit_text(self, loc: Location, message_id: str, text: str, *, wait: bool = True) -> None:
+        """``wait`` False: under a rate limit it raises (``retry_after``) instead of waiting it out."""
         params = {"chat_id": loc.chat_id, "message_id": int(message_id)}
         text = text[: self.capabilities.text_limit]
         try:
-            await self._send_rich("editMessageText", params, text)
+            await self._send_rich("editMessageText", params, text, wait)
         except ChannelSendError as exc:
             if "message is not modified" in str(exc).lower():
                 return
@@ -925,7 +935,7 @@ class TelegramAdapter:
             raise
 
     async def send_typing(self, loc: Location) -> None:
-        await self._send_call("sendChatAction", {**self._target(loc), "action": "typing"})
+        await self._send_call("sendChatAction", {**self._target(loc), "action": "typing"}, wait=False)
 
     async def create_location(self, chat_id: str, title: str) -> Location:
         try:
@@ -942,27 +952,44 @@ class TelegramAdapter:
         thread = str(result.get("message_thread_id", ""))
         return Location(self.platform, self.account, str(chat_id), thread, result.get("name") or title)
 
-    async def _send_rich(self, method: str, params: dict[str, Any], markdown: str) -> dict[str, Any]:
+    async def _send_rich(self, method: str, params: dict[str, Any], markdown: str,
+                         wait: bool = True) -> dict[str, Any]:
         """Send as HTML; on a markup parse error resend the plain text."""
         try:
             return await self._send_call(
-                method, {**params, "text": markdown_to_telegram_html(markdown), "parse_mode": "HTML"}
+                method, {**params, "text": markdown_to_telegram_html(markdown), "parse_mode": "HTML"}, wait
             )
         except ChannelSendError as exc:
             if not is_telegram_parse_error(str(exc)):
                 raise
-            return await self._send_call(method, {**params, "text": markdown})
+            return await self._send_call(method, {**params, "text": markdown}, wait)
 
-    async def _send_call(self, method: str, params: dict[str, Any]) -> Any:
+    def _rate_limited(self, method: str, retry_after: float | None) -> float:
+        """How long to wait on a 429. Logged once per wait, however many calls run into it."""
+        wait_s = min(retry_after or 1.0, RETRY_AFTER_CAP_S)
+        now = time.monotonic()
+        if now >= self._limited_until:
+            log.warning("telegram: rate limited: %s, waiting %.0fs", method, wait_s)
+        self._limited_until = max(self._limited_until, now + wait_s)
+        return wait_s
+
+    async def _send_call(self, method: str, params: dict[str, Any], wait: bool = True) -> Any:
+        """``wait`` False: a call that yields to the others. While the bot is rate limited it
+        is not made; it raises with the seconds left."""
         connect_failures = 0
         while True:
+            left = self._limited_until - time.monotonic()
+            if not wait and left > 0:
+                raise ChannelSendError("rate limited", retryable=True, retry_after=left)
             try:
                 return await self._call(method, params)
             except TelegramApiError as exc:
                 if exc.code == 429:
-                    await asyncio.sleep(min(exc.retry_after or 1.0, RETRY_AFTER_CAP_S))
+                    wait_s = self._rate_limited(method, exc.retry_after)
+                    if wait:
+                        await asyncio.sleep(wait_s)
                     continue
-                raise ChannelSendError(exc.description, retryable=False) from exc
+                raise ChannelSendError(exc.description, refused=refused(exc.code)) from exc
             except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
                 # The request never left: safe to retry.
                 connect_failures += 1
@@ -970,27 +997,43 @@ class TelegramAdapter:
                     raise ChannelSendError(self._redact(f"connect failed: {exc}"), retryable=True) from exc
                 await asyncio.sleep(0.5 * connect_failures)
             except ChannelAuthError as exc:
-                raise ChannelSendError(str(exc)) from exc
+                raise ChannelSendError(str(exc), refused=True) from exc
             except httpx.HTTPError as exc:
                 raise ChannelSendError(self._redact(f"{type(exc).__name__}: {exc}")) from exc
 
     # --- media ----------------------------------------------------------------
 
     async def download(self, att: InboundAttachment, dest: Path, max_bytes: int) -> int:
-        """getFile, then fetch the path it names. The Bot API serves at most 20 MB this way."""
+        """getFile, then fetch the path it names. The Bot API serves at most 20 MB this way.
+        Both steps share the tries; the path, once known, is not asked for again."""
+        url = ""
+
+        async def once(answer_s: float) -> int:
+            nonlocal url
+            url = url or await self._file_url(att, max_bytes, answer_s)
+            return await download_once(client, url, dest, max_bytes, answer_s)
+
+        async with media_client(self._media_transport) as client:
+            return await download_in_tries(once, dest, f"telegram[{self.account}]")
+
+    async def _file_url(self, att: InboundAttachment, max_bytes: int, answer_s: float) -> str:
         try:
-            info = await self._call("getFile", {"file_id": att.ref}) or {}
+            async with asyncio.timeout(answer_s):
+                info = await self._call("getFile", {"file_id": att.ref}) or {}
+        except (httpx.HTTPError, TimeoutError) as exc:
+            raise download_error(exc) from None
         except TelegramApiError as exc:
-            raise ChannelSendError(exc.description) from exc
+            raise download_refused(exc.code, self._redact(unquote(exc.description))) from None
+        except ChannelAuthError as exc:
+            raise DownloadError(self._redact(unquote(str(exc))), type(exc).__name__, again=False) from None
         # getFile reports the size: refuse before fetching anything.
         if isinstance(info.get("file_size"), int) and info["file_size"] > max_bytes:
             raise MediaTooLarge(f"{info['file_size']} bytes")
         file_path = str(info.get("file_path") or "")
         # A local-mode Bot API server answers with a path on its own disk: never fetched.
         if not file_path or file_path.startswith("/") or ".." in file_path.split("/"):
-            raise ChannelSendError(f"unusable file_path {file_path!r}")
-        async with media_client(self._media_transport) as client:
-            return await download_to(client, f"{self._file_base}/{file_path}", dest, max_bytes)
+            raise ChannelSendError("unusable file_path")
+        return f"{self._file_base}/{file_path}"
 
     async def send_file(self, loc: Location, fh: BinaryIO, filename: str,
                         caption: Caption | None = None) -> list[str]:
@@ -1015,7 +1058,8 @@ class TelegramAdapter:
                 if isinstance(cause, httpx.HTTPError) and not isinstance(cause, (httpx.ConnectError,
                                                                                   httpx.ConnectTimeout)):
                     raise
-                log.info("telegram: %s refused %s, sending it as a document: %s", inline[0], filename, exc)
+                log.info("telegram: %s refused %s, sending it as a document: %s", inline[0],
+                         redact.redact_failure(filename), redact.redact_failure(str(exc)))
         return await self._upload("sendDocument", "document", data, io.BytesIO(content), filename)
 
     async def send_photo(self, loc: Location, fh: BinaryIO, filename: str) -> list[str]:
@@ -1041,7 +1085,7 @@ class TelegramAdapter:
                     return [str((body.get("result") or {}).get("message_id", ""))]
                 retry_after = (body.get("parameters") or {}).get("retry_after")
                 if body.get("error_code") == 429 and retry_after is not None:
-                    await asyncio.sleep(min(float(retry_after), RETRY_AFTER_CAP_S))
+                    await asyncio.sleep(self._rate_limited(method, float(retry_after)))
                     continue
                 break
         raise ChannelSendError(str(body.get("description") or f"HTTP {resp.status_code}"))
@@ -1072,7 +1116,7 @@ class TelegramAdapter:
         try:
             body = resp.json()
         except ValueError:
-            body = {"ok": False, "error_code": resp.status_code, "description": resp.text[:200]}
+            body = {}  # not Telegram's answer but a page from something in between: its status only
         if body.get("ok"):
             return body.get("result")
         code = int(body.get("error_code") or resp.status_code)

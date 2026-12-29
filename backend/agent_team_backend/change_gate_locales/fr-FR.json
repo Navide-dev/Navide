@@ -1217,6 +1217,14 @@
  "_SETTING_DONE": {
   "guard.enabled=false": "Guard est désactivé ; les commandes exécutées par les agents ne sont plus vérifiées, les limites réseau des plugins ne s’appliquent plus et les exécutions de webhooks sans surveillance ne sont plus vérifiées.",
   "guard.commands_enabled=false": "La vérification des commandes dangereuses est désactivée ; les commandes exécutées par les agents ne sont plus vérifiées par Guard.",
+  "guard.recheck_enabled=false": "Désactivé : si un autre message arrive avant la modification, on ne vous redemande pas.",
+  "guard.recheck_enabled=true": "Quand un autre message arrive avant une modification que vous avez demandée.",
+  "guard.mask_enabled=false": "Désactivé : les clés et les mots de passe ne sont masqués ni dans le texte envoyé aux applications de chat, ni dans les questions, les réponses et les cartes de confirmation sur votre téléphone.",
+  "guard.mask_enabled=true": "Masque ce qui est reconnu dans le texte envoyé aux applications de chat, ainsi que dans les questions, les réponses et les cartes de confirmation sur votre téléphone, y compris dans le journal des envois échoués vers un chat.",
+  "guard.review_enabled=false": "Désactivé : la revue par IA utilise les réglages apportés par le projet.",
+  "guard.review_enabled=true": "Les réglages apportés par le projet ne s’appliquent pas, sauf ses règles d’interdiction.",
+  "guard.git_enabled=false": "Désactivé : consulter Git peut exécuter des programmes désignés par le projet.",
+  "guard.git_enabled=true": "Certains fichiers s’affichent avec leur contenu brut.",
   "agentTeam.yolo=true": "YOLO est activé ; aucune CLI ne demandera plus d’autorisation."
  },
  "_LEADS": {
@@ -1346,6 +1354,7 @@
   "restore": "Les planifications supprimées peuvent être restaurées pendant 24 heures depuis l’onglet Supprimées du panneau Planification.",
   "unasked": "Ce n’est pas vous qui l’avez demandé, mais {pane}.",
   "unasked_outside": "Ce n’est pas vous qui l’avez demandé, mais un outil externe.",
+  "instructed_before": "Vous avez donné une instruction à ce pane, mais il a reçu autre chose depuis. Impossible de confirmer que cette demande vient de vous.",
   "button_only": "Vous seul pouvez confirmer ceci, en appuyant sur le bouton.",
   "irreversible": "Une fois supprimé, impossible de revenir en arrière.",
   "card_title": "{pane} veut effectuer cette modification. Exécuter ?",
@@ -1354,6 +1363,7 @@
   "decided_ok": "Fait.",
   "decided_no": "Annulé.",
   "spent": "Ce bouton a déjà été utilisé ou a expiré.",
+  "expired": "Cette carte de confirmation est restée trop longtemps sans réponse et n’est plus valable. Si vous voulez toujours cette modification, demandez-la à nouveau.",
   "press_in_dm": "Appuyez sur cette carte dans vos messages privés avec le bot.",
   "press_not_listed": "Seules les personnes de la liste d’autorisation peuvent appuyer sur cette carte.",
   "wrong_chat": "Cette carte n’est pas dans cette discussion.",
@@ -1367,6 +1377,11 @@
   "elsewhere_rejected": "Cette modification a été refusée sur l’ordinateur.",
   "still_working": "L’ordinateur y travaille encore ; vous recevrez le résultat une fois terminé.",
   "no_record": "Appliqué, mais aucun historique de la modification n’a été conservé.",
+  "read_outside": "Ce pane avait lu du contenu externe.",
+  "plugin_high_risk": "Le plugin a signalé cette action comme à haut risque.",
+  "cannot_undo": "Non annulable",
+  "not_all_kept": "Le contenu précédent n’a pas été entièrement conservé et ne peut pas être rétabli.",
+  "last_kept": "Le contenu précédent peut être restauré dans Paramètres → Mémoire, mais seule la dernière version précédente est conservée.",
   "resend_word": "renvoyer",
   "security_warning": "🔴 Avertissement de sécurité : {text}",
   "warn_line": "⚠️ {text}",
@@ -1496,6 +1511,7 @@
  "_BUILTIN_KEEPS_SECRETS": "Un plugin intégré à Navide conserve ses secrets",
  "_BIND_ON_APPROVE": "Une fois autorisée, sa discussion est aussi liée au pane « {pane} » (à la demande de {asker})",
  "_RESTART_NOTE": "Les panes déjà ouverts l’appliquent à leur redémarrage.",
+ "_NOT_SENT_YET": "Navide ne reçoit pas encore ces données ; rien n'est envoyé pour le moment.",
  "_SETTING_ADDED": "Ajouté : ",
  "_APPLICATION_FIELDS": {
   "applicant_type": "Candidature en tant que",
@@ -1784,6 +1800,10 @@
    "guard.commands_enabled": "Vérifier les commandes dangereuses",
    "agentTeam.yolo": "Ignorer les demandes d’autorisation par défaut",
    "agentTeam.cliPermission": "Contournement des autorisations",
+   "guard.recheck_enabled": "Redemander après la réception d’un autre message",
+   "guard.mask_enabled": "Masquer les clés et les mots de passe",
+   "guard.review_enabled": "La revue par IA utilise vos propres réglages",
+   "guard.git_enabled": "Ne pas exécuter les programmes du projet en consultant Git",
    "guard.allow_prefixes": "Exceptions d’autorisation Guard",
    "agentTeam.limits.arenaMaxCandidates": "Nombre maximal de modèles comparés",
    "agentTeam.resources.autoReclaim": "Libérer les panes inactifs quand la mémoire manque",
@@ -1824,6 +1844,7 @@
    "agentTeam.resumeConcurrency": "Limite de reprises simultanées",
    "agentTeam.quotaResetResume": "Continuer quand le quota revient",
    "agentTeam.paneRescue.auto": "Ramener automatiquement les panes arrêtés",
+   "agentTeam.browser.autoReturn": "Rendre automatiquement les pages du navigateur à l’agent",
    "channels.share_open_notify": "Avis d’ouverture des liens de partage",
    "quota_failover.policy": "Changement de compte à l’épuisement du quota",
    "agentTeam.loopFailoverResume": "Reprendre une boucle juste après le changement à l’épuisement du quota",
@@ -1950,5 +1971,22 @@
    "Ne pas autoriser",
    ""
   ]
+ },
+ "_FOLDER_START": {
+  "folder.start": [
+   "Démarrer dans ce dossier ?",
+   "Navide n’a encore jamais démarré d’IA dans ce dossier sur cet ordinateur. Une fois démarrée, l’IA peut lire et modifier les fichiers présents ici, et peut-être exécuter des programmes qu’il contient.",
+   "N’appuyez sur Démarrer que si vous faites confiance à sa provenance.",
+   "Démarrer",
+   "Annuler",
+   "Autorisé. Démarrage en cours."
+  ]
+ },
+ "_FOLDER_KINDS": {
+  "runs": "exécute des commandes",
+  "address": "change l’adresse de connexion",
+  "tools": "connecte des outils",
+  "unsure": "impossible de confirmer ce que font ses réglages",
+  "none": "Aucun réglage connu n’a été trouvé, ce qui ne veut pas dire qu’il n’y en a pas."
  }
 }

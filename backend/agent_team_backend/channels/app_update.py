@@ -134,7 +134,7 @@ def _ws(path: str) -> str:
 
 def remember_request(from_version: str, panes: list[dict[str, str]] | None = None) -> None:
     """Note that the chat asked for an install from ``from_version``, with the panes
-    registered then ({name, workspace}), for the report after the relaunch."""
+    open then ({name, workspace}), for the report after the relaunch."""
     data = _read()
     data["report"] = {"from_version": from_version, "at": time.time(), "panes": panes or [], "outcomes": {}}
     _write(data)
@@ -142,10 +142,16 @@ def remember_request(from_version: str, panes: list[dict[str, str]] | None = Non
 
 def summarize(report: dict[str, Any]) -> tuple[int, int, list[tuple[str, str, str]]]:
     """(back, total, [(name, reason, detail)]) for the panes remembered before the
-    restart. ``reason``: manual, fresh, failed or missing (no window reported it back)."""
+    restart. ``reason``: manual, fresh, failed or missing (no window reported it back).
+    A pane a window left closed on purpose (a terminal), or says was not open before the
+    restart, is in neither count."""
     outcomes = report.get("outcomes") if isinstance(report.get("outcomes"), dict) else {}
+    # A backend that restarted again before the panes came back makes every pane read as
+    # not open: believed only when some window names a pane that was open.
+    knows_open = any(o.get(k) for o in outcomes.values() for k in ("resumed", "failed", "left_closed"))
     expected = [p for p in report.get("panes") or [] if isinstance(p, dict) and p.get("name")]
     back = 0
+    not_expected = 0
     problems: list[tuple[str, str, str]] = []
     for pane in expected:
         name = str(pane["name"])
@@ -155,12 +161,15 @@ def summarize(report: dict[str, Any]) -> tuple[int, int, list[tuple[str, str, st
             continue
         failed = next((f for f in outcome.get("failed") or []
                        if isinstance(f, dict) and f.get("name") == name), None)
-        if failed is None:
+        if failed is None and (name in (outcome.get("left_closed") or [])
+                               or knows_open and name in (outcome.get("not_open") or [])):
+            not_expected += 1
+        elif failed is None:
             problems.append((name, "missing", ""))
         else:
             reason = failed.get("reason") if failed.get("reason") in ("manual", "fresh") else "failed"
             problems.append((name, str(reason), str(failed.get("detail") or "")[:120]))
-    return back, len(expected), problems
+    return back, len(expected) - not_expected, problems
 
 
 def resumed_names(report: dict[str, Any]) -> list[str]:
@@ -180,6 +189,9 @@ def _merge(outcomes: dict[str, Any], workspace: str, payload: dict[str, Any]) ->
     known = outcomes.get(key) or {"resumed": [], "failed": []}
     known["resumed"] = sorted(set(known["resumed"]) | set(resumed))
     known["failed"] = [f for f in known["failed"] if f["name"] not in resumed] + failed
+    for field in ("left_closed", "not_open"):
+        names = {n for n in payload.get(field) or [] if isinstance(n, str)}
+        known[field] = sorted(set(known.get(field) or []) | names)
     outcomes[key] = known
 
 
@@ -282,6 +294,7 @@ def _authenticated(session: "Session") -> bool:
 
 async def _on_state(state: dict[str, Any]) -> None:
     global _notified_at
+    from .. import launch_id
     from . import get_manager
 
     manager = get_manager()
@@ -297,6 +310,7 @@ async def _on_state(state: dict[str, Any]) -> None:
         elif current and current != report.get("from_version") and not report.get("relaunched_version"):
             # The relaunched app: wait for the windows to say what came back.
             report["relaunched_version"] = current
+            report["launch"] = launch_id.current()
             _write(data)
             _arm_finalize(report)
     if status == "available" and state.get("severity") in ("minor", "major"):
@@ -375,6 +389,8 @@ async def handle_outcome(session: "Session", msg_id: str, msg_type: str, payload
     """``app.update_restart.outcome`` from a window: what one workspace brought back
     after an update restart, or (``pending``) that it has started to. Goes to the report
     of a chat's request when one is waiting, otherwise to the update's own report."""
+    from .. import launch_id
+
     if not isinstance(payload, dict) or not isinstance(payload.get("workspace_path"), str):
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", f"{msg_type} is malformed"))
         return
@@ -386,6 +402,10 @@ async def handle_outcome(session: "Session", msg_id: str, msg_type: str, payload
         return
     if payload.get("pending") is True:
         return
+    if report.get("launch") and report["launch"] != launch_id.current():
+        # The backend restarted again since: "not open at the last close" is about a
+        # launch that never opened these panes.
+        payload = {**payload, "not_open": []}
     _merge(report.setdefault("outcomes", {}), payload["workspace_path"], payload)
     _write(data)
     if report.get("relaunched_version"):
@@ -427,7 +447,9 @@ def _bounded(payload: dict[str, Any]) -> dict[str, Any]:
     resumed = [n for n in payload.get("resumed") or [] if isinstance(n, str) and n in live]
     failed = [{**f, "name": str(f.get("name"))[:AUTO_NAME_LEN_MAX]}
               for f in payload.get("failed") or [] if isinstance(f, dict) and f.get("name")]
-    return {"resumed": resumed[:AUTO_NAMES_MAX], "failed": failed[:AUTO_NAMES_MAX]}
+    left_closed = [n for n in payload.get("left_closed") or [] if isinstance(n, str)]
+    return {"resumed": resumed[:AUTO_NAMES_MAX], "failed": failed[:AUTO_NAMES_MAX],
+            "left_closed": left_closed[:AUTO_NAMES_MAX]}
 
 
 async def _finalize_auto_later(delay: float) -> None:
@@ -436,7 +458,8 @@ async def _finalize_auto_later(delay: float) -> None:
 
 
 async def _finalize_auto() -> None:
-    """Send the report of an update no chat asked for once, when any pane was in it."""
+    """Send the report of an update no chat asked for once, when any pane was in it;
+    with only terminals left closed, it names the new version alone."""
     global _auto
     from . import get_manager
 
@@ -455,7 +478,9 @@ async def _finalize_auto() -> None:
             reason = f["reason"] if f["reason"] in ("manual", "fresh") else "failed"
             problems.append((f["name"], reason, f["detail"][:120]))
     total = len(resumed) + len(problems)
+    version = str((_state or {}).get("currentVersion") or "")
+    only_left_closed = bool(version) and any(o["left_closed"] for o in auto["outcomes"].values())
     manager = get_manager()
-    if total and manager is not None:
-        await manager.notify_update_done(str((_state or {}).get("currentVersion") or ""),
+    if (total or only_left_closed) and manager is not None:
+        await manager.notify_update_done(version,
                                          len(resumed), total, problems, resumed)

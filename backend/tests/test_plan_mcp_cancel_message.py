@@ -9,6 +9,8 @@ window that never answers must not let the caller believe the message is gone.
 from __future__ import annotations
 
 import asyncio
+import time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -191,3 +193,80 @@ async def test_the_broadcast_carries_the_key_the_window_matches_on(
 
     assert broadcasts[0]["type"] == "agent_msg.cancel"
     assert broadcasts[0]["payload"] == {"msg_key": "k-abc"}
+
+
+# ── A send this process no longer holds: over an hour old, or from before a restart ──
+
+
+@pytest.fixture
+def stored(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+    from agent_team_backend.agent_message_status import AgentMessageStatus
+    from agent_team_backend.db import Database
+
+    monkeypatch.setattr(app, "agent_message_status", AgentMessageStatus(db=Database(tmp_path / "navide.db")))
+    _sent()
+    plan_mcp._mcp_message_status.clear()
+
+
+def _answer_with(broadcasts: list[dict[str, Any]], reason: str) -> asyncio.Task[None]:
+    async def answer() -> None:
+        while not broadcasts:
+            await asyncio.sleep(0.005)
+        plan_mcp.record_delivery_result("k1", False, reason)
+
+    return asyncio.create_task(answer())
+
+
+@pytest.mark.asyncio
+async def test_a_send_no_longer_in_memory_is_still_withdrawn(stored: None, broadcasts: list[dict[str, Any]]) -> None:
+    task = _answer_with(broadcasts, '{"key":"cancelled"}')
+    result = await asyncio.wait_for(plan_mcp.cli_cancel_message("k1", _ctx()), 10)
+    task.cancel()
+
+    assert result == {"ok": True, "msg_key": "k1", "status": "cancelled", "reason": "cancelled"}
+    assert [e["type"] for e in broadcasts] == ["agent_msg.cancel"]
+
+
+@pytest.mark.asyncio
+async def test_the_sender_is_known_by_its_new_id_after_a_restart(stored: None, broadcasts: list[dict[str, Any]]) -> None:
+    agent_messaging.register("pa2", "sender", "/ws/alpha")
+    agent_messaging.add_aliases("pa2", ["pa"], "/ws/alpha")
+    task = _answer_with(broadcasts, '{"key":"cancelled"}')
+    result = await asyncio.wait_for(plan_mcp.cli_cancel_message("k1", _ctx_for("pa2")), 10)
+    task.cancel()
+
+    assert result["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_stored_outcome_is_told_and_no_window_is_asked(stored: None, broadcasts: list[dict[str, Any]]) -> None:
+    plan_mcp.record_delivery_result("k1", True, "")
+    result = await plan_mcp.cli_cancel_message("k1", _ctx())
+
+    assert result["ok"] is False
+    assert result["status"] == "delivered"
+    assert broadcasts == []
+
+
+@pytest.mark.asyncio
+async def test_another_panes_stored_send_is_refused(stored: None, broadcasts: list[dict[str, Any]]) -> None:
+    agent_messaging.register("pb", "other", "/ws/alpha")
+    result = await plan_mcp.cli_cancel_message("k1", _ctx_for("pb"))
+
+    assert result["ok"] is False
+    assert "not sent from here" in result["error"]
+    assert broadcasts == []
+
+
+@pytest.mark.asyncio
+async def test_no_window_answering_for_a_stored_send_is_not_cancelled(
+    stored: None, broadcasts: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(plan_mcp, "_CANCEL_VERDICT_TIMEOUT_S", 0.02)
+    monkeypatch.setattr(plan_mcp, "_resumed_at", time.time() - 601)  # not just started
+    monkeypatch.setattr(plan_mcp, "_ticked_at", time.time())
+    result = await plan_mcp.cli_cancel_message("k1", _ctx())
+
+    assert result["ok"] is False
+    assert result["status"] == "queued"
+    assert "still queued" in result["error"]

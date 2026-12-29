@@ -1217,6 +1217,14 @@
  "_SETTING_DONE": {
   "guard.enabled=false": "Guard está desactivado; ya no se revisan los comandos que ejecutan los agentes, los límites de red de los plugins dejan de aplicarse y las ejecuciones de webhooks sin supervisión ya no se revisan.",
   "guard.commands_enabled=false": "La revisión de comandos peligrosos está desactivada; Guard ya no revisa los comandos que ejecutan los agentes.",
+  "guard.recheck_enabled=false": "Desactivado: si llega otro mensaje antes del cambio, no se te vuelve a preguntar.",
+  "guard.recheck_enabled=true": "Cuando llega otro mensaje antes de un cambio que has pedido.",
+  "guard.mask_enabled=false": "Desactivado: no se ocultan las claves y contraseñas en el texto que se envía a las apps de chat ni en las preguntas, respuestas y tarjetas de confirmación de tu teléfono.",
+  "guard.mask_enabled=true": "Oculta lo que reconoce en el texto que se envía a las apps de chat y en las preguntas, respuestas y tarjetas de confirmación de tu teléfono; también en el registro de envíos fallidos al chat.",
+  "guard.review_enabled=false": "Desactivado: la revisión con AI usa la configuración que trae el proyecto.",
+  "guard.review_enabled=true": "No se aplica la configuración que trae el proyecto, salvo sus reglas de prohibición.",
+  "guard.git_enabled=false": "Desactivado: al ver Git pueden ejecutarse programas que indique el proyecto.",
+  "guard.git_enabled=true": "Algunos archivos se muestran con su contenido sin procesar.",
   "agentTeam.yolo=true": "YOLO está activado; a partir de ahora ninguna CLI pedirá permiso."
  },
  "_LEADS": {
@@ -1346,6 +1354,7 @@
   "restore": "Las tareas programadas eliminadas se pueden restaurar durante 24 horas desde la pestaña Eliminadas del panel Programación.",
   "unasked": "No lo pediste tú: lo pidió {pane}.",
   "unasked_outside": "No lo pediste tú: lo pidió una herramienta externa.",
+  "instructed_before": "Antes le diste una instrucción a este panel, pero después recibió otra cosa y no se puede confirmar si esto lo pediste tú.",
   "button_only": "Solo tú puedes confirmarlo, pulsando el botón.",
   "irreversible": "Una vez eliminado, no se puede deshacer.",
   "card_title": "{pane} quiere hacer este cambio. ¿Continuar?",
@@ -1354,6 +1363,7 @@
   "decided_ok": "Hecho.",
   "decided_no": "Cancelado.",
   "spent": "Este botón ya se usó o ha caducado.",
+  "expired": "Esta tarjeta de confirmación estuvo demasiado tiempo sin respuesta y ya no es válida. Si aún quieres el cambio, vuelve a pedirlo.",
   "press_in_dm": "Pulsa esta tarjeta en tu chat privado con el bot.",
   "press_not_listed": "Solo las personas de la lista de permitidos pueden pulsar esta tarjeta.",
   "wrong_chat": "Esta tarjeta no está en este chat.",
@@ -1367,6 +1377,11 @@
   "elsewhere_rejected": "Este cambio se rechazó en el ordenador.",
   "still_working": "El ordenador sigue con esto; recibirás el resultado cuando termine.",
   "no_record": "Aplicado, pero no se guardó ningún registro del cambio.",
+  "read_outside": "Este panel había leído contenido externo.",
+  "plugin_high_risk": "El plugin lo marcó como de alto riesgo.",
+  "cannot_undo": "No se puede deshacer",
+  "not_all_kept": "El contenido anterior no se conservó completo y no se puede recuperar.",
+  "last_kept": "El contenido anterior se puede restaurar en Ajustes → Memoria, pero solo se conserva la versión anterior más reciente.",
   "resend_word": "reenviar",
   "security_warning": "🔴 Aviso de seguridad: {text}",
   "warn_line": "⚠️ {text}",
@@ -1496,6 +1511,7 @@
  "_BUILTIN_KEEPS_SECRETS": "Un complemento integrado en Navide conserva sus secretos",
  "_BIND_ON_APPROVE": "Una vez permitido, su chat también se vincula al panel «{pane}» (lo pidió {asker})",
  "_RESTART_NOTE": "Los paneles ya abiertos lo aplican al reiniciarse.",
+ "_NOT_SENT_YET": "Navide todavía no recibe estos datos, así que por ahora no se envía nada.",
  "_SETTING_ADDED": "Añadido: ",
  "_APPLICATION_FIELDS": {
   "applicant_type": "Solicitas como",
@@ -1784,6 +1800,10 @@
    "guard.commands_enabled": "Revisar comandos peligrosos",
    "agentTeam.yolo": "Omitir las solicitudes de permiso de forma predeterminada",
    "agentTeam.cliPermission": "Omisión de permisos",
+   "guard.recheck_enabled": "Volver a preguntar si llega otro mensaje",
+   "guard.mask_enabled": "Ocultar claves y contraseñas",
+   "guard.review_enabled": "La revisión con AI usa tu propia configuración",
+   "guard.git_enabled": "No ejecutar programas del proyecto al ver Git",
    "guard.allow_prefixes": "Excepciones de permiso de Guard",
    "agentTeam.limits.arenaMaxCandidates": "Máximo de modelos por arena",
    "agentTeam.resources.autoReclaim": "Liberar paneles inactivos cuando falte memoria",
@@ -1824,6 +1844,7 @@
    "agentTeam.resumeConcurrency": "Límite de reanudaciones simultáneas",
    "agentTeam.quotaResetResume": "Continuar cuando se restablezca la cuota",
    "agentTeam.paneRescue.auto": "Recuperar automáticamente los paneles detenidos",
+   "agentTeam.browser.autoReturn": "Devolver las páginas del navegador al agente automáticamente",
    "channels.share_open_notify": "Avisos de apertura de enlaces compartidos",
    "quota_failover.policy": "Cambio de cuenta cuando se agota la cuota",
    "agentTeam.loopFailoverResume": "Reanudar un loop justo después de cambiar cuando se agota la cuota",
@@ -1950,5 +1971,22 @@
    "No permitir",
    ""
   ]
+ },
+ "_FOLDER_START": {
+  "folder.start": [
+   "¿Iniciar en esta carpeta?",
+   "Navide aún no ha iniciado una IA en esta carpeta en este ordenador. Al iniciar, la IA puede leer y modificar los archivos de aquí y también ejecutar programas que contenga.",
+   "Pulsa Iniciar solo si confías en su procedencia.",
+   "Iniciar",
+   "Cancelar",
+   "Permitido. Iniciando."
+  ]
+ },
+ "_FOLDER_KINDS": {
+  "runs": "ejecuta comandos",
+  "address": "cambia la dirección de conexión",
+  "tools": "conecta herramientas",
+  "unsure": "no se puede confirmar qué hacen sus ajustes",
+  "none": "No se han encontrado ajustes conocidos, lo que no significa que no los haya."
  }
 }

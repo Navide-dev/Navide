@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from agent_team_backend import (
+    acp_vendors,
     agent_messaging,
     commander_swap,
     onboarding_deps,
@@ -69,6 +70,49 @@ async def test_options_put_a_cli_that_is_not_installed_last(monkeypatch: pytest.
     assert all(a["installed"] for a in agents[:-1])
 
 
+@pytest.mark.parametrize("came_from,acp_on,offered", [
+    ("gemini", True, True), ("gemini", False, False), ("claude", True, False), ("", True, False),
+])
+async def test_gemini_is_offered_only_to_a_pane_that_can_go_back_to_it(
+    monkeypatch: pytest.MonkeyPatch, came_from: str, acp_on: bool, offered: bool,
+) -> None:
+    monkeypatch.setattr(commander_swap, "_vendor_labels", lambda: {"codex": "Codex", "kimi": "Kimi", "aider": "Aider"})
+    monkeypatch.setattr(commander_swap, "_accounts", lambda: [])
+    monkeypatch.setattr(onboarding_deps, "quick_status", lambda: {"deps": [
+        {"id": "aider", "group": "agent_cli", "status": "missing"},
+    ]})
+    monkeypatch.setattr(acp_vendors, "ACP_LAUNCHES", dict(acp_vendors.VERIFIED_LAUNCHES) if acp_on else {})
+    monkeypatch.setattr(pane_cli_switch, "_CAME_FROM", {"p2": came_from} if came_from else {})
+    plain = [("codex", "Codex", True), ("kimi", "Kimi", True), ("aider", "Aider", False)]
+
+    async def rows(**payload: Any) -> list[tuple[str, str, bool]]:
+        agents = (await _call("pane.switch_cli_options", **payload))["payload"]["agents"]
+        return [(a["agent_key"], a["label"], a["installed"]) for a in agents]
+
+    assert await rows(pane_id="p2") == (plain[:2] + [("gemini", "Gemini CLI", True)] + plain[2:] if offered else plain)
+    assert await rows(pane_id="another") == plain
+    assert await rows() == plain
+
+
+async def test_gemini_stays_on_offer_once_the_handoff_was_taken(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(commander_swap, "_vendor_labels", lambda: {"codex": "Codex"})
+    monkeypatch.setattr(commander_swap, "_accounts", lambda: [])
+    monkeypatch.setattr(onboarding_deps, "quick_status", lambda: {"deps": []})
+    monkeypatch.setattr(acp_vendors, "ACP_LAUNCHES", dict(acp_vendors.VERIFIED_LAUNCHES))
+    monkeypatch.setattr(pane_cli_switch, "_CAME_FROM", {})
+    monkeypatch.setattr(pane_cli_switch, "_RAN_ACP_ONLY", {"p2": "gemini"})
+    on = {"p2": "codex"}
+    monkeypatch.setattr(agent_messaging, "current", lambda pid: SimpleNamespace(pane_id=pid, agent_key=on.get(pid, "codex")))
+
+    async def keys(pane_id: str) -> list[str]:
+        return [a["agent_key"] for a in (await _call("pane.switch_cli_options", pane_id=pane_id))["payload"]["agents"]]
+
+    assert await keys("p2") == ["codex", "gemini"]
+    assert await keys("p5") == ["codex"]
+    on["p2"] = "gemini"  # on it now: as for every other Gemini pane
+    assert await keys("p2") == ["codex"]
+
+
 async def test_switch_goes_through_pane_cli_switch(monkeypatch: pytest.MonkeyPatch) -> None:
     pane = SimpleNamespace(pane_id="p1")
     monkeypatch.setattr(agent_messaging, "current", lambda pid: pane if pid == "p1" else None)
@@ -85,3 +129,46 @@ async def test_switch_goes_through_pane_cli_switch(monkeypatch: pytest.MonkeyPat
     assert calls[0]["source"] == "user" and calls[0]["who"] == "user"
     sent = await _call("pane.switch_cli", pane_id="gone", agent_key="codex")
     assert sent["error"]["code"] == "NOT_FOUND"
+
+
+async def test_a_switch_is_called_off_by_its_pane(monkeypatch: pytest.MonkeyPatch) -> None:
+    # "old" is an id pane p1 had before.
+    monkeypatch.setattr(agent_messaging, "current", lambda pid: {
+        "p1": SimpleNamespace(pane_id="p1"), "old": SimpleNamespace(pane_id="p1"), "p2": SimpleNamespace(pane_id="p2")}.get(pid))
+    monkeypatch.setattr(pane_cli_switch, "cancel", lambda pid: pid == "p1")
+    assert (await _call("pane.switch_cli_cancel", pane_id="old"))["payload"] == {"ok": True}
+    assert (await _call("pane.switch_cli_cancel", pane_id="gone"))["payload"] == {"ok": False}
+    assert (await _call("pane.switch_cli_cancel", pane_id="p1"))["payload"] == {"ok": True}
+    assert (await _call("pane.switch_cli_cancel", pane_id="p2"))["payload"] == {"ok": False}
+
+
+async def test_the_handoff_state_goes_to_pane_cli_switch(monkeypatch: pytest.MonkeyPatch) -> None:
+    pane = SimpleNamespace(pane_id="p1")
+    monkeypatch.setattr(agent_messaging, "current", lambda pid: pane if pid == "p1" else None)
+    calls: list[tuple[Any, ...]] = []
+
+    async def state(p: Any, name: str, **kw: Any) -> None:
+        calls.append((p, name, kw))
+
+    monkeypatch.setattr(pane_cli_switch, "handoff_state", state)
+    await _call("pane.handoff_state", pane_id="p1", state="stopped", screen="Pick one", came_from="claude")
+    assert calls == [(pane, "stopped", {"screen": "Pick one", "withheld": False, "approval": "", "came_from": "claude"})]
+    assert (await _call("pane.handoff_state", pane_id="p1", state="other"))["error"]["code"] == "BAD_REQUEST"
+    assert (await _call("pane.handoff_state", pane_id="gone", state="sent"))["error"]["code"] == "NOT_FOUND"
+    assert len(calls) == 1
+
+
+async def test_the_window_that_switches_hears_while_the_old_cli_is_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agent_messaging, "current", lambda pid: SimpleNamespace(pane_id=pid))
+
+    async def switch(p: Any, agent_key: str, *, on_asking: Any, **kw: Any) -> dict[str, Any]:
+        await on_asking(True)
+        await on_asking(False)
+        return {"ok": True}
+
+    monkeypatch.setattr(pane_cli_switch, "switch_pane_cli", switch)
+    session = Session()
+    await pane_cli_switch_ws.HANDLERS["pane.switch_cli"](session, "id", "pane.switch_cli", {"pane_id": "p1", "agent_key": "codex"})
+    assert [(m["type"], m["payload"].get("asking")) for m in session.sent] == [
+        ("pane.switch_cli_asking", True), ("pane.switch_cli_asking", False), ("pane.switch_cli.result", None)]
+    assert session.sent[0]["payload"]["pane_id"] == "p1"

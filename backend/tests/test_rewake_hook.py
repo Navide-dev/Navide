@@ -577,6 +577,7 @@ def test_the_waiter_claims_a_session_id_that_changed_under_its_pane(
 
     assert resp.status_code == 200
     assert fresh.pane_for_session("new-sid")[0] == "pw"
+    assert [e["payload"]["started_over"] for e in events if e["type"] == "session.detected"] == [True]
     states = [e["payload"] for e in events if e["type"] == "agent_msg.push_state"]
     assert states and states[0]["pane_id"] == "pw" and states[0]["ready"] is True
 

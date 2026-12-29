@@ -1,0 +1,12 @@
+ ▝▝   ▝▝   /private/tmp/demo
+
+
+
+────────────────────────────────────────
+  Select model
+  Your pick is the default for new 
+  sessions. For other models, use 
+  --model.
+    ↑ 2 more
+    3. Fable                Fable 5.2
+  ❯ 4. Sonnet ✔             Sonnet 5.5

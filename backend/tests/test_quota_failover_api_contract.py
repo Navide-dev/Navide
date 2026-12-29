@@ -440,7 +440,16 @@ async def test_untrusted_or_wrong_signal_reports_never_switch(rig) -> None:
 
 
 @pytest.mark.usefixtures("claude_hot")
-async def test_swap_failure_stops_the_automatic_run_without_trying_the_next_candidate(rig) -> None:
+async def test_swap_failure_tries_the_next_candidate_once_then_stops_and_pays_for_no_key(rig, monkeypatch) -> None:
+    from agent_team_backend import api_key_accounts
+
+    paid: list[str] = []
+
+    async def take_over(_service: Any, incident: Any) -> bool:
+        paid.append(incident.id)
+        return True
+
+    monkeypatch.setattr(api_key_accounts, "take_over", take_over)
     s = session()
     a, b = two_accounts(rig, "claude", secret=CLAUDE_OK_SECRET)
     c = rig.store.create(agent_key="claude", name="C")["id"]
@@ -452,8 +461,8 @@ async def test_swap_failure_stops_the_automatic_run_without_trying_the_next_cand
 
     incident = ok(await call(s, "quota_failover.report", report_payload("claude", "p1", idem="r1")))["incident"]
     assert incident["state"] == "notify-stopped" and incident["reason"] == "swap-failed"
-    assert incident["tried"] == [b]
-    assert rig.vault.switch_calls == [("claude", a, b, None)]  # C was never attempted
+    assert rig.vault.switch_calls == [("claude", a, b, None), ("claude", a, c, None)]  # each once
+    assert paid == []
     assert rig.store.list()["defaults"]["claude"] == a
     state = ok(await call(s, "quota_failover.get_state", {}, msg_id="st"))
     assert state["budget"]["claude"]["used"] == 0  # a rolled-back swap costs nothing
@@ -463,7 +472,8 @@ async def test_swap_failure_stops_the_automatic_run_without_trying_the_next_cand
     # not start a second attempt.
     again = ok(await call(s, "quota_failover.report", report_payload("claude", "p1", idem="r1"), msg_id="again"))
     assert again["created"] is False and again["incident"]["id"] == incident["id"]
-    assert rig.vault.switch_calls == [("claude", a, b, None)]
+    assert rig.vault.switch_calls == [("claude", a, b, None), ("claude", a, c, None)]
+    assert paid == []
 
 
 # ── restart vendor: prepare / ack / commit ───────────────────────────────────

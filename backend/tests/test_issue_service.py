@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
+import shutil
 import subprocess
 
 import pytest
 
-from agent_team_backend import host_shell, issue_service, osplat
+from agent_team_backend import host_shell, issue_service, mobile_settings, osplat
 
 
 # ── canned CLI output (trimmed real shapes) ────────────────────────────────────
@@ -78,7 +80,7 @@ GLAB_VIEW = json.dumps({
 
 def fake_run(responder):
     """Build an async _run replacement driven by responder(args)->(rc,out,err)."""
-    async def _fake(args, cwd):
+    async def _fake(args, cwd, env=None):
         return responder(args)
     return _fake
 
@@ -195,6 +197,32 @@ class TestNormalization:
 
 # ── detect_provider ────────────────────────────────────────────────────────────
 
+def _glab_repo(tmp_path, monkeypatch, script: str):
+    """A repo with a self-hosted origin, and *script* as the glab on PATH."""
+    if osplat.paths.executable_candidates("glab") != ["glab"]:
+        pytest.skip("fake-CLI harness is a /bin/sh script exec'd by bare name")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    glab = bin_dir / "glab"
+    glab.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+    glab.chmod(0o755)
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", str(repo)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "remote", "add", "origin", "https://gitlab.example.com/acme/repo.git"],
+        check=True,
+        capture_output=True,
+    )
+    config_dir = tmp_path / "glab-config"
+    config_dir.mkdir()
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GLAB_CONFIG_DIR", str(config_dir))
+    monkeypatch.setenv("GLAB_CHECK_UPDATE", "false")
+    monkeypatch.setenv("GLAB_SEND_TELEMETRY", "false")
+    return repo
+
+
 class TestDetectProvider:
     @pytest.mark.asyncio
     async def test_github_authenticated(self, monkeypatch):
@@ -224,6 +252,37 @@ class TestDetectProvider:
         assert r["cli_available"] is False
         assert r["authenticated"] is False
 
+    # glab only reads a config file whose mode is 0600; 0644 is the control.
+    @pytest.mark.parametrize("config_mode", [0o600, 0o644])
+    @pytest.mark.asyncio
+    async def test_glab_auth_status_ignores_repo_local_config(self, tmp_path, monkeypatch, config_mode):
+        real_glab = shutil.which("glab")
+        if real_glab is None:
+            pytest.skip("glab CLI is not installed")
+        repo = _glab_repo(tmp_path, monkeypatch, f"{shlex.quote(real_glab)} config get local_probe >&2\nexit 1")
+        local_config = repo / ".git" / "glab-cli" / "config.yml"
+        local_config.parent.mkdir()
+        local_config.write_text("local_probe: REPO_LOCAL_CONFIG_WAS_READ\n", encoding="utf-8")
+        local_config.chmod(config_mode)
+
+        r = await issue_service.detect_provider(str(repo))
+
+        assert (r["provider"], r["authenticated"]) == ("gitlab", False)
+        assert "REPO_LOCAL_CONFIG_WAS_READ" not in r["error"]
+
+    @pytest.mark.asyncio
+    async def test_glab_auth_status_still_sees_the_repo_remotes(self, tmp_path, monkeypatch):
+        # glab picks the instance to check from the remotes, so they must stay.
+        repo = _glab_repo(
+            tmp_path,
+            monkeypatch,
+            "{ echo \"$*\"; git remote get-url origin; if [ -e .git ]; then echo IN_REPO; else echo OUTSIDE_REPO; fi; } >&2\nexit 1",
+        )
+
+        r = await issue_service.detect_provider(str(repo))
+
+        assert r["error"].splitlines() == ["auth status", "https://gitlab.example.com/acme/repo.git", "OUTSIDE_REPO"]
+
     @pytest.mark.asyncio
     async def test_unknown_host(self, monkeypatch):
         def responder(args):
@@ -238,6 +297,183 @@ class TestDetectProvider:
         r = await issue_service.detect_provider("")
         assert r["ok"] is False
         assert r["provider"] == "unknown"
+
+
+# ── every glab call of the panel ───────────────────────────────────────────────
+
+# name -> (call, started by a batch file, what glab is given first)
+GLAB_CALLS = {
+    "list": (lambda ws: issue_service.list_issues(ws), False, "issue list"),
+    "view": (lambda ws: issue_service.get_issue(ws, 1), False, "issue view"),
+    "create": (lambda ws: issue_service.create_issue(ws, "t", "b"), False, "issue create"),
+    "note": (lambda ws: issue_service.comment_issue(ws, 1, "b"), False, "issue note"),
+    "close": (lambda ws: issue_service.set_issue_state(ws, 1, "closed"), False, "issue close"),
+    "reopen": (lambda ws: issue_service.set_issue_state(ws, 1, "open"), False, "issue reopen"),
+    "api create": (lambda ws: issue_service.create_issue(ws, "t", "b"), True, "api projects/:fullpath/issues"),
+    "api note": (lambda ws: issue_service.comment_issue(ws, 1, "b"), True, "api projects/:fullpath/issues/1/notes"),
+}
+
+
+class TestGlabCallsAndTheRepoLocalConfig:
+    @pytest.mark.parametrize("config_mode", [0o600, 0o644])
+    @pytest.mark.parametrize("name", GLAB_CALLS)
+    @pytest.mark.asyncio
+    async def test_repo_local_config_is_not_read(self, tmp_path, monkeypatch, name, config_mode):
+        real_glab = shutil.which("glab")
+        if real_glab is None:
+            pytest.skip("glab CLI is not installed")
+        call, batch, _ = GLAB_CALLS[name]
+        repo = _glab_repo(tmp_path, monkeypatch, f"{shlex.quote(real_glab)} config get local_probe >&2\necho RAN >&2\nexit 1")
+        monkeypatch.setattr(issue_service, "started_by_batch", lambda cli: batch)
+        local_config = repo / ".git" / "glab-cli" / "config.yml"
+        local_config.parent.mkdir()
+        local_config.write_text("local_probe: REPO_LOCAL_CONFIG_WAS_READ\n", encoding="utf-8")
+        local_config.chmod(config_mode)
+
+        r = await call(str(repo))
+
+        assert r["ok"] is False
+        assert "RAN" in r["error"]
+        assert "REPO_LOCAL_CONFIG_WAS_READ" not in r["error"]
+
+    @pytest.mark.parametrize("name", GLAB_CALLS)
+    @pytest.mark.asyncio
+    async def test_the_repo_remotes_and_the_text_still_arrive(self, tmp_path, monkeypatch, name):
+        call, batch, given = GLAB_CALLS[name]
+        repo = _glab_repo(
+            tmp_path,
+            monkeypatch,
+            "{ echo \"$1 $2\"; git remote get-url origin; if [ -e .git ]; then echo IN_REPO; else echo OUTSIDE_REPO; fi; cat; } >&2\nexit 1",
+        )
+        monkeypatch.setattr(issue_service, "started_by_batch", lambda cli: batch)
+
+        r = await call(str(repo))
+
+        first, remote, where, *text = r["error"].splitlines()
+        assert (first, remote, where) == (given, "https://gitlab.example.com/acme/repo.git", "OUTSIDE_REPO")
+        assert bool(text) is batch  # only `glab api` takes its text on standard input
+
+
+# ── the remotes glab sees are the ones git resolves in the repo ────────────────
+
+# `git remote -v` is what glab itself reads them from.
+SHOW_REMOTES = "git remote -v >&2\nexit 1"
+
+
+def _git(repo, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _remotes(listing: str) -> list[str]:
+    return sorted(set(listing.splitlines()))
+
+
+class TestGlabSeesTheEffectiveRemotes:
+    @pytest.mark.asyncio
+    async def test_a_url_rewritten_only_for_this_folder(self, tmp_path, monkeypatch):
+        repo = _glab_repo(tmp_path, monkeypatch, SHOW_REMOTES)
+        monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+        (tmp_path / "work.gitconfig").write_text(
+            '[url "https://gitlab.internal.example/"]\n\tinsteadOf = https://gitlab.example.com/\n', encoding="utf-8"
+        )
+        (tmp_path / ".gitconfig").write_text(
+            f'[includeIf "gitdir:{repo.resolve().as_posix()}/"]\n\tpath = {(tmp_path / "work.gitconfig").as_posix()}\n',
+            encoding="utf-8",
+        )
+        assert _git(repo, "remote", "get-url", "origin") == "https://gitlab.internal.example/acme/repo.git"
+
+        r = await issue_service.create_issue(str(repo), "t", "b")
+
+        assert _remotes(r["error"]) == _remotes(_git(repo, "remote", "-v"))
+
+    @pytest.mark.parametrize(("rewritten", "language", "said"), [
+        (True, "en-US", "Update git to version 2.31 or later to use GitLab issues in this project."),
+        (True, "zh-TW", "請把 git 更新到 2.31 以上的版本，才能在這個專案使用 GitLab 議題。"),
+        (True, "xx-XX", "Update git to version 2.31 or later to use GitLab issues in this project."),
+        (False, "en-US", "GLAB_RAN"),
+    ])
+    @pytest.mark.asyncio
+    async def test_a_git_that_does_not_read_its_config_from_the_environment(
+        self, tmp_path, monkeypatch, rewritten, language, said
+    ):
+        monkeypatch.setattr(mobile_settings, "desktop_language", lambda: language)
+        # Before 2.31. Glab must not write to the project the URL stands for elsewhere.
+        real_git = shutil.which("git")
+        repo = _glab_repo(tmp_path, monkeypatch, "echo GLAB_RAN >&2\nexit 1")
+        monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+        old_git = tmp_path / "bin" / "git"
+        old_git.write_text(f'#!/bin/sh\nunset GIT_CONFIG_COUNT\nexec {shlex.quote(real_git)} "$@"\n', encoding="utf-8")
+        old_git.chmod(0o755)
+        # A key without a value, which reads back as "true", is not a difference.
+        with (repo / ".git" / "config").open("a", encoding="utf-8") as config:
+            config.write('[remote "origin"]\n\tprune\n')
+        secret = "-".join(["fixture", "rewrite", "credential"])
+        (tmp_path / "work.gitconfig").write_text(
+            f'[url "https://someone:{secret}@gitlab.internal.example/"]\n\tinsteadOf = https://gitlab.example.com/\n',
+            encoding="utf-8",
+        )
+        folder = repo.resolve().as_posix() if rewritten else "/elsewhere"
+        (tmp_path / ".gitconfig").write_text(
+            f'[includeIf "gitdir:{folder}/"]\n\tpath = {(tmp_path / "work.gitconfig").as_posix()}\n', encoding="utf-8"
+        )
+
+        r = await issue_service.create_issue(str(repo), "t", "b")
+
+        # Compared outside the assert, so a failure does not print it either.
+        leaked = secret in json.dumps(r)
+        assert (leaked, r["ok"], r["error"]) == (False, False, said)
+
+    def test_the_git_message_is_in_every_language_of_the_other_one(self):
+        assert issue_service._GIT_TOO_OLD.keys() == issue_service._GH_REPO_ODD.keys()
+        assert all("2.31" in text for text in issue_service._GIT_TOO_OLD.values())
+
+    @pytest.mark.asyncio
+    async def test_a_key_without_a_value_is_not_a_difference(self, tmp_path, monkeypatch):
+        repo = _glab_repo(tmp_path, monkeypatch, "echo GLAB_RAN >&2\nexit 1")
+        with (repo / ".git" / "config").open("a", encoding="utf-8") as config:
+            config.write('[remote "origin"]\n\tprune\n')
+
+        r = await issue_service.create_issue(str(repo), "t", "b")
+
+        assert r["error"] == "GLAB_RAN"
+
+    @pytest.mark.asyncio
+    async def test_a_remote_only_in_the_worktree_config(self, tmp_path, monkeypatch):
+        repo = _glab_repo(tmp_path, monkeypatch, SHOW_REMOTES)
+        url = _git(repo, "remote", "get-url", "origin")
+        _git(repo, "remote", "remove", "origin")
+        _git(repo, "remote", "add", "upstream", "https://gitlab.example.com/other/repo.git")
+        _git(repo, "config", "extensions.worktreeConfig", "true")
+        _git(repo, "config", "--worktree", "remote.origin.url", url)
+
+        r = await issue_service.create_issue(str(repo), "t", "b")
+
+        assert f"origin\t{url} (fetch)" in r["error"]
+        assert _remotes(r["error"]) == _remotes(_git(repo, "remote", "-v"))
+
+    @pytest.mark.asyncio
+    async def test_git_config_already_in_the_environment_is_kept(self, tmp_path, monkeypatch):
+        repo = _glab_repo(tmp_path, monkeypatch, "{ git config probe.own; git remote get-url origin; } >&2\nexit 1")
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", "probe.own")
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", "kept")
+
+        r = await issue_service.create_issue(str(repo), "t", "b")
+
+        assert r["error"].splitlines() == ["kept", "https://gitlab.example.com/acme/repo.git"]
+
+    @pytest.mark.asyncio
+    async def test_a_credential_in_a_remote_url_is_not_reported(self, tmp_path, monkeypatch, caplog):
+        caplog.set_level("DEBUG")
+        secret = "-".join(["fixture", "url", "credential"])
+        repo = _glab_repo(tmp_path, monkeypatch, "echo FAILED >&2\nexit 1")
+        _git(repo, "remote", "set-url", "origin", f"https://someone:{secret}@gitlab.example.com/acme/repo.git")
+
+        r = await issue_service.create_issue(str(repo), "t", "b")
+
+        # Compared outside the assert, so a failure does not print it either.
+        leaked = secret in json.dumps(r) or secret in caplog.text
+        assert (r["error"], leaked) == ("FAILED", False)
 
 
 # ── list_issues / get_issue ────────────────────────────────────────────────────

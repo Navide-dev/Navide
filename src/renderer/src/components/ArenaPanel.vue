@@ -67,6 +67,8 @@ function budgetPct(usd: number): number {
 // ── Compare ──────────────────────────────────────────────────────────────
 const files = ref<ArenaCompareFile[]>([])
 const filesError = ref('')
+/** The candidates whose changes could not all be read. */
+const unread = ref<string[]>([])
 const pickedFile = ref('')
 const diffs = ref<Record<string, { text: string; truncated: boolean } | null>>({})
 
@@ -74,12 +76,14 @@ async function loadCompare(): Promise<void> {
   const r = run.value
   if (!r) return
   filesError.value = ''
-  const resp = await props.request<{ ok: boolean; files?: ArenaCompareFile[]; error?: string }>('arena.compare', { workspace_path: r.workspace, run_id: r.id })
+  unread.value = []
+  const resp = await props.request<{ ok: boolean; files?: ArenaCompareFile[]; unread?: string[]; error?: string }>('arena.compare', { workspace_path: r.workspace, run_id: r.id })
   if (!resp?.ok) {
     filesError.value = resp?.error || 'arena.compare failed'
     return
   }
   files.value = resp.files ?? []
+  unread.value = resp.unread ?? []
   if (!files.value.some((f) => f.path === pickedFile.value)) pickedFile.value = files.value[0]?.path ?? ''
   void loadDiffs()
 }
@@ -95,7 +99,7 @@ async function loadDiffs(): Promise<void> {
   const next: Record<string, { text: string; truncated: boolean } | null> = {}
   await Promise.all(r.candidates.map(async (cand) => {
     if (!row?.by[cand.id]) {
-      next[cand.id] = null
+      next[cand.id] = unread.value.includes(cand.id) ? { text: '', truncated: false } : null
       return
     }
     const resp = await props.request<{ ok: boolean; diff?: string; truncated?: boolean }>('arena.file_diff', {
@@ -116,7 +120,7 @@ watch([tab, () => props.runId], ([t]) => {
 
 // ── Merge ────────────────────────────────────────────────────────────────
 type MergeMode = 'whole' | 'mix' | 'branch'
-interface MergePreview { branch: string; expected_branch: string; dirty: boolean; new_commits: string[] }
+interface MergePreview { branch: string; expected_branch: string; dirty: boolean; new_commits: string[]; not_looked?: string[] }
 interface MergeResult { ok: boolean; error?: string; branch?: string; commit?: string; mode?: string; conflict_files?: string[] }
 
 const mergeMode = ref<MergeMode>('whole')
@@ -124,6 +128,11 @@ const squash = ref(true)
 const mergeCandidate = ref('')
 const picks = ref<Record<string, string>>({})
 const preview = ref<MergePreview | null>(null)
+/** A few of the inner repositories the check did not read, and how many more. */
+const notLooked = computed(() => {
+  const names = preview.value?.not_looked ?? []
+  return names.slice(0, 5).join(', ') + (names.length > 5 ? ` (+${names.length - 5})` : '')
+})
 const checkConfirmed = ref(false)
 const confirming = ref(false)
 const merging = ref(false)
@@ -321,7 +330,7 @@ useDialogFocus(root)
                   <td class="cid">{{ row.cand.id }}</td>
                   <td class="model">{{ row.cand.model || $t('arena.col.default-model', { cli: row.cand.agent }) }}</td>
                   <td>
-                    <template v-if="row.stat">
+                    <template v-if="row.stat && !unread.includes(row.cand.id)">
                       {{ $t('arena.col.files', { n: row.stat.files }) }}
                       <span class="add">+{{ row.stat.added }}</span><span class="del">−{{ row.stat.deleted }}</span>
                       <span v-if="row.stat.protected.length" class="prot inline">{{ $t('arena.col.protected', { n: row.stat.protected.length }) }}</span>
@@ -348,9 +357,10 @@ useDialogFocus(root)
               </tbody>
             </table>
 
+            <p v-for="id in unread" :key="id" class="err" data-testid="arena-unread">{{ id }} · {{ $t('error.load-failed') }}</p>
             <p v-if="filesError" class="err">{{ filesError }}</p>
-            <p v-else-if="!files.length" class="muted">{{ $t('arena.compare.no-changes') }}</p>
-            <div v-else class="split">
+            <p v-else-if="!files.length && !unread.length" class="muted">{{ $t('arena.compare.no-changes') }}</p>
+            <div v-else-if="files.length" class="split">
               <ul class="files" data-testid="arena-files">
                 <li
                   v-for="f in files"
@@ -413,6 +423,7 @@ useDialogFocus(root)
 
             <div v-if="mergeMode !== 'branch' && preview" class="preview" data-testid="arena-merge-preview">
               <div>{{ $t('arena.merge.into', { branch: preview.branch || 'HEAD' }) }}</div>
+              <div v-if="notLooked" data-testid="arena-merge-not-looked">{{ $t('arena.merge.not-looked', { names: notLooked }) }}</div>
               <div v-if="preview.new_commits.length" class="warn">{{ $t('arena.merge.new-commits', { n: preview.new_commits.length }) }}</div>
               <div v-if="mergeBlocked && mergeBlocked !== 'busy' && mergeBlocked !== 'arena.merge.confirm-check'" class="warn">{{ $t(mergeBlocked, { branch: run.base_branch }) }}</div>
               <label v-if="run.check_command" class="check"><input v-model="checkConfirmed" type="checkbox" data-testid="arena-check-confirm" /> {{ $t('arena.merge.check-confirm', { cmd: run.check_command }) }}</label>

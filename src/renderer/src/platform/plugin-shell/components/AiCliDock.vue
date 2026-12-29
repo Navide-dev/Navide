@@ -62,6 +62,15 @@ const props = withDefaults(
     paneId: string
     /** terminal.create metadata origin tag (e.g. 'pipeline-manager'). */
     origin: string
+    /** Whether this screen has a menu up with a row that costs money: nothing
+     *  is typed into one. The window's own check, as this module knows no CLI's menus. */
+    paidMenuOnScreen: (screen: string, sent?: { text: string; before: string; agentKey: string }) => boolean
+    /** Whether the input box can still hold a text that was not submitted, and
+     *  whether an Enter on this screen sends it. The window's own check too. */
+    leftInBox: {
+      mayHold: (screen: string, left: { text: string; before: string; after: string; emptied: string }) => boolean
+      takesEnter: (screen: string, text: string) => boolean
+    }
     /** False while the host is still resolving its workspace — suppresses the
      *  no-workspace empty state until the answer is definitive. */
     workspaceResolved?: boolean
@@ -435,6 +444,8 @@ async function launch(resumeSessionId: string): Promise<void> {
         agentKey.value, false, resolved, undefined, () => crypto.randomUUID(),
       ) ?? { command: resolved, explicitSessionId: '' }
     const command = pinned.command
+    unsent = null
+    saysUnsent.value = false
     await term.spawn({
       // The host port knows the platform and builds the command (PowerShell and
       // cmd.exe on Windows; the same wrapping as App.vue spawns elsewhere).
@@ -459,6 +470,8 @@ async function launch(resumeSessionId: string): Promise<void> {
         cli_command: command,
         agent_label: agentLabel.value,
         ...(pinned.explicitSessionId ? { explicit_session_id: pinned.explicitSessionId } : {}),
+        // Nobody pressed for a resume: it is kept off the API key chosen for new panes.
+        ...(resumeSessionId ? { reopened_from: '', reopen_reason: 'dock-resume' } : {}),
       },
       // Same place the main window logs a manual pane. No resumeKey: it would
       // rewrite useTerminal's persist key, and the connect-time reattach finds
@@ -469,6 +482,7 @@ async function launch(resumeSessionId: string): Promise<void> {
       // rebind a live conversation and re-inject context into it. A still-live
       // predecessor is reaped via replaces_terminal_id.
       skipReattach: true,
+      ...(resumeSessionId ? { userInitiated: false } : {}),
     })
     // Context is injected on FRESH spawns only — reattach keeps the running
     // conversation untouched (mount-time tryReattach already claimed any live
@@ -481,21 +495,70 @@ async function launch(resumeSessionId: string): Promise<void> {
   finally { starting.value = false }
 }
 
+/** The rows a menu needs: a dock lower than that shows only the end of one. */
+const MENU_SCREEN_LINES = 25
+
+/** A menu with a paid row is up, or this window gave no check to tell by. */
+function paidMenuUp(term: InstanceType<typeof AiCliTerminal>, visible = term.readVisibleScreen()): boolean {
+  const shows = (screen: string): boolean => props.paidMenuOnScreen?.(screen) ?? true
+  return shows(visible) || (visible.split('\n').length < MENU_SCREEN_LINES && shows(term.readScreenTail(MENU_SCREEN_LINES)))
+}
+
+/** Pasted and not submitted: the user's to look at, with the screen it went
+ *  over, the last one looked at, and the one the user pressed Enter on since. */
+let unsent: { text: string; before: string; after: string; emptied: string } | null = null
+/** Said in the panel until the user types there. */
+const saysUnsent = ref(false)
+
 /** Paste `build()`'s text and submit it. True when both the paste and the
- *  submitting CR left; false when there was nothing to send or a send failed. */
+ *  submitting CR left; false when there was nothing to send, a send failed, the
+ *  text is not seen in the box, or a menu with a paid row is up: the CR could
+ *  pick it, and that is the user's. */
 async function pasteContext(
   term: InstanceType<typeof AiCliTerminal>,
   build: () => string | Promise<string>
 ): Promise<boolean> {
   const text = await build()
-  if (!text) return false
+  const before = term.readVisibleScreen()
+  if (!text || paidMenuUp(term, before)) return false
+  // What an earlier paste left in the box: not pasted twice, and not sent as one with this.
+  const held = unsent !== null && props.leftInBox.mayHold(before, unsent)
+  const sent = held && unsent ? unsent : { text, before, after: '', emptied: '' }
+  if (sent.text !== text) return leftUnsent()
   // The two halves are separate sends 300 ms apart, so the transport can go
   // down between them. Sending the CR regardless would submit whatever the
   // prompt already held — or an empty line — as if it were this context.
-  if (!term.pasteText(bracketedPaste(text))) return false
-  // Let the CLI ingest the paste before the submitting CR.
-  await new Promise((r) => setTimeout(r, 300))
-  return term.pasteText('\r')
+  if (!held) {
+    if (!term.pasteText(bracketedPaste(text))) return false
+    unsent = sent
+  }
+  // Let the CLI ingest the paste before the submitting CR, and look again
+  // while a slow one has not drawn it yet.
+  const looks = Math.min(8_000, Math.max(6_000, text.length / 6)) / 200
+  for (let tries = 0; tries <= looks; tries++) {
+    await new Promise((r) => setTimeout(r, tries ? 200 : 300))
+    if (paidMenuUp(term)) break
+    sent.after = term.readVisibleScreen()
+    if (props.paidMenuOnScreen(sent.after, { ...sent, agentKey: agentKey.value })) continue
+    if (!term.pasteText('\r')) return false
+    unsent = null
+    saysUnsent.value = false
+    return true
+  }
+  return leftUnsent()
+}
+
+/** A key of the user's: Enter, or Ctrl+C, can take what was left out of the box. */
+function onUserKey(event: KeyboardEvent): void {
+  saysUnsent.value = false
+  if (!unsent || !(event.key === 'Enter' || (event.ctrlKey && event.key === 'c'))) return
+  const screen = termRef.value?.readVisibleScreen() ?? ''
+  if (props.leftInBox.takesEnter(screen, unsent.text)) unsent.emptied = screen
+}
+
+function leftUnsent(): false {
+  saysUnsent.value = true
+  return false
 }
 
 /** Wait for the CLI's output to go quiet (injectQuietMs of silence after its
@@ -639,6 +702,7 @@ defineExpose({ start, stop, interrupt, pasteText, injectNow, toggle, terminal: t
       <span v-if="workspacePath" class="ai-cli-ws" v-truncate :title="workspacePath">{{ workspaceName }}</span>
     </div>
     <p v-if="rosterError" class="ai-cli-roster-error">{{ t('dockWindow.roster-error', { reason: rosterError }) }}</p>
+    <p v-if="saysUnsent" class="ai-cli-roster-error" role="alert" data-testid="ai-cli-unsent">{{ t('ai-cli.left-in-box') }}</p>
     <div v-if="!active" class="ai-cli-controls">
       <select v-model="agentKey" class="ai-cli-agent-select">
         <option v-for="s in agentSpecs" :key="s.agentKey" :value="s.agentKey">{{ s.label }}</option>
@@ -670,6 +734,7 @@ defineExpose({ start, stop, interrupt, pasteText, injectNow, toggle, terminal: t
       :workspace-path="workspacePath"
       :mention-candidates="mentionCandidateGetter"
       class="ai-cli-term"
+      @keydown.capture="onUserKey"
     />
   </div>
 </template>

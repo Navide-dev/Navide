@@ -165,9 +165,19 @@ describe('runAgentAccountSwitch', () => {
     expect(queue.size).toBe(0)
   })
 
-  it('queues behind busy panes and runs once they are idle', async () => {
+  // It moves no login: only its panes follow, each once its own turn is over.
+  it('switches claude now, busy panes or not', async () => {
+    const { d, calls, asClick, queue } = deps({ busy: 2 })
+    expect((await runAgentAccountSwitch(args, d)).status).toBe('switched')
+    expect(calls).toEqual([['claude', 'p-b']])
+    expect(asClick).toEqual([false])
+    expect(queue.size).toBe(0)
+  })
+
+  it('queues any other CLI behind busy panes and runs once they are idle', async () => {
     const { d, calls, settled, queue, setBusy } = deps({ busy: 2 })
-    expect(await runAgentAccountSwitch(args, d)).toMatchObject({ status: 'queued', waiting: 2 })
+    d.accounts = accounts({ findProfile: (id) => (id === 'p-a' ? { agentKey: 'codex', name: 'Account 1' } : { agentKey: 'codex', name: 'Work', nameIsCustom: true }) })
+    expect(await runAgentAccountSwitch({ ...args, agentKey: 'codex' }, d)).toMatchObject({ status: 'queued', waiting: 2 })
     expect(queue.size).toBe(1)
     await queue.tick()
     expect(calls.length).toBe(1)

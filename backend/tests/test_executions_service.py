@@ -215,6 +215,16 @@ async def test_remove_deletes_only_the_target_line(monkeypatch):
     assert written == ["0 3 * * * /bin/true\n"]
 
 
+async def test_restore_puts_the_line_back_at_the_end_once(monkeypatch):
+    written = _capture_write(monkeypatch, "0 3 * * * /bin/true\n")
+    await svc.restore_crontab_entry("0 9 * * * /bin/false")
+    assert written == ["0 3 * * * /bin/true\n0 9 * * * /bin/false\n"]
+    for refused in ("0 3 * * * /bin/true", "0 9 * * * /bin/false\n* * * * * /bin/date"):
+        with pytest.raises(svc.ExecutionsError):
+            await svc.restore_crontab_entry(refused)
+    assert len(written) == 1
+
+
 async def test_failed_install_raises_with_stderr(monkeypatch):
     def respond(argv):
         if argv[1] == "-l":
@@ -348,6 +358,25 @@ async def test_remove_deletes_the_plist_after_a_clean_bootout(tmp_path, monkeypa
     _stub_run(monkeypatch, {"launchctl": (0, "", "")})
     await svc.remove_launch_agent("com.foo")
     assert not plist.exists()
+
+
+@_needs_launchd_uid
+async def test_restore_writes_the_plist_back_only_where_it_may(tmp_path, monkeypatch):
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    monkeypatch.setattr(svc, "_launch_agents_dir", lambda: agents)
+    calls = _stub_run(monkeypatch, {"launchctl": (0, "", "")})
+    content = plistlib.dumps({"Label": "com.foo"}).decode()
+    plist = agents / "com.foo.plist"
+    await svc.restore_launch_agent(content, str(plist), False)
+    assert plist.read_text() == content and calls == []
+    # Never over a file that is there again, nor anywhere else.
+    for path in (plist, tmp_path / "com.foo.plist", agents / "com.foo.sh"):
+        with pytest.raises(svc.ExecutionsError):
+            await svc.restore_launch_agent(content, str(path), False)
+    plist.unlink()
+    await svc.restore_launch_agent(content, str(plist), True)
+    assert any("bootstrap" in call for call in calls)
 
 
 async def test_list_launch_agents_unions_both_sources(tmp_path, monkeypatch):
@@ -576,6 +605,64 @@ def test_entry_name_variants():
     for command, expected in cases.items():
         entries, _ = svc.parse_crontab(f"0 1 * * * {command}\n")
         assert entries[0]["name"] == expected, command
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("KEY=aaa/bbb prog", "prog"),
+        ("env KEY=aaa/bbb /opt/tools/prog --now", "prog"),
+        ('KEY="aaa bbb/ccc" python3 /srv/app/tick.py', "tick.py"),
+        ("KEY=aaa bash", "bash"),
+        ("KEY=aaa/bbb", "cron"),
+        ('bash -c "curl https://host.example/hook/ccc"', "curl"),
+        ('/bin/zsh -lc "prog --key ddd"', "prog"),
+        ('sudo /bin/sh -c "KEY=aaa/bbb /opt/tools/prog"', "prog"),
+        ("bash -c 'KEY=aaa/bbb'", "cron"),
+        ("""python3 -c "open('/srv/ccc')" """, "python3"),
+        ("""node -e "fetch('https://host.example/hook/ccc')" """, "node"),
+        ("perl -ne 'print if /ccc/'", "perl"),
+        ("php -r 'echo 1/2;'", "php"),
+        ("php -nr 'echo 1/2;'", "php"),
+        ("""php --run 'get("https://host.example/hook/ccc");'""", "php"),
+        ("""perl -E 'get("https://host.example/hook/ccc")'""", "perl"),
+        ("perl -0777 -ne 'print if /ccc/'", "perl"),
+        ('sh -ce "curl https://host.example/hook/ccc"', "curl"),
+        ('bash -cx "prog https://host.example/hook/ccc"', "prog"),
+        ('fish --command "curl https://host.example/hook/ccc"', "curl"),
+        ('bash -lc "cd /srv/app && KEY=aaa/bbb prog"', "prog"),
+        ('bash -c ". /srv/env.sh; curl https://host.example/hook/ccc"', "curl"),
+        ("KEY=\"aaa bbb/ccc\" prog # it's", "cron"),
+    ],
+)
+def test_entry_name_is_a_program_not_a_value(command, expected):
+    """The name goes where the command itself does not, so it is never cut out
+    of a value or of code written on the line."""
+    entries, _ = svc.parse_crontab(f"0 1 * * * {command}\n")
+    assert entries[0]["name"] == expected
+    assert entries[0]["command"] == command.strip()
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ('"/Users/x/My Scripts/run it.sh" --fast', "run it"),
+        ("php -c /etc/php.ini /srv/app/artisan", "php.ini"),
+        ("python3 -m http.server", "http.server"),
+        ("bash -e /srv/run.sh", "run"),
+        ("curl https://host.example/hook/ccc", "curl"),
+        ("cd /srv/app && ./tick", "cd"),
+        ("/opt/tools/prog --now # it's", "prog"),
+        ("php /srv/app/artisan # it's", "artisan"),
+        ('bash -lc "cd /srv/app && ./tick"', "tick"),
+        ("perl -p /srv/script.pl", "script.pl"),
+        ("perl -MDate /srv/run.pl", "run.pl"),
+        ("ruby -rdate /srv/run.rb", "run.rb"),
+    ],
+)
+def test_entry_name_of_other_jobs_is_unchanged(command, expected):
+    entries, _ = svc.parse_crontab(f"0 1 * * * {command}\n")
+    assert entries[0]["name"] == expected
 
 
 async def test_symlink_escape_is_refused(tmp_path, monkeypatch):

@@ -99,13 +99,14 @@ function bindFocusListeners(): void {
 }
 
 /** Fire a native notification for a pane state change, subject to the gate.
- *  `title`/`body` are already localized by the caller (main stays i18n-agnostic). */
+ *  `title`/`body` are already localized by the caller (main stays i18n-agnostic).
+ *  True when one was shown. */
 function notifyPaneState(
   paneId: string,
   kind: NotifyKind,
   title: string,
   body: string
-): void {
+): boolean {
   bindFocusListeners()
   pendingPanes.value.add(paneId)
   const kinds = pendingKinds.get(paneId) ?? new Set<NotifyKind>()
@@ -114,19 +115,20 @@ function notifyPaneState(
   // Muted panes and the disabled toggle both short-circuit before dedup is
   // recorded, so unmuting / re-enabling lets the very next signal through
   // instead of treating it as a repeat.
-  if (mutedPanes.value.has(paneId)) return
+  if (mutedPanes.value.has(paneId)) return false
   if (!shouldNotify({
     appFocused: appFocused.value,
     lastKind: lastKindByPane.get(paneId),
     kind,
     enabled: systemNotifyEnabled(),
   })) {
-    return
+    return false
   }
   lastKindByPane.set(paneId, kind)
   // Sound off also silences the OS notification's own sound; the chime and the
   // system ding are the same "make noise" decision to the user.
   void window.agentTeam?.notify({ paneId, title, body, silent: !notifySoundEnabled() })
+  return true
 }
 
 /** A pane produced new activity (new turn): re-arm notifications for it so the

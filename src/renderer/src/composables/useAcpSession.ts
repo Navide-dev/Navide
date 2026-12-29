@@ -6,6 +6,7 @@
 // No PTY: nothing here types into a terminal. A prompt is one acp.prompt
 // request; the backend queues it behind a running turn.
 
+import { HELD_START_CODE, type HeldStart } from '../platform/terminal/ports/terminalDock'
 import { computed, reactive, ref } from 'vue'
 import { i18n, useNotify } from '@navide/plugin-ui/foundation'
 import { guardNoticesFromPane } from './useGuard'
@@ -23,6 +24,7 @@ import {
   type PendingPermission,
   type TranscriptEntry,
 } from '../lib/acpPane'
+import { acpSwitchSaved } from './useAcpPrefs'
 
 /** The slice of the backend client an ACP pane needs (useBackend's send/on). */
 export interface AcpPort {
@@ -67,6 +69,8 @@ export function useAcpSession(paneId: string, port: AcpPort) {
   // Navide Guard's reason beside a request it asks the person about (by request id).
   const guardReasons = reactive<Record<string, string>>({})
   const error = ref('')
+  /** Waiting for the user to allow the folder, or refused (folder_start). */
+  const startHeld = ref<HeldStart | null>(null)
   const exitCode = ref<number | null>(null)
   const stderrTail = ref('')
   const textSeen = ref(0) // monotonic: characters ever added to the transcript
@@ -85,11 +89,18 @@ export function useAcpSession(paneId: string, port: AcpPort) {
   const modes = ref<AcpMode[]>([])
   const currentModeId = ref('')
 
-  const displayStatus = computed(() => acpDisplayStatus(state.value, permissions.length))
+  const displayStatus = computed(() => startHeld.value
+    ? startHeld.value.state === 'waiting' ? 'awaiting' as const : 'stopped' as const
+    : acpDisplayStatus(state.value, permissions.length))
   const status = computed(() => acpTerminalStatus(state.value))
   const text = computed(() => transcriptText(transcript))
 
   let creating: Promise<void> | null = null
+  // A restart that reopens the session: its replay is the whole conversation,
+  // so the first of it takes the place of what the pane still shows.
+  let replayReplaces = false
+  // What a replay draws in the transcript (a command list or a mode is not the conversation).
+  const REPLAYED = new Set(['user_message_chunk', 'agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan'])
   let killRequested = false
   let firstOutputSeen = false
   const firstOutputListeners: Array<() => void> = []
@@ -125,6 +136,10 @@ export function useAcpSession(paneId: string, port: AcpPort) {
         const next = typeof update.currentModeId === 'string' ? update.currentModeId : ''
         if (!next || next === currentModeId.value) return
         currentModeId.value = next
+      }
+      if (replayReplaces && !sessionId.value && REPLAYED.has(String(update?.sessionUpdate ?? ''))) {
+        transcript.splice(0, transcript.length)
+        replayReplaces = false
       }
       const added = applyAcpUpdate(transcript, p.update)
       if (added > 0) textSeen.value += added
@@ -166,8 +181,10 @@ export function useAcpSession(paneId: string, port: AcpPort) {
    *  again after the agent stopped, it starts anew. */
   async function create(opts: {
     agentKey: string; cwd: string; outputLogFile?: string; loadSessionId?: string; resumeFromPane?: string
+    userInitiated?: boolean; openedByHand?: boolean
   }): Promise<void> {
-    if (creating && state.value !== 'exited' && state.value !== 'failed') return creating
+    if (creating && !startHeld.value && state.value !== 'exited' && state.value !== 'failed') return creating
+    startHeld.value = null
     if (creating) {
       // A restart of a stopped agent: what the last one left is cleared.
       sessionId.value = ''
@@ -176,12 +193,14 @@ export function useAcpSession(paneId: string, port: AcpPort) {
       exitCode.value = null
       stderrTail.value = ''
       permissions.splice(0, permissions.length)
+      replayReplaces = !!opts.loadSessionId
     }
     resumed.value = ''
     state.value = 'starting'
     startingStartedAt.value = Date.now()
     creating = (async () => {
       try {
+        await acpSwitchSaved()
         const reply = await port.send<{ session?: {
           session_id?: string; state?: string; acp_session_id?: string; resumed?: string
           load_session?: boolean; resume_session?: boolean; modes?: unknown
@@ -193,6 +212,8 @@ export function useAcpSession(paneId: string, port: AcpPort) {
             ...(opts.outputLogFile ? { output_log_file: opts.outputLogFile } : {}),
             ...(opts.loadSessionId ? { load_session_id: opts.loadSessionId } : {}),
             ...(opts.resumeFromPane ? { resume_from_pane: opts.resumeFromPane } : {}),
+            ...(opts.userInitiated ? { user_initiated: true } : {}),
+            ...(opts.openedByHand ? { opened_by_hand: true } : {}),
           },
           CREATE_TIMEOUT_MS,
         )
@@ -203,11 +224,16 @@ export function useAcpSession(paneId: string, port: AcpPort) {
             return
           }
           state.value = 'failed'
+          if (reply.error?.code === HELD_START_CODE) {
+            startHeld.value = reply.error.details as unknown as HeldStart
+            return
+          }
           error.value = reply.error?.message ?? 'the ACP agent could not be started'
           stderrTail.value = String(reply.error?.details?.stderr_tail ?? '')
           return
         }
         const opened = reply.payload.session
+        replayReplaces = false
         sessionId.value = opened.session_id ?? ''
         acpSessionId.value = opened.acp_session_id ?? ''
         resumed.value = opened.resumed === 'resume' || opened.resumed === 'load' || opened.resumed === 'new'
@@ -293,7 +319,7 @@ export function useAcpSession(paneId: string, port: AcpPort) {
   }
 
   return {
-    state, sessionId, acpSessionId, resumed, resumeCapable, modes, currentModeId, queued, transcript, permissions, guardReasons, error, exitCode, stderrTail,
+    state, sessionId, acpSessionId, resumed, resumeCapable, modes, currentModeId, queued, transcript, permissions, guardReasons, error, exitCode, stderrTail, startHeld,
     textSeen, lastActivityAt, startingStartedAt, turnEndedAt, displayStatus, status, text,
     create, prompt, cancel, answer, kill, dispose, onFirstOutput,
   }

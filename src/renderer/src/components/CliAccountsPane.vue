@@ -26,6 +26,7 @@ import {
 } from '../composables/useUsage'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { relativeTime } from '../lib/relativeTime'
+import { usedUpText } from '../lib/usageResetText'
 import { DEFAULT_SLOT_ID, FOLLOW_SWITCH_AGENT } from '../lib/accountFollowSwitch'
 import { loginDaysLeft } from '../lib/identityNotices'
 import SettingsNotice from './settings/SettingsNotice.vue'
@@ -380,7 +381,7 @@ function duplicateOthers(agentKey: string, profileId: string | null): string {
 // row — so a click can't leave an orphan "Not signed in" row behind.
 function requireWorkspace(): boolean {
   if (props.workspaceOpen) return true
-  toast(t('settings.accounts.cli.login-no-workspace'), { type: 'error' })
+  toast(t('settings.accounts.cli.login-no-workspace'), { type: 'error', duration: 15_000 })
   return false
 }
 
@@ -698,11 +699,21 @@ interface CardUsage {
   notMeasuredHint: boolean
 }
 
-/** Display model for a card's quota area; undefined hides the area. */
-function cardUsage(agentKey: string, profileId: string | null): CardUsage | undefined {
+function cardSnapshot(agentKey: string, profileId: string | null): UsageSnapshot | undefined {
   const accountSnap = accountUsageFor(agentKey, profileId)
   const isActive = props.api.defaultProfileId(agentKey) === profileId
-  const snap = accountSnap ?? (isActive ? usageFor(agentKey) : undefined)
+  return accountSnap ?? (isActive ? usageFor(agentKey) : undefined)
+}
+
+/** "Used up, back in about 2h", or null while the account can still run. */
+function usedUpLabel(agentKey: string, profile: CliProfile | null): string | null {
+  if (isApiKeyProfile(profile) || cardSignedOut(agentKey, profile) || cardSaysSignedOut(agentKey, profile)) return null
+  return usedUpText(cardSnapshot(agentKey, profile?.id ?? null), t)
+}
+
+/** Display model for a card's quota area; undefined hides the area. */
+function cardUsage(agentKey: string, profileId: string | null): CardUsage | undefined {
+  const snap = cardSnapshot(agentKey, profileId)
   if (!snap) return undefined
   const cached = snap.stale === true
   const windows = snap.windows.filter((w) => !w.expired)
@@ -997,6 +1008,7 @@ onMounted(() => refreshUsage())
                   <b v-truncate>{{ rowTitle(spec.agentKey, p) }}</b>
                   <span v-if="!agentIsBare(spec.agentKey)" class="acct-row-kind">
                     <i v-if="rowInUse(spec.agentKey, p)" class="acct-row-dot" :title="$t('settings.accounts.cli.is-default')"></i>{{ rowKind(spec.agentKey, p) }}
+                    <span v-if="usedUpLabel(spec.agentKey, p)" class="acct-row-used-up">· {{ $t('usage.acct-used-up') }}</span>
                   </span>
                 </span>
                 <span class="acct-row-value" :class="rowValue(spec.agentKey, p).tier">{{ rowValue(spec.agentKey, p).text }}</span>
@@ -1382,6 +1394,13 @@ onMounted(() => refreshUsage())
                     : $t('settings.accounts.cli.set-default')
                 }}
               </button>
+              <span
+                v-if="
+                  api.defaultProfileId(spec.agentKey) !== (p?.id ?? null) &&
+                  usedUpLabel(spec.agentKey, p)
+                "
+                class="cli-card-used-up"
+              >{{ usedUpLabel(spec.agentKey, p) }}</span>
               <button
                 v-if="!rowIdentity(spec.agentKey, p?.id ?? null)?.signedIn || cardUsage(spec.agentKey, p?.id ?? null)?.expired"
                 class="cli-btn ghost sm"
@@ -1464,6 +1483,7 @@ onMounted(() => refreshUsage())
 .acct-row-text b { display: block; font-size: var(--font-xs); font-weight: 600; line-height: 1.35; }
 .acct-row-kind { display: flex; align-items: center; gap: 5px; font-size: var(--font-2xs); line-height: 1.3; color: var(--text-secondary); }
 .acct-row-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--success-fg); }
+.acct-row-used-up { font-weight: 600; color: var(--danger-fg); }
 .acct-row-value { font-size: var(--font-xs); font-weight: 700; white-space: nowrap; }
 .acct-row-value.ok { color: var(--success-fg); }
 .acct-row-value.warn { color: var(--attention-fg); }
@@ -1757,6 +1777,7 @@ onMounted(() => refreshUsage())
   gap: 6px;
   margin-top: auto;
 }
+.cli-card-used-up { font-size: var(--font-xs); font-weight: 600; color: var(--danger-fg); }
 .cli-confirm-text { font-size: var(--font-2xs); color: var(--text-secondary); }
 .cli-badge {
   flex-shrink: 0;

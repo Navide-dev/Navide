@@ -55,7 +55,7 @@ describe('a fresh restore batch has a ceiling', () => {
     // whatever the user configured, so a restore the user triggers still goes
     // straight through. Only a cold one is held to the starting limit.
     expect(advance).toContain("} else if (trigger !== 'cold') {")
-    expect(advance).toContain('await Promise.all(ids.map((paneId) => realizeRestoredPane(paneId, true)))')
+    expect(advance).toContain('await Promise.all(ids.map(async (paneId) => {')
   })
 
   it('is the batch the semaphore cannot see', () => {

@@ -58,7 +58,10 @@ def test_record_without_routing_serializes_as_before(tmp_path: Path) -> None:
     pane = project.to_dict()["panes"][0]
     assert "routing" not in pane
     # Same keys a record had before the field existed.
-    expected = {f for f in PaneRecord.__dataclass_fields__} - {"surface", "window_kind", "routing", "succeeded_by"}
+    # The others left out are left out while empty too.
+    expected = {f for f in PaneRecord.__dataclass_fields__} - {
+        "surface", "window_kind", "routing", "succeeded_by", "copied_from", "copied_at", "kept_over", "moved_from",
+        "chosen_session", "session_before", "started_over"}
     assert set(pane) == expected
     assert Project.from_dict(project.to_dict()).panes[0].routing is None
 

@@ -258,6 +258,80 @@ async def test_a_failed_open_parks_the_message_on_the_placeholder(
 
 
 @pytest.mark.asyncio
+async def test_a_send_waits_for_an_answer_and_one_that_did_not_open_is_noted_for_the_reopen(
+    monkeypatch: pytest.MonkeyPatch, delivered: list[dict[str, Any]],
+) -> None:
+    """0.2.59: the sender waits on the target (reply_wait, Q37) and a message
+    whose open did not take is noted for auto_reclaim's reopen (Q36). 0.2.60:
+    one that said not to open the pane is not."""
+    from agent_team_backend import auto_reclaim, reply_wait
+
+    monkeypatch.setattr(reply_wait, "_WAITING", {})
+    monkeypatch.setattr(auto_reclaim, "_PARKED", {})
+    _seed()
+    result = await plan_mcp.cli_send("sleeper", "when you are back", _pane_ctx(), open_target=False)
+    assert result["parked"] == "placeholder"
+    assert auto_reclaim._PARKED == {}
+    # It is on the pane's queue all the same, for when it is opened.
+    assert [e["payload"]["content"] for e in delivered] == ["when you are back"]
+    assert reply_wait.waiting_pane_ids() == {"pa"}
+    task = asyncio.create_task(_answer_open({"realized": False, "reason": "cancelled"}))
+    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx())
+    await task
+    assert result["parked"] == "placeholder"
+    assert set(auto_reclaim._PARKED) == {"pc"}
+    # An ack asks for nothing.
+    monkeypatch.setattr(reply_wait, "_WAITING", {})
+    await plan_mcp.cli_send("live", "got it", _pane_ctx(), kind="ack")
+    assert reply_wait.waiting_pane_ids() == set()
+
+
+@pytest.mark.asyncio
+async def test_a_sender_sees_that_the_pane_was_closed_after_it_sent(
+    delivered: list[dict[str, Any]],
+) -> None:
+    """The pane was open at the send and is a card now: whatever the window
+    calls the wait, the message is not delivered and nothing runs there."""
+    _seed()
+    first = await plan_mcp.cli_send("live", "one", _pane_ctx())
+    second = await plan_mcp.cli_send("live", "two", _pane_ctx())
+    plan_mcp.record_message_hold(first["msg_key"], {"key": "not-ready"})
+    plan_mcp.record_message_hold(second["msg_key"], {"key": "behind", "n": 1})
+
+    async def holds() -> list[Any]:
+        found = [await plan_mcp.cli_check_message(s["msg_key"], _pane_ctx()) for s in (first, second)]
+        assert [f["status"] for f in found] == ["queued", "queued"]
+        return [f["hold"] for f in found]
+
+    assert await holds() == [{"key": "not-ready"}, {"key": "behind", "n": 1}]
+    agent_messaging.register("pb", "live", "/ws/alpha", agent_key="codex", owner=_window, realized=False)
+    assert await holds() == [{"key": "not-opened"}, {"key": "not-opened"}]
+    # The pane's own row (cli_list_targets, cli_get_status) says the same.
+    assert plan_mcp._hold_reason_for(first["target"]) == "not-opened"
+
+
+@pytest.mark.asyncio
+async def test_an_ack_does_not_open_the_pane(
+    monkeypatch: pytest.MonkeyPatch, delivered: list[dict[str, Any]],
+) -> None:
+    """It goes to the window's message log and wakes nobody: a reclaimed pane
+    stays as it is, now and later, and nothing is said to wait on it."""
+    from agent_team_backend import auto_reclaim
+
+    monkeypatch.setattr(auto_reclaim, "_PARKED", {})
+    _seed()
+    result = await asyncio.wait_for(
+        plan_mcp.cli_send("sleeper", "got it", _pane_ctx(), kind="ack"), timeout=2
+    )
+    assert result["ok"] is True
+    assert not {"opened", "open", "parked", "target_state", "warning"} & result.keys()
+    assert _open_requests() == []
+    assert auto_reclaim._PARKED == {}
+    [sent] = delivered
+    assert sent["payload"]["kind"] == "ack" and sent["payload"]["content"] == "got it"
+
+
+@pytest.mark.asyncio
 async def test_a_window_that_does_not_answer_the_open_parks_the_message(
     monkeypatch: pytest.MonkeyPatch, delivered: list[dict[str, Any]]
 ) -> None:
@@ -436,6 +510,22 @@ async def test_a_failed_default_open_parks_and_says_why(delivered: list[dict[str
     assert [e["payload"]["target_pane_id"] for e in delivered] == ["pc"]
 
 
+@pytest.mark.parametrize("own", [False, True])
+@pytest.mark.asyncio
+async def test_a_message_the_user_sent_themselves_says_so_to_the_window(delivered: list[dict[str, Any]], own) -> None:
+    from agent_team_backend import ws_handlers
+
+    _seed()
+    task = asyncio.create_task(
+        _answer_open({"realized": True, "reason": "opened", "paneId": "pc2"}, register_as="pc2")
+    )
+    await ws_handlers._deliver_then_open({}, agent_messaging.current("pc"), even_if_running=own)
+    await task
+
+    (request,) = _open_requests()
+    assert request["args"] == {"paneId": "pc", "throttle": True, **({"evenIfRunning": True} if own else {})}
+
+
 @pytest.mark.asyncio
 async def test_send_and_wait_opens_the_placeholder(delivered: list[dict[str, Any]]) -> None:
     _seed()
@@ -449,6 +539,26 @@ async def test_send_and_wait_opens_the_placeholder(delivered: list[dict[str, Any
     (request,) = _open_requests()
     assert request["args"] == {"paneId": "pc", "throttle": True}
     assert [e["payload"]["target_pane_id"] for e in delivered] == ["pc2"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("own", [False, True])
+async def test_a_send_opens_a_pane_whose_conversation_runs_elsewhere_only_when_asked(
+    delivered: list[dict[str, Any]], own: bool
+) -> None:
+    """The scheduler asks for a job the user made; every other send leaves it to the window."""
+    _seed()
+    task = asyncio.create_task(
+        _answer_open({"realized": True, "reason": "opened", "paneId": "pc2"}, register_as="pc2")
+    )
+    await plan_mcp._send(
+        plan_mcp._Caller(kind="host"), "", "go", pane_id="pc", open_target=True,
+        **({"even_if_running": True} if own else {}),
+    )
+    await task
+
+    (request,) = _open_requests()
+    assert request["args"] == {"paneId": "pc", "throttle": True, **({"evenIfRunning": True} if own else {})}
 
 
 @pytest.mark.asyncio
@@ -534,24 +644,38 @@ async def test_open_agent_by_unknown_pane_id_is_refused(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("db_fails", [False, True])
 async def test_the_watch_tells_the_windows_about_an_overdue_parked_message(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, db_fails: bool,
 ) -> None:
+    """Also when the check for undelivered messages, which comes first, cannot read the database."""
     events: list[dict[str, Any]] = []
+    told = asyncio.Event()
+    asked: list[bool] = []
     item = {"msg_key": "k1", "target": "alpha/sleeper", "origin": "pa", "excerpt": "wake up"}
     batches = iter([[item]])
 
     async def broadcast(event: dict[str, Any]) -> None:
         events.append(event)
+        told.set()
 
+    def queued_between(*_args: Any) -> list[dict[str, Any]]:
+        asked.append(True)
+        if db_fails:
+            raise RuntimeError("database is locked")
+        return []
+
+    monkeypatch.setattr(app.agent_message_status, "queued_between", queued_between)
     monkeypatch.setattr(app, "broadcast", broadcast)
     monkeypatch.setattr(app, "_PARKED_MESSAGE_SWEEP_S", 0)
     monkeypatch.setattr(plan_mcp, "take_overdue_parked", lambda: next(batches, []))
     task = asyncio.create_task(app._parked_message_watch())
-    for _ in range(5):
-        await asyncio.sleep(0)
-    task.cancel()
+    try:
+        await asyncio.wait_for(told.wait(), 5)
+    finally:
+        task.cancel()
 
+    assert asked
     assert [(e["type"], e["payload"]) for e in events] == [("agent_msg.parked_overdue", item)]
 
 

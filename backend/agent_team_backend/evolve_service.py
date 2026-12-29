@@ -732,7 +732,7 @@ class LiveHost:
         )
 
     async def git_info(self, workspace: str) -> dict[str, Any]:
-        from .git_service import _run
+        from .git_service import _run_offline as _run
 
         info = {"is_repo": False, "root": "", "branch": "", "subdir": ""}
         try:
@@ -816,7 +816,7 @@ class LiveHost:
         return int(total.get("input", 0)) - int(total.get("cache_read", 0)) + int(total.get("output", 0))
 
     async def commit_exists(self, root: str, commit: str) -> bool:
-        from .git_service import _run
+        from .git_service import _run_offline as _run
 
         if not _COMMIT_RE.match(commit):
             return False

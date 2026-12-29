@@ -39,6 +39,7 @@ import { AGENT_SPECS, REBUILD_CAPABLE_AGENTS, RESTORE_PIN_AGENTS } from '../agen
 import type { AgentSpec } from '../agents/types'
 import { TERMINAL_CREATE_TIMEOUT_MS } from '@navide/terminal'
 import { modelArgsFor, type CliModelRequest } from './cliModel'
+import type { RestoreOptionMode } from './restore-options'
 
 export { REBUILD_CAPABLE_AGENTS, RESTORE_PIN_AGENTS }
 
@@ -71,6 +72,26 @@ export function isShellSafeSessionId(sessionId: string): boolean {
   return SHELL_SAFE_SESSION_ID.test(sessionId)
 }
 
+/** Mode for the id-format check in buildResumeCommand (see restore-options).
+ *  Default follows Guard; recommended 'always'. Edit the constant to change. */
+export const RESUME_ID_FORMAT: RestoreOptionMode = 'follow-guard'
+
+/** The default for buildResumeCommand's `enforceSafeId` when a caller does not
+ *  pass one. The App sets it once at startup (setResumeIdFormatDefault) to a
+ *  non-waiting read of Guard following RESUME_ID_FORMAT, so EVERY resume call —
+ *  including the ones inside functions frozen by App.tuiUnchanged, which cannot
+ *  grow an argument — follows Guard uniformly: Guard on (or not yet known) ->
+ *  check, Guard off -> skip (the pre-0.2.60 baseline). It stays () => true until
+ *  the App sets it, so a unit test that never sets it keeps the old behaviour
+ *  (always check), and a forgetful future caller fails safe to checking. */
+let resumeIdFormatDefault: () => boolean = () => true
+
+/** Install the process-wide default for the resume id-format check. The App
+ *  calls this once with its non-waiting Guard read; tests inject their own. */
+export function setResumeIdFormatDefault(read: () => boolean): void {
+  resumeIdFormatDefault = read
+}
+
 /** A saved conversation is data, not permission to start a replacement. For a
  * vendor that says so, keep the record untouched when its transcript is
  * unavailable; a fresh spawn stays an explicit user action from Agent History. */
@@ -86,15 +107,19 @@ export function shouldPreserveMissingSessionOnRestore(
 
 /** A prior resume that is definitively missing needs a visible fallback warning.
  * Unknown probe results retain --resume, and a preserve-on-missing vendor is
- * kept in place instead (the two are deliberately complementary). */
+ * kept in place instead (the two are deliberately complementary). One that
+ * /clear began with nothing said in it since (`startedOver`: the session the
+ * record names as such) has no transcript yet, and nothing is missing. */
 export function shouldWarnMissingResume(
   agentKey: string,
   savedSessionId: string,
   canResume: boolean | null,
   lastCommandWasResume: boolean,
+  startedOver?: string,
 ): boolean {
   return !specFor(agentKey)?.preserveMissingSessionOnRestore
     && !!savedSessionId.trim()
+    && savedSessionId !== startedOver
     && canResume === false
     && lastCommandWasResume
 }
@@ -224,7 +249,14 @@ export function buildResumeCommand(
   sessionId: string,
   skipFlag = '',
   chatHistoryFile = '',
-  modelRequest: CliModelRequest = { model: '', effort: '' }
+  modelRequest: CliModelRequest = { model: '', effort: '' },
+  // When true, a session id that is not in a shape every vendor's resume
+  // command accepts is treated as no id: the caller opens a fresh conversation
+  // on the standard command instead. A caller may pass an explicit value; when
+  // it does not, the default comes from resumeIdFormatDefault() — the App wires
+  // that to Guard (see RESUME_ID_FORMAT / setResumeIdFormatDefault), and it is
+  // () => true until then, so an omitted value fails safe to checking.
+  enforceSafeId = resumeIdFormatDefault()
 ): string {
   const spec = AGENT_SPECS.find((v) => v.agentKey === agentKey)
   // resolveCommand never runs on this path — the caller passes what we return
@@ -258,6 +290,13 @@ export function buildResumeCommand(
   }
   const id = normalizeResumeSessionId(agentKey, sessionId)
   if (!id) return '' // no id → caller falls back to a fresh spawn
+  // The backend's _SAFE_SESSION_ID is the first layer; this is the second, for
+  // a renderer that must not trust the first ran. An id carrying a shell
+  // metacharacter, or one that opens with '-' (which --resume would read as a
+  // flag, not a value), is treated as no id: the caller opens a fresh
+  // conversation on the standard command and tells the user. The caller passes
+  // the gate so following Guard vs always on is chosen without editing here.
+  if (enforceSafeId && (!isShellSafeSessionId(id) || id.startsWith('-'))) return ''
   // The binary comes from the spec's defaultCommand — never a hardcoded name
   // here. (Custom-binary overrides thread through the caller's baseCommand.)
   // Both branches take the binary from the spec: the vendor key is an id, not

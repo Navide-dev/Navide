@@ -56,6 +56,26 @@ describe('SchedulerJobRow – a failed job says why, in the UI language', () => 
   })
   afterEach(() => wrapper?.unmount())
 
+  it('says in the UI language that a run was not begun for the key it would spend on', () => {
+    ;({ wrapper } = mountRow(failedPipelineJob('agents-not-allowed', 'account "a1" is an API key account')))
+    expect(wrapper.find('[data-test="fail-reason"]').text()).toBe(i18n.global.t('pane.routing.reason.agents-not-allowed'))
+  })
+
+  it('names the pipeline and the key once the job knows them', () => {
+    const job = failedPipelineJob('agents-not-allowed')
+    job.state!.last_error_about = { pipeline: '每日整理', account: '公司金鑰' }
+    ;({ wrapper } = mountRow(job))
+    const text = wrapper.get('[data-test="fail-reason"]').text()
+    expect(text).toContain('流程「每日整理」沒有執行：新分格會用 API 金鑰「公司金鑰」')
+  })
+
+  it('names the switch as the settings do, in every language', () => {
+    for (const locale of i18n.global.availableLocales) {
+      const all = i18n.global.getLocaleMessage(locale) as Record<string, any>
+      expect(all.scheduler['not-started-key'], locale).toContain(all.settings.accounts['api-keys'].detail['allow-agents'])
+    }
+  })
+
   it('shows the translated reason of a known code, on the row and on Repair', async () => {
     ;({ wrapper } = mountRow(failedPipelineJob('pipeline_not_found')))
     await flushPromises()

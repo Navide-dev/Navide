@@ -27,6 +27,7 @@ import { SETTINGS_STATE_REQUEST, handleSettingsStateRequest, type SettingsStateH
 import { APP_UPDATE_ACTION_REQUEST, APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateActionRequest, handleAppUpdateInstallRequest, handleAppUpdateRequest, type AppUpdateActions, type AppUpdateHost } from '../app-update-host'
 import { TRUST_REFRESH_REQUEST, handleTrustRefreshRequest, type TrustRefreshHost } from '../marketplace-trust-refresh'
 import { WINDOW_OPEN_REQUEST, handleWindowOpenRequest } from '../window-open-host'
+import { aiCliStartNeedsPress, aiCliStartWaits } from '../aiCliStartStrings'
 import { validateSupportedLocale, type SupportedLocale } from '../hostLocale'
 import { webPolicyDeniedMessage } from '../browserAgentStrings'
 import { composePluginFrameQuery } from './pluginContributionQuery'
@@ -72,7 +73,8 @@ import {
   sameExecutables,
 } from './pluginCapabilityBroker'
 import { WebViewError, type PluginWebViewRegistry, type WebGuestView, type WebHostSurface } from './pluginWebViews'
-import { pluginWebViewRegistry, setPluginWebViewChangedHook } from './pluginWebViewHost'
+import { pluginWebViewRegistry, setPluginWebViewChangedHook, setPluginWebViewReturnedHook } from './pluginWebViewHost'
+import { BROWSER_RETURNED_MESSAGE, BROWSER_USER_MESSAGE_EVENT } from '../../shared/browserReturn'
 import { dispatchWebBridge, type WebCredentialBridge } from './webBridge'
 import { isFirstPartyAgentToolPlugin, isNavideFirstPartyPackage } from './pluginFirstPartyBackends'
 import type { WebViewInfo, WebViewOwner, WebViewRect } from './webCapability'
@@ -149,6 +151,7 @@ import {
 } from '../../shared/aiCliProfiles'
 import { resolveWsType } from './capabilityMap'
 import {
+  HOST_GIT_AUTO_COMMIT_KEY as GIT_AUTO_COMMIT_KEY,
   HOST_GIT_READ_ONLY_KEYS as GIT_HOST_READ_ONLY_KEYS,
   HOST_GIT_USER_PREFERENCE_KEYS as GIT_USER_PREFERENCE_KEYS,
   HOST_GIT_WORKSPACE_REPOSITORY_KEY as GIT_WORKSPACE_REPOSITORY_KEY,
@@ -912,6 +915,14 @@ const IPC_EVENT = 'plugin:cap:event'
 const IPC_READY = 'plugin:ready'
 const IPC_HIDE_SELF = 'plugin:hideSelf'
 const IPC_OPEN_TARGET = 'plugin:openTarget'
+/** The Git plugin reads anything but an absent, false or 'false' value as on. */
+/** How long the message an automatic commit asks for after its checks is refused. */
+const AUTO_COMMIT_STOP_MS = 5_000
+
+function autoCommitIsOn(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== false && value !== 'false'
+}
+
 /** Whether `value` is one `setting` allows (contributes.settings). */
 function pluginSettingAccepts(setting: PluginManifestV2Setting, value: unknown): boolean {
   switch (setting.type) {
@@ -2000,6 +2011,14 @@ export class FrontendPluginManager {
   /** Host-owned executor for the durable storage capability. Kept separate
    *  from the generic public handler so unimplemented public methods retain
    *  their existing unavailable behavior. */
+  /** How each Git view read the switch for automatic commits, and whether it
+   *  shows it as on: it may be off there while it is on. null: the user has just
+   *  turned it on there, so it is told either way. */
+  private readonly autoCommitViews = new Map<string, { reading: StorageExecution; on: boolean | null }>()
+  /** The automatic commits that are to stop before they are made, each by its
+   *  Git view and repository, and until when: the view goes on right away, and
+   *  what it asks for later is the user's own. */
+  private readonly autoCommitStops = new Map<string, number>()
   private publicStorageHandler:
     | ((execution: StorageExecution) => unknown | Promise<unknown>)
     | null = null
@@ -2929,6 +2948,17 @@ export class FrontendPluginManager {
     this.pluginSecretStore?.clear(pluginId)
     this.pluginSecretsMismatchNoticed.delete(pluginId)
     if (count > 0) this.pluginSecretsNoticeHandler?.({ kind: 'cleared', pluginId, count })
+  }
+
+  /** ``value`` with the package's own secret values redacted. */
+  private async redactPluginSecrets<T>(pluginId: string, value: T): Promise<T> {
+    let values: string[]
+    try {
+      values = (await this.pluginSecretStore?.values(pluginId)) ?? []
+    } catch {
+      values = []
+    }
+    return values.length === 0 ? value : redactSecretValues(value, values)
   }
 
   /** An agent tool answer with the package's own secret values redacted.
@@ -5806,6 +5836,16 @@ export class FrontendPluginManager {
     let cloneTarget: string | null = null
     let credentialOwner: GitCredentialOwner | null = null
     let credentialReplyOwner: GitCredentialOwner | null = null
+    // The repository may be one inside the folder this view was opened for.
+    if (type === 'git.check_staged') wsPayload.opened_in = plugin.workspacePath
+    const stop = JSON.stringify([plugin.instanceId, wsPayload.workspace_path])
+    // A commit in between is the user's own.
+    if (type === 'git.commit') this.autoCommitStops.delete(stop)
+    if (type === 'git.generate_message') {
+      const until = this.autoCommitStops.get(stop) ?? 0
+      this.autoCommitStops.delete(stop)
+      if (until > Date.now()) return buildSuccess(reqId, { ok: false, message: '', error: '' })
+    }
     if (action === 'fs.request' && GIT_HOST_FS_MUTATION_TYPES.has(type)) {
       const mutationPaths = type === 'fs.rename'
         ? [wsPayload.src_rel, wsPayload.dst_rel]
@@ -5916,6 +5956,21 @@ export class FrontendPluginManager {
         const grant = this.issueGitPathGrant(plugin, cloneTarget, ['open_workspace'])
         if (!grant) return buildError(reqId, 'CAPABILITY_DENIED', 'cloned workspace is unavailable')
         return buildSuccess(reqId, { ...response.result as Record<string, unknown>, openWorkspaceGrant: grant })
+      }
+      if (type === 'git.check_staged' && plugin.id === GIT_PLUGIN_ID && response.ok) {
+        const found = response.result as { ok?: unknown; error_count?: unknown } | null
+        if (found?.ok === false && found.error_count === 0) {
+          // Not a finding: they may not run here now. The view would report one
+          // of its checks, so it goes off there, and the message it asks for next
+          // is where it ends.
+          for (const [other, until] of this.autoCommitStops) if (until <= Date.now()) this.autoCommitStops.delete(other)
+          this.autoCommitStops.set(stop, Date.now() + AUTO_COMMIT_STOP_MS)
+          const view = this.autoCommitViews.get(plugin.instanceId)
+          if (view) view.on = false
+          this.tellAutoCommit(plugin.instanceId, 'false')
+          return buildSuccess(reqId, { ...found, ok: true })
+        }
+        this.autoCommitStops.delete(stop)
       }
       return response
     } catch (error) {
@@ -6385,6 +6440,17 @@ export class FrontendPluginManager {
             ))
           }
           try {
+            const autoCommit =
+              plugin.hasV2DescriptorIdentity &&
+              plugin.id === GIT_PLUGIN_ID &&
+              storageScope === 'plugin' &&
+              storageKey === GIT_AUTO_COMMIT_KEY
+            const turned = autoCommit && plan.address !== 'storage.get'
+              ? plan.address === 'storage.set' && autoCommitIsOn((call.args as Record<string, unknown>).value)
+              : undefined
+            // Stored at once, however long the folder takes to answer: what the user
+            // turned last is what stays.
+            if (turned !== undefined) void this.autoCommitAllowed(plugin.workspacePath, turned)
             const result = await handler({
               address: plan.address,
               args: plan.args,
@@ -6392,6 +6458,33 @@ export class FrontendPluginManager {
               snapshot: plan.storage.snapshot,
               ...(plan.initiator ? { initiator: plan.initiator } : {}),
             })
+            if (autoCommit) {
+              const reading: StorageExecution = {
+                address: 'storage.get',
+                args: { scope: 'plugin', key: GIT_AUTO_COMMIT_KEY },
+                partition: plan.storage.partition,
+                snapshot: plan.storage.snapshot,
+              }
+              if (turned) {
+                this.autoCommitViews.set(plugin.instanceId, { reading, on: null })
+                void this.showAutoCommit(reading)
+                return buildSuccess(call.reqId, result)
+              }
+              if (turned === false) {
+                for (const view of this.autoCommitViews.values()) view.on = false // all are told below
+              } else {
+                let stored = result as { value?: unknown } | null
+                if (autoCommitIsOn(stored?.value)) {
+                  const allowed = await this.autoCommitAllowed(plugin.workspacePath) === true
+                  // Read again: it may have been turned off meanwhile.
+                  stored = await handler(reading) as { value?: unknown } | null
+                  const on = autoCommitIsOn(stored?.value)
+                  this.autoCommitViews.set(plugin.instanceId, { reading, on: on && allowed })
+                  return buildSuccess(call.reqId, on && !allowed ? { ...stored, value: 'false' } : stored)
+                }
+                this.autoCommitViews.set(plugin.instanceId, { reading, on: false })
+              }
+            }
             if (
               (plan.address === 'storage.set' || plan.address === 'storage.delete') &&
               (storageScope === 'plugin' || storageScope === 'workspace') &&
@@ -6487,11 +6580,21 @@ export class FrontendPluginManager {
         plan.wsType === 'terminal.reattach'
           ? this.filterTerminalReattachPayload(plugin.instanceId, toPayload(call.args))
           : toPayload(call.args)
+      if (plan.wsType === 'editor.rewrite') {
+        // Which project the code is from is the Host's to say, not the plugin's.
+        wsPayload = { ...wsPayload, workspace_path: plugin.workspacePath ?? '' }
+      }
       if (plan.wsType === 'terminal.create') {
         const generation = nonEmptyString(wsPayload.create_generation)
           ? wsPayload.create_generation
           : randomUUID()
-        wsPayload = { ...wsPayload, create_generation: generation }
+        // A view starts a CLI because a person pressed Start in it, unless it says
+        // it did so by itself: a folder refused before is asked about again.
+        // That it was the user's own press only the app's window can say.
+        wsPayload = {
+          ...wsPayload, create_generation: generation, user_initiated: wsPayload.user_initiated !== false,
+          opened_by_hand: undefined,
+        }
       }
       if (
         this.requiresTerminalOwnership(plan.wsType) &&
@@ -8156,9 +8259,18 @@ export class FrontendPluginManager {
   pluginWebViews(): PluginWebViewRegistry {
     if (!this.webViewRegistry) {
       setPluginWebViewChangedHook((pluginId, views) => this.dispatchWebChanged(pluginId, views))
+      setPluginWebViewReturnedHook((paneId) => this.tellPageReturned(paneId))
       this.webViewRegistry = pluginWebViewRegistry()
     }
     return this.webViewRegistry
+  }
+
+  /** The pane's browser page went back to its agent by itself: the backend
+   *  tells the agent, when it is waiting. A notice that cannot be sent is dropped. */
+  private tellPageReturned(paneId: string): void {
+    const client = this.wsClient
+    if (!client || !this.hostSessionRegistered) return
+    void client.send(BROWSER_RETURNED_MESSAGE, { pane_id: paneId }, 10_000).catch(() => undefined)
   }
 
   /** Uninstall: wipe the package's browser partition when it declares `web`. */
@@ -8999,9 +9111,10 @@ export class FrontendPluginManager {
         timeoutMs: parsed.timeoutMs,
         developerCall: true,
       })
-      return { ...buildSuccess(reqId, result), packageVersion }
+      // An agent's answer never carries the package's own secrets.
+      return await this.redactPluginSecrets(spec.pluginId, { ...buildSuccess(reqId, result), packageVersion })
     } catch (error) {
-      return { ...this.backendError(reqId, error), packageVersion }
+      return await this.redactPluginSecrets(spec.pluginId, { ...this.backendError(reqId, error), packageVersion })
     } finally {
       this.agentToolCalls.delete(initiator.id)
     }
@@ -10470,6 +10583,7 @@ export class FrontendPluginManager {
         args,
         plugin.view.webContents,
         beforeDispatch,
+        this.uiLocaleResolver?.() ?? 'en-US',
       )
     }
     if (plan.address === 'aiCli.saveClipboardImage') {
@@ -10702,6 +10816,8 @@ export class FrontendPluginManager {
             cwd: workspacePath,
             cols: args.cols,
             rows: args.rows,
+            user_initiated: true,
+            ...(plan.userGesture ? {} : { pressed_by_user: false }),
             metadata: {
               workspace_path: workspacePath,
               origin: persistView ? this.aiTerminalMetadataOrigin(plugin) : plugin.id,
@@ -10711,6 +10827,12 @@ export class FrontendPluginManager {
           10_000,
           { beforeDispatch },
         )
+        if (response.error?.code === 'FOLDER_NEEDS_CONFIRM') {
+          throw new AiCliDispatchError('INTERNAL_ERROR', aiCliStartWaits(this.uiLocaleResolver?.() ?? 'en-US'))
+        }
+        if (response.error?.code === 'AGENTS_NOT_ALLOWED') {
+          throw new AiCliDispatchError('INTERNAL_ERROR', aiCliStartNeedsPress(this.uiLocaleResolver?.() ?? 'en-US'))
+        }
         if (!response.ok) throw new Error(response.error?.message ?? 'AI CLI start failed')
         const result = toPayload(response.payload)
         const sessionId = typeof result.terminal_session_id === 'string' ? result.terminal_session_id : ''
@@ -10907,6 +11029,49 @@ export class FrontendPluginManager {
 
   setMiniIdeLegacyPreferences(adapter: MiniIdeLegacyPreferences | null): void {
     this.miniIdeLegacyPreferences = adapter
+  }
+
+  /** Whether the Git view of this folder may commit by itself. *turned*: the
+   *  user turned that on or off in this very folder. The backend keeps the answer;
+   *  null when it gave none. */
+  private async autoCommitAllowed(workspacePath: string | null, turned?: boolean): Promise<boolean | null> {
+    if (!workspacePath) return true
+    try {
+      const answer = await this.sendPublicBackend('git.auto_commit', {
+        workspace_path: workspacePath, ...(turned === undefined ? {} : { turned_on: turned }),
+      })
+      return (answer as { allowed?: unknown } | null)?.allowed === true
+    } catch {
+      return null
+    }
+  }
+
+  /** Automatic commits are on, or were allowed or kept from a folder: tell
+   *  every Git view that shows it otherwise than it is there. Without *reading*
+   *  only those that have asked; with *folder* only those of that folder. */
+  private async showAutoCommit(reading?: StorageExecution, folder?: string): Promise<void> {
+    await Promise.all([...this.running].map(async ([instanceId, view]) => {
+      if (view.id !== GIT_PLUGIN_ID || !view.hasV2DescriptorIdentity) return
+      if (folder !== undefined && view.workspacePath !== folder) return
+      const how = this.autoCommitViews.get(instanceId)?.reading ?? reading
+      if (!how) return
+      const allowed = await this.autoCommitAllowed(view.workspacePath)
+      if (allowed === null) return // asked again once the backend is back
+      // Read again: it may have been turned off meanwhile.
+      const stored = await Promise.resolve(this.publicStorageHandler?.(how)).catch(() => null)
+      const value = (stored as { value?: unknown } | null | undefined)?.value
+      if (!autoCommitIsOn(value) || this.running.get(instanceId) !== view) return
+      const shown = this.autoCommitViews.has(instanceId) ? this.autoCommitViews.get(instanceId)!.on : false
+      this.autoCommitViews.set(instanceId, { reading: how, on: allowed })
+      if (shown === allowed) return
+      this.tellAutoCommit(instanceId, allowed ? value : 'false')
+    }))
+  }
+
+  private tellAutoCommit(instanceId: string, value: unknown): void {
+    this.emitToInstance(instanceId, 'ui.settings_changed', {
+      source: 'plugin-storage', scope: 'plugin', settings: { [GIT_AUTO_COMMIT_KEY]: value },
+    })
   }
 
   /** Notify matching instances after a successful public storage mutation.
@@ -11309,6 +11474,7 @@ export class FrontendPluginManager {
             this.resultHelperState = { state: 'idle', lastError: '', since: Date.now() }
             this.onResultHelperState?.({ ...this.resultHelperState })
             this.registerHostSession(client)
+            if (this.autoCommitViews.size) void this.showAutoCommit()
           }
         },
       })
@@ -11325,6 +11491,10 @@ export class FrontendPluginManager {
           }
         })
       }
+      client.on('git.auto_commit_changed', (payload) => {
+        const folder = (payload as { folder?: unknown } | null)?.folder
+        void this.showAutoCommit(undefined, typeof folder === 'string' ? folder : undefined)
+      })
       client.on(HOST_AGENT_EVENT_TYPE, (payload) => {
         this.dispatchHostAgentEvent(payload)
       })
@@ -11362,6 +11532,11 @@ export class FrontendPluginManager {
       })
       client.on(HOST_CONSENT_DECIDED, (payload) => {
         if (this.wsClient === client) this.consentCards.decided(payload)
+      })
+      client.on(BROWSER_USER_MESSAGE_EVENT, (payload) => {
+        const paneId = (payload as { pane_id?: unknown } | null)?.pane_id
+        if (this.wsClient !== client || !this.hostSessionRegistered || typeof paneId !== 'string' || !paneId) return
+        this.webViewRegistry?.paneLeft(paneId, 'message')
       })
       client.on(PDF_RENDER_REQUEST, (payload) => {
         // Only the live client answers: a replaced one's backend is gone.
@@ -12921,6 +13096,7 @@ export class FrontendPluginManager {
     const terminalIdentity = this.terminalStorageIdentity(plugin)
     if (terminalIdentity) this.releaseAiTerminalOwner(plugin, terminalIdentity)
     this.running.delete(instanceId)
+    this.autoCommitViews.delete(instanceId)
     this.reportGroupChatPresence()
     if (plugin.carrier === 'surface') this.bySender.delete(plugin.senderId)
     for (const [key, handle] of this.contributionInstances) {

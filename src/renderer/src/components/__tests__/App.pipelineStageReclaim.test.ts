@@ -13,9 +13,11 @@ import {
   idleReclaimThresholdMs,
   namedReclaimBlockedBy,
   reclaimBlockedBy,
+  stageReclaimBlockedBy,
   reclaimDraftHeld,
 } from '../../lib/idleReclaim'
 import { claudeComposerText } from '../../lib/claudeComposer'
+import { richPaneState } from '../../lib/richPaneState'
 import { retroBeforeReclaim } from '../../composables/useEvolve'
 import { linearPipelineDag, RUN_SLOT_STUB } from './pipelineDagTestStub'
 
@@ -54,7 +56,7 @@ const nextSource = block(
 // projectPaneFromActive → reclaimIdlePane → reclaimCompletedStagePanes, in one
 // contiguous run.
 const reclaimSource = block(
-  'function reclaimCandidate(pane: ActivePane): ReclaimCandidate {',
+  'function reclaimCandidate(pane: ActivePane, automatic = false): ReclaimCandidate {',
   '\nlet _idleReclaimTimer',
 )
 
@@ -198,11 +200,14 @@ async function load(opts: Options = {}) {
     'idleReclaimMinutes',
     'focusedForReclaim',
     'reclaimBlockedBy',
+    'stageReclaimBlockedBy',
     'namedReclaimBlockedBy',
     'idleReclaimThresholdMs',
     'RECLAIM_NOW_THRESHOLD_MS',
     'paneResumeSessionId',
+    'looksLikeResumeCommand',
     'paneRebuilding',
+    'paneSwitchUnfinished',
     'isPaneMuted',
     'isPaneFavorite',
     'persistedMessagingName',
@@ -238,6 +243,8 @@ async function load(opts: Options = {}) {
     'paneNavideTypedLast',
     'claudeComposerText',
     'reclaimDraftHeld',
+    'terminalTwins',
+    'richPaneState',
     code,
   )
   const api = factory(
@@ -248,7 +255,11 @@ async function load(opts: Options = {}) {
     spawnHistory,
     new Map(),
     new Map(),
-    { queuedCountFor: () => 0 },
+    {
+      queuedCountFor: () => 0,
+      handOverQueue: vi.fn(),
+      parkWhileEnding: (_id: string, _hold: string, end: () => Promise<void>) => end(),
+    },
     { value: new Map() },
     { value: new Set<string>() },
     { value: new Set<string>() },
@@ -259,10 +270,13 @@ async function load(opts: Options = {}) {
     { value: '30' },
     focusedForReclaim,
     reclaimBlockedBy,
+    stageReclaimBlockedBy,
     namedReclaimBlockedBy,
     idleReclaimThresholdMs,
     RECLAIM_NOW_THRESHOLD_MS,
     (pane: TestPane) => pane.pinnedSessionId ?? '',
+    () => false,
+    () => false,
     () => false,
     () => false,
     () => false,
@@ -320,6 +334,8 @@ async function load(opts: Options = {}) {
     () => false,
     claudeComposerText,
     reclaimDraftHeld,
+    () => [],
+    richPaneState,
   )
   const paneById = (id: string): TestPane | undefined => panes.value.find((p) => p.id === id)
   const histFor = (id: string): HistEntry | undefined =>

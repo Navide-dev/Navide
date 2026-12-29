@@ -45,6 +45,23 @@ def app_data_dir() -> Path:
     return default_app_data_dir()
 
 
+#: The folder a CLI is started in when it is only asked something (usage, version,
+#: a list): the empty one AI rewrites run in. "~" makes it the home folder.
+CLI_QUERY_FOLDER = "editor-rewrite"
+
+
+def cli_query_dir() -> str:
+    """A CLI loads the settings of the folder it is started in, and without one
+    named that is the folder Navide itself was started from. The home folder
+    when Navide's own cannot be made: the query still runs."""
+    folder = app_data_dir() / os.path.expanduser(CLI_QUERY_FOLDER)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return str(Path.home())
+    return str(folder)
+
+
 def in_data_dir(data_dir: Path, fn: Callable[..., _T], /, *args: object) -> Callable[[], _T]:
     """``fn(*args)`` as a zero-argument job that sees ``app_data_dir()`` as
     ``data_dir`` while it runs.

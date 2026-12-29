@@ -5,11 +5,18 @@ Nothing here can allow a prompt from the chat."""
 
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import secrets
+import time
+from typing import Any
+
+import pytest
 
 from agent_team_backend.channels import held
 from agent_team_backend.channels import manager as mgr_mod
 from agent_team_backend.channels import redact
+from agent_team_backend.channels.base import InboundMessage
 
 from .test_manager import (  # noqa: F401 — fixtures and helpers shared with the manager suite
     Env, _awaiting, _relay_id, _until, _until_relay_prompt, clocked, env, fast_timers,
@@ -75,6 +82,67 @@ async def test_several_go_in_in_order(env: Env) -> None:
     await _until(lambda: "second" in _texts_into_pane(env))
     sent = _texts_into_pane(env)
     assert sent.index(ASK) < sent.index("second")
+
+
+@pytest.mark.parametrize("probe", [0.02, 5.0])
+async def test_a_new_message_as_the_prompt_clears_goes_in_behind_at_once(
+    env: Env, monkeypatch: pytest.MonkeyPatch, probe: float) -> None:
+    """The next look at the prompt may be seconds away: the new message neither overtakes what
+    waits nor waits for that look."""
+    monkeypatch.setattr(mgr_mod, "AWAITING_PROBE_EVERY_S", probe)
+    env.fake.kind = "permission"
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await env.inbound(ASK)
+    await env.inbound("second")
+    assert _texts_into_pane(env) == []
+    _idle(env)
+    before = len(env.tg.texts())
+    await env.inbound("third")  # returns once the chat's queue has run
+    assert _texts_into_pane(env) == [ASK, "second", "third"]
+    said = [t for t in env.tg.texts()[before:] if t.startswith(("📥", "↪"))]
+    assert len(said) == 2 and all(t.startswith("↪") and "third" not in t for t in said)
+    assert not env.m._going_in and not env.m._prompt_held.get("pane-1")
+
+
+async def test_what_expired_does_not_go_in_with_a_new_message(clocked) -> None:
+    env, clock = clocked
+    env.fake.kind = "permission"
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await env.inbound(ASK)
+    clock.t += held.HELD_TTL_S + 1
+    _idle(env)
+    await env.inbound("later")
+    assert _texts_into_pane(env) == ["later"]
+    assert sum(t.startswith("⌛") and ASK in t for t in env.tg.texts()) == 1
+
+
+@pytest.mark.parametrize("answer", ["2", "button"])
+@pytest.mark.parametrize("kind", ["question", "permission"])
+async def test_a_choice_made_in_the_chat_never_waits_behind_a_text_it_kept(env: Env, kind: str, answer: str) -> None:
+    """A menu about a plan: the text waits and the chat is told why, the choice is pressed
+    at once, and what waited goes in after it, in order."""
+    env.fake.kind, env.fake.options = kind, ["Pro", "Max"]
+    await _awaiting(env)
+    await _until_relay_prompt(env)
+    if kind == "permission":
+        await env.inbound(ASK)
+        await env.inbound("second")
+        assert ASK not in _texts_into_pane(env)
+        assert any(t.startswith("📥") and "分格正在等確認" in t for t in env.tg.texts())
+    if answer == "button":
+        await env.m.handle_inbound(InboundMessage(
+            platform="telegram", account="default", chat_id="-100", thread_id="50", sender_id="7", sender_name="alice",
+            text="", message_id="cb:1", is_direct=False, ts=time.time(), callback_data=f"nv1:{_relay_id(env)}:2"))
+        await env.m.wait_idle()
+    else:
+        await env.inbound(answer)
+    assert env.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
+    assert answer not in _texts_into_pane(env)
+    if kind == "permission":
+        _idle(env)
+        await _until(lambda: "second" in _texts_into_pane(env))
+        sent = _texts_into_pane(env)
+        assert sent.index(ASK) < sent.index("second") and sent.count(ASK) == sent.count("second") == 1
 
 
 async def test_past_its_ttl_it_is_dropped_and_the_chat_told(clocked) -> None:
@@ -238,3 +306,92 @@ async def test_the_bot_turned_off_while_kept_is_not_sent(env: Env) -> None:
     await _held_one(env)
     await env.m.set_enabled("telegram", False)
     await _not_sent_after_clear(env)
+
+
+@pytest.mark.parametrize("paused_at", ["reading the language", "telling what expired"])
+async def test_a_new_message_during_a_look_at_what_waits_sends_nothing_twice(clocked, paused_at: str) -> None:
+    env, clock = clocked
+    env.fake.kind = "permission"
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await env.inbound("old")
+    clock.t += held.HELD_TTL_S - 10
+    await env.inbound("waiting")
+    paused, go_on = asyncio.Event(), asyncio.Event()
+    lang, tell = env.m._lang, env.m._tell_held
+
+    async def pause() -> None:
+        if asyncio.current_task().get_coro().__name__ == "_watch_held" and not paused.is_set():  # type: ignore[union-attr]
+            paused.set()
+            await go_on.wait()
+
+    async def slow_lang() -> str:
+        if paused_at == "reading the language":
+            await pause()
+        return await lang()
+
+    async def slow_tell(*a: Any, **kw: Any) -> None:
+        if paused_at == "telling what expired":
+            await pause()
+        await tell(*a, **kw)
+
+    env.m._lang, env.m._tell_held = slow_lang, slow_tell  # type: ignore[method-assign]
+    clock.t += 11  # "old" is past its time, "waiting" is not
+    await asyncio.wait_for(paused.wait(), 3)
+    _idle(env)
+    await env.inbound("new")
+    assert _texts_into_pane(env) == ["waiting", "new"]
+    go_on.set()
+    await _until(lambda: "pane-1" not in env.m._held_watching)
+    await env.m.wait_idle()
+    assert _texts_into_pane(env) == ["waiting", "new"]
+    assert sum(t.startswith("⌛") and "old" in t for t in env.tg.texts()) == 1
+
+
+async def test_what_comes_while_the_chat_is_told_the_last_expired_is_still_watched(clocked) -> None:
+    env, clock = clocked
+    env.fake.kind = "permission"
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await env.inbound("old")
+    tell = env.m._tell_held
+
+    async def and_another_comes(*a: Any, **kw: Any) -> None:
+        env.m._tell_held = tell  # type: ignore[method-assign]
+        await env.inbound("next")
+        await tell(*a, **kw)
+
+    env.m._tell_held = and_another_comes  # type: ignore[method-assign]
+    clock.t += held.HELD_TTL_S + 1
+    await _until(lambda: any(t.startswith("⌛") for t in env.tg.texts()))
+    _idle(env)
+    await _until(lambda: _texts_into_pane(env) == ["next"])
+
+
+@pytest.mark.parametrize("revoked", ["unbound", "sender", "bot", ""])
+async def test_what_went_behind_is_checked_again_when_its_turn_comes(
+    env: Env, monkeypatch: pytest.MonkeyPatch, revoked: str) -> None:
+    monkeypatch.setattr(mgr_mod, "AWAITING_PROBE_EVERY_S", 5.0)
+    env.fake.kind = "permission"
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await env.inbound(ASK)
+    seams, reached, go_on = env.m._seams, asyncio.Event(), asyncio.Event()
+
+    async def slow(*a: Any, **kw: Any) -> dict[str, Any]:
+        reached.set()
+        await go_on.wait()
+        return await seams.deliver(*a, **kw)
+
+    env.m._seams = dataclasses.replace(seams, deliver=slow)
+    _idle(env)
+    await env.inbound("new", wait=False)
+    await asyncio.wait_for(reached.wait(), 3)
+    assert len(env.m._going_in["pane-1"]) == 2  # ASK on its way in, "new" behind it
+    if revoked == "unbound":
+        env.store.unbind("pane-1")
+    elif revoked == "sender":
+        env.store.remove_allow("telegram", "7")
+    elif revoked == "bot":
+        monkeypatch.setattr(env.m, "_bot_on", lambda _msg: False)
+    go_on.set()
+    await env.m.wait_idle()
+    assert _texts_into_pane(env) == ([ASK] if revoked else [ASK, "new"])
+    assert any("不再連接" in t and "new" in t for t in env.tg.texts()) == bool(revoked)

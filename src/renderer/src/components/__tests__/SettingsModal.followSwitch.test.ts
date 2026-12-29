@@ -136,6 +136,20 @@ describe('Settings ▸ follow-switch flag', { timeout: 15000 }, () => {
     expect(mock.sent.some((m) => String(m.type).includes('follow'))).toBe(false)
   })
 
+  // The Host reads this very key from ui_settings.json (main/plugins/pluginWebViewHost.ts).
+  it('has the browser return switch on by default, and writes its own setting', async () => {
+    await mountGeneral(failoverState())
+    const toggle = wrapper!.findComponent('[data-testid="browser-auto-return"]') as VueWrapper
+    expect((toggle.props() as { modelValue?: boolean }).modelValue).toBe(true)
+    expect(settingsGet<unknown>('agentTeam.browser.autoReturn', 'unset')).toBe('unset')
+    for (const on of [false, true]) {
+      toggle.vm.$emit('update:modelValue', on)
+      await flushPromises()
+      expect(settingsGet<unknown>('agentTeam.browser.autoReturn', 'unset')).toBe(on)
+    }
+    expect(settingsGet<unknown>(ACCOUNT_FOLLOW_SWITCH_SETTING_KEY, 'unset')).toBe('unset')
+  })
+
   it('is reachable through settings search', async () => {
     await mountGeneral(failoverState())
     await wrapper!.get('.s-search-input').setValue('pinned')
